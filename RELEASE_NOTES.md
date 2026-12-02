@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.3
+Current version: 1.0.4
+
+## 1.0.4
+- New look: grey surfaces with a pastel green accent. New green logo, program icon and installer art.
 
 ## 1.0.3
 - New Workspace: a node canvas. Add pictures and generators, wire pictures into a generator, use @name in the prompt, chain generators. Saved automatically.

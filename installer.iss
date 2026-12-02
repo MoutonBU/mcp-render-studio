@@ -32,8 +32,8 @@ Filename: "{app}\MCP_Render_Studio.exe"; Parameters: "--after-update"; Flags: no
 Filename: "{app}\MCP_Render_Studio.exe"; Parameters: "--after-update"; Flags: nowait runasoriginaluser; Check: WizardSilent
 [Code]
 const
-  BGC = $1A1716;      { #16171a }
-  PANEL = $25211F;    { #1f2125 }
+  BGC = $312D2B;      { #2b2d31 }
+  PANEL = $3D3835;    { #35383d }
   TXT = $F0EEEC;      { #eceef0 }
   SUB = $A8A09A;      { #9aa0a8 }
 

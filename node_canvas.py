@@ -14,14 +14,14 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFrame, QGr
 
 import look
 
-ACCENT = "#d8132b"
+ACCENT = "#86c9a0"
 PORT_HIT = 18
 
 
 def pal():
     if look.light():
         return dict(bg="#e9ebee", dot="#c5c9d0", card="#ffffff", edge="#c9ccd2", sub="#4a4f57", wire="#5b6fb5", img="#dfe2e7")
-    return dict(bg="#121316", dot="#2a2d33", card="#1f2125", edge="#33363d", sub="#c7cbd1", wire="#4a5a9a", img="#16171a")
+    return dict(bg="#232528", dot="#44474d", card="#35383d", edge="#4a4e55", sub="#c7cbd1", wire="#4a5a9a", img="#2b2d31")
 
 
 def _png(img):
@@ -143,10 +143,10 @@ class GenNode(Node):
         self.busy = False
         gw = QWidget()
         gw.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        gw.setStyleSheet("QWidget{background:transparent;color:#eceef0;} QPlainTextEdit{background:#16171a;border:1px solid #33363d;border-radius:8px;padding:4px;color:#eceef0;}"
-                         "QComboBox{background:#26292e;border:1px solid #33363d;border-radius:8px;padding:3px 8px;color:#eceef0;}"
-                         "QPushButton{background:#26292e;border:1px solid #33363d;border-radius:8px;padding:4px 10px;color:#eceef0;}"
-                         "QPushButton:hover{border-color:#d8132b;} QPushButton#run{background:#d8132b;border-color:#d8132b;font-weight:700;color:#fff;}")
+        gw.setStyleSheet("QWidget{background:transparent;color:#eceef0;} QPlainTextEdit{background:#2b2d31;border:1px solid #4a4e55;border-radius:8px;padding:4px;color:#eceef0;}"
+                         "QComboBox{background:#3e4147;border:1px solid #4a4e55;border-radius:8px;padding:3px 8px;color:#eceef0;}"
+                         "QPushButton{background:#3e4147;border:1px solid #4a4e55;border-radius:8px;padding:4px 10px;color:#eceef0;}"
+                         "QPushButton:hover{border-color:#86c9a0;} QPushButton#run{background:#86c9a0;border-color:#86c9a0;font-weight:700;color:#17261e;}")
         v = QVBoxLayout(gw)
         v.setContentsMargins(10, 8, 10, 8)
         v.setSpacing(6)
@@ -307,7 +307,7 @@ class NodeCanvas(QGraphicsView):
         self.bar.setStyleSheet("QFrame#nodeBar{background:%s;border:1px solid %s;border-radius:14px;} QToolButton{background:transparent;border:none;border-radius:10px;}"
                                "QToolButton:hover{background:%s;} QToolButton:checked{background:%s;}" % (c["card"], c["edge"], c["edge"], ACCENT))
         for b, ic in self._bar_btns:
-            b.setIcon(QIcon(look.icon_pixmap(ic, "#c7cbd1" if not look.light() else "#2a2d33", 20, 2)))
+            b.setIcon(QIcon(look.icon_pixmap(ic, "#c7cbd1" if not look.light() else "#44474d", 20, 2)))
         self.viewport().update()
 
     def resizeEvent(self, e):

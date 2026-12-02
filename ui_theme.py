@@ -10,9 +10,9 @@ from PySide6.QtWidgets import (QColorDialog, QComboBox, QDialog, QTabWidget, QFr
 
 import app_shell as SH
 
-ORIG_ACCENT = "#d8132b"
-RED_FAMILY = (("#d8132b", 1.0), ("#ee1d36", 1.18), ("#ff4056", 1.35), ("#c4161c", 0.9), ("#e0243a", 1.15), ("#c4162a", 0.92))        # the program's reds: the brightness each has relative to the accent
-DARK_SURFACES = ("#16171a", "#1f2125", "#1b1d21", "#121316", "#262a2f", "#2a2e34", "#30353b", "#1b1e22", "#34383e", "#3a3f46", "#131316", "#17171b", "#1f1f24", "#26262c", "#241619")
+ORIG_ACCENT = "#86c9a0"
+RED_FAMILY = (("#86c9a0", 1.0), ("#9bd8b3", 1.18), ("#b4e5c7", 1.35), ("#6fb48a", 0.9), ("#98d5b0", 1.15), ("#72b78d", 0.92))        # the program's reds: the brightness each has relative to the accent
+DARK_SURFACES = ("#2b2d31", "#35383d", "#303236", "#232528", "#3e4147", "#43464d", "#494d54", "#2f3135", "#4a4e55", "#50555c", "#232427", "#292b2f", "#33343a", "#3b3c42", "#33363b")
 
 # a locked original and a few cosy ones. tint: the colour the dark greys lean towards (strength 0..0.35)
 PRESETS = {
@@ -483,8 +483,8 @@ class ThemeDialog(QDialog):
                     lab.setPixmap(self._pix(tgt))
             locked = self.cfg["preset"] == "mcp" and not self.cfg["tools"] and self.cfg["icon_mode"] == "own" and self.cfg["icon_weight"] == "normal" and not self.cfg["icons"]
             self.reset_b.setEnabled(not locked)
-            bg = mix("#16171a", self.cfg["tint"], self.cfg["strength"]) if self.cfg["tint"] else "#16171a"
-            panel = mix("#1f2125", self.cfg["tint"], self.cfg["strength"]) if self.cfg["tint"] else "#1f2125"
+            bg = mix("#2b2d31", self.cfg["tint"], self.cfg["strength"]) if self.cfg["tint"] else "#2b2d31"
+            panel = mix("#35383d", self.cfg["tint"], self.cfg["strength"]) if self.cfg["tint"] else "#35383d"
             self.preview.setStyleSheet("QFrame{background:%s;border-radius:10px;}" % _rgb(bg))
             self.pv_rail.setStyleSheet("background:%s;color:rgb(236,238,240);border-left:3px solid %s;padding:8px;border-radius:6px;" % (_rgb(panel), _rgb(self.cfg["accent"])))
             self.pv_btn.setStyleSheet("background:%s;color:rgb(255,255,255);font-weight:700;padding:8px 18px;border-radius:8px;" % _rgb(self.cfg["accent"]))

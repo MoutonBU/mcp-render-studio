@@ -205,7 +205,7 @@ class MainWindow(QMainWindow):
         self.workflows = list_workflows()
         self.base_path = ""
 
-        self.sheet(self, "QMainWindow#rsMain{background:#16171a;}")
+        self.sheet(self, "QMainWindow#rsMain{background:#2b2d31;}")
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
@@ -296,7 +296,7 @@ class MainWindow(QMainWindow):
         self.mode_btn = QPushButton()
         self.mode_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.mode_btn.clicked.connect(self.toggle_mode)
-        self.sheet(self.mode_btn, "QPushButton{background:#1f2125;border:1px solid #34383e;border-radius:15px;padding:5px 14px;}")
+        self.sheet(self.mode_btn, "QPushButton{background:#35383d;border:1px solid #4a4e55;border-radius:15px;padding:5px 14px;}")
         lay.addWidget(self.mode_btn, 0, Qt.AlignmentFlag.AlignTop)
         lay.addStretch(1)
         mid = QVBoxLayout()
@@ -392,7 +392,7 @@ class MainWindow(QMainWindow):
         v.setSpacing(18)
         g = QGridLayout()
         g.setSpacing(24)
-        tiles = (("Workspace", "Nodes on an endless canvas: pictures, generators and wires between them. Chain edits, like a flow chart.", "plan", "#e0613f", lambda: self.show_page(self.nodes_page)),
+        tiles = (("Workspace", "Nodes on an endless canvas: pictures, generators and wires between them. Chain edits, like a flow chart.", "plan", "#7cc4c0", lambda: self.show_page(self.nodes_page)),
                  ("Render", "Open an ArchiCAD screenshot, mark up what must change, and turn it into a rendered picture.", "image", "#4aa3df", lambda: self.show_page(self.render_page)),
                  ("Models", "Which AI models suit your graphics card, and your own ComfyUI workflows.", "layers", "#a587e0", lambda: self.show_page(self.models_page)),
                  ("Cloud and ComfyUI", "Your ComfyUI folder and your Comfy API key for cloud models such as Seedream 5.5.", "globe", "#9bc53d", lambda: self.show_page(self.account_page)),
@@ -439,8 +439,8 @@ class MainWindow(QMainWindow):
             b = QPushButton()
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setMinimumHeight(110)
-            self.sheet(b, "QPushButton{background:#1f2125;border:1px solid #2a2e34;border-left:3px solid #d8132b;border-radius:12px;text-align:left;padding:0;}"
-                          "QPushButton:hover{border:1px solid #d8132b;border-left:3px solid #d8132b;}")
+            self.sheet(b, "QPushButton{background:#35383d;border:1px solid #43464d;border-left:3px solid #86c9a0;border-radius:12px;text-align:left;padding:0;}"
+                          "QPushButton:hover{border:1px solid #86c9a0;border-left:3px solid #86c9a0;}")
             hl = QHBoxLayout(b)
             hl.setContentsMargins(14, 10, 14, 10)
             th = QLabel()
@@ -485,7 +485,7 @@ class MainWindow(QMainWindow):
             b.setToolTip(tip)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setProperty("tool", key)
-            self.sheet(b, "QPushButton:checked{background:#d8132b;border:1px solid #d8132b;color:#ffffff;}")
+            self.sheet(b, "QPushButton:checked{background:#86c9a0;border:1px solid #86c9a0;color:#17261e;}")
             self.tool_group.addButton(b)
             tv.addWidget(b)
             if key == "brush":
