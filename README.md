@@ -12,7 +12,7 @@ Tell Claude: "Read the Handover section of README.md, then continue where it lea
 `mcp_render_studio.py` is the window (home cards, Render page, Models, Cloud and ComfyUI, Gallery, updates).
 - `look.py`, `ui_theme.py`, `app_shell.py`, `button_fx.py`: the Practice Suite's look (style sheet, logo, icons, glow), copied from it unchanged.
 - `launcher.py`, `update_core.py`, `release_kind.py`, `installer.iss`, `mcp_render_studio.spec`, `.github/workflows/build.yml`: the Practice Suite's start-up splash, update system and build.
-- `node_canvas.py`: the Workspace page (nodes on an endless canvas: picture nodes, generator nodes, wires, @name in prompts, autosave to ~/MCP_Render_Studio/workspace.json). A generator uses its first connected picture (the one @-mentioned first); generators can feed generators.
+- `node_canvas.py`: the Workspace page (nodes on an endless canvas: picture, text, list and generator nodes, wires, Space = node search, result history, @name in prompts, autosave to ~/MCP_Render_Studio/workspace.json). A generator uses its first connected picture (the one @-mentioned first); generators can feed generators.
 - `markup_canvas.py`: the screenshot with mask brush, pen, arrow, box, notes. Exports original, markup and mask pictures.
 - `cloud_client.py`: cloud models called directly with the Comfy API key (no ComfyUI).
 - `comfy_client.py`: talks to a local ComfyUI (local models only) (upload, queue, wait, fetch). The Comfy account key goes in `extra_data.api_key_comfy_org`.

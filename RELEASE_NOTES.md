@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.8
+Current version: 1.0.9
+
+## 1.0.9
+- Workspace works more like Magnific Spaces: Space opens a node search (Spotlight); Text nodes and List nodes (one prompt per line = one picture per line, run as a batch) feed generators; every result stays in the generator (arrows on the picture); Duplicate (Ctrl+D). Pan with the middle mouse button or the hand tool.
 
 ## 1.0.8
 - Fixed: Space (and Backspace, Delete, paste) now work when typing in a generator prompt. Rounded corners on the generator panel.
