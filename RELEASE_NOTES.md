@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.14
+Current version: 1.0.15
+
+## 1.0.15
+- Update check fixed: GitHub's release list can leave out the newest releases for a while, so the program now also asks for the latest release (and the next few version numbers) directly. Before this, a new version could be built and still not offered.
 
 ## 1.0.14
 - New start-up splash: a node card pops up, the white and green logo pops inside it, a line fills below and the name fades in.

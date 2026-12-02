@@ -224,6 +224,26 @@ def gh_latest_release(repo, token, timeout=15, base=()):
             raise RuntimeError("GitHub answered %s." % ex.code)
     except Exception as ex:
         raise RuntimeError("Could not reach GitHub: %s" % ex)
+    try:                                          # GitHub's release list can lag behind (a new release missing for a while): also ask for the newest one directly
+        have = {d.get("id") for d in rels}
+        extra = []
+        hdr = {"Accept": "application/vnd.github+json", "User-Agent": "MCP-Render-Studio", **({"Authorization": "Bearer " + token} if token else {})}
+        urls = [GH_API + "/repos/%s/releases/latest" % repo]
+        cur = [int(x) for x in re.findall(r"\d+", vtext(base))] if base else []
+        if len(cur) >= 3:
+            urls += [GH_API + "/repos/%s/releases/tags/v%d.%d.%d" % (repo, cur[0], cur[1], cur[2] + k) for k in range(1, 7)]
+        for u in urls:
+            try:
+                with urllib.request.urlopen(urllib.request.Request(u, headers=hdr), timeout=timeout) as r:
+                    d = json.loads(r.read().decode("utf-8"))
+                if d.get("id") not in have:
+                    have.add(d.get("id"))
+                    extra.append(d)
+            except Exception:
+                pass
+        rels = list(rels) + extra
+    except Exception:
+        pass
     best_full, codes = None, []
     for d in rels:
         if d.get("draft"):
