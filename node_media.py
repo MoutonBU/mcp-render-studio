@@ -332,6 +332,10 @@ def run_local_video(c, g, w):
         msg = M.ensure_comfy(url, folder)
         if msg:
             raise RuntimeError(msg)
+        import model_kits
+        missing = model_kits.ensure_files(w["wf"], prog, lambda: c._stopped)        # text encoder, VAE, LoRAs... come by themselves
+        if missing:
+            raise RuntimeError("These files are missing and I do not know where to get them: %s. Put them in your models folder." % ", ".join(missing[:4]))
         cl = ComfyClient(url)
         done = []
         for i, it in enumerate(items):

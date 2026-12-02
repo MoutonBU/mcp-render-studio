@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.44
+Current version: 1.0.45
+
+## 1.0.45
+- When a local video model runs, the program checks the files its workflow needs (text encoder, VAE, vision encoder, LoRAs) and downloads any that are missing by itself, into your own models folder (for example ComfyUI-Shared\models) or the engine's own folder. Nothing to download by hand.
 
 ## 1.0.44
 - Built-in engine: Models > Built-in engine > Install the engine (one-time download of about 2 GB). Local image and video models now run on the program's own private engine, with no ComfyUI of your own to install, open or set up. It starts by itself when a local model runs and stops when you close the program. "Get a video model" installs the engine first when it is missing. If you already set a ComfyUI folder yourself, that is still used until you install the engine.

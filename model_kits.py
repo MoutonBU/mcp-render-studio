@@ -94,3 +94,80 @@ def install(kit, roots, dest, progress=None, cancel=None):
             json.dump(VW.build(kit["fam"], kit["picks"], i2v), f, indent=1)
         out.append(fn)
     return out
+
+
+# ---------------------------------------------------------------- missing files: fetched by themselves when a local video model runs
+LOADERS = {"UNETLoader": ("unet_name", "diffusion_models"), "CLIPLoader": ("clip_name", "text_encoders"), "VAELoader": ("vae_name", "vae"), "CLIPVisionLoader": ("clip_name", "clip_vision"),
+           "LoraLoaderModelOnly": ("lora_name", "loras"), "CheckpointLoaderSimple": ("ckpt_name", "checkpoints")}
+
+
+def known_files():
+    out = {}
+    for k in KITS:
+        for f in k["files"]:
+            out[f[1].rsplit("/", 1)[-1]] = f
+    return out
+
+
+def needed_files(wf):
+    """(folder, file name) of every model file a workflow loads."""
+    out = []
+    for n in wf.values():
+        if isinstance(n, dict) and n.get("class_type") in LOADERS:
+            key, folder = LOADERS[n["class_type"]]
+            v = (n.get("inputs") or {}).get(key)
+            if isinstance(v, str) and v and "{{" not in v:
+                out.append((folder, v))
+        elif isinstance(n, dict) and n.get("class_type") == "DualCLIPLoader":
+            for key in ("clip_name1", "clip_name2"):
+                v = (n.get("inputs") or {}).get(key)
+                if isinstance(v, str) and v:
+                    out.append(("text_encoders", v))
+    return out
+
+
+def model_roots():
+    """Every models folder the program knows: the ones you added, the engine's own, and the ComfyUI folder's models."""
+    import mot_studio_render as M
+    roots = [d for d in M.SETTINGS.get("model_folders", []) if os.path.isdir(d)]
+    cf = (M.comfy_target()[1] or "").strip()
+    for cand in (os.path.join(cf, "models"), os.path.join(cf, "ComfyUI", "models")):
+        if cf and os.path.isdir(cand):
+            roots.append(cand)
+    own = models_root()
+    if own not in roots:
+        roots.append(own)
+    return roots
+
+
+def download_folder():
+    """Where missing files go: your own models folder when you have one (for example ComfyUI-Shared\\models), else the program's own."""
+    import mot_studio_render as M
+    own = models_root()
+    mine = [d for d in M.SETTINGS.get("model_folders", []) if os.path.isdir(os.path.join(d, "text_encoders")) or os.path.isdir(os.path.join(d, "vae"))]
+    mine = [d for d in mine if os.path.normpath(d) != os.path.normpath(own)]
+    if mine and not (__import__("engine").installed() and not M.SETTINGS.get("use_own_comfy")):
+        return mine[0]
+    return own
+
+
+def ensure_files(wf, progress=None, cancel=None):
+    """Downloads the text encoder, VAE, vision encoder and LoRA files a workflow needs that are missing. Returns a list of files it could not find a source for."""
+    roots = model_roots()
+    dest = download_folder()
+    known = known_files()
+    todo, unknown = [], []
+    for folder, name in needed_files(wf):
+        if where(folder, name, roots):
+            continue
+        f = known.get(name)
+        (todo if f else unknown).append((folder, name, f))
+    total = sum(t[2][3] for t in todo) or 1.0
+    done = 0.0
+    for folder, name, f in todo:
+        os.makedirs(os.path.join(dest, folder), exist_ok=True)
+        b, s = done / total, f[3] / total
+        local_ai.download(local_ai.HF % (f[0], f[1]), os.path.join(dest, folder, name),
+                          (lambda fr, t, b=b, s=s: progress("Getting missing model files (%d%%)  %s" % (int((b + fr * s) * 100), t))) if progress else None, cancel, name[:30])
+        done += f[3]
+    return [n for _f, n, _x in unknown]
