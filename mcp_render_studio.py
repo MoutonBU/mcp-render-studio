@@ -22,6 +22,7 @@ import update_core as UC
 import workflow_templates as WT
 from comfy_client import ComfyClient, ComfyError, fill_workflow, is_cloud_workflow, needs_image
 from markup_canvas import MarkupCanvas
+from node_canvas import NodeCanvas
 
 APP_NAME = "MCP Render Studio"
 FROZEN = UC.FROZEN
@@ -200,6 +201,7 @@ class MainWindow(QMainWindow):
         self._gh_new = None
         self._gh_busy = False
         self._thread = None
+        self._nodes_loaded = False
         self.workflows = list_workflows()
         self.base_path = ""
 
@@ -224,7 +226,8 @@ class MainWindow(QMainWindow):
         self.models_page = self._build_models()
         self.account_page = self._build_account()
         self.gallery_page = self._build_gallery()
-        for p in (self.home_page, self.render_page, self.models_page, self.account_page, self.gallery_page):
+        self.nodes_page = self._build_nodes()
+        for p in (self.home_page, self.render_page, self.models_page, self.account_page, self.gallery_page, self.nodes_page):
             self.stack.addWidget(p)
         self._build_menu()
         self.refresh_workflows()
@@ -271,6 +274,9 @@ class MainWindow(QMainWindow):
         self._style_header()
         if p is self.gallery_page:
             self.refresh_gallery()
+        if p is self.nodes_page and not self._nodes_loaded:
+            self._nodes_loaded = True
+            self.nodes.load()
         if p is self.home_page:
             self.refresh_recent()
 
@@ -326,7 +332,7 @@ class MainWindow(QMainWindow):
     def _build_menu(self):
         mb = self.menuBar()
         fm = mb.addMenu("File")
-        for txt, fn in (("New render", self.new_render), ("Open image...", self.open_image), ("Open the renders folder", self.open_outputs), (None, None), ("Exit", self.close)):
+        for txt, fn in (("Workspace (nodes)", lambda: self.show_page(self.nodes_page)), ("New render", self.new_render), ("Open image...", self.open_image), ("Open the renders folder", self.open_outputs), (None, None), ("Exit", self.close)):
             if txt is None:
                 fm.addSeparator()
                 continue
@@ -386,7 +392,8 @@ class MainWindow(QMainWindow):
         v.setSpacing(18)
         g = QGridLayout()
         g.setSpacing(24)
-        tiles = (("Render", "Open an ArchiCAD screenshot, mark up what must change, and turn it into a rendered picture.", "image", "#4aa3df", lambda: self.show_page(self.render_page)),
+        tiles = (("Workspace", "Nodes on an endless canvas: pictures, generators and wires between them. Chain edits, like a flow chart.", "plan", "#e0613f", lambda: self.show_page(self.nodes_page)),
+                 ("Render", "Open an ArchiCAD screenshot, mark up what must change, and turn it into a rendered picture.", "image", "#4aa3df", lambda: self.show_page(self.render_page)),
                  ("Models", "Which AI models suit your graphics card, and your own ComfyUI workflows.", "layers", "#a587e0", lambda: self.show_page(self.models_page)),
                  ("Cloud and ComfyUI", "Your ComfyUI folder and your Comfy API key for cloud models such as Seedream 5.5.", "globe", "#9bc53d", lambda: self.show_page(self.account_page)),
                  ("Gallery", "Every picture you have made, ready to use again as a starting point.", "folder", "#e2a93f", lambda: self.show_page(self.gallery_page)))
@@ -595,6 +602,8 @@ class MainWindow(QMainWindow):
         self.wf_cb.blockSignals(False)
         self._wf_hint()
         self._fill_workflow_table()
+        if hasattr(self, "nodes"):
+            self.nodes.refresh_models()
 
     def set_base_image(self, img):
         self.canvas.set_image(img)
@@ -654,24 +663,57 @@ class MainWindow(QMainWindow):
         self._thread.done.connect(lambda imgs, err, wn=w["name"]: self._generated(imgs, err, wn))
         self._thread.start()
 
+    # ---------- used by the node workspace
+    def _build_nodes(self):
+        w, v = self.page("Workspace")
+        v.setContentsMargins(0, 12, 0, 0)
+        v.itemAt(0).layout().setContentsMargins(36, 0, 36, 0)
+        self.nodes = NodeCanvas(self, os.path.join(DATA_DIR, "workspace.json"))
+        v.addWidget(self.nodes, 1)
+        return w
+
+    def model_names(self):
+        return [w["name"] for w in self.workflows]
+
+    def workflow_by_name(self, name):
+        return next((w for w in self.workflows if w["name"] == name), None)
+
+    def start_job(self, w, job, progress, done):
+        th = RenderThread(w, job, self)
+        th.progress.connect(progress)
+        th.done.connect(done)
+        th.finished.connect(th.deleteLater)
+        th.start()
+        return th
+
+    def save_results(self, imgs, wf_name):
+        os.makedirs(OUT_DIR, exist_ok=True)
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        rec = SETTINGS.setdefault("recent", [])
+        out = []
+        for i, data in enumerate(imgs):
+            p = os.path.join(OUT_DIR, "render_%s_%d.png" % (stamp, i + 1))
+            k = 1
+            while os.path.exists(p):
+                k += 1
+                p = os.path.join(OUT_DIR, "render_%s_%d_%d.png" % (stamp, i + 1, k))
+            with open(p, "wb") as f:
+                f.write(data)
+            rec.insert(0, {"path": p, "when": time.time(), "wf": wf_name})
+            out.append(p)
+        del rec[40:]
+        save_settings()
+        return out
+
     def _generated(self, imgs, err, wf_name):
         self.gen_btn.setEnabled(True)
         if err:
             self.status.setText("Error: " + err)
             return
-        os.makedirs(OUT_DIR, exist_ok=True)
-        stamp = time.strftime("%Y%m%d_%H%M%S")
-        rec = SETTINGS.setdefault("recent", [])
-        for i, data in enumerate(imgs):
-            p = os.path.join(OUT_DIR, "render_%s_%d.png" % (stamp, i + 1))
-            with open(p, "wb") as f:
-                f.write(data)
-            rec.insert(0, {"path": p, "when": time.time(), "wf": wf_name})
+        for p in self.save_results(imgs, wf_name):
             it = QListWidgetItem(QIcon(QPixmap(p)), "")
             it.setData(Qt.ItemDataRole.UserRole, p)
             self.results.insertItem(0, it)
-        del rec[40:]
-        save_settings()
         self.status.setText("Done. Saved in Pictures > MCP Render Studio.")
         self.refresh_gallery()
 
@@ -937,6 +979,7 @@ class MainWindow(QMainWindow):
         for lab, name, col, size in self._icons:
             lab.setPixmap(look.icon_pixmap(name, col, size, 4))
         self._style_header()
+        self.nodes.restyle()
         self.refresh_recent()
         self.refresh_status()
 
@@ -1110,6 +1153,7 @@ def main():
         pass
     apply_look(app)
     win = MainWindow()
+    app.aboutToQuit.connect(lambda: win._nodes_loaded and win.nodes.save())
     try:
         av = app.primaryScreen().availableGeometry()
         win.resize(min(1400, av.width() - 40), min(860, av.height() - 60))
