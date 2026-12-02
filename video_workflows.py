@@ -284,3 +284,32 @@ def sizes(ratio, res, grid):
 def frames_for(seconds, fps, step, offset=1):
     n = max(1, int(round((seconds * fps - offset) / float(step))))
     return n * step + offset
+
+
+SAMPLER_USERS = ("KSampler", "KSamplerAdvanced", "BasicGuider", "CFGGuider", "BasicScheduler")
+
+
+def speedup(wf):
+    """Sparse attention (sol-attn, needs no special training) on the model right before it samples: long video sequences run much faster.
+    Comfy Kitchen INT8 attention and fp16 accumulation are switched on for the whole engine when it starts (see ensure_comfy)."""
+    wf = json.loads(json.dumps(wf))
+    if any(isinstance(n, dict) and n.get("class_type") == "BlockSparseAttention" for n in wf.values()):
+        return wf
+    nxt = max(int(k) for k in wf if k.isdigit()) + 1
+    made = {}
+    for k, n in list(wf.items()):
+        if not isinstance(n, dict) or n.get("class_type") not in SAMPLER_USERS:
+            continue
+        src = (n.get("inputs") or {}).get("model")
+        if not isinstance(src, list):
+            continue
+        key = tuple(src)
+        if key not in made:
+            sid = str(nxt)
+            nxt += 1
+            wf[sid] = {"class_type": "BlockSparseAttention", "inputs": {"model": list(src), "selection": "sol-attn", "selection.tau": 1.3, "start_percent": 0.2,
+                                                                       "end_percent": 1.0, "dense_blocks": "", "min_tokens": 12288, "extra_tokens": 256,
+                                                                       "sink_conditioning": "exact_kv_and_rows", "verbose": False}}
+            made[key] = [sid, 0]
+        n["inputs"]["model"] = made[key]
+    return wf

@@ -1,6 +1,13 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.50
+Current version: 1.0.51
+
+## 1.0.51
+- Speed-ups switched on by themselves for local models:
+  - The engine starts with fp16 accumulation, Comfy Kitchen INT8 attention (NVIDIA and AMD) and the Comfy Kitchen Triton kernels when Triton is present. If the engine will not start with one of them, it starts again with fewer, so it always runs.
+  - The program's own video models (Wan, LTX, MiniMax H3, and your own video models) get sparse attention (sol-attn, needs no special training): much faster on long clips.
+  - "My own video model" has a Speed-ups box to switch sparse attention off for one model.
+- The int8 / fp8 / nvfp4 model files run on Comfy Kitchen's fast kernels automatically.
 
 ## 1.0.50
 - MiniMax H3 runs on your own card, including fine-tunes such as Singularity: "My own video model" recognises it and offers two kinds, MiniMax H3 (start frame) and MiniMax H3 (reference to video). The text encoder (Qwen3-VL), video VAE, audio VAE and turbo speed LoRA (4 or 8 steps) are found in your folders or downloaded from Comfy-Org/MiniMax-H3. The video comes with sound made by the model itself. Built from ComfyUI's own MiniMax H3 templates.

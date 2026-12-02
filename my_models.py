@@ -263,6 +263,9 @@ class VideoBuilder(QDialog):
         g.addRow("Steps", self.steps)
         g.addRow("Guidance (cfg)", self.cfg)
         g.addRow("Frames per second", self.fps)
+        self.speed = QCheckBox("Speed-ups: sparse attention (much faster on long clips). Comfy Kitchen attention and fp16 run for every model anyway.")
+        self.speed.setChecked(True)
+        g.addRow("", self.speed)
         v.addLayout(g)
         self.info = QLabel("")
         self.info.setWordWrap(True)
@@ -370,7 +373,7 @@ class VideoBuilder(QDialog):
 
     def state(self):
         return dict(name=self.final_name(), model=self.row()["file"], family=self.fam.currentData(), picks=self.picks(), modes=list(self.modes()),
-                    loras=self.loras(), steps=self.steps.value(), cfg=self.cfg.value(), fps=self.fps.value())
+                    loras=self.loras(), steps=self.steps.value(), cfg=self.cfg.value(), fps=self.fps.value(), speed=self.speed.isChecked())
 
     def final_name(self):
         return re.sub(r"[\\/:*?\"<>|]", "_", (self.name.text().strip() or self.name.placeholderText())).strip()
@@ -404,6 +407,7 @@ class VideoBuilder(QDialog):
         self.steps.setValue(int(s.get("steps") or 0))
         self.cfg.setValue(float(s.get("cfg") or 0))
         self.fps.setValue(int(s.get("fps") or 0))
+        self.speed.setChecked(bool(s.get("speed", True)))
 
     def delete_preset(self):
         i = self.preset.currentIndex()
@@ -664,6 +668,8 @@ class MyModelsWidget(QWidget):
         wfs = []
         for i2v in s["modes"]:
             wf = VW.customize(VW.build(s["family"], s["picks"], i2v), s["steps"], s["cfg"], s["fps"], s["loras"])
+            if not s.get("speed", True):
+                next(n for n in wf.values() if isinstance(n, dict)).setdefault("_meta", {})["rs_nospeed"] = True
             with open(os.path.join(M.USER_WF_DIR, VW.file_name(s["name"], i2v)), "w", encoding="utf-8") as f:
                 json.dump(wf, f, indent=1)
             wfs.append(wf)

@@ -333,7 +333,10 @@ def run_local_video(c, g, w):
         if msg:
             raise RuntimeError(msg)
         import model_kits
-        missing = model_kits.ensure_files(w["wf"], prog, lambda: c._stopped)        # text encoder, VAE, LoRAs... come by themselves
+        wf_run = w["wf"]
+        if "RenderStudio/" in wf_text and "rs_nospeed" not in wf_text:            # the program's own video models get sparse attention (much faster on long clips)
+            wf_run = VW.speedup(wf_run)
+        missing = model_kits.ensure_files(wf_run, prog, lambda: c._stopped)        # text encoder, VAE, LoRAs... come by themselves
         if missing:
             raise RuntimeError("These files are missing and I do not know where to get them: %s. Put them in your models folder." % ", ".join(missing[:4]))
         cl = ComfyClient(url)
@@ -343,7 +346,7 @@ def run_local_video(c, g, w):
                 break
             tag = "" if len(items) == 1 else "Clip %d of %d: " % (i + 1, len(items))
             name = cl.upload("rs_vid_%d.png" % int(time.time()), png) if png else ""
-            wfx = json.loads(json.dumps(fill_workflow(w["wf"], dict(prompt=(base + ("\n" if base and it else "") + it).strip(), seed=random.randint(0, 2 ** 31 - 1), width=wd, height=ht,
+            wfx = json.loads(json.dumps(fill_workflow(wf_run, dict(prompt=(base + ("\n" if base and it else "") + it).strip(), seed=random.randint(0, 2 ** 31 - 1), width=wd, height=ht,
                                                                     frames=frames, fps=st["fps"], image=name))))
             prog(tag + "Queued in ComfyUI...")
             pid = cl.queue(wfx)

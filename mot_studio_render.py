@@ -155,7 +155,14 @@ def ensure_comfy(url, folder):
     own = engine.installed() and os.path.normpath(folder) == os.path.normpath(engine.folder())
     base = [py] + (["-s"] if own else []) + ["main.py", "--listen", "127.0.0.1", "--port", port.group(1) if port else "8188", "--disable-auto-launch"] + extra + (engine.extra_args() if own else [])
     # speed: NVIDIA cards get ComfyUI's fp16 accumulation; if ComfyUI refuses to start with it, it is started again without
-    fast = [["--fast", "fp16_accumulation"]] if shutil.which("nvidia-smi") else []
+    # speed-ups, best first; when the engine will not start with them it is started again with fewer:
+    #   fp16 accumulation, Comfy Kitchen INT8 attention (NVIDIA and AMD), Comfy Kitchen Triton kernels (used when Triton is there)
+    if shutil.which("nvidia-smi"):
+        fast = [["--fast", "fp16_accumulation", "--use-ck-attention", "--enable-triton-backend"], ["--fast", "fp16_accumulation", "--use-ck-attention"], ["--fast", "fp16_accumulation"]]
+    elif own and engine.package() == "amd":
+        fast = [["--use-ck-attention"]]
+    else:
+        fast = []
     for opts in fast + [[]]:
         try:
             _COMFY["proc"] = subprocess.Popen(base + opts, cwd=main_dir, creationflags=0x08000000 if sys.platform == "win32" else 0, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
