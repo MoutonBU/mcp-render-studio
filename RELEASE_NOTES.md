@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.55
+Current version: 1.0.56
+
+## 1.0.56
+- The Video Generator reads what a model on this computer can take. MiniMax H3 reference to video takes up to 9 pictures, 3 videos (with their own sound) and 3 audio clips: connect them and all of them are sent. Videos are made 24 frames per second and at most 15 seconds, as the model wants. @names in the prompt become the model's own tags (<Picture 1>, <Video 1>, <Audio 1>). The References tooltip shows the numbers.
 
 ## 1.0.55
 - "Get a video model" now also offers MiniMax H3 (reference to video, start frame) and the MiniMax H3 Singularity v2 community fine-tune, all with sound. As always the text encoder, VAEs and speed LoRA come with the model and everything is set up by itself.

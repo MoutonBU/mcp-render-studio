@@ -278,7 +278,12 @@ class VideoNode(GenNode):
                 i = cb.findText("5 s")
             cb.setCurrentIndex(i if i >= 0 else 0)
             cb.blockSignals(False)
-        mi, mv, ma = (1, 0, 0) if sp.get("local") else cloud_client.ref_caps(sp)
+        if sp.get("local"):
+            import video_workflows as _VW
+            w_ = self.canvas.win.workflow_by_name(self.model.currentText()) or {}
+            mi, mv, ma = _VW.local_caps(w_.get("wf") or {})
+        else:
+            mi, mv, ma = cloud_client.ref_caps(sp)
         self.caps = (mi, mv, ma)
         self.update()
         self.use.setEnabled(not sp.get("text_only"))
@@ -381,8 +386,14 @@ def run_local_video(c, g, w):
     base = "\n".join(texts + ([own] if own else []))
     wf_text = json.dumps(w["wf"])
     qual = g.qual.currentText() if hasattr(g, "qual") else "Low"
-    needs_pic = "{{image}}" in wf_text
+    is_ref = "MiniMaxH3ReferenceToVideo" in wf_text
+    needs_pic = "{{image}}" in wf_text and not is_ref
     ordered = c._mentioned_first(pics, own)
+    ref_vids = videos_in(c, g)[:3] if is_ref else []
+    ref_auds = audios_in(c, g)[:3] if is_ref else []
+    ref_pics = ordered[:9] if is_ref else []
+    if is_ref:
+        base = VW.tag_prompt(base, ref_pics, ref_vids, ref_auds)
     if needs_pic and not ordered:
         g.status.setText("This model starts from a picture: connect one.")
         return False
@@ -412,6 +423,19 @@ def run_local_video(c, g, w):
         if missing:
             raise RuntimeError("These files are missing and I do not know where to get them: %s. Put them in your models folder." % ", ".join(missing[:4]))
         cl = ComfyClient(url)
+        if is_ref:                     # MiniMax H3 reference: every connected picture, video and audio clip goes in (up to 9 / 3 / 3)
+            prog("Sending the references...")
+            stamp = int(time.time())
+            names_i = [cl.upload("rs_ref_%d_%d.png" % (stamp, k), c._png_of(p.path)[0]) for k, p in enumerate(ref_pics)]
+            names_v, names_a = [], []
+            for k, vn in enumerate(ref_vids):
+                tmp = tempfile.mkdtemp()
+                dst = os.path.join(tmp, "v.mp4")
+                run_ffmpeg(["-i", vn.path, "-t", "15", "-r", "24", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", dst], 600)   # 24 fps, at most 15 s
+                names_v.append((cl.upload("rs_ref_%d_v%d.mp4" % (stamp, k), open(dst, "rb").read()), has_audio(dst) is not False))
+            for k, an in enumerate(ref_auds):
+                names_a.append(cl.upload("rs_ref_%d_a%d%s" % (stamp, k, os.path.splitext(an.path)[1] or ".mp3"), open(an.path, "rb").read()))
+            wf_run = VW.set_references(wf_run, names_i, names_v, names_a)
         done = []
         for i, it in enumerate(items):
             if c._stopped:

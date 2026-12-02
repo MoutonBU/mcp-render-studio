@@ -378,3 +378,52 @@ def quality(wf, level, sparse=True):
         adv[0]["inputs"]["end_at_step"] = cut
         adv[1]["inputs"]["start_at_step"] = cut
     return wf
+
+
+def local_caps(wf):
+    """(pictures, videos, audio files) a local video workflow can take."""
+    s = json.dumps(wf)
+    if "MiniMaxH3ReferenceToVideo" in s:
+        return 9, 3, 3                     # MiniMax H3 reference to video: up to 9 pictures, 3 videos (with their sound) and 3 audio clips
+    return (1, 0, 0) if "{{image}}" in s else (0, 0, 0)
+
+
+def set_references(wf, imgs=(), vids=(), auds=()):
+    """Fills the MiniMax H3 reference node with uploaded file names: pictures, videos (frames + their own sound) and audio clips."""
+    wf = json.loads(json.dumps(wf))
+    rid = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "MiniMaxH3ReferenceToVideo"), None)
+    if not rid:
+        return wf
+    ins = wf[rid]["inputs"]
+    for k in [k for k in ins if k.startswith(("ref_images.", "ref_videos.", "ref_video_audios.", "ref_audios."))]:
+        del ins[k]
+    used = json.dumps({k: n for k, n in wf.items() if k != "5"})
+    if "5" in wf and wf["5"].get("class_type") == "LoadImage" and '["5", 0]' not in used:
+        del wf["5"]
+    nxt = max(int(k) for k in wf if k.isdigit()) + 1
+    for i, name in enumerate(list(imgs)[:9]):
+        wf[str(nxt)] = {"class_type": "LoadImage", "inputs": {"image": name}}
+        ins["ref_images.ref_image_%d" % i] = [str(nxt), 0]
+        nxt += 1
+    for i, item in enumerate(list(vids)[:3]):
+        name, sound = item if isinstance(item, tuple) else (item, True)
+        wf[str(nxt)] = {"class_type": "LoadVideo", "inputs": {"file": name}}
+        wf[str(nxt + 1)] = {"class_type": "GetVideoComponents", "inputs": {"video": [str(nxt), 0]}}
+        ins["ref_videos.ref_video_%d" % i] = [str(nxt + 1), 0]
+        if sound:                                  # the video's own sound goes with it (only when it has one)
+            ins["ref_video_audios.ref_video_audio_%d" % i] = [str(nxt + 1), 1]
+        nxt += 2
+    for i, name in enumerate(list(auds)[:3]):
+        wf[str(nxt)] = {"class_type": "LoadAudio", "inputs": {"audio": name}}
+        ins["ref_audios.ref_audio_%d" % i] = [str(nxt), 0]
+        nxt += 1
+    return wf
+
+
+def tag_prompt(text, pics, vids, auds):
+    """@names in the prompt become the tags MiniMax H3 understands: <Picture 1>, <Video 1>, <Audio 1> (in the order they are sent)."""
+    for tag, nodes in (("Picture", pics), ("Video", vids), ("Audio", auds)):
+        for i, n in enumerate(nodes):
+            nm = n.title.replace(" ", "_")
+            text = re.sub(r"@" + re.escape(nm) + r"\b", "<%s %d>" % (tag, i + 1), text, flags=re.I)
+    return text
