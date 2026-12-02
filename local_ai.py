@@ -72,7 +72,139 @@ class Cancelled(Exception):
     pass
 
 
+CONNECTIONS = 32                     # parallel connections per download (like a download manager)
+CHUNK = 16 * 1024 * 1024             # each connection fetches 16 MB pieces
+
+
+def _probe(url):
+    """(size, ranges supported) of a download, following redirects."""
+    req = urllib.request.Request(url, headers={"User-Agent": "MOT-Studio-Render", "Range": "bytes=0-0"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            cr = r.headers.get("Content-Range") or ""
+            if r.status == 206 and "/" in cr:
+                return int(cr.rsplit("/", 1)[1]), True
+            return int(r.headers.get("Content-Length") or 0), False
+    except urllib.error.HTTPError as ex:
+        raise RuntimeError("Download failed (%s). %s" % (ex.code, "This model needs a Hugging Face login." if ex.code in (401, 403) else ""))
+
+
 def download(url, dest, progress=None, cancel=None, label=""):
+    """Downloads with up to 32 connections at once (each fetches its own 16 MB pieces), and carries on where it stopped.
+    Small files, or servers that do not allow pieces, use one connection."""
+    size, ranged = _probe(url)
+    if not ranged or size < 2 * CHUNK:
+        return _download_one(url, dest, progress, cancel, label)
+    part, state_f = dest + ".part", dest + ".part.json"
+    n = (size + CHUNK - 1) // CHUNK
+    done = set()
+    if os.path.exists(part) and os.path.exists(state_f):
+        try:
+            st = json.load(open(state_f))
+            if st.get("size") == size:
+                done = set(st.get("done", []))
+        except Exception:
+            done = set()
+    elif os.path.exists(part):                                  # an older single-connection download: keep the whole pieces it already has
+        have = os.path.getsize(part)
+        done = {i for i in range(n) if (i + 1) * CHUNK <= have}
+    with open(part, "ab") as f:
+        pass
+    with open(part, "r+b") as f:
+        f.truncate(size)
+    lock = threading.Lock()
+    todo = [i for i in range(n) if i not in done]
+    got = [sum(min(CHUNK, size - i * CHUNK) for i in done)]
+    start_got, t0 = got[0], time.time()
+    err = []
+
+    def save_state():
+        try:
+            with open(state_f, "w") as fh:
+                json.dump({"size": size, "done": sorted(done)}, fh)
+        except OSError:
+            pass
+
+    def worker():
+        fh = open(part, "r+b")
+        try:
+            while True:
+                with lock:
+                    if not todo or err:
+                        return
+                    i = todo.pop(0)
+                a, b = i * CHUNK, min(size, (i + 1) * CHUNK) - 1
+                for attempt in range(6):
+                    if cancel and cancel():
+                        with lock:
+                            err.append("cancel")
+                        return
+                    try:
+                        req = urllib.request.Request(url, headers={"User-Agent": "MOT-Studio-Render", "Range": "bytes=%d-%d" % (a, b)})
+                        with urllib.request.urlopen(req, timeout=60) as r:
+                            if r.status != 206:
+                                raise RuntimeError("no piece")
+                            pos = a
+                            while True:
+                                if cancel and cancel():
+                                    raise Cancelled()
+                                data = r.read(1 << 20)
+                                if not data:
+                                    break
+                                fh.seek(pos)
+                                fh.write(data)
+                                pos += len(data)
+                                with lock:
+                                    got[0] += len(data)
+                            if pos != b + 1:
+                                raise RuntimeError("short piece")
+                        with lock:
+                            done.add(i)
+                        break
+                    except Cancelled:
+                        with lock:
+                            err.append("cancel")
+                        return
+                    except Exception as ex:
+                        with lock:
+                            got[0] -= 0
+                        if attempt == 5:
+                            with lock:
+                                err.append(str(ex))
+                            return
+                        time.sleep(1 + attempt * 2)
+        finally:
+            fh.close()
+
+    threads = [threading.Thread(target=worker, daemon=True) for _ in range(min(CONNECTIONS, len(todo)))]
+    for t in threads:
+        t.start()
+    last = 0
+    while any(t.is_alive() for t in threads):
+        time.sleep(0.25)
+        if progress:
+            rate = (got[0] - start_got) / max(0.1, time.time() - t0)
+            progress(min(1.0, got[0] / float(size)), "%s %.0f of %.0f MB  (%.1f MB/s, %d connections)" % (label, got[0] / 1048576.0, size / 1048576.0, rate / 1048576.0,
+                                                                                                         sum(t.is_alive() for t in threads)))
+        if time.time() - last > 5:
+            last = time.time()
+            with lock:
+                save_state()
+    with lock:
+        save_state()
+    if "cancel" in err:
+        raise Cancelled()
+    if err or len(done) != n:
+        raise RuntimeError("Download stopped (%s). Press again to carry on where it stopped." % (err[0] if err else "pieces missing"))
+    os.replace(part, dest)
+    try:
+        os.remove(state_f)
+    except OSError:
+        pass
+    return dest
+
+
+def _download_one(url, dest, progress=None, cancel=None, label=""):
     """Downloads with resume. progress(fraction, text)."""
     part = dest + ".part"
     have = os.path.getsize(part) if os.path.exists(part) else 0

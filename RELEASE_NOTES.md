@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.59
+Current version: 1.0.60
+
+## 1.0.60
+- Downloads use up to 32 connections at once (each fetches its own 16 MB pieces), like a download manager: models, text encoders, VAEs, LoRAs, the engine and the voice / writing models. In a test, a 242 MB file took 2.2 s instead of 13.7 s. A stopped or cancelled download carries on where it stopped, also across restarts.
 
 ## 1.0.59
 - Much faster 1080p with MiniMax H3 (Fast and Balanced): the clip is made at 540p (about a quarter of the work), enlarged inside the model's own latent space with a trained H3 latent upscaler (LBH-123-AI, 3D v1, 0.7 GB, downloads by itself), then 3 short refine steps at full 1080p bring the detail back. The sound passes through unchanged. Best still renders 1080p in full.
