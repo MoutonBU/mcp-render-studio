@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.19
+Current version: 1.0.20
+
+## 1.0.20
+- Fixed: the Workspace crashed when opened (a new picture-shape setting clashed with a built-in name). 1.0.19 has this fault, use 1.0.20.
 
 ## 1.0.19
 - Fixed: the buttons and drop-downs of a node could stick out past the edge of the card (long model names pushed them). They now stay inside; the Video Generator card is a little wider.
