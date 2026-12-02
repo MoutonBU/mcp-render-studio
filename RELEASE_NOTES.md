@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.42
+Current version: 1.0.43
+
+## 1.0.43
+- After a video is made with Sound ticked, the program checks the file. If it has no sound track, the status says so and whether the program asked the cloud for sound or the model has no sound setting, so it is clear where it went wrong.
 
 ## 1.0.42
 - Picture links are now automatic and need no setup. For models that only take pictures as web links (Magi 2 reference to video), the program uploads the full-size picture to your own Comfy cloud account, asks Comfy for the file's temporary link, and gives the model that link. No FTP and no third party. If that is not possible, it falls back to the small shrunk picture. The FTP settings from 1.0.41 are removed.

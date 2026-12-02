@@ -45,6 +45,16 @@ def run_ffmpeg(args, timeout=1800):
         raise RuntimeError((r.stderr or "ffmpeg failed").strip()[-400:])
 
 
+def has_audio(path):
+    """True when the video file has a sound track (None when it cannot be checked)."""
+    exe = ffmpeg_exe()
+    if not exe:
+        return None
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+    r = subprocess.run([exe, "-hide_banner", "-i", path], capture_output=True, text=True, creationflags=flags)
+    return bool(re.search(r"Stream #.*Audio:", r.stderr or ""))
+
+
 def video_size(path):
     exe = ffmpeg_exe()
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
@@ -406,11 +416,21 @@ def run_video(c, g):
             done.append((vid, lastb))
         return done, err
 
+    silent = []
+
     def got(res):
         for vid, lastb in res[0]:
-            g.add_result(save_clip(c, vid, lastb))
+            p = save_clip(c, vid, lastb)
+            g.add_result(p)
+            if sound and has_audio(p) is False:
+                silent.append(p)
 
     def text(res):
+        if silent and not res[1]:
+            sp_ = cloud_client.VIDEO_MODELS.get(model) or {}
+            why = "The program asked the cloud for sound, and the cloud left it out." if (sp_.get("sound") or sp_.get("audio") or sp_.get("fam") != "auto") else \
+                "The cloud's settings for this model show no sound option, so the program could not ask for it."
+            return "Done, but this clip has no sound track although Sound is ticked. " + why + " Saved in Pictures > MOT Studio Render."
         if res[1].startswith("REMOVE:"):
             cloud_client.VIDEO_MODELS.pop(model, None)
             c.win.refresh_workflows()
