@@ -422,6 +422,8 @@ def auto_video_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res, 
         raise CloudError("This model has no prompt field.")
     _put(body, m["prompt"], prompt or "Gently animate this picture.")
     imgs = list(refs)
+    if first is None and imgs and m.get("first") and not m.get("refs_img"):      # a picture-to-video model has only a start picture slot: the connected picture goes there
+        first = imgs.pop(0)
     if first is not None:
         if m.get("first"):
             _put(body, m["first"], _enc(m["first"], first))

@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.38
+Current version: 1.0.39
+
+## 1.0.39
+- Picture-to-video models that only have a start-picture slot (Magi 2 image to video) now get the connected picture as the start picture, even when the mode says References. This fixes "property image is missing".
 
 ## 1.0.38
 - Magi 2 reference to video is back in the Video Generator. Its picture fields only take very short text, so the program shrinks each reference picture to a small JPEG that fits. The result follows the reference loosely; if the cloud still refuses, the message now says why.
