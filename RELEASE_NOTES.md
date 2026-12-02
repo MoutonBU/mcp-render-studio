@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.34
+Current version: 1.0.35
+
+## 1.0.35
+- Full installer for the MOT Studio Render rename (includes everything from 1.0.32 to 1.0.34).
 
 ## 1.0.34
 - Your own company logos: put a picture named after the company (Google.png, OpenAI.png, Black Forest Labs.png, ByteDance.png...) in the folder MOT_Studio_Render\brand_logos in your user folder, and it replaces the gold letter badge in every model list after a restart.
