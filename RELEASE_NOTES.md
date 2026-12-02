@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.36
+Current version: 1.0.37
+
+## 1.0.37
+- Cloud refusals (422) now say which setting was wrong in plain words ("generate_audio: Extra inputs are not permitted") instead of a long dump. When the cloud says a model does not take a setting (for example Sound on Magi 2), the program leaves it out, tries again by itself, and remembers it for the next run.
 
 ## 1.0.36
 - Node colours are back, in soft earthy tones that sit with the gold: Image sand, Video sage, Text lavender-grey, Audio dusty blue, Utilities gold. They show in the right-click add-node menu and on the wires and ports.

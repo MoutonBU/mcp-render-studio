@@ -35,7 +35,28 @@ def pop_credits():
     return v
 
 
+DROPPED = {}        # model id -> fields the cloud said it does not accept (learned while running, so the next run does not send them)
+
+
+def _problems(body):
+    """The list of (field, message, type) a 422 answer names, or []."""
+    try:
+        j = json.loads(body)
+        d = j.get("detail") if isinstance(j, dict) else None
+        out = []
+        for it in (d if isinstance(d, list) else []):
+            if isinstance(it, dict) and it.get("msg"):
+                loc = [str(x) for x in (it.get("loc") or []) if x not in ("body",)]
+                out.append((".".join(loc), str(it["msg"]), str(it.get("type", ""))))
+        return out
+    except Exception:
+        return []
+
+
 def _explain(code, body, err_type):
+    pr = _problems(body)
+    if pr:
+        return ("Rejected by the cloud (%s): %s" % (code, "; ".join("%s: %s" % (f or "request", m) for f, m, _t in pr[:4])))[:700]
     parts = []
     try:
         j = json.loads(body)
@@ -57,18 +78,29 @@ def _explain(code, body, err_type):
 
 
 def _post(key, model_id, body, progress=None, msg=""):
-    req = urllib.request.Request(BASE + model_id, data=json.dumps(body).encode("utf-8"), method="POST",
-                                 headers={"X-API-Key": key, "Content-Type": "application/json", "Idempotency-Key": uuid.uuid4().hex, "User-Agent": "MOT-Studio-Render"})
     if progress and msg:
         progress(msg)
-    try:
-        with urllib.request.urlopen(req, timeout=620) as r:
-            data = json.loads(r.read().decode("utf-8"))
-            _add_credits(r.headers)
-    except urllib.error.HTTPError as ex:
-        raise CloudError(_explain(ex.code, ex.read().decode("utf-8", "replace"), ex.headers.get("X-Comfy-Error-Type", "")))
-    except Exception as ex:
-        raise CloudError("Could not reach the Comfy cloud: %s" % ex)
+    body = {k: v for k, v in body.items() if k not in DROPPED.get(model_id, ())}
+    data = None
+    for attempt in (0, 1):
+        req = urllib.request.Request(BASE + model_id, data=json.dumps(body).encode("utf-8"), method="POST",
+                                     headers={"X-API-Key": key, "Content-Type": "application/json", "Idempotency-Key": uuid.uuid4().hex, "User-Agent": "MOT-Studio-Render"})
+        try:
+            with urllib.request.urlopen(req, timeout=620) as r:
+                data = json.loads(r.read().decode("utf-8"))
+                _add_credits(r.headers)
+            break
+        except urllib.error.HTTPError as ex:
+            txt = ex.read().decode("utf-8", "replace")
+            # the cloud names settings this model does not take: leave them out and try once more (and remember it)
+            bad = [f.split(".")[0] for f, m, t in _problems(txt) if (t == "extra_forbidden" or "extra inputs" in m.lower() or "not permitted" in m.lower()) and f.split(".")[0] in body]
+            if ex.code == 422 and bad and attempt == 0:
+                DROPPED.setdefault(model_id, set()).update(bad)
+                body = {k: v for k, v in body.items() if k not in bad}
+                continue
+            raise CloudError(_explain(ex.code, txt, ex.headers.get("X-Comfy-Error-Type", "")))
+        except Exception as ex:
+            raise CloudError("Could not reach the Comfy cloud: %s" % ex)
     if isinstance(data, dict) and data.get("error"):
         e = data["error"]
         raise CloudError(str(e.get("message") if isinstance(e, dict) else e))
@@ -212,15 +244,33 @@ def _call(key, url, method="GET", body=None):
                 _add_credits(r.headers)
             return r.status, json.loads(raw), r.headers
     except urllib.error.HTTPError as ex:
-        raise CloudError(_explain(ex.code, ex.read().decode("utf-8", "replace"), ex.headers.get("X-Comfy-Error-Type", "")))
+        txt = ex.read().decode("utf-8", "replace")
+        err = CloudError(_explain(ex.code, txt, ex.headers.get("X-Comfy-Error-Type", "")))
+        err.raw, err.code = txt, ex.code
+        raise err
     except Exception as ex:
         raise CloudError("Could not reach the Comfy cloud: %s" % ex)
+
+
+def _refused_fields(err, body):
+    """Settings the cloud says this model does not take (a 422 'extra inputs are not permitted')."""
+    if getattr(err, "code", 0) != 422:
+        return []
+    return [f.split(".")[0] for f, m, t in _problems(getattr(err, "raw", "")) if (t == "extra_forbidden" or "extra inputs" in m.lower() or "not permitted" in m.lower()) and f.split(".")[0] in body]
 
 
 def _queue(key, model_id, body, progress=None, stopped=None, wait_max=2400):
     """Queue mode: submit, then poll the response address (200 = finished, 202 = still running) and honour Retry-After. Long jobs like video use it."""
     from urllib.parse import urljoin
-    code, sub, _h = _call(key, BASE + model_id + "/requests", "POST", body)
+    body = {k: v for k, v in body.items() if k not in DROPPED.get(model_id, ())}
+    try:
+        code, sub, _h = _call(key, BASE + model_id + "/requests", "POST", body)
+    except CloudError as ex:
+        bad = _refused_fields(ex, body)
+        if not bad:
+            raise
+        DROPPED.setdefault(model_id, set()).update(bad)           # leave those settings out, and remember it for the next run
+        code, sub, _h = _call(key, BASE + model_id + "/requests", "POST", {k: v for k, v in body.items() if k not in bad})
     rid = sub.get("request_id") if isinstance(sub, dict) else None
     if not rid:
         raise CloudError("The cloud did not accept the video job.")
