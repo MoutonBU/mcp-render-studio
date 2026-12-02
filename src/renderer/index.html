@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>MCP Render Studio</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <b>MCP Render Studio</b>
+    <button id="btnOpen">Open image</button>
+    <button id="btnPaste" title="Or just press Ctrl+V anywhere">Paste</button>
+    <span class="sp"></span>
+    <span id="comfyDot" class="dot" title="ComfyUI status"></span>
+    <button id="btnOutputs">Renders folder</button>
+    <button id="btnSettings">Settings</button>
+  </header>
+
+  <main>
+    <aside id="tools">
+      <button data-tool="brush" class="tool active" title="Brush: paint the area the AI may change (mask)">Mask<br />brush</button>
+      <button data-tool="pen" class="tool" title="Freehand pen">Pen</button>
+      <button data-tool="arrow" class="tool" title="Arrow">Arrow</button>
+      <button data-tool="box" class="tool" title="Box">Box</button>
+      <button data-tool="text" class="tool" title="Place the note text on the image">Note</button>
+      <hr />
+      <label>Size <input id="size" type="range" min="2" max="80" value="24" /></label>
+      <label>Colour <input id="color" type="color" value="#ff3b30" /></label>
+      <label>Note text <input id="noteText" type="text" placeholder="e.g. face brick" /></label>
+      <hr />
+      <button id="btnUndo">Undo</button>
+      <button id="btnClearMask">Clear mask</button>
+      <button id="btnClearMarkup">Clear markup</button>
+    </aside>
+
+    <section id="stageWrap">
+      <div id="empty">Open, drag in or paste (Ctrl+V) an ArchiCAD screenshot</div>
+      <div id="viewport"><div id="container"></div></div>
+    </section>
+
+    <aside id="panel">
+      <label>Model
+        <select id="workflow"></select>
+      </label>
+      <div id="wfHint" class="hint"></div>
+      <button id="btnImport">Import ComfyUI workflow...</button>
+
+      <label>Style preset
+        <select id="preset"></select>
+      </label>
+      <label>Prompt
+        <textarea id="prompt" rows="6"></textarea>
+      </label>
+      <label>Seed <input id="seed" type="number" value="-1" /> <span class="hint">-1 = random</span></label>
+      <label><input id="useMask" type="checkbox" checked /> Only change the masked area (if the workflow uses a mask)</label>
+
+      <button id="btnGenerate" class="primary">Generate</button>
+      <div id="status" class="hint"></div>
+
+      <h4>Results</h4>
+      <div id="results"></div>
+    </aside>
+  </main>
+
+  <div id="modal" class="hidden"><div id="modalBody"></div></div>
+  <script src="renderer.js"></script>
+</body>
+</html>

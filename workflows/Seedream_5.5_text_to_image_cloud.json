@@ -1,0 +1,17 @@
+{
+  "1": {
+    "class_type": "ByteDanceSeedreamNode",
+    "inputs": {
+      "model": "seedream 5.5",
+      "prompt": "{{prompt}}",
+      "size_preset": "(2K) 2048x2048 (1:1)",
+      "width": 2048,
+      "height": 2048,
+      "num_images": 1,
+      "seed": "{{seed}}",
+      "watermark": false
+    },
+    "_meta": { "title": "Seedream 5.5" }
+  },
+  "2": { "class_type": "SaveImage", "inputs": { "images": ["1", 0], "filename_prefix": "RenderStudio/seedream_t2i" }, "_meta": { "title": "Save" } }
+}
