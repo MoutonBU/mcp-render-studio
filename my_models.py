@@ -607,28 +607,73 @@ class MyModelsWidget(QWidget):
         QMessageBox.information(self, "My models", txt)
 
     def get_kit(self):
-        """Pick a model by name; the program downloads it with everything it needs and sets it up."""
-        import model_kits as K
+        """Pick a model to download. The program gets the right text encoder, VAE and speed files with it, and lists the LoRAs worth having for it."""
         import ai_ui
+        import engine
+        import model_kits as K
         import mot_studio_render as M
+        from PySide6.QtWidgets import QListWidgetItem
+        have = {os.path.basename(r["file"]).lower() for r in self.rows}
         d = QDialog(self)
         d.setWindowTitle("Get a video model")
-        d.resize(620, 360)
-        d.setStyleSheet("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QListWidget{background:#151412;color:#eceef0;border:1px solid #3a352b;border-radius:8px;} QListWidget::item{padding:8px;} "
-                        "QListWidget::item:selected{background:#3a3320;} QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;}")
+        d.resize(860, 600)
+        d.setStyleSheet("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QListWidget{background:#151412;color:#eceef0;border:1px solid #3a352b;border-radius:8px;} QListWidget::item{padding:7px;} "
+                        "QListWidget::item:selected{background:#3a3320;} QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;}"
+                        "QListWidget::indicator{width:15px;height:15px;border:1px solid #8a7a4a;border-radius:4px;background:#0d0d0c;} QListWidget::indicator:checked{background:#b39a55;border-color:#b39a55;}")
         v = QVBoxLayout(d)
-        v.addWidget(QLabel("Pick one. The program downloads it with its text encoder, VAE and speed files and sets everything up. Nothing else to do."))
+        v.addWidget(QLabel("1. Pick a model. Its text encoder, VAE and speed files come with it, and everything is set up by itself."))
         lw = QListWidget()
-        for k in K.KITS:
-            lw.addItem("%s   (%.0f GB download)" % (k["name"], K.total_gb(k)))
-        lw.setCurrentRow(0)
-        v.addWidget(lw, 1)
+        for kit in K.KITS:
+            got = all(os.path.basename(f[1]).lower() in have for f in kit["files"])
+            lw.addItem("%s   (%.0f GB%s)" % (kit["name"], K.total_gb(kit), ", already downloaded" if got else ""))
+        lw.setMaximumHeight(210)
+        v.addWidget(lw)
         info = QLabel("")
         info.setWordWrap(True)
         info.setStyleSheet("color:#9aa0a8;")
         v.addWidget(info)
-        lw.currentRowChanged.connect(lambda i: info.setText(K.KITS[i]["info"] if i >= 0 else ""))
-        info.setText(K.KITS[0]["info"])
+        v.addWidget(QLabel("2. LoRAs worth having for it (tick the ones you want; they then show in the Video Generator's LoRA list):"))
+        rl = QListWidget()
+        v.addWidget(rl, 1)
+        tot = QLabel("")
+        tot.setStyleSheet("color:#cdb675;")
+        v.addWidget(tot)
+
+        def files_of(row):
+            return [] if row < 0 else K.recommended(K.KITS[row]["fam"])
+
+        def update_total():
+            row = lw.currentRow()
+            if row < 0:
+                return
+            kit = K.KITS[row]
+            gb = sum(f[3] for f in kit["files"] if os.path.basename(f[1]).lower() not in have)
+            for i in range(rl.count()):
+                it = rl.item(i)
+                if it.checkState() == Qt.CheckState.Checked:
+                    gb += sum(g for _r, p, g in it.data(Qt.ItemDataRole.UserRole) if os.path.basename(p).lower() not in have)
+            tot.setText("To download: %.1f GB" % gb if gb else "Everything is already here.")
+
+        def show(row):
+            if row < 0:
+                return
+            kit = K.KITS[row]
+            info.setText(kit["info"])
+            rl.clear()
+            for files, desc in files_of(row):
+                got = all(os.path.basename(p).lower() in have for _r, p, _g in files)
+                it = QListWidgetItem("%s   (%.2f GB%s)" % (desc, sum(g for _r, _p, g in files), ", already here" if got else ""))
+                it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                it.setCheckState(Qt.CheckState.Checked if got else Qt.CheckState.Unchecked)
+                it.setData(Qt.ItemDataRole.UserRole, files)
+                it.setToolTip("\n".join(os.path.basename(p) for _r, p, _g in files))
+                rl.addItem(it)
+            if not rl.count():
+                rl.addItem("No extra LoRAs recommended for this model yet.")
+            update_total()
+        lw.currentRowChanged.connect(show)
+        rl.itemChanged.connect(lambda _it: update_total())
+        lw.setCurrentRow(0)
         bt = QHBoxLayout()
         bt.addStretch(1)
         c = QPushButton("Cancel")
@@ -642,7 +687,11 @@ class MyModelsWidget(QWidget):
         if not d.exec():
             return
         kit = K.KITS[lw.currentRow()]
-        import engine
+        extra = []
+        for i in range(rl.count()):
+            it = rl.item(i)
+            if it.flags() & Qt.ItemFlag.ItemIsUserCheckable and it.checkState() == Qt.CheckState.Checked:
+                extra += list(it.data(Qt.ItemDataRole.UserRole))
         if not engine.installed() and not (M.SETTINGS.get("comfy_dir") or "").strip():          # no engine yet and no ComfyUI folder of your own: install the built-in engine first
             if not self.win.install_engine():
                 return
@@ -654,13 +703,14 @@ class MyModelsWidget(QWidget):
             self.save()
             self.reload()
         roots = [x for x in lst if x != dest and os.path.isdir(x)]
-        res, err = ai_ui.run_with_progress(self, "Getting " + kit["label"], lambda p, c: K.install(kit, roots, dest, p, c))
+        res, err = ai_ui.run_with_progress(self, "Getting " + kit["label"], lambda p, c: K.install(kit, roots, dest, p, c, extra))
         self.rescan()
         if err:
             QMessageBox.warning(self, "Get a video model", err + "\n\nPress the button again to carry on where it stopped.")
             return
         self.win.refresh_workflows()
-        QMessageBox.information(self, "Get a video model", "%s is ready. Open the Workspace, add a Video Generator and pick \"%s\" from the model list." % (kit["label"], VW.file_name(kit["label"], kit["modes"][0])[:-5]))
+        QMessageBox.information(self, "Get a video model", "%s is ready. Open the Workspace, add a Video Generator and pick \"%s\" from the model list.%s" % (
+            kit["label"], VW.file_name(kit["label"], kit["modes"][0])[:-5], "\n\nThe LoRAs you ticked are in the card's LoRA list." if extra else ""))
 
     def build_video(self):
         import ai_ui

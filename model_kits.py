@@ -50,6 +50,74 @@ KITS = [
 ]
 
 
+KJ = "Kijai/MiniMax-H3-experimental"
+KW = "Kijai/WanVideo_comfy"
+H3_BASE = [(H3, "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "text_encoders", 15.69), (H3, "vae/minimax_h3_video_vae_int8_convrot.safetensors", "vae", 2.81),
+           (H3, "vae/minimax_h3_audio_vae_fp32.safetensors", "vae", 0.61)]
+H3_PICKS = dict(clip="qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", vae="minimax_h3_video_vae_int8_convrot.safetensors", audio_vae="minimax_h3_audio_vae_fp32.safetensors")
+KITS += [
+    dict(key="h3_ref", name="MiniMax H3 - reference to video, with sound (pruned int8)", info="MiniMax's own open model, made fit for ComfyUI by Comfy-Org. Your pictures are references; "
+         "it makes the sound itself. Very heavy: 24 GB of video memory or more.", fam="minimax_h3_ref", modes=(True, False),
+         files=[(H3, "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors", "diffusion_models", 20.97)] + H3_BASE +
+               [(H3, "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors", "loras", 1.96)],
+         picks=dict(H3_PICKS, unet="minimax_h3_ref2va_pruned_int8_convrot.safetensors", lora="minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors"), label="MiniMax H3 reference"),
+    dict(key="h3_fl", name="MiniMax H3 - start frame to video, with sound (pruned int8)", info="The same model family, made to start from your picture. Makes the sound itself. "
+         "24 GB of video memory or more.", fam="minimax_h3", modes=(True, False),
+         files=[(H3, "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors", "diffusion_models", 20.97)] + H3_BASE +
+               [(H3, "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors", "loras", 1.96)],
+         picks=dict(H3_PICKS, unet="minimax_h3_fl2va_pruned_int8_convrot.safetensors", lora="minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors"), label="MiniMax H3 start frame"),
+    dict(key="h3_sing", name="MiniMax H3 Singularity v2 - community fine-tune (pruned int8)", info="WarmBloodAban's fine-tune of MiniMax H3 (sharper action and effects, HDR look); "
+         "text, picture and reference to video. Pruned build by WAS. 24 GB of video memory or more.", fam="minimax_h3_ref", modes=(True, False),
+         files=[("WAS/Minimax-h3_Singularity_v2_pruned", "Minimax-h3_Singularity_ref2va_v2_pruned_int8_convrot_r2.safetensors", "diffusion_models", 20.97)] + H3_BASE +
+               [(H3, "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors", "loras", 1.96)],
+         picks=dict(H3_PICKS, unet="Minimax-h3_Singularity_ref2va_v2_pruned_int8_convrot_r2.safetensors", lora="minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors"),
+         label="MiniMax H3 Singularity v2"),
+]
+
+# LoRAs worth having for each kind of model: (repo, path, size GB, what it is for). Pairs (HIGH + LOW) for Wan 2.2 14B are one entry with two files.
+RECOMMENDED = {
+    "minimax_h3": [
+        ([(H3, "loras/minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors", 1.96)], "Speed: 4 steps (start frame, made at 768p). Comfy-Org."),
+        ([(H3, "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors", 1.96)], "Speed: 8 steps (start frame). Comfy-Org."),
+        ([(KJ, "loras/MiniMax-H3-FL2VA-Acc-8Step_pruned_comfy.safetensors", 1.73)], "Speed: 8 steps, accelerated (start frame, for pruned models). Kijai."),
+        ([(KJ, "loras/minimax_h3_DMAD_4step_full_lora_avg_rank_39_bf16.safetensors", 0.37)], "Speed: 4 steps, DMAD distill, small file. Kijai, experimental."),
+        ([(KJ, "loras/minimax_h3_singularity_v2_lora_avg_rank_351_bf16.safetensors", 3.3)], "Look: the Singularity v2 fine-tune as a LoRA, on top of the normal model. Kijai."),
+        ([(KJ, "loras/minimax_h3_open_regenerate_2k_refiner_rank_16_bf16.safetensors", 0.16)], "Detail: 2K refiner. Kijai, experimental."),
+        ([(H3, "loras/pika_h3_flex_fl2va_v1_bf16.safetensors", 1.96)], "Style: Pika H3 Flex (start frame). Comfy-Org."),
+    ],
+    "minimax_h3_ref": [
+        ([(H3, "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors", 1.96)], "Speed: 4 steps (reference). Comfy-Org."),
+        ([(KJ, "loras/MiniMax-H3-Ref2VA-Acc-8Step_pruned_comfy.safetensors", 1.73)], "Speed: 8 steps, accelerated (reference, for pruned models). Kijai."),
+        ([(KJ, "loras/minimax_h3_pdmd_4step_lora_avg_rank_57_bf16.safetensors", 0.56)], "Speed: 4 steps, PDMD distill, small file. Kijai, experimental."),
+        ([(KJ, "loras/minimax_h3_singularity_v2_lora_avg_rank_351_bf16.safetensors", 3.3)], "Look: the Singularity v2 fine-tune as a LoRA, on top of the normal model. Kijai."),
+        ([(KJ, "loras/minimax_h3_open_regenerate_2k_refiner_rank_16_bf16.safetensors", 0.16)], "Detail: 2K refiner. Kijai, experimental."),
+        ([(H3, "loras/pika_h3_flex_ref2va_v1_bf16.safetensors", 1.96)], "Style: Pika H3 Flex (reference). Comfy-Org."),
+    ],
+    "wan22_14b": [
+        ([(KW, "LoRAs/Wan22_Lightx2v/Wan_2_2_I2V_A14B_HIGH_lightx2v_4step_lora_260412_rank_64_fp16.safetensors", 0.63),
+          (KW, "LoRAs/Wan22_Lightx2v/Wan_2_2_I2V_A14B_LOW_lightx2v_4step_lora_260412_rank_64_fp16.safetensors", 0.63)], "Speed: newer lightx2v 4-step pair (picture to video). Kijai."),
+        ([(KW, "LoRAs/Stable-Video-Infinity/v2.0/SVI_v2_PRO_Wan2.2-I2V-A14B_HIGH_lora_rank_128_fp16.safetensors", 1.23),
+          (KW, "LoRAs/Stable-Video-Infinity/v2.0/SVI_v2_PRO_Wan2.2-I2V-A14B_LOW_lora_rank_128_fp16.safetensors", 1.23)], "Long clips: Stable Video Infinity v2 PRO pair (picture to video). Kijai."),
+        ([(KW, "LoRAs/Wan22-Lightning/Wan22_A14B_T2V_HIGH_Lightning_4steps_lora_250928_rank128_fp16.safetensors", 1.23),
+          (KW, "LoRAs/Wan22-Lightning/Wan22_A14B_T2V_LOW_Lightning_4steps_lora_250928_rank64_fp16.safetensors", 0.61)], "Speed: Lightning 4-step pair (text to video). Kijai."),
+    ],
+    "wan22_5b": [
+        ([(KW, "LoRAs/Wan22-Turbo/Wan22_TI2V_5B_Turbo_lora_rank_64_fp16.safetensors", 0.33)], "Speed: Turbo LoRA for Wan 2.2 5B. Kijai."),
+        ([(KW, "FastWan/Wan2_2_5B_FastWanFullAttn_lora_rank_128_bf16.safetensors", 0.66)], "Speed: FastWan (few steps) for Wan 2.2 5B. Kijai."),
+    ],
+    "wan21": [
+        ([(KW, "Lightx2v/lightx2v_T2V_14B_cfg_step_distill_v2_lora_rank64_bf16.safetensors", 0.63)], "Speed: lightx2v step distill (Wan 2.1 14B). Kijai."),
+        ([(KW, "LoRAs/CineScale/Wan2.1_T2V_1.3B_CineScale_ntk20_lora_rank16_fp16.safetensors", 0.04)], "Bigger sizes: CineScale for Wan 2.1 1.3B. Kijai."),
+        ([(KW, "LoRAs/CineScale/Wan2.1_T2V_14B_CineScale_ntk20_lora_rank16_fp16.safetensors", 0.15)], "Bigger sizes: CineScale for Wan 2.1 14B text to video. Kijai."),
+    ],
+    "ltxv": [],
+}
+
+
+def recommended(fam):
+    return RECOMMENDED.get(fam, [])
+
+
 def total_gb(kit):
     return sum(f[3] for f in kit["files"])
 
@@ -73,10 +141,10 @@ def where(folder, name, roots):
     return ""
 
 
-def install(kit, roots, dest, progress=None, cancel=None):
-    """Downloads what is missing, writes the workflow file(s). Returns the workflow names written."""
+def install(kit, roots, dest, progress=None, cancel=None, extra=()):
+    """Downloads what is missing (and the chosen recommended LoRAs: extra = [(repo, path, gb)]), writes the workflow file(s). Returns the workflow names."""
     todo = []
-    for repo, path, folder, gb in kit["files"]:
+    for repo, path, folder, gb in list(kit["files"]) + [(r, p, "loras", g) for r, p, g in extra]:
         name = path.rsplit("/", 1)[-1]
         if not where(folder, name, roots + [dest]):
             todo.append((repo, path, folder, name, gb))
@@ -188,6 +256,10 @@ def _known_all():
     out = known_files()
     for f in EXTRA_KNOWN:
         out.setdefault(f[1].rsplit("/", 1)[-1], f)
+    for lst in RECOMMENDED.values():
+        for files, _d in lst:
+            for r, p, g in files:
+                out.setdefault(p.rsplit("/", 1)[-1], (r, p, "loras", g))
     return out
 
 

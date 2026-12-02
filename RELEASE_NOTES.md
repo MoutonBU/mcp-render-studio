@@ -1,6 +1,11 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.54
+Current version: 1.0.55
+
+## 1.0.55
+- "Get a video model" now also offers MiniMax H3 (reference to video, start frame) and the MiniMax H3 Singularity v2 community fine-tune, all with sound. As always the text encoder, VAEs and speed LoRA come with the model and everything is set up by itself.
+- Below the models: the LoRAs worth having for the chosen model (speed, look, detail, long clips, style), with their size and who made them. Tick the ones you want; they download with the model and appear in the Video Generator's LoRA list. Files you already have are marked.
+- Wan 2.2 14B LoRA pairs (HIGH + LOW) are applied correctly: the HIGH file goes on the high-noise model and the LOW file on the low-noise model.
 
 ## 1.0.54
 - Video Generator, models on this computer: a new row to pick an extra LoRA of your own (any LoRA in your model folders) with its strength, and the number of steps (Auto follows the quality choice). Both are saved with the card.

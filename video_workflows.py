@@ -232,7 +232,12 @@ def customize(wf, steps=0, cfg=0.0, fps=0, loras=()):
         nxt = max(int(k) for k in wf if k.isdigit()) + 1
         for mid in [k for k, n in list(wf.items()) if isinstance(n, dict) and n.get("class_type") in MODEL_LOADERS]:
             prev, chain = [mid, 0], []
+            this = str(wf[mid]["inputs"].get("unet_name", "")).lower()
             for name, strength in loras:
+                if re.search(r"low", this) and re.search(r"high", name, re.I):          # a HIGH / LOW pair: the low-noise model gets the LOW file
+                    name = re.sub(r"HIGH", "LOW", re.sub(r"high", "low", name))
+                elif re.search(r"high", this) and re.search(r"(?<![a-z])low(?![a-z])|_LOW|LOW_", name):
+                    name = re.sub(r"LOW", "HIGH", re.sub(r"(?<![a-z])low(?![a-z])", "high", name))
                 k = str(nxt)
                 nxt += 1
                 wf[k] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": prev, "lora_name": name, "strength_model": float(strength)}}
