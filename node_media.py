@@ -421,6 +421,11 @@ def run_local_video(c, g, w):
         st_, lo_ = g.local_extras() if hasattr(g, "local_extras") else (0, [])
         if st_ or lo_:
             wf_run = VW.customize(wf_run, steps=st_, loras=lo_)
+        res_t = g.res.currentText()
+        if "RenderStudio/" in wf_text and "MiniMaxH3" in wf_text and res_t == "1080p" and not qual.lower().startswith(("best", "high")):
+            lw, lh = VW.sizes(g.ratio.currentText(), "540p", st["grid"])         # made at half size, then enlarged in latent space and refined
+            wf_run = VW.h3_upscale(wf_run, lw, lh, wd, ht)
+            prog("1080p: making it at 540p, then enlarging (much faster)...")
         import engine as _eng
         if "RenderStudio/" in wf_text and not M.SETTINGS.get("one_gpu"):
             wf_run = VW.multigpu(wf_run, _eng.gpu_count())          # a second graphics card takes the text encoder and VAE (and shares the steps)

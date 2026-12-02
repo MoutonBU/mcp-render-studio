@@ -125,7 +125,7 @@ def total_gb(kit):
 def models_root():
     import mot_studio_render as M
     d = os.path.join(M.DATA_DIR, "comfy_models")
-    for sub in ("checkpoints", "diffusion_models", "text_encoders", "vae", "clip_vision", "loras", "unet", "upscale_models"):
+    for sub in ("checkpoints", "diffusion_models", "text_encoders", "vae", "clip_vision", "loras", "unet", "upscale_models", "latent_upscale_models"):
         os.makedirs(os.path.join(d, sub), exist_ok=True)
     return d
 
@@ -171,7 +171,8 @@ def install(kit, roots, dest, progress=None, cancel=None, extra=()):
 
 # ---------------------------------------------------------------- missing files: fetched by themselves when a local video model runs
 LOADERS = {"UNETLoader": ("unet_name", "diffusion_models"), "CLIPLoader": ("clip_name", "text_encoders"), "VAELoader": ("vae_name", "vae"), "CLIPVisionLoader": ("clip_name", "clip_vision"),
-           "LoraLoaderModelOnly": ("lora_name", "loras"), "CheckpointLoaderSimple": ("ckpt_name", "checkpoints")}
+           "LoraLoaderModelOnly": ("lora_name", "loras"), "CheckpointLoaderSimple": ("ckpt_name", "checkpoints"),
+           "LatentUpscaleModelLoader": ("model_name", "latent_upscale_models")}
 
 
 def known_files():
@@ -254,7 +255,7 @@ EXTRA_KNOWN = H3_FILES + [CLIPV, T5, UMT5, VAE21, VAE22,
 
 def _known_all():
     out = known_files()
-    for f in EXTRA_KNOWN:
+    for f in EXTRA_KNOWN + [VW.H3_UPSCALER]:
         out.setdefault(f[1].rsplit("/", 1)[-1], f)
     for lst in RECOMMENDED.values():
         for files, _d in lst:

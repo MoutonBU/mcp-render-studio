@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.58
+Current version: 1.0.59
+
+## 1.0.59
+- Much faster 1080p with MiniMax H3 (Fast and Balanced): the clip is made at 540p (about a quarter of the work), enlarged inside the model's own latent space with a trained H3 latent upscaler (LBH-123-AI, 3D v1, 0.7 GB, downloads by itself), then 3 short refine steps at full 1080p bring the detail back. The sound passes through unchanged. Best still renders 1080p in full.
 
 ## 1.0.58
 - Two graphics cards: with two or more NVIDIA cards the program's local video models put the text encoder and the VAEs on the second card, so the first card keeps all its memory for the video model (no swapping, faster, longer clips fit). With guidance above 1 (Best on Wan and LTX) each step is also shared between the cards. Switch it off under Models > Built-in engine.

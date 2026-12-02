@@ -273,7 +273,7 @@ def customize(wf, steps=0, cfg=0.0, fps=0, loras=()):
 
 def sizes(ratio, res, grid):
     """Width and height for a ratio like 16:9 and a quality like 720p (short side), on the model's grid."""
-    short = {"480p": 480, "720p": 720, "1080p": 1080}.get(res, 480)
+    short = {"480p": 480, "540p": 540, "720p": 720, "1080p": 1080}.get(res, 480)
     try:
         a, b = [float(x) for x in ratio.split(":")]
     except Exception:
@@ -497,4 +497,32 @@ def multigpu(wf, gpus):
                     made[src] = [str(nxt), 0]
                     nxt += 1
                 n["inputs"]["model"] = made[src]
+    return wf
+
+
+H3_UPSCALER = ("LBH-123-AI/Minimax_h3_latent_Upscaler", "minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors",
+               "latent_upscale_models", 0.69)
+
+
+def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h):
+    """Fast high resolution for MiniMax H3: make the clip at low resolution (about a quarter of the work), enlarge it inside the model's own
+    latent space with a trained H3 latent upscaler (no slow decode / encode round trip), then 3 short refine steps at full size bring the
+    detail back. The sound passes through unchanged."""
+    wf = json.loads(json.dumps(wf))
+    cond = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") in ("MiniMaxH3ReferenceToVideo", "MiniMaxH3ImageToVideo")), None)
+    samp = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "SamplerCustomAdvanced"), None)
+    if not cond or not samp:
+        return wf
+    wf[cond]["inputs"]["width"], wf[cond]["inputs"]["height"] = int(lo_w), int(lo_h)
+    s = wf[samp]["inputs"]
+    nxt = max(int(k) for k in wf if k.isdigit()) + 1
+    up_l, up, sig, smp, ref = (str(nxt + i) for i in range(5))
+    wf[up_l] = {"class_type": "LatentUpscaleModelLoader", "inputs": {"model_name": H3_UPSCALER[1].rsplit("/", 1)[-1]}}
+    wf[up] = {"class_type": "MiniMaxH3LatentUpscaleWithModel", "inputs": {"model": [up_l, 0], "samples": [samp, 0], "width": int(hi_w), "height": int(hi_h)}}
+    wf[sig] = {"class_type": "ManualSigmas", "inputs": {"sigmas": "0.9035, 0.6316, 0.3158, 0.0000"}}
+    wf[smp] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}}
+    wf[ref] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": s["noise"], "guider": s["guider"], "sampler": [smp, 0], "sigmas": [sig, 0], "latent_image": [up, 0]}}
+    for k, n in wf.items():
+        if isinstance(n, dict) and n.get("class_type") in ("VAEDecode", "VAEDecodeAudio") and n["inputs"].get("samples") == [samp, 0]:
+            n["inputs"]["samples"] = [ref, 0]
     return wf
