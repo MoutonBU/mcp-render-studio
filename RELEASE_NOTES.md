@@ -1,6 +1,11 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.15
+Current version: 1.0.16
+
+## 1.0.16
+- Node inputs like Magnific: round ports on the left edge for text (T), pictures, video and audio. Each port takes only its own kind (a wire dropped on the wrong port is refused), a number shows how many wires are connected, and models that do not take videos or sound grey those ports out. Connecting a video, a sound or more than two pictures to the Video Generator switches it to References mode by itself.
+- Prices: the quote now sends your real reference videos and sound (the price can depend on their length). When Comfy gives no quote for a model, the node says so and, after the first run, remembers the real credits per second (or per picture) and uses that for the next quotes.
+- Update check: the extra look-up for the newest release now counts from the version you are running.
 
 ## 1.0.15
 - Update check fixed: GitHub's release list can leave out the newest releases for a while, so the program now also asks for the latest release (and the next few version numbers) directly. Before this, a new version could be built and still not offered.

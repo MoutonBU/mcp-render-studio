@@ -9,7 +9,7 @@ import shutil
 import time
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap
+from PySide6.QtGui import QDesktopServices, QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QLineEdit, QListWidget, QListWidgetItem, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene,
                                QGraphicsView, QLabel, QMenu, QPlainTextEdit, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget, QHBoxLayout)
 
@@ -59,6 +59,52 @@ class _Work(QThread):
 TYPE_COL = {"image": "#a587e0", "text": "#5ba3e0", "video": "#4fbf8a", "audio": "#e0a458"}          # port colours by data type, as in Magnific (image purple, text blue)
 
 
+def draw_port(p, pos, t, c, enabled, n):
+    """A round port with the kind of media on it (text T, picture, video camera, speaker); a small number shows how many wires are connected."""
+    col = QColor(TYPE_COL.get(t, c["wire"]))
+    p.save()
+    p.setOpacity(1.0 if enabled else 0.35)
+    p.setPen(QPen(col if n else QColor(c["edge"]), 2 if n else 1))
+    p.setBrush(QColor(c["card"]))
+    p.drawEllipse(pos, 16, 16)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(col)
+    x, y = pos.x(), pos.y()
+    if t == "text":
+        f = QFont(p.font())
+        f.setPixelSize(15)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(col)
+        p.drawText(QRectF(x - 12, y - 12, 24, 24), Qt.AlignmentFlag.AlignCenter, "T")
+    elif t == "image":
+        p.drawRoundedRect(QRectF(x - 8, y - 7, 16, 14), 3, 3)
+        p.setBrush(QColor(c["card"]))
+        p.drawPolygon(QPolygonF([QPointF(x - 6, y + 5), QPointF(x - 1, y - 1), QPointF(x + 2, y + 3), QPointF(x + 4, y + 1), QPointF(x + 7, y + 5)]))
+        p.drawEllipse(QPointF(x - 3.5, y - 3), 1.6, 1.6)
+    elif t == "video":
+        p.drawRoundedRect(QRectF(x - 9, y - 6, 12, 12), 3, 3)
+        p.drawPolygon(QPolygonF([QPointF(x + 4, y), QPointF(x + 9, y - 4), QPointF(x + 9, y + 4)]))
+    elif t == "audio":
+        p.drawPolygon(QPolygonF([QPointF(x - 8, y - 3), QPointF(x - 4, y - 3), QPointF(x + 1, y - 7), QPointF(x + 1, y + 7), QPointF(x - 4, y + 3), QPointF(x - 8, y + 3)]))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(col, 1.6))
+        p.drawArc(QRectF(x - 2, y - 4.5, 9, 9), -60 * 16, 120 * 16)
+    p.restore()
+    if n > 1:
+        p.save()
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(col)
+        p.drawEllipse(QPointF(pos.x() + 12, pos.y() - 12), 8, 8)
+        p.setPen(QColor("#111111"))
+        f = QFont(p.font())
+        f.setPixelSize(10)
+        f.setBold(True)
+        p.setFont(f)
+        p.drawText(QRectF(pos.x() + 4, pos.y() - 20, 16, 16), Qt.AlignmentFlag.AlignCenter, str(n))
+        p.restore()
+
+
 class Node(QGraphicsItem):
     W = 300
     kind = "node"
@@ -86,14 +132,28 @@ class Node(QGraphicsItem):
     def has_out(self):
         return self.out_type is not None
 
+    PORT_ORDER = ("text", "image", "video", "audio")
+
     def boundingRect(self):
-        return QRectF(-16, -30, self.w + 32, self.h + 46)
+        return QRectF(-52, -30, self.w + 104, max(self.h, 26 + 44 * len(self.in_types)) + 46)
+
+    def in_ports(self):
+        """The input ports, one per kind of media the node accepts (Magnific style): text, pictures, videos, audio."""
+        return [t for t in self.PORT_ORDER if t in self.in_types]
+
+    def port_enabled(self, t):
+        return True
+
+    def port_point(self, t):
+        ps = self.in_ports()
+        return QPointF(-30, 26 + 44 * (ps.index(t) if t in ps else 0))
 
     def out_pos(self):
-        return self.mapToScene(self.w + 12, 26)
+        return self.mapToScene(self.w + 30, 26)
 
-    def in_pos(self):
-        return self.mapToScene(-12, 26)
+    def in_pos(self, t=None):
+        ps = self.in_ports()
+        return self.mapToScene(self.port_point(t if t in ps else (ps[0] if ps else "image")))
 
     def img_rect(self):
         return QRectF(0, 0, self.w, self.h)
@@ -150,14 +210,14 @@ class Node(QGraphicsItem):
             p.drawText(QRectF(self.w - cw - 2, -24, cw, 18), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, self.cost_text)
             p.setPen(QColor(c["sub"]))
         p.drawText(QRectF(4, -24, self.w - 8 - cw, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, fm.elidedText(self.title, Qt.TextElideMode.ElideRight, int(self.w - 8 - cw)))
-        for show, pos, col in ((self.has_out, QPointF(self.w + 12, 26), TYPE_COL.get(self.out_type, c["wire"])), (self.has_in, QPointF(-12, 26), c["wire"])):
-            if show:
-                p.setPen(QPen(QColor(c["edge"]), 1))
-                p.setBrush(QColor(c["card"]))
-                p.drawEllipse(pos, 9, 9)
-                p.setBrush(QColor(col))
-                p.setPen(Qt.PenStyle.NoPen)
-                p.drawEllipse(pos, 3.5, 3.5)
+        if self.has_out:
+            draw_port(p, QPointF(self.w + 30, 26), self.out_type, c, True, 0)
+        used = {}
+        for w in self.wires:
+            if w.dst is self:
+                used[w.src.out_type] = used.get(w.src.out_type, 0) + 1
+        for t in self.in_ports():
+            draw_port(p, self.port_point(t), t, c, self.port_enabled(t), used.get(t, 0))
 
     def paint_body(self, p, ir, c):
         p.fillRect(ir, QColor(c["img"]))
@@ -544,7 +604,7 @@ class Wire(QGraphicsPathItem):
         self.refresh()
 
     def refresh(self):
-        a, b = self.src.out_pos(), self.dst.in_pos()
+        a, b = self.src.out_pos(), self.dst.in_pos(self.src.out_type)
         d = max(60.0, abs(b.x() - a.x()) * 0.5)
         pth = QPainterPath(a)
         pth.cubicTo(a + QPointF(d, 0), b - QPointF(d, 0), b)
@@ -883,7 +943,7 @@ class NodeCanvas(QGraphicsView):
 
     def connect_nodes(self, src, dst):
         """Ports only join matching types (image purple, text blue); no loops; a single-input node replaces its old source."""
-        if src is dst or not src.has_out or src.out_type not in dst.in_types or any(w.src is src and w.dst is dst for w in self.wires):
+        if src is dst or not src.has_out or src.out_type not in dst.in_types or not dst.port_enabled(src.out_type) or any(w.src is src and w.dst is dst for w in self.wires):
             return None
         if src in self._downstream(dst):
             return None                                       # a loop
@@ -983,10 +1043,17 @@ class NodeCanvas(QGraphicsView):
 
     # ---------- mouse: wires, panning
     def _port_at(self, sp, out):
+        self._hit_type = None
         for n in reversed(self.nodes):
-            pos = (n.out_pos() if n.has_out else None) if out else (n.in_pos() if n.has_in else None)
-            if pos is not None and (pos - sp).manhattanLength() < PORT_HIT * 1.2:
-                return n
+            if out:
+                pos = n.out_pos() if n.has_out else None
+                if pos is not None and (pos - sp).manhattanLength() < PORT_HIT * 1.5:
+                    return n
+            elif n.has_in:
+                for t in n.in_ports():
+                    if (n.in_pos(t) - sp).manhattanLength() < PORT_HIT * 1.5:
+                        self._hit_type = t
+                        return n
         return None
 
     def mousePressEvent(self, e):
@@ -1033,6 +1100,10 @@ class NodeCanvas(QGraphicsView):
             self.scene().removeItem(self._tmp)
             self._tmp = None
             dst = self._port_at(sp, False)
+            src0 = self._from
+            if dst is not None and self._hit_type and (self._hit_type != src0.out_type or not dst.port_enabled(self._hit_type)):
+                self._from = None
+                return                                        # dropped on a port of another kind (or one this model does not use): no wire
             if dst is None:                                   # dropped on the node body: also fine
                 it = self.scene().itemAt(sp, self.transform())
                 while it is not None and not isinstance(it, Node):
@@ -1347,21 +1418,30 @@ class NodeCanvas(QGraphicsView):
                 n.est = ""
                 self._show_cost(n)
                 continue
-            mid, body, mult = req
+            mid, body, mult = req[:3]
+            unit, variant = (req[3], req[4]) if len(req) >= 5 else (1, "")
+            n._cost_req = (mid + "|" + variant, mult * unit)
             self._cost_busy.add(n)
             th = _Work(lambda prog, key=key, mid=mid, body=body: cloud_client.estimate(key, mid, body), self)
 
             def fin(res, err, n=n, mult=mult, sig=sig):
                 self._cost_busy.discard(n)
                 self._threads = [t for t in self._threads if t.isRunning()]
-                if err or not res:
-                    n.est = "Price not available"
+                learned = self.learned_rate(n)
+                if err or not res or res["source"] == "unknown":
+                    why = "" if not res else res.get("reason", "")
+                    if learned:
+                        n.est = "about %s (from your last run)" % self.money(learned)
+                    elif err:
+                        n.est = "price not available"
+                    else:
+                        n.est = "no quote from Comfy, shown after the first run"
                 elif res["source"] in ("exact", "free"):
                     n.est = ("Free" if res["source"] == "free" else ("x%d  " % mult if mult > 1 else "") + self.money(res["credits"] * mult))
                 elif res["source"] == "estimated":
                     n.est = "about %.1f-%.1f cr" % (res["lo"] * cloud_client.CREDITS_PER_USD * mult, res["hi"] * cloud_client.CREDITS_PER_USD * mult)
                 else:
-                    n.est = "Price unknown"
+                    n.est = "no quote from Comfy"
                 self._show_cost(n)
                 if getattr(n, "_cost_sig", None) != self.cost_sig(n):
                     self._cost_t.start(300)
@@ -1375,10 +1455,38 @@ class NodeCanvas(QGraphicsView):
         n.cost_text = "  |  ".join(x for x in (("est. " + n.est) if getattr(n, "est", "") else "", ("used " + self.money(used)) if used else "") if x)
         n.update()
 
+    def _rates_file(self):
+        return os.path.join(os.path.dirname(self.store), "credit_rates.json")
+
+    def learned_rate(self, n):
+        """Credits a run of this kind used last time (for models the Router cannot quote), scaled to this node's settings."""
+        req = getattr(n, "_cost_req", None)
+        if not req:
+            return None
+        try:
+            with open(self._rates_file(), encoding="utf-8") as f:
+                r = json.load(f).get(req[0])
+            return r * req[1] if r else None
+        except Exception:
+            return None
+
     def add_used(self, n, credits):
         """Called when a run has finished: what it really used, on the node and in the session total."""
         if credits is None:
             return
+        req = getattr(n, "_cost_req", None)
+        if req and req[1] and credits > 0:                 # remember the price per second / per picture of this model and setting
+            try:
+                try:
+                    with open(self._rates_file(), encoding="utf-8") as f:
+                        d = json.load(f)
+                except Exception:
+                    d = {}
+                d[req[0]] = credits / float(req[1])
+                with open(self._rates_file(), "w", encoding="utf-8") as f:
+                    json.dump(d, f)
+            except Exception:
+                pass
         n.used = (getattr(n, "used", None) or 0.0) + credits
         self._used_total += credits
         self.credit_lab.setText("Credits used this session: %s" % self.money(self._used_total))

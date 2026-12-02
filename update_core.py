@@ -229,7 +229,7 @@ def gh_latest_release(repo, token, timeout=15, base=()):
         extra = []
         hdr = {"Accept": "application/vnd.github+json", "User-Agent": "MCP-Render-Studio", **({"Authorization": "Bearer " + token} if token else {})}
         urls = [GH_API + "/repos/%s/releases/latest" % repo]
-        cur = [int(x) for x in re.findall(r"\d+", vtext(base))] if base else []
+        cur = [int(x) for x in re.findall(r"\d+", vtext(app_version() or base))] if (app_version() or base) else []
         if len(cur) >= 3:
             urls += [GH_API + "/repos/%s/releases/tags/v%d.%d.%d" % (repo, cur[0], cur[1], cur[2] + k) for k in range(1, 7)]
         for u in urls:

@@ -188,9 +188,27 @@ class VideoNode(GenNode):
         self.sound.toggled.connect(lambda _=False: t())
         row2(self, [self.use, self.ratio, self.dur, self.res, self.sound])
         self.model.currentTextChanged.connect(lambda _=None: self.sync_opts())
+        self.use.currentIndexChanged.connect(lambda _=0: self.update())
         self.w = 500                                      # wider than a picture node: the options of a video model need room
         self.gw.resize(self.w, self.PANEL_H)
         self.prepareGeometryChange()
+
+    caps = (4, 3, 3)
+
+    def port_enabled(self, t):
+        """Which input ports this model uses (pictures, videos, audio depend on the model)."""
+        mi, mv, ma = self.caps
+        sp = cloud_client.VIDEO_MODELS.get(self.model.currentText()) or {}
+        if sp.get("text_only"):
+            return t == "text"
+        return {"text": True, "image": True, "video": mv > 0, "audio": ma > 0}.get(t, True)
+
+    def inputs_changed(self):
+        """Connecting a video, a sound or more than two pictures switches to the References mode by itself."""
+        ins = self.canvas.inputs_of(self)
+        if self.use.currentIndex() != 2 and (any(x.out_type in ("video", "audio") for x in ins) or sum(x.out_type == "image" for x in ins) > 2):
+            self.use.setCurrentIndex(2)
+        super().inputs_changed()
 
     def sync_opts(self, want=None):
         """Ratio, length and quality choices of the chosen model (every model offers different ones)."""
@@ -210,6 +228,8 @@ class VideoNode(GenNode):
             cb.setCurrentIndex(i if i >= 0 else 0)
             cb.blockSignals(False)
         mi, mv, ma = cloud_client.ref_caps(sp)
+        self.caps = (mi, mv, ma)
+        self.update()
         self.use.setEnabled(not sp.get("text_only"))
         self.sound.setVisible(bool(sp.get("audio") or sp.get("sound") or sp.get("fam") in ("kling", "veo", "ltx", "pixverse")))
         tip = "This model works from the prompt only." if sp.get("text_only") else "How the connected media are used. References: up to %d pictures, %d videos, %d audio files." % (mi, mv, ma)
@@ -1038,15 +1058,18 @@ def cost_video(c, g):
     last = t if len(pics) > 1 and use == 1 else None
     mi, mv, ma = cloud_client.ref_caps(sp)
     refs = [t] * min(len(pics), mi) if use == 2 else []
-    vids = [b"0" * 64] * min(len(videos_in(c, g)), mv) if use == 2 else []
-    auds = [b"0" * 64] * min(len(audios_in(c, g)), ma) if use == 2 else []
+    vf, af = videos_in(c, g)[:mv], audios_in(c, g)[:ma]
+    big = sum(os.path.getsize(x.path) for x in vf + af) > 40 * 1024 * 1024
+    vids = ([b"0" * 64] * len(vf) if big else [open(x.path, "rb").read() for x in vf]) if use == 2 else []      # the price can depend on the real clip lengths
+    auds = ([b"0" * 64] * len(af) if big else [open(x.path, "rb").read() for x in af]) if use == 2 else []
     try:
         mid, body = cloud_client.video_body(g.model.currentText(), "x", first, last, refs, int(g.dur.currentText().split()[0]), g.ratio.currentText(), g.res.currentText(),
                                             vids, auds, g.sound.isChecked())
     except cloud_client.CloudError as ex:
         return str(ex)[:40]
     _t, lists, _pp = c._gather(g)
-    return mid, body, max(1, len(lists[0]) if lists else 1) * g.count.value()
+    dur = int(g.dur.currentText().split()[0])
+    return mid, body, max(1, len(lists[0]) if lists else 1) * g.count.value(), dur, "%s|%s|%s" % (g.res.currentText(), "snd" if g.sound.isChecked() else "mute", "ref" if use == 2 else "frm")
 
 
 def cost_upscale(c, g):
