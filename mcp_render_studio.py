@@ -5,6 +5,7 @@ import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -140,16 +141,23 @@ def ensure_comfy(url, folder):
     py = next((p for p in (os.path.join(folder, "..", "python_embeded", "python.exe"), os.path.join(folder, "python_embeded", "python.exe"),
                            os.path.join(folder, ".venv", "Scripts", "python.exe"), os.path.join(folder, "standalone-env", "python.exe")) if os.path.exists(p)), "python")
     port = re.search(r":(\d+)", url)
-    try:
-        extra = ["--extra-model-paths-config", EXTRA_PATHS_FILE] if os.path.exists(EXTRA_PATHS_FILE) else []
-        _COMFY["proc"] = subprocess.Popen([py, "main.py", "--listen", "127.0.0.1", "--port", port.group(1) if port else "8188"] + extra, cwd=main_dir,
-                                          creationflags=0x08000000 if sys.platform == "win32" else 0, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except Exception as ex:
-        return "ComfyUI could not be started: %s" % ex
-    for _ in range(120):
-        time.sleep(1)
-        if c.alive():
-            return ""
+    extra = ["--extra-model-paths-config", EXTRA_PATHS_FILE] if os.path.exists(EXTRA_PATHS_FILE) else []
+    base = [py, "main.py", "--listen", "127.0.0.1", "--port", port.group(1) if port else "8188"] + extra
+    # speed: NVIDIA cards get ComfyUI's fp16 accumulation; if ComfyUI refuses to start with it, it is started again without
+    fast = [["--fast", "fp16_accumulation"]] if shutil.which("nvidia-smi") else []
+    for opts in fast + [[]]:
+        try:
+            _COMFY["proc"] = subprocess.Popen(base + opts, cwd=main_dir, creationflags=0x08000000 if sys.platform == "win32" else 0, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception as ex:
+            return "ComfyUI could not be started: %s" % ex
+        for _ in range(120):
+            time.sleep(1)
+            if c.alive():
+                return ""
+            if _COMFY["proc"].poll() is not None:
+                break
+        else:
+            break
     return "ComfyUI did not start within two minutes. Check the ComfyUI folder."
 
 

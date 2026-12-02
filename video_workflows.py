@@ -60,8 +60,9 @@ def wan22_5b(unet, clip, vae, i2v=True):
     return wf
 
 
-def wan22_14b(high, low, clip, vae, i2v=True):
-    """Wan 2.2 14B: a high-noise and a low-noise model that take turns."""
+def wan22_14b(high, low, clip, vae, i2v=True, lora_high="", lora_low=""):
+    """Wan 2.2 14B: a high-noise and a low-noise model that take turns. With the two fast (lightning) LoRAs it needs only 4 steps instead of 20."""
+    fast = bool(lora_high and lora_low)
     wf = {
         "1": {"class_type": "UNETLoader", "inputs": {"unet_name": high, "weight_dtype": "default"}},
         "2": {"class_type": "UNETLoader", "inputs": {"unet_name": low, "weight_dtype": "default"}},
@@ -72,6 +73,12 @@ def wan22_14b(high, low, clip, vae, i2v=True):
         "7": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["1", 0], "shift": 5.0}},
         "8": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["2", 0], "shift": 5.0}},
     }
+    if fast:
+        wf["20"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["1", 0], "lora_name": lora_high, "strength_model": 1.0}}
+        wf["21"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["2", 0], "lora_name": lora_low, "strength_model": 1.0}}
+        wf["7"]["inputs"]["model"] = ["20", 0]
+        wf["8"]["inputs"]["model"] = ["21", 0]
+    steps, cfg, cut = (4, 1.0, 2) if fast else (20, 3.5, 10)
     if i2v:
         wf["9"] = {"class_type": "LoadImage", "inputs": {"image": "{{image}}"}}
         wf["10"] = {"class_type": "WanImageToVideo", "inputs": {"positive": ["5", 0], "negative": ["6", 0], "vae": ["4", 0], "width": "{{width}}", "height": "{{height}}",
@@ -80,11 +87,11 @@ def wan22_14b(high, low, clip, vae, i2v=True):
     else:
         wf["10"] = {"class_type": "EmptyHunyuanLatentVideo", "inputs": {"width": "{{width}}", "height": "{{height}}", "length": "{{frames}}", "batch_size": 1}}
         pos, neg, lat = ["5", 0], ["6", 0], ["10", 0]
-    wf["11"] = {"class_type": "KSamplerAdvanced", "inputs": {"model": ["7", 0], "add_noise": "enable", "noise_seed": "{{seed}}", "steps": 20, "cfg": 3.5, "sampler_name": "euler",
-                                                            "scheduler": "simple", "positive": pos, "negative": neg, "latent_image": lat, "start_at_step": 0, "end_at_step": 10,
+    wf["11"] = {"class_type": "KSamplerAdvanced", "inputs": {"model": ["7", 0], "add_noise": "enable", "noise_seed": "{{seed}}", "steps": steps, "cfg": cfg, "sampler_name": "euler",
+                                                            "scheduler": "simple", "positive": pos, "negative": neg, "latent_image": lat, "start_at_step": 0, "end_at_step": cut,
                                                             "return_with_leftover_noise": "enable"}}
-    wf["12"] = {"class_type": "KSamplerAdvanced", "inputs": {"model": ["8", 0], "add_noise": "disable", "noise_seed": 0, "steps": 20, "cfg": 3.5, "sampler_name": "euler",
-                                                            "scheduler": "simple", "positive": pos, "negative": neg, "latent_image": ["11", 0], "start_at_step": 10, "end_at_step": 10000,
+    wf["12"] = {"class_type": "KSamplerAdvanced", "inputs": {"model": ["8", 0], "add_noise": "disable", "noise_seed": 0, "steps": steps, "cfg": cfg, "sampler_name": "euler",
+                                                            "scheduler": "simple", "positive": pos, "negative": neg, "latent_image": ["11", 0], "start_at_step": cut, "end_at_step": 10000,
                                                             "return_with_leftover_noise": "disable"}}
     wf["13"] = {"class_type": "VAEDecode", "inputs": {"samples": ["12", 0], "vae": ["4", 0]}}
     wf["14"] = {"class_type": "CreateVideo", "inputs": {"images": ["13", 0], "fps": "{{fps}}"}}
@@ -135,6 +142,8 @@ def build(key, picks, i2v):
     args = [picks.get(s[0], "") for s in slots]
     if key == "wan21":
         return fn(args[0], args[1], args[2], args[3], i2v)
+    if key == "wan22_14b":
+        return fn(*args, i2v, picks.get("lora_high", ""), picks.get("lora_low", ""))
     return fn(*args, i2v)
 
 

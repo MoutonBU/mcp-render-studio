@@ -1,6 +1,11 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.30
+Current version: 1.0.31
+
+## 1.0.31
+- Models > My models > "Get a video model (one click)": pick Wan 2.2 (5B or 14B), Wan 2.1 1.3B or LTX-Video. The program downloads the model with its text encoder, VAE, vision encoder and speed LoRAs, sets everything up and adds it to the Video Generator. Files you already have in your own folders are not downloaded again. A stopped download carries on where it left off.
+- Wan 2.2 14B runs in fast 4-step mode (lightning LoRAs) instead of 20 steps.
+- ComfyUI is started with fp16 acceleration on NVIDIA cards (and without it if it will not start).
 
 ## 1.0.30
 - Live credit balance at the top of the window (credits and dollars left on your Comfy account). It refreshes when the program starts, after every run, and once a minute; click it to refresh. It turns amber under $1.

@@ -276,7 +276,7 @@ class MyModelsWidget(QWidget):
         self.msg.setWordWrap(True)
         v.addWidget(self.msg)
         ar = QHBoxLayout()
-        for txt, fn in (("Add my checkpoints as picture models", self.add_ckpts), ("Build a video model...", self.build_video), ("Import my saved ComfyUI workflows", self.import_saved)):
+        for txt, fn in (("Get a video model (one click)", self.get_kit), ("Add my checkpoints as picture models", self.add_ckpts), ("Build a video model...", self.build_video), ("Import my saved ComfyUI workflows", self.import_saved)):
             b = QPushButton(txt)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _=False, f=fn: f())
@@ -395,6 +395,58 @@ class MyModelsWidget(QWidget):
         if ui:
             txt += "\n\n%d saved workflow(s) are in the normal editor format, which cannot be run from outside ComfyUI. Open each in ComfyUI and use Save (API format), then import it with Import ComfyUI workflow." % len(ui)
         QMessageBox.information(self, "My models", txt)
+
+    def get_kit(self):
+        """Pick a model by name; the program downloads it with everything it needs and sets it up."""
+        import model_kits as K
+        import ai_ui
+        import mcp_render_studio as M
+        d = QDialog(self)
+        d.setWindowTitle("Get a video model")
+        d.resize(620, 360)
+        d.setStyleSheet("QDialog{background:#16171a;} QLabel{color:#eceef0;} QListWidget{background:#1d2024;color:#eceef0;border:1px solid #3a3f46;border-radius:8px;} QListWidget::item{padding:8px;} "
+                        "QListWidget::item:selected{background:#2b3a31;} QPushButton{background:#262a2f;color:#eceef0;border:1px solid #3a3f46;border-radius:8px;padding:5px 12px;}")
+        v = QVBoxLayout(d)
+        v.addWidget(QLabel("Pick one. The program downloads it with its text encoder, VAE and speed files and sets everything up. Nothing else to do."))
+        lw = QListWidget()
+        for k in K.KITS:
+            lw.addItem("%s   (%.0f GB download)" % (k["name"], K.total_gb(k)))
+        lw.setCurrentRow(0)
+        v.addWidget(lw, 1)
+        info = QLabel("")
+        info.setWordWrap(True)
+        info.setStyleSheet("color:#9aa0a8;")
+        v.addWidget(info)
+        lw.currentRowChanged.connect(lambda i: info.setText(K.KITS[i]["info"] if i >= 0 else ""))
+        info.setText(K.KITS[0]["info"])
+        bt = QHBoxLayout()
+        bt.addStretch(1)
+        c = QPushButton("Cancel")
+        c.clicked.connect(d.reject)
+        ok = QPushButton("Download and set up")
+        ok.setStyleSheet("background:#86c9a0;color:#17261e;border-color:#86c9a0;font-weight:700;")
+        ok.clicked.connect(d.accept)
+        bt.addWidget(c)
+        bt.addWidget(ok)
+        v.addLayout(bt)
+        if not d.exec():
+            return
+        kit = K.KITS[lw.currentRow()]
+        dest = K.models_root()
+        s = self.win_settings()
+        lst = s.setdefault("model_folders", [])
+        if dest not in lst:
+            lst.append(dest)
+            self.save()
+            self.reload()
+        roots = [x for x in lst if x != dest and os.path.isdir(x)]
+        res, err = ai_ui.run_with_progress(self, "Getting " + kit["label"], lambda p, c: K.install(kit, roots, dest, p, c))
+        self.rescan()
+        if err:
+            QMessageBox.warning(self, "Get a video model", err + "\n\nPress the button again to carry on where it stopped.")
+            return
+        self.win.refresh_workflows()
+        QMessageBox.information(self, "Get a video model", "%s is ready. Open the Workspace, add a Video Generator and pick \"%s\" from the model list." % (kit["label"], VW.file_name(kit["label"], kit["modes"][0])[:-5]))
 
     def build_video(self):
         import mcp_render_studio as M
