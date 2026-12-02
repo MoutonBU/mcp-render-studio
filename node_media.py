@@ -1,0 +1,874 @@
+"""More workspace nodes, modelled on Magnific Spaces: the video nodes (Video Generator, Video Combiner, Video Upscaler) and the picture-editing
+nodes (Crop, Adjust, Expand, Remove Background, Variations). node_canvas imports this file at its very end and it registers everything there."""
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtGui import QColor, QImage, QPainter, QPixmap, QPolygonF, QTransform
+from PySide6.QtWidgets import QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QListWidget, QPushButton, QSlider, QSpinBox
+
+import cloud_client
+from node_canvas import EXTRA_ENTRIES, RUNNERS, GenNode, NodeCanvas, _png, _Work
+
+VIDEO_EXT = (".mp4", ".mov", ".webm", ".m4v")
+
+
+# ------------------------------------------------------------------ helpers
+def ffmpeg_exe():
+    try:
+        import imageio_ffmpeg
+        p = imageio_ffmpeg.get_ffmpeg_exe()
+        if p and os.path.exists(p):
+            return p
+    except Exception:
+        pass
+    return shutil.which("ffmpeg")
+
+
+def run_ffmpeg(args, timeout=1800):
+    exe = ffmpeg_exe()
+    if not exe:
+        raise RuntimeError("The video tool (ffmpeg) is missing from this install.")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+    r = subprocess.run([exe, "-y", "-hide_banner", "-loglevel", "error"] + args, capture_output=True, text=True, timeout=timeout, creationflags=flags)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or "ffmpeg failed").strip()[-400:])
+
+
+def video_size(path):
+    exe = ffmpeg_exe()
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+    r = subprocess.run([exe, "-hide_banner", "-i", path], capture_output=True, text=True, creationflags=flags)
+    m = re.search(r"Video:.*?(\d{2,5})x(\d{2,5})", r.stderr or "")
+    return (int(m.group(1)), int(m.group(2))) if m else (1280, 720)
+
+
+def new_video_path(canvas, tag="video"):
+    d = canvas.win.outputs_dir()
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    k = 0
+    while True:
+        p = os.path.join(d, "%s_%s_%d.mp4" % (tag, stamp, k))
+        if not os.path.exists(p):
+            return p
+        k += 1
+
+
+def make_poster(video, last=True):
+    """A still of the video for the node card (last frame, so it can start the next clip). Returns its path or ''."""
+    p = os.path.splitext(video)[0] + ".png"
+    try:
+        run_ffmpeg((["-sseof", "-0.3"] if last else []) + ["-i", video, "-frames:v", "1", "-update", "1", p], 120)
+    except Exception:
+        try:
+            run_ffmpeg(["-i", video, "-frames:v", "1", "-update", "1", p], 120)
+        except Exception:
+            return ""
+    return p if os.path.exists(p) else ""
+
+
+def local_call(canvas, n, fn, on_result, done_text):
+    """Runs a slow local or cloud step off the window thread. fn(progress) -> result."""
+    n.set_busy(True, "Working...")
+    th = _Work(fn, canvas)
+    th.progress.connect(n.status.setText)
+
+    def fin(res, err):
+        canvas._threads = [t for t in canvas._threads if t.isRunning()]
+        if err:
+            canvas._finish(n, False, "Error: " + err)
+            return
+        on_result(res)
+        canvas._finish(n, True, done_text(res) if callable(done_text) else done_text)
+    th.done.connect(fin)
+    th.finished.connect(th.deleteLater)
+    canvas._threads.append(th)
+    th.start()
+    return True
+
+
+def row2(g, widgets):
+    r = QHBoxLayout()
+    for w in widgets:
+        r.addWidget(w, 1 if isinstance(w, QComboBox) else 0)
+    g.vbox.insertLayout(1, r)
+    return r
+
+
+def combo(items, touch):
+    c = QComboBox()
+    for it in items:
+        c.addItem(*it) if isinstance(it, tuple) else c.addItem(it)
+    c.currentIndexChanged.connect(lambda _=0: touch())
+    return c
+
+
+def pics_in(canvas, n):
+    return [x for x in canvas.inputs_of(n) if x.out_type == "image" and x.path and os.path.exists(x.path)]
+
+
+def videos_in(canvas, n):
+    return [x for x in canvas.inputs_of(n) if x.out_type == "video" and x.path and os.path.exists(x.path)]
+
+
+# ------------------------------------------------------------------ video nodes
+def video_paint(self, p, ir, c):
+    GenNode.paint_body(self, p, ir, c)
+    if self.path:                                               # a play button over the still
+        cx, cy = ir.center().x(), ir.center().y()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 140))
+        p.drawEllipse(QPointF(cx, cy), 26, 26)
+        p.setBrush(QColor("#eceef0"))
+        p.drawPolygon(QPolygonF([QPointF(cx - 8, cy - 13), QPointF(cx - 8, cy + 13), QPointF(cx + 14, cy)]))
+
+
+def video_show(self, v):
+    self.path = v
+    self.poster = os.path.splitext(v)[0] + ".png"
+    self.pix = None
+    if os.path.exists(self.poster):
+        img = QImage(self.poster)
+        if not img.isNull():
+            self.pix = QPixmap.fromImage(img.scaled(720, 720, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+    else:
+        self.poster = ""
+    self.update()
+
+
+class VideoNode(GenNode):
+    """Video Generator: prompt (+ @pictures) and optional start / end frame or reference pictures in, a clip out."""
+    kind = "video"
+    out_type = "video"
+    in_types = ("image", "text")
+    is_video = True
+    PANEL_H = 172
+    USES = ("Start frame", "Start + end frame", "Reference pictures")
+    RATIOS = ("16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "9:21", "adaptive")
+    DURS = ("4", "5", "8", "10")
+    RESS = ("720p", "1080p", "480p")
+
+    def build_panel(self):
+        t = self.canvas.touch
+        self.prompt.setPlaceholderText("Describe the motion. Use @picture-name for a connected picture.")
+        self.at_btn = QPushButton("@")
+        self.at_btn.setFixedWidth(34)
+        self.at_btn.clicked.connect(self._at_menu)
+        self.row.addWidget(self.at_btn)
+        self.count = QSpinBox()
+        self.count.setRange(1, 10)
+        self.count.setPrefix("x")
+        self.count.setToolTip("Number of clips per run (all go to the history)")
+        self.count.setFixedWidth(58)
+        self.count.valueChanged.connect(lambda _=0: t())
+        self.row.addWidget(self.count)
+        self.use = combo(self.USES, t)
+        self.use.setToolTip("How the connected pictures are used")
+        self.ratio = combo(self.RATIOS, t)
+        self.dur = combo([x + " s" for x in self.DURS], t)
+        self.res = combo(self.RESS, t)
+        self.dur.setCurrentIndex(1)
+        row2(self, [self.use, self.ratio, self.dur, self.res])
+
+    def empty_text(self):
+        return "Write a prompt (and connect a start picture),\nthen press Generate video"
+
+    def run_label(self):
+        return "Generate video"
+
+    def fill_models(self, names, keep=""):
+        cur = keep or self.model.currentText()
+        self.model.blockSignals(True)
+        self.model.clear()
+        self.model.addItems(list(cloud_client.VIDEO_MODELS))
+        i = self.model.findText(cur)
+        self.model.setCurrentIndex(i if i >= 0 else 0)
+        self.model.blockSignals(False)
+
+    show_value = video_show
+    paint_body = video_paint
+
+    def extra_json(self):
+        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), n=self.count.value(), use=self.use.currentIndex(),
+                    ratio=self.ratio.currentIndex(), dur=self.dur.currentIndex(), res=self.res.currentIndex())
+
+    def load_extra(self, d):
+        super().load_extra(d)
+        self.use.setCurrentIndex(int(d.get("use", 0)))
+        self.ratio.setCurrentIndex(int(d.get("ratio", 0)))
+        self.dur.setCurrentIndex(int(d.get("dur", 1)))
+        self.res.setCurrentIndex(int(d.get("res", 0)))
+
+
+def save_clip(canvas, vid, lastb):
+    p = new_video_path(canvas)
+    with open(p, "wb") as f:
+        f.write(vid)
+    ok = False
+    if lastb:
+        img = QImage.fromData(lastb)
+        ok = (not img.isNull()) and img.save(os.path.splitext(p)[0] + ".png", "PNG")
+    if not ok:
+        make_poster(p)
+    return p
+
+
+def run_video(c, g):
+    key = c.win.cloud_key()
+    if not key:
+        g.status.setText("Add your Comfy API key under Cloud account first.")
+        return False
+    texts, lists, pics = c._gather(g)
+    own = g.prompt.toPlainText().strip()
+    ordered = c._mentioned_first(pics, own)
+    for i, n in enumerate(ordered):
+        own = re.sub(r"@" + re.escape(n.title.replace(" ", "_")) + r"\.?", "picture %d" % (i + 1), own, flags=re.I)
+    base = "\n".join(texts + ([own] if own else []))
+    if not base and not lists and not ordered:
+        g.status.setText("Write a prompt first (or connect a start picture or a Text node).")
+        return False
+    use = g.use.currentIndex()
+    pngs = [c._png_of(n.path)[0] for n in ordered[:5]]
+    first = pngs[0] if pngs and use in (0, 1) else None
+    last = pngs[1] if len(pngs) > 1 and use == 1 else None
+    refs = pngs if use == 2 else []
+    items = [it for it in (lists[0] if lists else [""]) for _ in range(g.count.value())]
+    model, ratio, res, dur = g.model.currentText(), g.ratio.currentText(), g.res.currentText(), int(g.dur.currentText().split()[0])
+
+    def work(prog):
+        done, err = [], ""
+        for i, it in enumerate(items):
+            if c._stopped:
+                break
+            tag = "" if len(items) == 1 else "Clip %d of %d: " % (i + 1, len(items))
+            try:
+                vid, lastb = cloud_client.video(key, model, (base + ("\n" if base and it else "") + it).strip(), first, last, refs, dur, ratio, res,
+                                                lambda s, tag=tag: prog(tag + s), lambda: c._stopped)
+            except Exception as ex:
+                err = str(ex)
+                break
+            done.append((vid, lastb))
+        return done, err
+
+    def got(res):
+        for vid, lastb in res[0]:
+            g.add_result(save_clip(c, vid, lastb))
+
+    def text(res):
+        if res[1] and res[1] != "Stopped.":
+            return "Finished %d clip(s), then: %s" % (len(res[0]), res[1])
+        return "Stopped." if c._stopped else "Done. Saved in Pictures > MCP Render Studio. Double-click to play."
+    return local_call(c, g, work, got, text)
+
+
+class CombineNode(GenNode):
+    """Video Combiner: several clips in one order become one video (joined with ffmpeg on this computer)."""
+    kind = "combine"
+    out_type = "video"
+    in_types = ("video",)
+    is_video = True
+    PANEL_H = 150
+
+    def build_panel(self):
+        self.prompt.hide()
+        self.model.hide()
+        self.order = []
+        self._saved = []
+        self.clips = QListWidget()
+        self.clips.setFixedHeight(58)
+        up, dn = QPushButton("▲"), QPushButton("▼")
+        for b in (up, dn):
+            b.setFixedWidth(34)
+        up.clicked.connect(lambda: self._move(-1))
+        dn.clicked.connect(lambda: self._move(1))
+        self.vbox.insertWidget(1, self.clips)
+        self.row.insertWidget(0, up)
+        self.row.insertWidget(1, dn)
+        self.row.addStretch(1)
+
+    def empty_text(self):
+        return "Connect two or more videos, put them in order,\nthen press Combine"
+
+    def run_label(self):
+        return "Combine"
+
+    fill_models = lambda self, names, keep="": None             # noqa: E731
+
+    show_value = video_show
+    paint_body = video_paint
+
+    def inputs_changed(self):
+        ins = [x for x in self.canvas.inputs_of(self) if x.out_type == "video"]
+        by = {x.nid: x for x in ins}
+        base = [i for i in self._saved if i in by]                  # the saved order wins, even while the wires are still being re-made on load
+        base += [i for i in self.order if i in by and i not in base]
+        self.order = base + [x.nid for x in ins if x.nid not in base]
+        self._fill()
+
+    def _fill(self, sel=-1):
+        by = {x.nid: x for x in self.canvas.inputs_of(self)}
+        self.clips.clear()
+        for i, nid in enumerate(self.order):
+            if nid in by:
+                self.clips.addItem("%d.  %s" % (i + 1, by[nid].title))
+        if 0 <= sel < self.clips.count():
+            self.clips.setCurrentRow(sel)
+
+    def _move(self, d):
+        r = self.clips.currentRow()
+        j = r + d
+        if r < 0 or not (0 <= j < len(self.order)):
+            return
+        self.order[r], self.order[j] = self.order[j], self.order[r]
+        self._saved = list(self.order)
+        self._fill(j)
+        self.canvas.touch()
+
+    def extra_json(self):
+        return dict(order=list(self.order))
+
+    def load_extra(self, d):
+        self._saved = list(d.get("order", []))
+        self.order = list(self._saved)
+
+
+def run_combine(c, g):
+    by = {x.nid: x for x in videos_in(c, g)}
+    clips = [by[i].path for i in g.order if i in by]
+    if len(clips) < 2:
+        g.status.setText("Connect at least two videos first.")
+        return False
+    if not ffmpeg_exe():
+        g.status.setText("The video tool (ffmpeg) is missing from this install.")
+        return False
+    out = new_video_path(c, "combined")
+
+    def work(prog):
+        prog("Joining %d clips..." % len(clips))
+        w, h = video_size(clips[0])
+        w, h = w - w % 2, h - h % 2
+        ins = []
+        for p in clips:
+            ins += ["-i", p]
+        v = "".join("[%d:v]scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,format=yuv420p[v%d];" % (i, w, h, w, h, i) for i in range(len(clips)))
+        a = "".join("[%d:a]aresample=44100,aformat=channel_layouts=stereo[a%d];" % (i, i) for i in range(len(clips)))
+        outs = ["-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p", out]
+        try:                                                # with sound when every clip has it, else picture only
+            run_ffmpeg(ins + ["-filter_complex", v + a + "".join("[v%d][a%d]" % (i, i) for i in range(len(clips))) + "concat=n=%d:v=1:a=1[v][a]" % len(clips),
+                              "-map", "[v]", "-map", "[a]", "-c:a", "aac"] + outs)
+        except RuntimeError:
+            run_ffmpeg(ins + ["-filter_complex", v + "".join("[v%d]" % i for i in range(len(clips))) + "concat=n=%d:v=1:a=0[v]" % len(clips), "-map", "[v]"] + outs)
+        make_poster(out)
+        return out
+    return local_call(c, g, work, g.add_result, "Done. Double-click to play.")
+
+
+class VideoUpscaleNode(GenNode):
+    """Video Upscaler: bigger and optionally smoother. Runs on this computer (ffmpeg); the Topaz and Magnific engines are not reachable with a Comfy key."""
+    kind = "vupscale"
+    out_type = "video"
+    in_types = ("video",)
+    single_input = True
+    is_video = True
+    PANEL_H = 108
+    show_value = video_show
+    paint_body = video_paint
+
+    def build_panel(self):
+        t = self.canvas.touch
+        self.prompt.hide()
+        self.model.hide()
+        self.target = combo(["1080p", "1440p", "2160p (4K)", "720p"], t)
+        self.mode = combo(["Smooth (Lanczos)", "Sharpen"], t)
+        self.fps = QCheckBox("60 fps")
+        self.fps.setToolTip("FPS boost: adds in-between frames (slower)")
+        self.fps.toggled.connect(lambda _=False: t())
+        self.row.insertWidget(0, self.target)
+        self.row.insertWidget(1, self.mode, 1)
+        self.row.insertWidget(2, self.fps)
+
+    def empty_text(self):
+        return "Connect a video, choose the size,\nthen press Upscale"
+
+    def run_label(self):
+        return "Upscale"
+
+    fill_models = lambda self, names, keep="": None             # noqa: E731
+
+    def extra_json(self):
+        return dict(target=self.target.currentIndex(), mode=self.mode.currentIndex(), fps=self.fps.isChecked())
+
+    def load_extra(self, d):
+        self.target.setCurrentIndex(int(d.get("target", 0)))
+        self.mode.setCurrentIndex(int(d.get("mode", 0)))
+        self.fps.setChecked(bool(d.get("fps", False)))
+
+
+def run_vupscale(c, g):
+    vs = videos_in(c, g)
+    if not vs:
+        g.status.setText("Connect a video first.")
+        return False
+    if not ffmpeg_exe():
+        g.status.setText("The video tool (ffmpeg) is missing from this install.")
+        return False
+    src, out = vs[0].path, new_video_path(c, "upscaled")
+    hgt = int(re.match(r"\d+", g.target.currentText()).group())
+    vf = "scale=-2:%d:flags=lanczos" % hgt + (",unsharp=5:5:0.9:5:5:0.0" if g.mode.currentIndex() == 1 else "") + (",minterpolate=fps=60:mi_mode=mci" if g.fps.isChecked() else "")
+
+    def work(prog):
+        prog("Upscaling to %dp on this computer... this can take a few minutes." % hgt)
+        try:
+            run_ffmpeg(["-i", src, "-vf", vf, "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "copy", out])
+        except RuntimeError:
+            run_ffmpeg(["-i", src, "-vf", vf, "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-pix_fmt", "yuv420p", "-an", out])
+        make_poster(out)
+        return out
+    return local_call(c, g, work, g.add_result, "Done. Double-click to play.")
+
+
+# ------------------------------------------------------------------ picture nodes
+class _Pic:
+    def __init__(self, path):
+        self.path = path
+
+
+def _save(c, data, name):
+    return c.win.save_results([data], name)
+
+
+class CropNode(GenNode):
+    kind = "crop"
+    in_types = ("image",)
+    single_input = True
+    PANEL_H = 96
+    RATIOS = (("Same as picture", 0), ("1:1", 1.0), ("4:3", 4 / 3.0), ("3:4", 3 / 4.0), ("16:9", 16 / 9.0), ("9:16", 9 / 16.0), ("3:2", 1.5), ("2:3", 2 / 3.0))
+
+    def build_panel(self):
+        self.prompt.hide()
+        self.model.hide()
+        self.ratio = QComboBox()
+        for lab, val in self.RATIOS:
+            self.ratio.addItem(lab, val)
+        self.angle = QSpinBox()
+        self.angle.setRange(-45, 45)
+        self.angle.setSuffix("°")
+        self.angle.setToolTip("Rotate before cropping")
+        self.ratio.currentIndexChanged.connect(lambda _=0: self.canvas.touch())
+        self.angle.valueChanged.connect(lambda _=0: self.canvas.touch())
+        self.row.insertWidget(0, self.ratio, 1)
+        self.row.insertWidget(1, self.angle)
+
+    def empty_text(self):
+        return "Connect a picture, choose the shape,\nthen press Crop"
+
+    def run_label(self):
+        return "Crop"
+
+    fill_models = lambda self, names, keep="": None             # noqa: E731
+
+    def extra_json(self):
+        return dict(ratio=self.ratio.currentIndex(), angle=self.angle.value())
+
+    def load_extra(self, d):
+        self.ratio.setCurrentIndex(int(d.get("ratio", 0)))
+        self.angle.setValue(int(d.get("angle", 0)))
+
+
+def crop_image(img, ratio, angle):
+    """Rotate (no empty corners) and cut the biggest centred area of the wanted shape."""
+    w, h = img.width(), img.height()
+    r = ratio or (w / float(h))
+    th = math.radians(abs(angle))
+    cs, sn = math.cos(th), math.sin(th)
+    s = min(w / (r * cs + sn), h / (r * sn + cs)) if angle else min(w / r, float(h))
+    cw, ch = max(1, int(s * r)), max(1, int(s))
+    if angle:
+        img = img.transformed(QTransform().rotate(angle), Qt.TransformationMode.SmoothTransformation)
+    x, y = (img.width() - cw) // 2, (img.height() - ch) // 2
+    return img.copy(max(0, x), max(0, y), cw, ch)
+
+
+def run_crop(c, g):
+    pics = pics_in(c, g)
+    if not pics:
+        g.status.setText("Connect a picture first.")
+        return False
+    img = crop_image(QImage(pics[0].path), g.ratio.currentData(), g.angle.value())
+    c._finish(g, True, "Done. Saved in Pictures > MCP Render Studio.")
+    for p in _save(c, _png(img), "Crop"):
+        g.add_result(p)
+    return True
+
+
+class AdjustNode(GenNode):
+    kind = "adjust"
+    in_types = ("image",)
+    single_input = True
+    PANEL_H = 190
+    SLIDERS = (("Exposure", "exposure", -100, 100), ("Brightness", "brightness", -100, 100), ("Contrast", "contrast", -100, 100), ("Saturation", "saturation", -100, 100),
+               ("Temperature", "temperature", -100, 100), ("Highlights", "highlights", -100, 100), ("Shadows", "shadows", -100, 100), ("Grain", "grain", 0, 100))
+
+    def build_panel(self):
+        self.prompt.hide()
+        self.model.hide()
+        self.sl = {}
+        g = QGridLayout()
+        g.setHorizontalSpacing(10)
+        g.setVerticalSpacing(2)
+        for i, (lab, key, lo, hi) in enumerate(self.SLIDERS):
+            s = QSlider(Qt.Orientation.Horizontal)
+            s.setRange(lo, hi)
+            s.setValue(0)
+            s.valueChanged.connect(self._changed)
+            self.sl[key] = s
+            col = (i // 4) * 2
+            g.addWidget(QLabel(lab), i % 4, col)
+            g.addWidget(s, i % 4, col + 1)
+        self.vbox.insertLayout(1, g)
+        reset = QPushButton("Reset")
+        reset.clicked.connect(self.reset_sliders)
+        self.row.insertWidget(0, reset)
+        self.row.addStretch(1)
+        self._t = QTimer(self.canvas)
+        self._t.setSingleShot(True)
+        self._t.timeout.connect(self.preview)
+        self._src = (None, None)
+
+    def values(self):
+        return {k: s.value() for k, s in self.sl.items()}
+
+    def reset_sliders(self):
+        for s in self.sl.values():
+            s.setValue(0)
+
+    def _changed(self, _v=0):
+        self.canvas.touch()
+        self._t.start(140)
+
+    def preview(self):
+        """Quick look at the settings on a small copy (the real picture is made when you press Apply)."""
+        pics = pics_in(self.canvas, self)
+        if not pics:
+            return
+        try:
+            from PIL import Image
+            if self._src[0] != pics[0].path:
+                im = Image.open(pics[0].path)
+                im.thumbnail((640, 640))
+                self._src = (pics[0].path, im.convert("RGBA"))
+            out = adjust_image(self._src[1], self.values()).convert("RGBA")
+            qi = QImage(out.tobytes("raw", "RGBA"), out.width, out.height, QImage.Format.Format_RGBA8888)
+            self.pix = QPixmap.fromImage(qi.copy())
+            self.path = ""
+            self.update()
+        except Exception as ex:
+            self.status.setText("Preview failed: %s" % ex)
+
+    def empty_text(self):
+        return "Connect a picture, move the sliders,\nthen press Apply"
+
+    def run_label(self):
+        return "Apply"
+
+    fill_models = lambda self, names, keep="": None             # noqa: E731
+
+    def extra_json(self):
+        return dict(values=self.values())
+
+    def load_extra(self, d):
+        for k, v in (d.get("values") or {}).items():
+            if k in self.sl:
+                self.sl[k].blockSignals(True)
+                self.sl[k].setValue(int(v))
+                self.sl[k].blockSignals(False)
+
+    def inputs_changed(self):
+        self._t.start(200)
+
+
+def adjust_image(im, v):
+    from PIL import Image, ImageChops, ImageEnhance
+    alpha = im.getchannel("A") if im.mode == "RGBA" else None
+    im = im.convert("RGB")
+
+    def sm(a, b, x):
+        t = max(0.0, min(1.0, (x - a) / (b - a)))
+        return t * t * (3 - 2 * t)
+    lut = []
+    for i in range(256):
+        y = i / 255.0 * 2 ** (v["exposure"] / 50.0) + v["brightness"] / 250.0
+        y = (y - 0.5) * (1 + v["contrast"] / 100.0) + 0.5
+        y += v["highlights"] / 100.0 * 0.25 * sm(0.5, 1.0, y) + v["shadows"] / 100.0 * 0.25 * (1 - sm(0.0, 0.5, y))
+        lut.append(int(max(0.0, min(1.0, y)) * 255 + 0.5))
+    im = im.point(lut * 3)
+    if v["saturation"]:
+        im = ImageEnhance.Color(im).enhance(max(0.0, 1 + v["saturation"] / 100.0))
+    if v["temperature"]:
+        r, g, b = im.split()
+        k = v["temperature"] / 250.0
+        r = r.point([min(255, int(x * (1 + k))) for x in range(256)])
+        b = b.point([min(255, int(x * (1 - k))) for x in range(256)])
+        im = Image.merge("RGB", (r, g, b))
+    if v["grain"]:
+        noise = Image.blend(Image.new("L", im.size, 128), Image.effect_noise(im.size, 40), v["grain"] / 100.0)
+        im = ImageChops.add(im, noise.convert("RGB"), 1.0, -128)
+    if alpha is not None:
+        im.putalpha(alpha)
+    return im
+
+
+def run_adjust(c, g):
+    pics = pics_in(c, g)
+    if not pics:
+        g.status.setText("Connect a picture first.")
+        return False
+    try:
+        import io
+
+        from PIL import Image
+        out = adjust_image(Image.open(pics[0].path).convert("RGBA"), g.values())
+        b = io.BytesIO()
+        out.save(b, "PNG")
+    except Exception as ex:
+        g.status.setText("Error: %s" % ex)
+        return False
+    c._finish(g, True, "Done. Saved in Pictures > MCP Render Studio.")
+    for p in _save(c, b.getvalue(), "Adjust"):
+        g.add_result(p)
+    return True
+
+
+class ExpandNode(GenNode):
+    """Expand Image: the canvas grows to the chosen shape and the model fills the new area."""
+    kind = "expand"
+    in_types = ("image", "text")
+    single_input = False
+    PANEL_H = 132
+    RATIOS = (("16:9", 16 / 9.0), ("4:3", 4 / 3.0), ("3:2", 1.5), ("1:1", 1.0), ("3:4", 3 / 4.0), ("2:3", 2 / 3.0), ("9:16", 9 / 16.0))
+
+    def build_panel(self):
+        self.prompt.setPlaceholderText("Optional: what should appear in the new area? Empty = continue the scene.")
+        self.aspect = QComboBox()
+        for lab, val in self.RATIOS:
+            self.aspect.addItem(lab, val)
+        self.aspect.currentIndexChanged.connect(lambda _=0: self.canvas.touch())
+        self.row.insertWidget(0, self.aspect)
+        self.count = QSpinBox()
+        self.count.hide()
+
+    def empty_text(self):
+        return "Connect a picture, choose the new shape,\nthen press Expand"
+
+    def run_label(self):
+        return "Expand"
+
+    def extra_json(self):
+        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), aspect=self.aspect.currentIndex())
+
+    def load_extra(self, d):
+        self.prompt.setPlainText(d.get("prompt", ""))
+        self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
+        self.aspect.setCurrentIndex(int(d.get("aspect", 0)))
+
+
+def run_expand(c, g):
+    w = c.win.workflow_by_name(g.model.currentText())
+    pics = pics_in(c, g)
+    if not w:
+        g.status.setText("Pick a model first.")
+        return False
+    if not pics:
+        g.status.setText("Connect a picture first.")
+        return False
+    img = QImage(pics[0].path)
+    r = g.aspect.currentData()
+    nw, nh = (int(round(img.height() * r)), img.height()) if r > img.width() / float(img.height()) else (img.width(), int(round(img.width() / r)))
+    canvas = QImage(nw, nh, QImage.Format.Format_RGB32)
+    canvas.fill(QColor("#808080"))
+    p = QPainter(canvas)
+    p.drawImage((nw - img.width()) // 2, (nh - img.height()) // 2, img)
+    p.end()
+    tmp = os.path.join(tempfile.gettempdir(), "mcp_expand_%d.png" % os.getpid())
+    canvas.save(tmp, "PNG")
+    extra = g.prompt.toPlainText().strip()
+    texts = [t.text() for t in c.inputs_of(g) if t.out_type == "text" and hasattr(t, "text") and t.text()]
+    prompt = ("The picture has plain flat grey bands where the canvas was extended. Fill the grey bands by continuing the scene naturally "
+              "(same style, light, perspective and materials), and keep the original part exactly as it is, with no visible seam or border.")
+    prompt += " " + " ".join(texts + ([extra] if extra else []))
+    return c._start_batch(g, w, [_Pic(tmp)], prompt.strip(), [""])
+
+
+class RemoveBgNode(GenNode):
+    kind = "removebg"
+    in_types = ("image", "text")
+    single_input = False
+    PANEL_H = 160
+    COLORS = (("White", "#ffffff"), ("Black", "#000000"), ("Light grey", "#d8dade"), ("Green screen", "#00b140"))
+
+    def build_panel(self):
+        t = self.canvas.touch
+        self.prompt.setPlaceholderText("Replace mode: describe the new background.")
+        self.mode = combo(["Remove (transparent)", "Color", "Replace (AI)"], t)
+        self.color = QComboBox()
+        for lab, val in self.COLORS:
+            self.color.addItem(lab, val)
+        self.color.currentIndexChanged.connect(lambda _=0: t())
+        row2(self, [self.mode, self.color])
+        self.count = QSpinBox()
+        self.count.hide()
+
+    def empty_text(self):
+        return "Connect a picture, choose Remove, Color or Replace,\nthen press Run"
+
+    def run_label(self):
+        return "Run"
+
+    def extra_json(self):
+        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), mode=self.mode.currentIndex(), color=self.color.currentIndex())
+
+    def load_extra(self, d):
+        self.prompt.setPlainText(d.get("prompt", ""))
+        self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
+        self.mode.setCurrentIndex(int(d.get("mode", 0)))
+        self.color.setCurrentIndex(int(d.get("color", 0)))
+
+
+def run_removebg(c, g):
+    pics = pics_in(c, g)
+    if not pics:
+        g.status.setText("Connect a picture first.")
+        return False
+    mode = g.mode.currentIndex()
+    if mode == 2:
+        w = c.win.workflow_by_name(g.model.currentText())
+        own = g.prompt.toPlainText().strip()
+        texts = [t.text() for t in c.inputs_of(g) if t.out_type == "text" and hasattr(t, "text") and t.text()]
+        desc = " ".join(texts + ([own] if own else []))
+        if not w or not desc:
+            g.status.setText("Pick a model and describe the new background.")
+            return False
+        return c._start_batch(g, w, pics[:1], "Replace the background of this picture with: %s. Keep the main subject and its edges exactly as they are, and match the light." % desc, [""])
+    key = c.win.cloud_key()
+    if not key:
+        g.status.setText("Add your Comfy API key under Cloud account first.")
+        return False
+    png = c._png_of(pics[0].path)[0]
+    col = g.color.currentData()
+
+    def work(prog):
+        cut = cloud_client.remove_background(key, png, prog)
+        if mode == 1:
+            fg = QImage.fromData(cut).convertToFormat(QImage.Format.Format_ARGB32)
+            bg = QImage(fg.size(), QImage.Format.Format_ARGB32)
+            bg.fill(QColor(col))
+            q = QPainter(bg)
+            q.drawImage(0, 0, fg)
+            q.end()
+            return _png(bg)
+        return cut
+    return local_call(c, g, work, lambda data: [g.add_result(p) for p in _save(c, data, "Remove background")], "Done. Saved in Pictures > MCP Render Studio.")
+
+
+class VariationsNode(GenNode):
+    """Variations: one run makes a grid of alternatives and can split it into separate pictures."""
+    kind = "variations"
+    in_types = ("image", "text")
+    single_input = False
+    PANEL_H = 160
+    MODES = (("Angles", "different camera angles and viewpoints of the same scene"), ("Time of day", "the same scene at different times of day: sunrise, morning, noon, afternoon, golden hour, dusk, night"),
+             ("Seasons", "the same scene in different seasons and weather"), ("Materials", "different facade materials, finishes and colour schemes"),
+             ("Storyboard", ""), ("Custom", ""))
+
+    def build_panel(self):
+        t = self.canvas.touch
+        self.prompt.setPlaceholderText("Storyboard / Custom: describe what should change between the pictures.")
+        self.mode = combo([m[0] for m in self.MODES], t)
+        self.grid = combo(["2 x 2", "3 x 3", "4 x 4"], t)
+        self.split = QCheckBox("Split")
+        self.split.setChecked(True)
+        self.split.setToolTip("Save every cell as its own picture")
+        self.split.toggled.connect(lambda _=False: t())
+        row2(self, [self.mode, self.grid, self.split])
+        self.count = QSpinBox()
+        self.count.hide()
+
+    def empty_text(self):
+        return "Connect a picture, choose a mode and grid,\nthen press Create"
+
+    def run_label(self):
+        return "Create"
+
+    def grid_n(self):
+        return self.grid.currentIndex() + 2
+
+    def post_process(self, imgs):
+        if not self.split.isChecked():
+            return imgs
+        n, out = self.grid_n(), []
+        for b in imgs:
+            im = QImage.fromData(b)
+            if im.isNull():
+                out.append(b)
+                continue
+            cw, ch = im.width() // n, im.height() // n
+            for r in range(n):
+                for k in range(n):
+                    out.append(_png(im.copy(k * cw, r * ch, cw, ch)))
+        return out
+
+    def extra_json(self):
+        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), mode=self.mode.currentIndex(), grid=self.grid.currentIndex(), split=self.split.isChecked())
+
+    def load_extra(self, d):
+        self.prompt.setPlainText(d.get("prompt", ""))
+        self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
+        self.mode.setCurrentIndex(int(d.get("mode", 0)))
+        self.grid.setCurrentIndex(int(d.get("grid", 0)))
+        self.split.setChecked(bool(d.get("split", True)))
+
+
+def run_variations(c, g):
+    w = c.win.workflow_by_name(g.model.currentText())
+    pics = pics_in(c, g)
+    if not w:
+        g.status.setText("Pick a model first.")
+        return False
+    if not pics:
+        g.status.setText("Connect a picture first.")
+        return False
+    mi = g.mode.currentIndex()
+    own = " ".join([t.text() for t in c.inputs_of(g) if t.out_type == "text" and hasattr(t, "text") and t.text()] + [g.prompt.toPlainText().strip()]).strip()
+    if mi >= 4 and not own:
+        g.status.setText("This mode needs a prompt: say what should change.")
+        return False
+    n = g.grid_n()
+    what = g.MODES[mi][1] or own
+    if mi < 4 and own:
+        what += ". " + own
+    prompt = ("Make one image that is a %dx%d grid of %d equal cells with no gaps, borders, text or numbers. Each cell shows a variation of the given picture: %s. "
+              "Keep the same design and subject recognisable in every cell, and make each cell different." % (n, n, n * n, what))
+    return c._start_batch(g, w, pics[:1], prompt, [""])
+
+
+# ------------------------------------------------------------------ register with the canvas
+NodeCanvas.TOOLS.update({"video": (VideoNode, "Video Generator"), "combine": (CombineNode, "Video Combiner"), "vupscale": (VideoUpscaleNode, "Video Upscaler"),
+                         "crop": (CropNode, "Crop"), "adjust": (AdjustNode, "Adjust"), "expand": (ExpandNode, "Expand Image"),
+                         "removebg": (RemoveBgNode, "Remove Background"), "variations": (VariationsNode, "Variations")})
+RUNNERS.update({"video": run_video, "combine": run_combine, "vupscale": run_vupscale, "crop": run_crop, "adjust": run_adjust, "expand": run_expand,
+                "removebg": run_removebg, "variations": run_variations})
+EXTRA_ENTRIES.extend([("video", "Video generator", "Makes a video clip from a prompt and pictures (cloud)", ("image", "text")),
+                      ("combine", "Video combiner", "Joins clips into one video", ("video",)),
+                      ("vupscale", "Video upscaler", "Makes a video bigger and sharper (on this computer)", ("video",)),
+                      ("variations", "Variations", "A grid of alternatives of a picture", ("image", "text")),
+                      ("crop", "Crop", "Cut and rotate a picture", ("image",)),
+                      ("adjust", "Adjust", "Exposure, contrast, colour, grain", ("image",)),
+                      ("expand", "Expand image", "Make the picture wider or taller, the AI fills the new area", ("image", "text")),
+                      ("removebg", "Remove background", "Cut-out, solid colour or a new AI background", ("image", "text"))])

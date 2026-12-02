@@ -5,10 +5,11 @@ import json
 import os
 import random
 import re
+import shutil
 import time
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QLineEdit, QListWidget, QListWidgetItem, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene,
                                QGraphicsView, QLabel, QMenu, QPlainTextEdit, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget, QHBoxLayout)
 
@@ -49,7 +50,7 @@ class _Work(QThread):
             self.done.emit(None, str(ex))
 
 
-TYPE_COL = {"image": "#a587e0", "text": "#5ba3e0"}          # port colours by data type, as in Magnific (image purple, text blue)
+TYPE_COL = {"image": "#a587e0", "text": "#5ba3e0", "video": "#4fbf8a"}          # port colours by data type, as in Magnific (image purple, text blue)
 
 
 class Node(QGraphicsItem):
@@ -58,6 +59,7 @@ class Node(QGraphicsItem):
     out_type = "image"          # what the output port sends: "image" or "text" (None: no output)
     in_types = ()               # what the input port accepts
     single_input = False        # a new connection replaces the old one
+    is_video = False
 
     def __init__(self, canvas, nid, title):
         super().__init__()
@@ -194,6 +196,7 @@ class GenNode(Node):
         self.gw = gw
         self.apply_theme()
         v = QVBoxLayout(gw)
+        self.vbox = v
         v.setContentsMargins(10, 8, 10, 8)
         v.setSpacing(6)
         self.prompt = QPlainTextEdit()
@@ -303,6 +306,7 @@ class GenNode(Node):
             c = dict(bg="#35383d", tx="#eceef0", ed="#2b2d31", bd="#4a4e55", bt="#3e4147")
         self.gw.setStyleSheet("QWidget#gw{background:%(bg)s;border-bottom-left-radius:12px;border-bottom-right-radius:12px;} QWidget{color:%(tx)s;}"
                               "QLabel{background:transparent;} QPlainTextEdit{background:%(ed)s;border:1px solid %(bd)s;border-radius:8px;padding:4px;}"
+                              "QListWidget{background:%(ed)s;border:1px solid %(bd)s;border-radius:8px;} QListWidget::item:selected{background:#86c9a0;color:#17261e;}"
                               "QComboBox,QSpinBox{background:%(bt)s;border:1px solid %(bd)s;border-radius:8px;padding:3px 8px;}"
                               "QPushButton{background:%(bt)s;border:1px solid %(bd)s;border-radius:8px;padding:4px 10px;}"
                               "QPushButton:hover{border-color:#86c9a0;} QPushButton#run{background:#86c9a0;border-color:#86c9a0;font-weight:700;color:#17261e;}" % c)
@@ -332,6 +336,12 @@ class GenNode(Node):
 
     def run_label(self):
         return "Generate"
+
+    def post_process(self, imgs):
+        return imgs
+
+    def inputs_changed(self):
+        pass
 
     def to_json(self):
         d = super().to_json()
@@ -626,7 +636,7 @@ class NodeCanvas(QGraphicsView):
         m.addAction("Upload picture...", self.add_images_dialog)
         m.addAction("Paste picture (Ctrl+V)", self.paste)
         c = self._view_center()
-        for lab, fn in (("Image generator", lambda: self.add_tool("gen", c)), ("Image upscaler", lambda: self.add_tool("upscale", c)),
+        for lab, fn in tuple((t, lambda k=k: self.add_tool(k, c)) for k, t, _s, _i in EXTRA_ENTRIES) + (("Image generator", lambda: self.add_tool("gen", c)), ("Image upscaler", lambda: self.add_tool("upscale", c)),
                         ("Camera angles", lambda: self.add_tool("camera", c)), ("Assistant", lambda: self.add_tool("assistant", c)),
                         ("Text", lambda: self.add_text(c)), ("List (one prompt per line)", lambda: self.add_text(c, "list")), ("Sticky note", lambda: self.add_text(c, "note"))):
             m.addAction(lab, fn)
@@ -653,9 +663,13 @@ class NodeCanvas(QGraphicsView):
                 m.addAction("Run this node", lambda n=it: self.run_or_stop(n))
                 m.addAction("Run from this node (and everything after it)", lambda n=it: self.run_from(n))
             if it.path:
-                m.addAction("Open preview", lambda n=it: self.preview(n.path))
+                m.addAction("Play / open preview" if it.is_video else "Open preview", lambda n=it: self.preview(n.path))
                 m.addAction("Download...", self.save_selected)
-                m.addAction("Mark up in the Render page", lambda n=it: self._markup(n))
+                if it.is_video:
+                    if getattr(it, "poster", ""):
+                        m.addAction("Use the last frame as a picture node", lambda n=it: self._frame_node(n))
+                else:
+                    m.addAction("Mark up in the Render page", lambda n=it: self._markup(n))
             m.addAction("Duplicate", self.duplicate_selected)
             m.addAction("Delete", self.delete_selected)
             if isinstance(it, GenNode) and it.history:
@@ -676,6 +690,7 @@ class NodeCanvas(QGraphicsView):
                 ("Image upscaler", "Makes a picture bigger and sharper (cloud)", ("image",), lambda: self.add_tool("upscale", pos)),
                 ("Camera angles", "Shows the same scene from another camera position", ("image",), lambda: self.add_tool("camera", pos)),
                 ("Assistant", "Writes or refines prompts, describes pictures", ("image", "text"), lambda: self.add_tool("assistant", pos)),
+                *[(t, sub, ins, lambda k=k: self.add_tool(k, pos)) for k, t, sub, ins in EXTRA_ENTRIES],
                 ("Text", "A prompt or note that feeds generators", (), lambda: self.add_text(pos)),
                 ("List", "One prompt per line: one picture per line", (), lambda: self.add_text(pos, "list")),
                 ("Sticky note", "A note on the canvas", (), lambda: self.add_text(pos, "note")),
@@ -733,6 +748,9 @@ class NodeCanvas(QGraphicsView):
         d.exec()
 
     def preview(self, path):
+        if path.lower().endswith((".mp4", ".mov", ".webm", ".m4v")):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))         # videos play in the computer's own player
+            return
         pm = QPixmap(path)
         if pm.isNull():
             return
@@ -849,6 +867,8 @@ class NodeCanvas(QGraphicsView):
         w = Wire(src, dst)
         self.scene().addItem(w)
         self.wires.append(w)
+        if isinstance(dst, GenNode):
+            dst.inputs_changed()
         self.touch()
         return w
 
@@ -878,14 +898,28 @@ class NodeCanvas(QGraphicsView):
         if w in self.wires:
             self.wires.remove(w)
         self.scene().removeItem(w)
+        if isinstance(w.dst, GenNode):
+            w.dst.inputs_changed()
 
     def save_selected(self):
         sel = [n for n in self.scene().selectedItems() if isinstance(n, Node) and n.path]
         if not sel:
             return
+        if sel[0].is_video:
+            p, _ = QFileDialog.getSaveFileName(self, "Save video", os.path.join(os.path.expanduser("~"), "Videos", os.path.basename(sel[0].path)), "MP4 video (*.mp4)")
+            if p:
+                shutil.copyfile(sel[0].path, p)
+            return
         p, _ = QFileDialog.getSaveFileName(self, "Save picture", os.path.join(os.path.expanduser("~"), "Pictures", os.path.basename(sel[0].path)), "PNG (*.png)")
         if p:
             QImage(sel[0].path).save(p, "PNG")
+
+    def _frame_node(self, n):
+        """Chain clips: the picture node made here can feed the start frame of the next video."""
+        c = self.add_image(n.poster, n.pos() + QPointF(n.w + 60, n.h + 30), None, n.title + " last frame")
+        if c:
+            self.scene().clearSelection()
+            c.setSelected(True)
 
     # ---------- view
     def fit_all(self):
@@ -1112,6 +1146,8 @@ class NodeCanvas(QGraphicsView):
         if n.busy:
             return False
         fn = {"gen": self._run_gen, "camera": self._run_camera, "upscale": self._run_upscale, "assistant": self._run_assistant}.get(n.kind)
+        if fn is None and n.kind in RUNNERS:
+            fn = lambda x: RUNNERS[x.kind](self, x)
         ok = fn(n) if fn else False
         if not ok:
             self._chain = []
@@ -1174,7 +1210,7 @@ class NodeCanvas(QGraphicsView):
         if err:
             self._finish(g, False, "Error: " + err)
             return
-        for p in self.win.save_results(imgs, bt["w"]["name"]):
+        for p in self.win.save_results(g.post_process(imgs), bt["w"]["name"]):
             g.add_result(p)                                   # every result stays in the node's history (arrows on the picture)
         bt["i"] += 1
         if bt["i"] < len(bt["items"]) and not self._stopped:
@@ -1294,3 +1330,8 @@ class NodeCanvas(QGraphicsView):
         for n in self.nodes:
             if isinstance(n, GenNode):
                 n.fill_models(names)
+
+
+RUNNERS = {}                 # kind -> function(canvas, node) that starts the node (filled by node_media)
+EXTRA_ENTRIES = []           # (kind, title, description, input types) for the add menu and Spotlight (filled by node_media)
+import node_media  # noqa: E402,F401  (registers the video nodes and the picture-editing nodes)

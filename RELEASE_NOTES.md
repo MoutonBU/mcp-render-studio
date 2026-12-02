@@ -1,6 +1,11 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.10
+Current version: 1.0.11
+
+## 1.0.11
+- Workspace gets the Magnific video nodes: Video Generator (Seedance 2.5 / 2.0 / 2.0 Fast / 1.0 Pro / 1.0 Lite through your Comfy key; prompt with @pictures, start frame, start + end frame or reference pictures, ratio, 4-10 s, 480p-1080p, up to 10 clips per run; a video port in green), Video Combiner (clips in an order you set, joined on this computer) and Video Upscaler (on this computer: 720p to 4K, sharpen, 60 fps boost). Double-click plays a video; right-click, "Use the last frame as a picture node", chains clips.
+- And the Magnific picture nodes: Crop (shapes, rotation), Adjust (8 sliders with live preview), Expand image (AI fills the new area), Remove Background (transparent cut-out, solid colour or AI replacement), Variations (grid of alternatives, split into pictures).
+- Not built: Topaz and Magnific video upscale engines and Video Audio Mix (no Comfy key route), sound toggle, reference video / audio inputs, Image to SVG / 3D.
 
 ## 1.0.10
 - Workspace gets the node types from Magnific Spaces: Image Upscaler (cloud, 2x to 8x), Camera Angles, Assistant (writes or describes), Sticky note. Typed ports (image purple, text blue). Run workflow, run from a node, Stop. Number of generations per run. Drag a wire onto empty canvas to search nodes that fit. Open preview, download, reset.

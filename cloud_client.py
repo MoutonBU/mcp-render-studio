@@ -3,6 +3,7 @@ POST https://api.comfy.org/v2/models/<model id>  with header X-API-Key. Referenc
 import base64
 import json
 import math
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -126,3 +127,128 @@ def assistant(key, instruction, text, images_png, progress=None):
         return "".join(p.get("text", "") for p in d["candidates"][0]["content"]["parts"]).strip()
     except Exception:
         raise CloudError("The assistant sent no text.")
+
+
+# ---------------------------------------------------------------- video (Seedance through the Comfy Router) and background removal
+VIDEO_MODELS = {                                     # name shown -> (model id with pictures, model id for text only)
+    "Seedance 2.5": ("byteplus/dreamina-seedance-2-5-260628", "byteplus/dreamina-seedance-2-5-260628"),
+    "Seedance 2.0": ("byteplus/dreamina-seedance-2-0-260128", "byteplus/dreamina-seedance-2-0-260128"),
+    "Seedance 2.0 Fast": ("byteplus/dreamina-seedance-2-0-fast-260128", "byteplus/dreamina-seedance-2-0-fast-260128"),
+    "Seedance 1.0 Pro": ("byteplus/seedance-1-0-pro-250528", "byteplus/seedance-1-0-pro-250528"),
+    "Seedance 1.0 Lite": ("byteplus/seedance-1-0-lite-i2v-250428", "byteplus/seedance-1-0-lite-t2v-250428"),
+}
+REMOVE_BG = "bria/image-edit-remove-background"
+
+
+def _find(d, names):
+    """First string value stored under one of these keys anywhere in a JSON answer (the video address sits at a different depth per model)."""
+    if isinstance(d, dict):
+        for k in names:
+            if isinstance(d.get(k), str) and d[k].startswith("http"):
+                return d[k]
+            if isinstance(d.get(k), dict) and isinstance(d[k].get("url"), str):
+                return d[k]["url"]
+        for v in d.values():
+            r = _find(v, names)
+            if r:
+                return r
+    elif isinstance(d, list):
+        for v in d:
+            r = _find(v, names)
+            if r:
+                return r
+    return None
+
+
+def _call(key, url, method="GET", body=None):
+    req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode("utf-8"), method=method,
+                                 headers={"X-API-Key": key, "Content-Type": "application/json", "Idempotency-Key": uuid.uuid4().hex, "User-Agent": "MCP-Render-Studio"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            raw = r.read().decode("utf-8") or "{}"
+            return r.status, json.loads(raw), r.headers
+    except urllib.error.HTTPError as ex:
+        raise CloudError(_explain(ex.code, ex.read().decode("utf-8", "replace"), ex.headers.get("X-Comfy-Error-Type", "")))
+    except Exception as ex:
+        raise CloudError("Could not reach the Comfy cloud: %s" % ex)
+
+
+def _queue(key, model_id, body, progress=None, stopped=None, wait_max=1500):
+    """Queue mode: submit, then poll the response address (200 = finished, 202 = still running) and honour Retry-After. Long jobs like video use it."""
+    from urllib.parse import urljoin
+    code, sub, _h = _call(key, BASE + model_id + "/requests", "POST", body)
+    rid = sub.get("request_id") if isinstance(sub, dict) else None
+    if not rid:
+        raise CloudError("The cloud did not accept the video job.")
+    resp = urljoin(BASE, sub.get("response_url") or (model_id + "/requests/" + rid))
+    if not resp.startswith("http"):
+        resp = BASE + model_id + "/requests/" + rid
+    t0 = time.time()
+    while True:
+        if stopped and stopped():
+            try:
+                if sub.get("cancel_url"):
+                    _call(key, urljoin(BASE, sub["cancel_url"]), "POST", {})
+            except Exception:
+                pass
+            raise CloudError("Stopped.")
+        code, data, h = _call(key, resp)
+        st = str((data or {}).get("status", "")).lower() if isinstance(data, dict) else ""
+        if st in ("failed", "error", "cancelled", "canceled", "expired"):
+            e = data.get("error")
+            raise CloudError("The cloud job %s: %s" % (st, (e.get("message") if isinstance(e, dict) else e) or ""))
+        if code == 200:
+            return data
+        if time.time() - t0 > wait_max:
+            raise CloudError("The cloud took too long (over %d minutes)." % (wait_max // 60))
+        if progress:
+            progress("Rendering in the cloud... %d s%s" % (time.time() - t0, (" (" + st + ")") if st else ""))
+        try:
+            wait = max(2.0, min(15.0, float(h.get("Retry-After", 5))))
+        except Exception:
+            wait = 5.0
+        end = time.time() + wait
+        while time.time() < end:
+            if stopped and stopped():
+                break
+            time.sleep(0.25)
+
+
+def video(key, model_name, prompt, first=None, last=None, refs=None, duration=5, ratio="16:9", resolution="720p", progress=None, stopped=None):
+    """Makes one video clip. first/last/refs are picture bytes. Returns (video bytes, last frame bytes or None)."""
+    with_pic, text_only = VIDEO_MODELS[model_name]
+    if not (prompt or "").strip() and not first:
+        raise CloudError("Write a prompt first (or connect a start picture).")
+    content = [{"type": "text", "text": prompt or "Gently animate this picture."}]
+
+    def pic(b, role):
+        content.append({"type": "image_url", "role": role, "image_url": {"url": "data:image/png;base64," + base64.b64encode(b).decode()}})
+    if first:
+        pic(first, "first_frame")
+    if last and first:
+        pic(last, "last_frame")
+    for r in (refs or [])[:4]:
+        pic(r, "reference_image")
+    body = {"content": content, "duration": int(duration), "ratio": ratio, "resolution": resolution, "return_last_frame": True}
+    data = _queue(key, with_pic if (first or refs) else text_only, body, progress, stopped)
+    url = _find(data, ("video_url", "video", "url"))
+    if not url:
+        raise CloudError("The cloud finished but sent no video.")
+    if progress:
+        progress("Downloading the video...")
+    vid = _download(url)
+    lf = _find(data, ("last_frame_url",))
+    try:
+        lastb = _download(lf) if lf else None
+    except Exception:
+        lastb = None
+    return vid, lastb
+
+
+def remove_background(key, png, progress=None):
+    """Cut-out with a transparent background (Bria through the Comfy Router). Returns PNG bytes."""
+    data = _post(key, REMOVE_BG, {"image": base64.b64encode(png).decode()}, progress, "Removing the background in the cloud...")
+    url = _find(data, ("image_url",))
+    if not url:
+        raise CloudError("The cloud finished but sent no picture.")
+    return _download(url)
