@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.23
+Current version: 1.0.24
+
+## 1.0.24
+- Cloud account: your saved Comfy API key now shows in the key box (as dots) with a Show / Hide button, so you can read and copy it.
 
 ## 1.0.23
 - Undo / redo in the Workspace: Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z). Covers adding, deleting, moving, connecting and cutting nodes and text edits. Pictures already made stay on their node.

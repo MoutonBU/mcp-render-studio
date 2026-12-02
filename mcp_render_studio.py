@@ -904,6 +904,11 @@ class MainWindow(QMainWindow):
         self.key_ed.setEchoMode(QLineEdit.EchoMode.Password)
         self.key_ed.setPlaceholderText("Paste the key here")
         row3.addWidget(self.key_ed, 1)
+        self.key_show = QPushButton("Show")
+        self.key_show.setCheckable(True)
+        self.key_show.setToolTip("Show or hide the key")
+        self.key_show.toggled.connect(self._toggle_key)
+        row3.addWidget(self.key_show)
         for txt, fn in (("Save key", self.save_key), ("Remove key", self.remove_key)):
             b = QPushButton(txt)
             b.clicked.connect(lambda _=False, f=fn: f())
@@ -966,6 +971,10 @@ class MainWindow(QMainWindow):
         self.comfy_msg.setText(m or "ComfyUI is running.")
         self.refresh_comfy_state()
 
+    def _toggle_key(self, on):
+        self.key_ed.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password)
+        self.key_show.setText("Hide" if on else "Show")
+
     def save_key(self):
         k = self.key_ed.text().strip()
         if not k:
@@ -976,7 +985,6 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, APP_NAME, "The key could not be saved safely:\n%s" % ex)
             return
         save_settings()
-        self.key_ed.clear()
         self._refresh_key_msg()
         self.refresh_status()
         self.catalog_refresh(False)
@@ -984,10 +992,16 @@ class MainWindow(QMainWindow):
     def remove_key(self):
         SETTINGS.pop("key_enc", None)
         save_settings()
+        self.key_ed.clear()
         self._refresh_key_msg()
         self.refresh_status()
 
     def _refresh_key_msg(self):
+        try:
+            if SETTINGS.get("key_enc") and not self.key_ed.text():
+                self.key_ed.setText(secrets_store.unprotect(SETTINGS.get("key_enc", "")) or "")      # the saved key shows (hidden dots until you press Show)
+        except Exception:
+            pass
         self.key_msg.setText("A key is saved. Cloud models are ready." if SETTINGS.get("key_enc") else "No key saved yet. Paste one above to use cloud models.")
 
     def refresh_status(self):
