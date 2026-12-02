@@ -50,19 +50,11 @@ def _explain(code, body, err_type):
     return "The cloud refused the job (%s%s): %s" % (code, " " + err_type if err_type else "", body[:500])
 
 
-def generate(key, model_id, prompt, images_png, seed, size, progress=None):
-    """Returns a list of PNG/JPEG bytes. Raises CloudError with a plain message."""
-    if not (prompt or "").strip():
-        raise CloudError("Write a prompt first: this model needs a description of what to make.")
-    body = {"prompt": prompt, "response_format": "b64_json", "watermark": False, "size": size}
-    if seed is not None and seed >= 0:
-        body["seed"] = int(seed)
-    if images_png:
-        body["image"] = ["data:image/png;base64," + base64.b64encode(p).decode() for p in images_png[:MAX_IMAGES]]
+def _post(key, model_id, body, progress=None, msg=""):
     req = urllib.request.Request(BASE + model_id, data=json.dumps(body).encode("utf-8"), method="POST",
                                  headers={"X-API-Key": key, "Content-Type": "application/json", "Idempotency-Key": uuid.uuid4().hex, "User-Agent": "MCP-Render-Studio"})
-    if progress:
-        progress("Sending to the cloud... this takes about a minute.")
+    if progress and msg:
+        progress(msg)
     try:
         with urllib.request.urlopen(req, timeout=620) as r:
             data = json.loads(r.read().decode("utf-8"))
@@ -73,13 +65,64 @@ def generate(key, model_id, prompt, images_png, seed, size, progress=None):
     if isinstance(data, dict) and data.get("error"):
         e = data["error"]
         raise CloudError(str(e.get("message") if isinstance(e, dict) else e))
+    return data
+
+
+def _download(url):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "MCP-Render-Studio"}), timeout=120) as r:
+        return r.read()
+
+
+def generate(key, model_id, prompt, images_png, seed, size, progress=None):
+    """Returns a list of PNG/JPEG bytes. Raises CloudError with a plain message."""
+    if not (prompt or "").strip():
+        raise CloudError("Write a prompt first: this model needs a description of what to make.")
+    body = {"prompt": prompt, "response_format": "b64_json", "watermark": False, "size": size}
+    if seed is not None and seed >= 0:
+        body["seed"] = int(seed)
+    if images_png:
+        body["image"] = ["data:image/png;base64," + base64.b64encode(p).decode() for p in images_png[:MAX_IMAGES]]
+    data = _post(key, model_id, body, progress, "Sending to the cloud... this takes about a minute.")
     out = []
     for it in (data.get("data") or []):
         if it.get("b64_json"):
             out.append(base64.b64decode(it["b64_json"]))
         elif it.get("url"):
-            with urllib.request.urlopen(urllib.request.Request(it["url"], headers={"User-Agent": "MCP-Render-Studio"}), timeout=120) as r:
-                out.append(r.read())
+            out.append(_download(it["url"]))
     if not out:
         raise CloudError("The cloud finished but sent no picture.")
     return out
+
+
+UPSCALER = "freepik/ai-image-upscaler-precision-v2"
+ASSISTANT = "vertexai/gemini-3.5-flash"
+
+
+def upscale(key, png, scale=2, flavor="photo", progress=None):
+    """AI upscaler (Freepik Precision V2 through the Comfy Router). Returns the picture bytes."""
+    data = _post(key, UPSCALER, {"image": base64.b64encode(png).decode(), "scale_factor": int(scale), "flavor": flavor}, progress, "Upscaling in the cloud...")
+    d = data.get("data", data) if isinstance(data, dict) else {}
+    urls = d.get("generated") or []
+    if not urls:
+        raise CloudError("The upscaler finished but sent no picture.")
+    return _download(urls[0])
+
+
+def assistant(key, instruction, text, images_png, progress=None):
+    """Text out: writes or refines prompts, describes pictures (Gemini through the Comfy Router)."""
+    parts = []
+    if text:
+        parts.append({"text": text})
+    for p in (images_png or [])[:6]:
+        parts.append({"inlineData": {"mimeType": "image/png", "data": base64.b64encode(p).decode()}})
+    if not parts:
+        raise CloudError("Give the assistant some text or a picture.")
+    body = {"contents": [{"role": "user", "parts": parts}], "generationConfig": {"temperature": 0.7, "maxOutputTokens": 1024}}
+    if instruction:
+        body["systemInstruction"] = {"parts": [{"text": instruction}]}
+    data = _post(key, ASSISTANT, body, progress, "Asking the assistant...")
+    d = data.get("data", data) if isinstance(data, dict) and "candidates" not in data else data
+    try:
+        return "".join(p.get("text", "") for p in d["candidates"][0]["content"]["parts"]).strip()
+    except Exception:
+        raise CloudError("The assistant sent no text.")

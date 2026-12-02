@@ -682,6 +682,13 @@ class MainWindow(QMainWindow):
         v.addWidget(self.nodes, 1)
         return w
 
+    def cloud_key(self):
+        return secrets_store.unprotect(SETTINGS.get("key_enc", ""))
+
+    def outputs_dir(self):
+        os.makedirs(OUT_DIR, exist_ok=True)
+        return OUT_DIR
+
     def model_names(self):
         return [w["name"] for w in self.workflows]
 

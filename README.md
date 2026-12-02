@@ -14,7 +14,7 @@ Tell Claude: "Read the Handover section of README.md, then continue where it lea
 - `launcher.py`, `update_core.py`, `release_kind.py`, `installer.iss`, `mcp_render_studio.spec`, `.github/workflows/build.yml`: the Practice Suite's start-up splash, update system and build.
 - `node_canvas.py`: the Workspace page (nodes on an endless canvas: picture, text, list and generator nodes, wires, Space = node search, result history, @name in prompts, autosave to ~/MCP_Render_Studio/workspace.json). A generator uses its first connected picture (the one @-mentioned first); generators can feed generators.
 - `markup_canvas.py`: the screenshot with mask brush, pen, arrow, box, notes. Exports original, markup and mask pictures.
-- `cloud_client.py`: cloud models called directly with the Comfy API key (no ComfyUI).
+- `cloud_client.py`: cloud models called directly with the Comfy API key (no ComfyUI): Seedream 5.5 (generate), freepik/ai-image-upscaler-precision-v2 (upscale), vertexai/gemini-3.5-flash (assistant). Request shapes come from the Comfy Router docs; none tested yet with a live key.
 - `comfy_client.py`: talks to a local ComfyUI (local models only) (upload, queue, wait, fetch). The Comfy account key goes in `extra_data.api_key_comfy_org`.
 - `workflow_templates.py`: built-in ComfyUI workflows (API format) with placeholders `{{prompt}} {{seed}} {{width}} {{height}} {{image}} {{markup}} {{mask}}`, the style presets and the model guide.
 - `secrets_store.py`: the Comfy API key encrypted with Windows DPAPI.

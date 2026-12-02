@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.9
+Current version: 1.0.10
+
+## 1.0.10
+- Workspace gets the node types from Magnific Spaces: Image Upscaler (cloud, 2x to 8x), Camera Angles, Assistant (writes or describes), Sticky note. Typed ports (image purple, text blue). Run workflow, run from a node, Stop. Number of generations per run. Drag a wire onto empty canvas to search nodes that fit. Open preview, download, reset.
 
 ## 1.0.9
 - Workspace works more like Magnific Spaces: Space opens a node search (Spotlight); Text nodes and List nodes (one prompt per line = one picture per line, run as a batch) feed generators; every result stays in the generator (arrows on the picture); Duplicate (Ctrl+D). Pan with the middle mouse button or the hand tool.

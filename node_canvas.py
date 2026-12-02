@@ -7,11 +7,12 @@ import random
 import re
 import time
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QLineEdit, QListWidget, QListWidgetItem, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene,
-                               QGraphicsView, QLabel, QMenu, QPlainTextEdit, QPushButton, QToolButton, QVBoxLayout, QWidget, QHBoxLayout)
+                               QGraphicsView, QLabel, QMenu, QPlainTextEdit, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget, QHBoxLayout)
 
+import cloud_client
 import look
 
 ACCENT = "#86c9a0"
@@ -32,8 +33,31 @@ def _png(img):
     return bytes(ba.data())
 
 
+class _Work(QThread):
+    """Runs one cloud call (upscale, assistant) off the window thread."""
+    done = Signal(object, str)
+    progress = Signal(str)
+
+    def __init__(self, fn, parent=None):
+        super().__init__(parent)
+        self.fn = fn
+
+    def run(self):
+        try:
+            self.done.emit(self.fn(self.progress.emit), "")
+        except Exception as ex:
+            self.done.emit(None, str(ex))
+
+
+TYPE_COL = {"image": "#a587e0", "text": "#5ba3e0"}          # port colours by data type, as in Magnific (image purple, text blue)
+
+
 class Node(QGraphicsItem):
     W = 300
+    kind = "node"
+    out_type = "image"          # what the output port sends: "image" or "text" (None: no output)
+    in_types = ()               # what the input port accepts
+    single_input = False        # a new connection replaces the old one
 
     def __init__(self, canvas, nid, title):
         super().__init__()
@@ -43,8 +67,15 @@ class Node(QGraphicsItem):
         self.w, self.h = self.W, 200
         self.pix = None
         self.path = ""
-        self.has_in = False
         self.wires = []
+
+    @property
+    def has_in(self):
+        return bool(self.in_types)
+
+    @property
+    def has_out(self):
+        return self.out_type is not None
 
     def boundingRect(self):
         return QRectF(-16, -30, self.w + 32, self.h + 46)
@@ -79,26 +110,23 @@ class Node(QGraphicsItem):
             self.canvas.touch()
         return super().itemChange(change, value)
 
+    def card_color(self):
+        return pal()["card"]
+
     def paint(self, p, opt, widget=None):
         c = pal()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         sel = self.isSelected()
         r = QRectF(0, 0, self.w, self.h)
         p.setPen(QPen(QColor(ACCENT if sel else c["edge"]), 2 if sel else 1))
-        p.setBrush(QColor(c["card"]))
+        p.setBrush(QColor(self.card_color()))
         p.drawRoundedRect(r, 12, 12)
         ir = self.img_rect()
         clip = QPainterPath()
         clip.addRoundedRect(r, 12, 12)
         p.save()
         p.setClipPath(clip)
-        p.fillRect(ir, QColor(c["img"]))
-        if self.pix is not None:
-            s = self.pix.size().scaled(ir.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio)
-            p.drawPixmap(QRectF(ir.x() + (ir.width() - s.width()) / 2, ir.y() + (ir.height() - s.height()) / 2, s.width(), s.height()).toRect(), self.pix)
-        else:
-            p.setPen(QColor(c["sub"]))
-            p.drawText(ir, Qt.AlignmentFlag.AlignCenter, self.empty_text())
+        self.paint_body(p, ir, c)
         p.restore()
         f = QFont(p.font())
         f.setPixelSize(12)
@@ -106,17 +134,32 @@ class Node(QGraphicsItem):
         p.setFont(f)
         p.setPen(QColor(c["sub"]))
         p.drawText(QRectF(4, -24, self.w - 8, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, p.fontMetrics().elidedText(self.title, Qt.TextElideMode.ElideRight, int(self.w - 8)))
-        for show, pos in ((True, QPointF(self.w + 12, 26)), (self.has_in, QPointF(-12, 26))):
+        for show, pos, col in ((self.has_out, QPointF(self.w + 12, 26), TYPE_COL.get(self.out_type, c["wire"])), (self.has_in, QPointF(-12, 26), c["wire"])):
             if show:
                 p.setPen(QPen(QColor(c["edge"]), 1))
                 p.setBrush(QColor(c["card"]))
                 p.drawEllipse(pos, 9, 9)
-                p.setBrush(QColor(c["wire"]))
+                p.setBrush(QColor(col))
                 p.setPen(Qt.PenStyle.NoPen)
                 p.drawEllipse(pos, 3.5, 3.5)
 
+    def paint_body(self, p, ir, c):
+        p.fillRect(ir, QColor(c["img"]))
+        if self.pix is not None:
+            s = self.pix.size().scaled(ir.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio)
+            p.drawPixmap(QRectF(ir.x() + (ir.width() - s.width()) / 2, ir.y() + (ir.height() - s.height()) / 2, s.width(), s.height()).toRect(), self.pix)
+        else:
+            p.setPen(QColor(c["sub"]))
+            p.drawText(ir, Qt.AlignmentFlag.AlignCenter, self.empty_text())
+
     def empty_text(self):
         return ""
+
+    def mouseDoubleClickEvent(self, e):
+        if self.path:
+            self.canvas.preview(self.path)
+            return
+        super().mouseDoubleClickEvent(e)
 
     def to_json(self):
         return {"id": self.nid, "x": self.pos().x(), "y": self.pos().y(), "title": self.title, "path": self.path}
@@ -124,6 +167,7 @@ class Node(QGraphicsItem):
 
 class ImageNode(Node):
     kind = "image"
+    out_type = "image"
 
     def after_picture(self, img):
         self.h = max(120, min(380, int(self.w * img.height() / max(1, img.width()))))
@@ -131,14 +175,15 @@ class ImageNode(Node):
 
 
 class GenNode(Node):
+    """A node that makes a result (picture or text) and keeps every result in a history. Generator, Upscaler, Camera Angles, Assistant all build on it."""
     kind = "gen"
+    in_types = ("image", "text")
     IMG_H = 240
     PANEL_H = 132
 
     def __init__(self, canvas, nid, title):
         super().__init__(canvas, nid, title)
         self.w = 420
-        self.has_in = True
         self.h = self.IMG_H + self.PANEL_H
         self.busy = False
         self.history, self.hi = [], -1
@@ -152,23 +197,19 @@ class GenNode(Node):
         v.setContentsMargins(10, 8, 10, 8)
         v.setSpacing(6)
         self.prompt = QPlainTextEdit()
-        self.prompt.setPlaceholderText("Describe the change. Use @picture-name for a connected picture.")
         self.prompt.setFixedHeight(54)
         self.prompt.textChanged.connect(canvas.touch)
         v.addWidget(self.prompt)
-        row = QHBoxLayout()
+        self.row = QHBoxLayout()
         self.model = QComboBox()
         self.model.currentIndexChanged.connect(lambda _=0: canvas.touch())
-        row.addWidget(self.model, 1)
-        self.at_btn = QPushButton("@")
-        self.at_btn.setFixedWidth(34)
-        self.at_btn.clicked.connect(self._at_menu)
-        row.addWidget(self.at_btn)
+        self.row.addWidget(self.model, 1)
+        self.build_panel()
         self.run_btn = QPushButton("Generate")
         self.run_btn.setObjectName("run")
-        self.run_btn.clicked.connect(lambda: canvas.run_node(self))
-        row.addWidget(self.run_btn)
-        v.addLayout(row)
+        self.run_btn.clicked.connect(lambda: canvas.run_or_stop(self))
+        self.row.addWidget(self.run_btn)
+        v.addLayout(self.row)
         self.status = QLabel("")
         self.status.setStyleSheet("color:#9aa0a8;font-size:11px;")
         self.status.setWordWrap(True)
@@ -179,17 +220,46 @@ class GenNode(Node):
         self.proxy.setWidget(gw)
         self.proxy.setPos(0, self.IMG_H)
 
+    # --- the parts a subclass changes
+    def build_panel(self):
+        self.prompt.setPlaceholderText("Describe the change. Use @picture-name for a connected picture.")
+        self.at_btn = QPushButton("@")
+        self.at_btn.setFixedWidth(34)
+        self.at_btn.clicked.connect(self._at_menu)
+        self.row.addWidget(self.at_btn)
+        self.count = QSpinBox()
+        self.count.setRange(1, 10)
+        self.count.setPrefix("x")
+        self.count.setToolTip("Number of generations per run (all go to the history)")
+        self.count.setFixedWidth(58)
+        self.count.valueChanged.connect(lambda _=0: self.canvas.touch())
+        self.row.addWidget(self.count)
+
+    def extra_json(self):
+        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), n=self.count.value())
+
+    def load_extra(self, d):
+        self.prompt.setPlainText(d.get("prompt", ""))
+        self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
+        self.count.setValue(int(d.get("n", 1) or 1))
+
     def img_rect(self):
         return QRectF(0, 0, self.w, self.IMG_H)
 
-    def add_result(self, path):
-        self.history.append(path)
+    def empty_text(self):
+        return "Connect pictures in, write a prompt,\nthen press Generate"
+
+    def add_result(self, value):
+        self.history.append(value)
         self.show_history(len(self.history) - 1)
 
     def show_history(self, i):
         if self.history:
             self.hi = max(0, min(len(self.history) - 1, i))
-            self.set_picture(self.history[self.hi])
+            self.show_value(self.history[self.hi])
+
+    def show_value(self, v):
+        self.set_picture(v)
 
     def _arrow_rects(self):
         y = self.IMG_H - 34
@@ -233,12 +303,9 @@ class GenNode(Node):
             c = dict(bg="#35383d", tx="#eceef0", ed="#2b2d31", bd="#4a4e55", bt="#3e4147")
         self.gw.setStyleSheet("QWidget#gw{background:%(bg)s;border-bottom-left-radius:12px;border-bottom-right-radius:12px;} QWidget{color:%(tx)s;}"
                               "QLabel{background:transparent;} QPlainTextEdit{background:%(ed)s;border:1px solid %(bd)s;border-radius:8px;padding:4px;}"
-                              "QComboBox{background:%(bt)s;border:1px solid %(bd)s;border-radius:8px;padding:3px 8px;}"
+                              "QComboBox,QSpinBox{background:%(bt)s;border:1px solid %(bd)s;border-radius:8px;padding:3px 8px;}"
                               "QPushButton{background:%(bt)s;border:1px solid %(bd)s;border-radius:8px;padding:4px 10px;}"
                               "QPushButton:hover{border-color:#86c9a0;} QPushButton#run{background:#86c9a0;border-color:#86c9a0;font-weight:700;color:#17261e;}" % c)
-
-    def empty_text(self):
-        return "Connect pictures in, write a prompt,\nthen press Generate"
 
     def fill_models(self, names, keep=""):
         cur = keep or self.model.currentText()
@@ -251,7 +318,7 @@ class GenNode(Node):
 
     def _at_menu(self):
         m = QMenu(self.at_btn)
-        for n in [x for x in self.canvas.inputs_of(self) if x.kind in ('image', 'gen')]:
+        for n in [x for x in self.canvas.inputs_of(self) if x.out_type == "image"]:
             m.addAction(n.title, lambda t=n.title: self.prompt.insertPlainText("@" + t.replace(" ", "_") + " "))
         if not m.actions():
             m.addAction("Connect a picture first").setEnabled(False)
@@ -259,38 +326,176 @@ class GenNode(Node):
 
     def set_busy(self, b, text=""):
         self.busy = b
-        self.run_btn.setEnabled(not b)
+        self.run_btn.setText("Stop" if b else self.run_label())
         self.status.setText(text if len(text) < 170 else text[:167] + "...")
         self.status.setToolTip(text)
 
+    def run_label(self):
+        return "Generate"
+
     def to_json(self):
         d = super().to_json()
-        d.update(prompt=self.prompt.toPlainText(), model=self.model.currentText(), history=self.history, hi=self.hi)
+        d.update(self.extra_json(), history=self.history, hi=self.hi)
         return d
 
 
-class TextNode(Node):
-    """A note whose text flows into generators. The List kind sends one prompt per line (a batch)."""
-    kind = "text"
+class UpscaleNode(GenNode):
+    kind = "upscale"
+    in_types = ("image",)
+    single_input = True
+    PANEL_H = 96
 
-    def __init__(self, canvas, nid, title, is_list=False):
+    def build_panel(self):
+        self.prompt.hide()
+        self.model.hide()
+        self.scale = QComboBox()
+        self.scale.addItems(["2x", "4x", "8x"])
+        self.flavor = QComboBox()
+        for lab, key in (("Photo", "photo"), ("Photo, remove noise", "photo_denoiser"), ("Illustration", "sublime")):
+            self.flavor.addItem(lab, key)
+        self.row.insertWidget(0, self.scale)
+        self.row.insertWidget(1, self.flavor, 1)
+        self.scale.currentIndexChanged.connect(lambda _=0: self.canvas.touch())
+        self.flavor.currentIndexChanged.connect(lambda _=0: self.canvas.touch())
+
+    def empty_text(self):
+        return "Connect a picture, choose the size,\nthen press Upscale"
+
+    def run_label(self):
+        return "Upscale"
+
+    def extra_json(self):
+        return dict(scale=self.scale.currentIndex(), flavor=self.flavor.currentIndex())
+
+    def load_extra(self, d):
+        self.scale.setCurrentIndex(int(d.get("scale", 0)))
+        self.flavor.setCurrentIndex(int(d.get("flavor", 0)))
+
+    def fill_models(self, names, keep=""):
+        pass
+
+
+class CameraNode(GenNode):
+    kind = "camera"
+    in_types = ("image",)
+    single_input = True
+    ANGLES = (("Front view", "straight-on front view"), ("Back view", "view from behind"), ("Left side view", "view from the left side"),
+              ("Right side view", "view from the right side"), ("Top view (from above)", "high top-down view looking straight down"),
+              ("Three-quarter view", "three-quarter corner view"), ("Low angle", "low camera angle looking up"),
+              ("Eye level", "eye-level view"), ("Wide shot", "wider shot showing more of the surroundings"), ("Close-up", "close-up detail view"))
+
+    def build_panel(self):
+        self.prompt.setPlaceholderText("Optional: anything to add (for example: keep the evening light).")
+        self.angle = QComboBox()
+        for lab, _txt in self.ANGLES:
+            self.angle.addItem(lab)
+        self.angle.currentIndexChanged.connect(lambda _=0: self.canvas.touch())
+        self.row.insertWidget(0, self.angle)
+
+    def empty_text(self):
+        return "Connect a picture, choose the camera view,\nthen press Show view"
+
+    def run_label(self):
+        return "Show view"
+
+    def angle_prompt(self):
+        txt = self.ANGLES[self.angle.currentIndex()][1]
+        base = ("Show the same scene from a different camera position: %s. Keep the same building, materials, colours, lighting and surroundings, "
+                "and keep every proportion and detail of the design unchanged." % txt)
+        extra = self.prompt.toPlainText().strip()
+        return base + (" " + extra if extra else "")
+
+    def extra_json(self):
+        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), angle=self.angle.currentIndex())
+
+    def load_extra(self, d):
+        self.prompt.setPlainText(d.get("prompt", ""))
+        self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
+        self.angle.setCurrentIndex(int(d.get("angle", 0)))
+
+
+class AssistantNode(GenNode):
+    kind = "assistant"
+    out_type = "text"
+    in_types = ("image", "text")
+
+    def build_panel(self):
+        self.prompt.setPlaceholderText("What should it do? For example: describe this picture as a render prompt.")
+        self.model.hide()
+
+    def empty_text(self):
+        return "Connect text or pictures, say what you want,\nthen press Ask"
+
+    def run_label(self):
+        return "Ask"
+
+    def show_value(self, v):
+        self.pix = None
+        self.path = ""
+        self.update()
+
+    def paint_body(self, p, ir, c):
+        p.fillRect(ir, QColor(c["img"]))
+        if self.history and self.hi >= 0:
+            p.setPen(QColor(c["sub"]))
+            r = ir.adjusted(14, 12, -14, -44)
+            p.drawText(r, int(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft) | int(Qt.TextFlag.TextWordWrap), self.history[self.hi])
+        else:
+            p.setPen(QColor(c["sub"]))
+            p.drawText(ir, Qt.AlignmentFlag.AlignCenter, self.empty_text())
+
+    def text(self):
+        return self.history[self.hi] if self.history and self.hi >= 0 else ""
+
+    def mouseDoubleClickEvent(self, e):
+        if self.text():
+            QApplication.clipboard().setText(self.text())
+            self.status.setText("Text copied.")
+            return
+        super().mouseDoubleClickEvent(e)
+
+    def extra_json(self):
+        return dict(prompt=self.prompt.toPlainText())
+
+    def load_extra(self, d):
+        self.prompt.setPlainText(d.get("prompt", ""))
+
+    def fill_models(self, names, keep=""):
+        pass
+
+
+class TextNode(Node):
+    """A note whose text flows into generators. The List kind sends one prompt per line (a batch). The Sticky kind is only a note on the canvas."""
+    kind = "text"
+    out_type = "text"
+
+    def __init__(self, canvas, nid, title, mode="text"):
         super().__init__(canvas, nid, title)
-        self.is_list = is_list
-        if is_list:
-            self.kind = "list"
-        self.w, self.h = 300, 170
+        self.is_list = mode == "list"
+        self.sticky = mode == "note"
+        self.kind = mode
+        if self.sticky:
+            self.out_type = None
+        self.w, self.h = (240, 170) if self.sticky else (300, 170)
         self.edit = QPlainTextEdit()
-        self.edit.setPlaceholderText("One prompt per line. Each line makes its own picture." if is_list else "Write a prompt, a script or a note. Connect it to a generator.")
+        self.edit.setPlaceholderText({"list": "One prompt per line. Each line makes its own picture.", "note": "A note for yourself or your team."}.get(mode, "Write a prompt, a script or a note. Connect it to a generator."))
         self.edit.textChanged.connect(canvas.touch)
         self.edit.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.edit.setStyleSheet("QPlainTextEdit{background:transparent;border:none;padding:6px;color:%s;}" % ("#1d2024" if look.light() else "#eceef0"))
+        self.apply_theme()
         self.proxy = QGraphicsProxyWidget(self)
         self.proxy.setWidget(self.edit)
         self.proxy.setPos(6, 6)
         self.edit.resize(self.w - 12, self.h - 12)
 
+    def card_color(self):
+        return "#f4e9a8" if self.sticky else pal()["card"]
+
     def apply_theme(self):
-        self.edit.setStyleSheet("QPlainTextEdit{background:transparent;border:none;padding:6px;color:%s;}" % ("#1d2024" if look.light() else "#eceef0"))
+        col = "#2b2a1c" if self.sticky else ("#1d2024" if look.light() else "#eceef0")
+        self.edit.setStyleSheet("QPlainTextEdit{background:transparent;border:none;padding:6px;color:%s;}" % col)
+
+    def paint_body(self, p, ir, c):
+        pass
 
     def text(self):
         return self.edit.toPlainText().strip()
@@ -329,7 +534,8 @@ class Wire(QGraphicsPathItem):
 
     def paint(self, p, opt, widget=None):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor(ACCENT if self.isSelected() else pal()["wire"]), 2.4 if self.isSelected() else 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        col = TYPE_COL.get(self.src.out_type, pal()["wire"])
+        p.setPen(QPen(QColor(ACCENT if self.isSelected() else col), 2.4 if self.isSelected() else 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(self.path())
 
@@ -361,6 +567,7 @@ class NodeCanvas(QGraphicsView):
         self._save_t.timeout.connect(self.save)
         self._loading = False
         self._threads = []
+        self._chain, self._stopped = [], False
         self._build_bar()
         self.hint = QLabel("Press Space to add a node, or right-click the canvas.\nDrag in pictures, or paste with Ctrl+V.", self)
         self.hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -388,7 +595,7 @@ class NodeCanvas(QGraphicsView):
             return b
         self.add_btn = btn("import", "Add", self._add_menu)
         self.hand_btn = btn("compass", "Move the canvas (or use the middle mouse button)", self._toggle_hand, True)
-        btn("pdf", "Add a generator", lambda: self.add_gen(self._view_center()))
+        btn("bolt", "Run workflow (every generator, in order). Click Stop on a node to stop.", self.run_workflow)
         btn("export", "Save the selected picture as...", self.save_selected)
         btn("results", "Fit everything on screen", self.fit_all)
         btn("building", "Delete the selected (Delete key)", self.delete_selected)
@@ -414,12 +621,15 @@ class NodeCanvas(QGraphicsView):
 
     def _add_menu(self):
         m = QMenu(self)
-        m.addAction("Picture from a file...", self.add_images_dialog)
-        m.addAction("Picture from the clipboard (Ctrl+V)", self.paste)
-        m.addAction("Text", lambda: self.add_text(self._view_center()))
-        m.addAction("List (one prompt per line)", lambda: self.add_text(self._view_center(), True))
-        m.addAction("Generator", lambda: self.add_gen(self._view_center()))
         m.addAction("Search nodes (Space)", self.spotlight)
+        m.addSeparator()
+        m.addAction("Upload picture...", self.add_images_dialog)
+        m.addAction("Paste picture (Ctrl+V)", self.paste)
+        c = self._view_center()
+        for lab, fn in (("Image generator", lambda: self.add_tool("gen", c)), ("Image upscaler", lambda: self.add_tool("upscale", c)),
+                        ("Camera angles", lambda: self.add_tool("camera", c)), ("Assistant", lambda: self.add_tool("assistant", c)),
+                        ("Text", lambda: self.add_text(c)), ("List (one prompt per line)", lambda: self.add_text(c, "list")), ("Sticky note", lambda: self.add_text(c, "note"))):
+            m.addAction(lab, fn)
         b = self.add_btn
         m.exec(b.mapToGlobal(b.rect().topRight()))
 
@@ -427,43 +637,70 @@ class NodeCanvas(QGraphicsView):
         pos = self.mapToScene(e.pos())
         m = QMenu(self)
         it = self.itemAt(e.pos())
+        if isinstance(it, Wire):
+            self.scene().clearSelection()
+            it.setSelected(True)
+            m.addAction("Delete connection", self.delete_selected)
+            m.exec(e.globalPos())
+            return
         while it is not None and not isinstance(it, Node):
             it = it.parentItem()
         if isinstance(it, Node):
             if not it.isSelected():
                 self.scene().clearSelection()
                 it.setSelected(True)
+            if isinstance(it, GenNode):
+                m.addAction("Run this node", lambda n=it: self.run_or_stop(n))
+                m.addAction("Run from this node (and everything after it)", lambda n=it: self.run_from(n))
             if it.path:
+                m.addAction("Open preview", lambda n=it: self.preview(n.path))
+                m.addAction("Download...", self.save_selected)
                 m.addAction("Mark up in the Render page", lambda n=it: self._markup(n))
-                m.addAction("Save picture as...", self.save_selected)
             m.addAction("Duplicate", self.duplicate_selected)
             m.addAction("Delete", self.delete_selected)
+            if isinstance(it, GenNode) and it.history:
+                m.addAction("Reset (clear its results)", lambda n=it: self.reset_node(n))
         else:
-            m.addAction("Add text", lambda: self.add_text(pos))
-            m.addAction("Add list", lambda: self.add_text(pos, True))
-            m.addAction("Add picture...", lambda: self.add_images_dialog(pos))
+            m.addAction("Add node...  (Space)", lambda: self.spotlight(pos))
+            m.addAction("Run workflow", self.run_workflow)
             m.addAction("Paste picture", lambda: self.paste(pos))
-            m.addAction("Add generator", lambda: self.add_gen(pos))
         m.exec(e.globalPos())
 
-    def spotlight(self):
-        """Press Space on the canvas: type to search the nodes, Enter places one (like Magnific's Spotlight)."""
-        pos = self.mapToScene(self.mapFromGlobal(self.cursor().pos())) if self.viewport().rect().contains(self.viewport().mapFromGlobal(self.cursor().pos())) else self._view_center()
+    def reset_node(self, n):
+        n.history, n.hi, n.pix, n.path = [], -1, None, ""
+        n.update()
+        self.touch()
+
+    def _entries(self, pos):
+        return [("Image generator", "Makes pictures from a prompt and reference pictures", ("image", "text"), lambda: self.add_tool("gen", pos)),
+                ("Image upscaler", "Makes a picture bigger and sharper (cloud)", ("image",), lambda: self.add_tool("upscale", pos)),
+                ("Camera angles", "Shows the same scene from another camera position", ("image",), lambda: self.add_tool("camera", pos)),
+                ("Assistant", "Writes or refines prompts, describes pictures", ("image", "text"), lambda: self.add_tool("assistant", pos)),
+                ("Text", "A prompt or note that feeds generators", (), lambda: self.add_text(pos)),
+                ("List", "One prompt per line: one picture per line", (), lambda: self.add_text(pos, "list")),
+                ("Sticky note", "A note on the canvas", (), lambda: self.add_text(pos, "note")),
+                ("Upload picture", "Add pictures from your computer", (), lambda: self.add_images_dialog(pos)),
+                ("Media (my renders)", "Pick from the pictures you already made", (), lambda: self.add_images_dialog(pos, self.win.outputs_dir())),
+                ("Paste picture", "Paste the picture on the clipboard", (), lambda: self.paste(pos))]
+
+    def spotlight(self, pos=None, src=None):
+        """Press Space on the canvas: type to search the nodes, Enter places one. Dropping a wire on empty canvas opens it filtered to nodes that fit."""
+        if pos is None:
+            vp = self.viewport()
+            cp = vp.mapFromGlobal(self.cursor().pos())
+            pos = self.mapToScene(cp) if vp.rect().contains(cp) else self._view_center()
         d = QDialog(self, Qt.WindowType.Popup)
         d.setObjectName("spot")
         v = QVBoxLayout(d)
         v.setContentsMargins(10, 10, 10, 10)
         ed = QLineEdit()
-        ed.setPlaceholderText("Search nodes...  (Image, Text, List, Generator)")
+        ed.setPlaceholderText("Search nodes...")
         lst = QListWidget()
         v.addWidget(ed)
         v.addWidget(lst)
-        entries = [("Image generator", "Makes pictures from a prompt and connected pictures", lambda: self.add_gen(pos)),
-                   ("Text", "A prompt or note that feeds generators", lambda: self.add_text(pos)),
-                   ("List", "One prompt per line: one picture per line", lambda: self.add_text(pos, True)),
-                   ("Picture (upload)", "Add pictures from your computer", lambda: self.add_images_dialog(pos)),
-                   ("Picture (paste)", "Paste the picture on the clipboard", lambda: self.paste(pos))]
-        for t, sub, fn in entries:
+        for t, sub, ins, fn in self._entries(pos):
+            if src is not None and src.out_type not in ins:
+                continue
             it = QListWidgetItem("%s   -   %s" % (t, sub))
             it.setData(Qt.ItemDataRole.UserRole, fn)
             lst.addItem(it)
@@ -483,13 +720,30 @@ class NodeCanvas(QGraphicsView):
             it = lst.currentItem()
             if it is not None and not it.isHidden():
                 d.accept()
-                it.data(Qt.ItemDataRole.UserRole)()
+                n = it.data(Qt.ItemDataRole.UserRole)()
+                if src is not None and isinstance(n, Node):
+                    n.setPos(pos - QPointF(0, 26))
+                    self.connect_nodes(src, n)
         ed.textChanged.connect(flt)
         ed.returnPressed.connect(go)
         lst.itemActivated.connect(lambda _it: go())
-        d.resize(460, 250)
-        d.move(self.mapToGlobal(self.rect().center()) - QPointF(230, 160).toPoint())
+        d.resize(480, 280)
+        d.move(self.mapToGlobal(self.rect().center()) - QPointF(240, 170).toPoint())
         ed.setFocus()
+        d.exec()
+
+    def preview(self, path):
+        pm = QPixmap(path)
+        if pm.isNull():
+            return
+        d = QDialog(self)
+        d.setWindowTitle(os.path.basename(path))
+        lay = QVBoxLayout(d)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lab = QLabel()
+        sc = self.screen().availableGeometry()
+        lab.setPixmap(pm.scaled(int(sc.width() * 0.85), int(sc.height() * 0.85), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        lay.addWidget(lab)
         d.exec()
 
     def _markup(self, n):
@@ -519,19 +773,29 @@ class NodeCanvas(QGraphicsView):
             return None
         return self._register(n, pos)
 
-    def add_gen(self, pos, nid=None, title=None):
+    TOOLS = {"gen": (GenNode, "Image Generator"), "upscale": (UpscaleNode, "Image Upscaler"), "camera": (CameraNode, "Camera Angles"), "assistant": (AssistantNode, "Assistant")}
+
+    def add_tool(self, kind, pos, nid=None, title=None):
+        cls, base = self.TOOLS[kind]
         nid = nid or self._new_id()
-        n = GenNode(self, nid, title or "Image Generator #%d" % (sum(isinstance(x, GenNode) for x in self.nodes) + 1))
+        n = cls(self, nid, title or "%s #%d" % (base, sum(isinstance(x, cls) and x.kind == kind for x in self.nodes) + 1))
         n.fill_models(self.win.model_names(), "")
         return self._register(n, pos)
 
-    def add_text(self, pos, is_list=False, nid=None, title=None):
+    def add_gen(self, pos, nid=None, title=None):
+        return self.add_tool("gen", pos, nid, title)
+
+    def add_text(self, pos, mode="text", nid=None, title=None):
+        if mode is True:
+            mode = "list"
+        elif mode is False:
+            mode = "text"
         nid = nid or self._new_id()
-        n = TextNode(self, nid, title or ("List" if is_list else "Text"), is_list)
+        n = TextNode(self, nid, title or {"list": "List", "note": "Sticky note"}.get(mode, "Text"), mode)
         return self._register(n, pos)
 
-    def add_images_dialog(self, pos=None):
-        fs, _ = QFileDialog.getOpenFileNames(self, "Add pictures", os.path.expanduser("~"), "Pictures (*.png *.jpg *.jpeg *.webp *.bmp)")
+    def add_images_dialog(self, pos=None, folder=None):
+        fs, _ = QFileDialog.getOpenFileNames(self, "Add pictures", folder or os.path.expanduser("~"), "Pictures (*.png *.jpg *.jpeg *.webp *.bmp)")
         p = pos or self._view_center()
         for i, f in enumerate(fs):
             self.add_image(f, p + QPointF(40 * i, 40 * i))
@@ -574,10 +838,14 @@ class NodeCanvas(QGraphicsView):
         return seen
 
     def connect_nodes(self, src, dst):
-        if src is dst or not dst.has_in or any(w.src is src and w.dst is dst for w in self.wires):
+        """Ports only join matching types (image purple, text blue); no loops; a single-input node replaces its old source."""
+        if src is dst or not src.has_out or src.out_type not in dst.in_types or any(w.src is src and w.dst is dst for w in self.wires):
             return None
         if src in self._downstream(dst):
             return None                                       # a loop
+        if dst.single_input:
+            for w in [w for w in self.wires if w.dst is dst]:
+                self._drop_wire(w)
         w = Wire(src, dst)
         self.scene().addItem(w)
         self.wires.append(w)
@@ -656,7 +924,7 @@ class NodeCanvas(QGraphicsView):
     # ---------- mouse: wires, panning
     def _port_at(self, sp, out):
         for n in reversed(self.nodes):
-            pos = n.out_pos() if out else (n.in_pos() if n.has_in else None)
+            pos = (n.out_pos() if n.has_out else None) if out else (n.in_pos() if n.has_in else None)
             if pos is not None and (pos - sp).manhattanLength() < PORT_HIT * 1.2:
                 return n
         return None
@@ -710,9 +978,11 @@ class NodeCanvas(QGraphicsView):
                 while it is not None and not isinstance(it, Node):
                     it = it.parentItem()
                 dst = it if isinstance(it, Node) and it.has_in else None
+            src, self._from = self._from, None
             if dst is not None:
-                self.connect_nodes(self._from, dst)
-            self._from = None
+                self.connect_nodes(src, dst)
+            else:                                             # dropped on empty canvas: search only the nodes that accept this output (like Magnific)
+                self.spotlight(sp, src)
             return
         super().mouseReleaseEvent(e)
 
@@ -761,58 +1031,134 @@ class NodeCanvas(QGraphicsView):
         e.acceptProposedAction()
 
     # ---------- running a generator
-    def _mentioned_first(self, g, text):
-        ins = self.inputs_of(g)
+    # ---------- running
+    def _mentioned_first(self, pics, text):
         order = []
         for tok in re.findall(r"@([^\s,;:!?]+)", text):
             t = tok.lower().rstrip(".")
-            for n in ins:
+            for n in pics:
                 nm = n.title.replace(" ", "_").lower()
                 if (nm.startswith(t) or t.startswith(nm)) and n not in order:
                     order.append(n)
                     break
-        return order + [n for n in ins if n not in order]
+        return order + [n for n in pics if n not in order]
 
-    def run_node(self, g):
-        if g.busy:
-            return
+    def _gather(self, g):
+        """What flows into a node: text pieces, lists (batches) and picture nodes."""
+        texts, lists, pics = [], [], []
+        for n in self.inputs_of(g):
+            if n.out_type == "text":
+                if isinstance(n, TextNode) and n.is_list:
+                    if n.items():
+                        lists.append(n.items())
+                elif n.text():
+                    texts.append(n.text())
+            elif n.out_type == "image" and n.path and os.path.exists(n.path):
+                pics.append(n)
+        return texts, lists, pics
+
+    @staticmethod
+    def _png_of(path):
+        img = QImage(path)
+        if max(img.width(), img.height()) > 2048:
+            img = img.scaled(2048, 2048, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        return _png(img), img.width(), img.height()
+
+    def run_or_stop(self, n):
+        if n.busy:
+            self.stop()
+        else:
+            self._stopped = False
+            self._chain = []
+            self.run_node(n)
+
+    def stop(self):
+        self._stopped = True
+        self._chain = []
+        for n in self.nodes:
+            if isinstance(n, GenNode) and n.busy:
+                n.status.setText("Stopping after this step...")
+
+    def _order(self, nodes):
+        return sorted(nodes, key=lambda n: len(self._upstream(n)))
+
+    def run_workflow(self):
+        self._stopped = False
+        self._chain = self._order([n for n in self.nodes if isinstance(n, GenNode) and not n.busy])
+        self._chain_next()
+
+    def run_from(self, n):
+        self._stopped = False
+        self._chain = self._order([n] + [d for d in self._downstream(n) if isinstance(d, GenNode)])
+        self._chain_next()
+
+    def _chain_next(self):
+        while self._chain and not self._stopped:
+            n = self._chain.pop(0)
+            if self.run_node(n, chained=True):
+                return                                         # it finishes later and calls _finish
+        self._chain = []
+
+    def _finish(self, n, ok, text=""):
+        n.set_busy(False, text)
+        self.touch()
+        if not ok:
+            self._chain = []
+        elif self._chain and not self._stopped:
+            QTimer.singleShot(0, self._chain_next)
+
+    def run_node(self, n, chained=False):
+        """Starts one node. Returns True when it started, False when something is missing (the reason shows on the node)."""
+        if n.busy:
+            return False
+        fn = {"gen": self._run_gen, "camera": self._run_camera, "upscale": self._run_upscale, "assistant": self._run_assistant}.get(n.kind)
+        ok = fn(n) if fn else False
+        if not ok:
+            self._chain = []
+        return bool(ok)
+
+    def _run_gen(self, g):
         w = self.win.workflow_by_name(g.model.currentText())
         if not w:
             g.status.setText("Pick a model first.")
-            return
-        ins = self.inputs_of(g)
-        texts = [n.text() for n in ins if isinstance(n, TextNode) and not n.is_list and n.text()]
-        lists = [n.items() for n in ins if isinstance(n, TextNode) and n.is_list and n.items()]
+            return False
+        texts, lists, pics = self._gather(g)
         own = g.prompt.toPlainText().strip()
-        ordered = [n for n in self._mentioned_first(g, own) if n.kind in ("image", "gen") and n.path and os.path.exists(n.path)]
+        ordered = self._mentioned_first(pics, own)
         for i, n in enumerate(ordered):                       # @name becomes "picture 1" etc. for the model
             own = re.sub(r"@" + re.escape(n.title.replace(" ", "_")) + r"\.?", "picture %d" % (i + 1), own, flags=re.I)
         base = "\n".join(texts + ([own] if own else []))
-        items = lists[0] if lists else [""]                   # a List node: one picture per line, run one after the other
         if not base and not lists:
             g.status.setText("Write a prompt first (or connect a Text node).")
-            return
+            return False
         if w["needs_image"] and not ordered:
             g.status.setText("Connect a picture into this generator first.")
-            return
+            return False
+        items = [it for it in (lists[0] if lists else [""]) for _ in range(g.count.value())]   # a List node: one picture per line; x2... repeats each
+        return self._start_batch(g, w, ordered, base, items)
+
+    def _run_camera(self, g):
+        w = self.win.workflow_by_name(g.model.currentText())
+        _t, _l, pics = self._gather(g)
+        if not w:
+            g.status.setText("Pick a model first.")
+            return False
+        if not pics:
+            g.status.setText("Connect a picture first.")
+            return False
+        return self._start_batch(g, w, pics[:1], g.angle_prompt(), [""])
+
+    def _start_batch(self, g, w, ordered, base, items):
         job = {"width": 1024, "height": 1024}
         if ordered:
-            img = QImage(ordered[0].path)
-            if max(img.width(), img.height()) > 2048:
-                img = img.scaled(2048, 2048, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-            png = _png(img)
-            job.update(width=img.width(), height=img.height(), image=png, markup=png)
+            png, wd, ht = self._png_of(ordered[0].path)
+            job.update(width=wd, height=ht, image=png, markup=png)
             if w.get("router"):                               # cloud models take several reference pictures: all connected ones, @-mentioned first
-                pics = [png]
-                for n in ordered[1:10]:
-                    im2 = QImage(n.path)
-                    if max(im2.width(), im2.height()) > 2048:
-                        im2 = im2.scaled(2048, 2048, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-                    pics.append(_png(im2))
-                job["images"] = pics
+                job["images"] = [png] + [self._png_of(n.path)[0] for n in ordered[1:10]]
         g._batch = {"w": w, "job": job, "base": base, "items": items, "i": 0}
         g.set_busy(True, "Starting...")
         self._run_next(g)
+        return True
 
     def _run_next(self, g):
         bt = g._batch
@@ -826,16 +1172,57 @@ class NodeCanvas(QGraphicsView):
         self._threads = [t for t in self._threads if t.isRunning()]
         bt = g._batch
         if err:
-            g.set_busy(False, "Error: " + err)
+            self._finish(g, False, "Error: " + err)
             return
         for p in self.win.save_results(imgs, bt["w"]["name"]):
             g.add_result(p)                                   # every result stays in the node's history (arrows on the picture)
         bt["i"] += 1
-        if bt["i"] < len(bt["items"]):
+        if bt["i"] < len(bt["items"]) and not self._stopped:
             self._run_next(g)
             return
-        g.set_busy(False, "Done. Saved in Pictures > MCP Render Studio.")
-        self.touch()
+        self._finish(g, not self._stopped, "Stopped." if self._stopped else "Done. Saved in Pictures > MCP Render Studio.")
+
+    def _cloud_call(self, n, fn, on_result, done_text):
+        key = self.win.cloud_key()
+        if not key:
+            n.status.setText("Add your Comfy API key under Cloud account first.")
+            return False
+        n.set_busy(True, "Starting...")
+        th = _Work(lambda prog: fn(key, prog), self)
+        th.progress.connect(n.status.setText)
+
+        def fin(res, err):
+            self._threads = [t for t in self._threads if t.isRunning()]
+            if err:
+                self._finish(n, False, "Error: " + err)
+                return
+            on_result(res)
+            self._finish(n, True, done_text)
+        th.done.connect(fin)
+        th.finished.connect(th.deleteLater)
+        self._threads.append(th)
+        th.start()
+        return True
+
+    def _run_upscale(self, n):
+        _t, _l, pics = self._gather(n)
+        if not pics:
+            n.status.setText("Connect a picture first.")
+            return False
+        png = self._png_of(pics[0].path)[0]
+        scale, flavor = int(n.scale.currentText()[:-1]), n.flavor.currentData()
+        return self._cloud_call(n, lambda key, prog: cloud_client.upscale(key, png, scale, flavor, prog),
+                                lambda data: [n.add_result(p) for p in self.win.save_results([data], "Upscale")], "Done. Saved in Pictures > MCP Render Studio.")
+
+    def _run_assistant(self, n):
+        texts, lists, pics = self._gather(n)
+        own = n.prompt.toPlainText().strip()
+        text = "\n".join(texts + [x for lst in lists for x in lst])
+        if not own and not text and not pics:
+            n.status.setText("Say what you want, or connect text or pictures.")
+            return False
+        pngs = [self._png_of(p.path)[0] for p in pics[:6]]
+        return self._cloud_call(n, lambda key, prog: cloud_client.assistant(key, own, text, pngs, prog), n.add_result, "Done. Double-click the text to copy it.")
 
     # ---------- saving the workspace
     def touch(self):
@@ -875,18 +1262,18 @@ class NodeCanvas(QGraphicsView):
     def _make(self, d, pos, nid=None):
         """Build a node from its saved data (used when loading and when duplicating)."""
         k = d.get("kind")
-        if k == "gen":
-            n = self.add_gen(pos, nid, d.get("title"))
-            n.prompt.setPlainText(d.get("prompt", ""))
-            n.fill_models(self.win.model_names(), d.get("model", ""))
-            n.history = [p for p in d.get("history", []) if os.path.exists(p)]
+        if k in self.TOOLS:
+            n = self.add_tool(k, pos, nid, d.get("title"))
+            n.load_extra(d)
+            hist = d.get("history", [])
+            n.history = hist if k == "assistant" else [p for p in hist if os.path.exists(p)]
             if n.history:
                 n.show_history(d.get("hi", len(n.history) - 1))
             elif d.get("path") and os.path.exists(d["path"]):
                 n.set_picture(d["path"])
             return n
-        if k in ("text", "list"):
-            n = self.add_text(pos, k == "list", nid, d.get("title"))
+        if k in ("text", "list", "note"):
+            n = self.add_text(pos, k, nid, d.get("title"))
             n.edit.setPlainText(d.get("text", ""))
             return n
         if d.get("path") and os.path.exists(d["path"]):
