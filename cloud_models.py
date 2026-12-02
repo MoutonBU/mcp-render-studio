@@ -87,6 +87,7 @@ RECRAFT_SIZES = ("1024x1024", "1365x1024", "1024x1365", "1536x1024", "1024x1536"
 
 TIER_MP = {"1K": 1.0, "1.5K": 2.25, "2K": 4.0, "4K": 16.0}
 FAM_MAX_TIER = {"seedream": "2K", "bfl": "2K", "openai": "1K", "gemini": "4K", "grok": "2K", "ideogram": "1K", "recraft": "1K", "auto": "2K"}
+SEEDREAM_TRANSPARENT = ("seedream-5-5", "seedream-5-0-pro", "seedream-5-0-flash")        # their schema documents background: transparent
 IMAGE_RATIOS = ("Auto", "1:1", "4:3", "3:2", "16:9", "21:9", "3:4", "2:3", "9:16")
 
 
@@ -105,7 +106,11 @@ def image_caps(model_id):
         ts = [t for t in order if t.lower() in [x.lower() for x in (pf.get("ress") or [])]]
         if ts:
             tiers = ts
-    return {"tiers": tiers, "ratios": ratios, "transparent": fam == "openai" or "gpt-image" in (model_id or "")}
+    if "seedream" in (model_id or ""):                      # one shared schema lists it for all Seedream models, only some really do it
+        tr = any(k in model_id for k in SEEDREAM_TRANSPARENT)
+    else:
+        tr = fam == "openai" or "gpt-image" in (model_id or "") or bool(pf and pf.get("transp"))
+    return {"tiers": tiers, "ratios": ratios, "transparent": tr}
 
 
 def opts_size(opts, w, h, cap_mp=None):
@@ -139,6 +144,9 @@ def image_body(model_id, prompt, pngs, seed, size, opts=None):
         return auto_image_body(IMAGE_AUTO[model_id], prompt, pngs, seed, w, h, opts)
     if fam == "seedream":
         body = {"prompt": prompt, "response_format": "b64_json", "watermark": False, "size": size}
+        if opts.get("transparent") and any(k in model_id for k in SEEDREAM_TRANSPARENT):
+            body["background"] = "transparent"
+            body["output_format"] = "png"
         if seed is not None and seed >= 0:
             body["seed"] = int(seed)
         if pngs:
@@ -450,6 +458,8 @@ def auto_image_body(pf, prompt, pngs, seed, w, h, opts=None):
             if f.get("max"):
                 v = min(v, int(f["max"]))
             _put(body, f, v)
+    if (opts or {}).get("transparent") and pf.get("transp"):
+        _put(body, pf["transp"], "transparent")
     if m.get("res") and pf.get("ress"):
         want = ((opts or {}).get("tier") or "").lower()
         pick = [r_ for r_ in pf["ress"] if r_.lower() == want]

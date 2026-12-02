@@ -815,6 +815,11 @@ class MainWindow(QMainWindow):
         gl.addLayout(br)
         gl.addWidget(self._note("To add a model: in ComfyUI open its workflow, choose Save (API format), then Import it here. Put {{prompt}} where the text goes and {{markup}} where the screenshot goes (see the built-in ones)."))
         iv.addWidget(g)
+        gp, gpl = self.group("Find offline models (image and video you can run on your own card)")
+        import model_portal
+        self.portal = model_portal.PortalWidget(self)
+        gpl.addWidget(self.portal)
+        iv.addWidget(gp)
         self._comfy_group(iv)
         for tier, rows in WT.MODEL_GUIDE:
             g2, l2 = self.group(tier)
@@ -840,7 +845,15 @@ class MainWindow(QMainWindow):
         self._gpu_th = th
         th.start()
 
+    def comfy_models_dir(self):
+        d = (SETTINGS.get("comfy_dir") or "").strip()
+        for cand in (os.path.join(d, "models"), os.path.join(d, "ComfyUI", "models")):
+            if d and os.path.isdir(cand):
+                return cand
+        return ""
+
     def _gpu_done(self, g):
+        self.gpu_gb = (g[1] / 1024.0) if g else 0
         if g is None:
             self.gpu_lab.setText("<b>No NVIDIA graphics card found.</b> Cloud models (Seedream 5.5) work on any computer; local models need an NVIDIA card.")
             return

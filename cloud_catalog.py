@@ -150,6 +150,11 @@ def profile(mid, kind, j):
     if "prompt" not in mp:
         return None
     pf = dict(id=mid, kind=kind, map=mp)
+    for cname_, props_ in _containers(j, top):                 # a "background" setting that can be "transparent"
+        f_ = _res(j, props_.get("background") or {})
+        if f_ and "transparent" in [str(x) for x in _enum_list(j, f_)]:
+            pf["transp"] = dict(c=cname_, n="background")
+            break
     if pf_url:
         pf["url_only"] = True                       # wants a web address for pictures; we only have the picture itself
     mapped = {v["n"] for v in mp.values()}

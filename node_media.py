@@ -191,6 +191,8 @@ class VideoNode(GenNode):
         self.use.currentIndexChanged.connect(lambda _=0: self.update())
         self.w = 540                                      # wider than a picture node: the options of a video model need room
         self.fit_panel()
+        self.MIN_W = 540
+        self.MIN_H = self.PANEL_H + 120
         self.gw.resize(self.w, self.PANEL_H)
         self.prepareGeometryChange()
 

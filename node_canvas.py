@@ -106,6 +106,69 @@ def draw_port(p, pos, t, c, enabled, n):
         p.restore()
 
 
+GRID = 28                                                     # the dots of the canvas; nodes and sizes snap to them
+
+
+class Grip(QGraphicsItem):
+    """The resize handle at the bottom right of a node (drag it to make the node bigger or smaller)."""
+    S = 28
+
+    def __init__(self, node):
+        super().__init__(node)
+        self.node = node
+        self.setZValue(50)
+        self.setAcceptHoverEvents(True)
+        self.setCursor(Qt.CursorShape.SizeFDiagCursor)
+        self.hot = False
+        self._start = None
+
+    def boundingRect(self):
+        return QRectF(0, 0, self.S, self.S)
+
+    def paint(self, p, opt, widget=None):
+        n = self.node
+        pos = QPointF(n.w - self.S, n.h - self.S)
+        if self.pos() != pos:
+            self.setPos(pos)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        col = QColor(ACCENT if (self.hot or n.isSelected()) else "#8b9097")
+        col.setAlpha(255 if (self.hot or n.isSelected()) else 130)
+        p.setPen(QPen(col, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        for k in (7, 13, 19):
+            p.drawLine(QPointF(self.S - 5, self.S - 5 - k), QPointF(self.S - 5 - k, self.S - 5))
+
+    def hoverEnterEvent(self, e):
+        self.hot = True
+        self.update()
+
+    def hoverLeaveEvent(self, e):
+        self.hot = False
+        self.update()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._start = (e.scenePos(), self.node.w, self.node.h)
+            e.accept()
+        else:
+            e.ignore()
+
+    def mouseMoveEvent(self, e):
+        if self._start:
+            sp, w0, h0 = self._start
+            d = e.scenePos() - sp
+            w, h = w0 + d.x(), h0 + d.y()
+            if self.node.canvas.snap:
+                w, h = round(w / GRID) * GRID, round(h / GRID) * GRID
+            self.node.apply_size(w, h)
+            e.accept()
+
+    def mouseReleaseEvent(self, e):
+        if self._start:
+            self._start = None
+            self.node.canvas.touch()
+            e.accept()
+
+
 class Node(QGraphicsItem):
     W = 300
     kind = "node"
@@ -124,6 +187,25 @@ class Node(QGraphicsItem):
         self.path = ""
         self.wires = []
         self.cost_text = ""         # what a run costs (price quote) and what it used, drawn at the right of the title
+        self.user_size = False      # set once the node was resized by hand
+        self.grip = Grip(self)
+
+    MIN_W, MIN_H = 160, 100
+
+    def apply_size(self, w, h, user=True):
+        w, h = max(self.MIN_W, int(w)), max(self.MIN_H, int(h))
+        if (w, h) == (self.w, self.h):
+            return
+        self.prepareGeometryChange()
+        self.w, self.h = w, h
+        self.user_size = user or self.user_size
+        self.on_resize()
+        for wr in self.wires:
+            wr.refresh()
+        self.update()
+
+    def on_resize(self):
+        pass
 
     @property
     def has_in(self):
@@ -174,6 +256,9 @@ class Node(QGraphicsItem):
         pass
 
     def itemChange(self, change, value):
+        if change == QGraphicsItem.GraphicsItemChange.ItemPositionChange and self.canvas.snap and not self.canvas._loading \
+                and QApplication.mouseButtons() & Qt.MouseButton.LeftButton:
+            return QPointF(round(value.x() / GRID) * GRID, round(value.y() / GRID) * GRID)
         if change == QGraphicsItem.GraphicsItemChange.ItemPositionHasChanged:
             for w in self.wires:
                 w.refresh()
@@ -247,7 +332,8 @@ class ImageNode(Node):
     out_type = "image"
 
     def after_picture(self, img):
-        self.h = max(120, min(380, int(self.w * img.height() / max(1, img.width()))))
+        if not self.user_size:
+            self.h = max(120, min(380, int(self.w * img.height() / max(1, img.width()))))
         self.prepareGeometryChange()
 
 
@@ -263,6 +349,8 @@ class GenNode(Node):
         self.w = 420
         if self.kind == "gen":
             self.PANEL_H = 172                              # room for the size / shape / transparent row
+        self.MIN_W = 380
+        self.MIN_H = self.PANEL_H + 120
         self.h = self.IMG_H + self.PANEL_H
         self.busy = False
         self.history, self.hi = [], -1
@@ -301,6 +389,15 @@ class GenNode(Node):
         gw.resize(self.w, self.PANEL_H)
         self.proxy = QGraphicsProxyWidget(self)
         self.proxy.setWidget(gw)
+        self.proxy.setPos(0, self.IMG_H)
+
+    def min_h_(self):
+        return self.PANEL_H + 120
+
+    def on_resize(self):
+        self.h = max(self.h, self.min_h_())
+        self.IMG_H = self.h - self.PANEL_H
+        self.gw.resize(self.w, self.PANEL_H)
         self.proxy.setPos(0, self.IMG_H)
 
     def fit_panel(self):
@@ -641,6 +738,9 @@ class TextNode(Node):
         self.proxy.setPos(6, 6)
         self.edit.resize(self.w - 12, self.h - 12)
 
+    def on_resize(self):
+        self.edit.resize(self.w - 12, self.h - 12)
+
     def card_color(self):
         return "#f4e9a8" if self.sticky else pal()["card"]
 
@@ -787,6 +887,7 @@ class NodeCanvas(QGraphicsView):
         self._save_t.timeout.connect(self.save)
         self._save_t.timeout.connect(self._push_undo)
         self._undo, self._redo, self._last_snap, self._last_key = [], [], None, ""
+        self.snap = True
         self._cost_t = QTimer(self)                 # price quotes: a moment after the last change
         self._cost_t.setSingleShot(True)
         self._cost_t.timeout.connect(self.refresh_costs)
@@ -830,6 +931,8 @@ class NodeCanvas(QGraphicsView):
         self.hand_btn = btn("compass", "Move the canvas (or use the middle mouse button)", self._toggle_hand, True)
         btn("bolt", "Run workflow (every generator, in order). Click Stop on a node to stop.", self.run_workflow)
         btn("export", "Save the selected picture as...", self.save_selected)
+        self.snap_btn = btn("results", "Snap nodes and sizes to the grid (G)", self._toggle_snap, True)
+        self.snap_btn.setChecked(True)
         btn("eye", "Capture the screen into a picture node (e.g. the ArchiCAD view)", self.capture_screen)
         btn("results", "Fit everything on screen", self.fit_all)
         btn("building", "Delete the selected (Delete key)", self.delete_selected)
@@ -1176,6 +1279,9 @@ class NodeCanvas(QGraphicsView):
         if 0.15 < s < 3.0:
             self.scale(k, k)
 
+    def _toggle_snap(self):
+        self.snap = self.snap_btn.isChecked()
+
     def _toggle_hand(self):
         self._hand = self.hand_btn.isChecked()
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag if self._hand else QGraphicsView.DragMode.RubberBandDrag)
@@ -1346,6 +1452,10 @@ class NodeCanvas(QGraphicsView):
     def keyPressEvent(self, e):
         if self._typing():
             return super().keyPressEvent(e)                     # the keys belong to the prompt box
+        if e.key() == Qt.Key.Key_G and not e.isAutoRepeat() and not e.modifiers():
+            self.snap_btn.setChecked(not self.snap_btn.isChecked())
+            self._toggle_snap()
+            return
         if e.key() == Qt.Key.Key_Y and not e.isAutoRepeat() and not e.modifiers():
             self.knife_on(not getattr(self, "_knife", False))
             return
@@ -1790,7 +1900,7 @@ class NodeCanvas(QGraphicsView):
     # ---------- saving the workspace
     # ---------- undo / redo (snapshots of the whole board, taken a moment after each change)
     def _snap(self):
-        return {"next": self._next, "nodes": [dict(n.to_json(), kind=n.kind) for n in self.nodes], "wires": [[w.src.nid, w.dst.nid] for w in self.wires]}
+        return {"next": self._next, "nodes": [dict(n.to_json(), kind=n.kind, **({"sz": [n.w, n.h]} if n.user_size else {})) for n in self.nodes], "wires": [[w.src.nid, w.dst.nid] for w in self.wires]}
 
     @staticmethod
     def _snap_key(d):
@@ -1865,7 +1975,7 @@ class NodeCanvas(QGraphicsView):
     def save(self):
         try:
             os.makedirs(os.path.dirname(self.store), exist_ok=True)
-            data = {"next": self._next, "nodes": [dict(n.to_json(), kind=n.kind) for n in self.nodes], "wires": [[w.src.nid, w.dst.nid] for w in self.wires],
+            data = {"next": self._next, "nodes": [dict(n.to_json(), kind=n.kind, **({"sz": [n.w, n.h]} if n.user_size else {})) for n in self.nodes], "wires": [[w.src.nid, w.dst.nid] for w in self.wires],
                     "view": [self.horizontalScrollBar().value(), self.verticalScrollBar().value(), self.transform().m11()]}
             with open(self.store, "w", encoding="utf-8") as f:
                 json.dump(data, f)
@@ -1895,6 +2005,12 @@ class NodeCanvas(QGraphicsView):
         QTimer.singleShot(0, self.fit_all)
 
     def _make(self, d, pos, nid=None):
+        n = self._make_(d, pos, nid)
+        if n is not None and d.get("sz"):
+            n.apply_size(d["sz"][0], d["sz"][1])
+        return n
+
+    def _make_(self, d, pos, nid=None):
         """Build a node from its saved data (used when loading and when duplicating)."""
         k = d.get("kind")
         if k in MAKERS:
@@ -1919,7 +2035,7 @@ class NodeCanvas(QGraphicsView):
 
     def duplicate_selected(self):
         for n in [x for x in self.scene().selectedItems() if isinstance(x, Node)]:
-            d = dict(n.to_json(), kind=n.kind)
+            d = dict(n.to_json(), kind=n.kind, **({"sz": [n.w, n.h]} if n.user_size else {}))
             d["title"] = n.title + " copy"
             c = self._make(d, n.pos() + QPointF(40, 40))
             if c:

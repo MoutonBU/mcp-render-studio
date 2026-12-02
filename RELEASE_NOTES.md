@@ -1,6 +1,12 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.25
+Current version: 1.0.26
+
+## 1.0.26
+- Resize any node: drag the handle (three diagonal lines) at its bottom right corner. Works on every node (generators, video, text, pictures, media). Sizes are saved with the workspace.
+- Snap to grid: nodes and sizes snap to the dots of the canvas. Button on the left bar, or press G to switch it off and on.
+- Transparent mode in the Image Generator for Seedream 5.5 (and Seedream 5.0 Pro / Flash, GPT Image, and any other cloud model whose schema offers a transparent background). The switch appears only on models that support it, and the picture comes back as a PNG with see-through background.
+- Models page: new portal "Find offline models". Search Hugging Face for image and video models (Wan, HunyuanVideo, LTX-Video, MiniMax H3, FLUX, Qwen-Image and more), sort by downloads / trending / likes / newest, see each model's files with their sizes (and whether they fit your graphics card), and download one straight into your ComfyUI models folder with a progress bar.
 
 ## 1.0.25
 Tested against the live Comfy cloud with your key (quotes only, nothing was generated, no credits used):
