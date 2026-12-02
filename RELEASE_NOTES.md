@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.16
+Current version: 1.0.17
+
+## 1.0.17
+- Prices now follow ComfyUI's own published price list whenever Comfy's quote service cannot price a model: Magi 2 (24.14 credits per second, so 724.2 credits for 30 s, same as ComfyUI shows), Kling 4.0 / 3, Veo 3.1 / Fast / Lite by resolution and sound. The node shows "(ComfyUI price list)"; real credits used are still shown after each run.
 
 ## 1.0.16
 - Node inputs like Magnific: round ports on the left edge for text (T), pictures, video and audio. Each port takes only its own kind (a wire dropped on the wrong port is refused), a number shows how many wires are connected, and models that do not take videos or sound grey those ports out. Connecting a video, a sound or more than two pictures to the Video Generator switches it to References mode by itself.

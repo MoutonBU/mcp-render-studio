@@ -1,0 +1,25 @@
+"""ComfyUI's published partner-node price table (docs.comfy.org/tutorials/partner-nodes/pricing), used when the Router
+cannot quote a model. Returns credits PER SECOND for a model id, resolution and sound setting, or None if not in the table."""
+
+_MAGI = 24.14                       # all three MAGI-2 nodes, 1080p fixed; sound and references do not change the price
+
+# (model-id substring, {resolution: (mute, sound)})   -- credits per second
+_TABLE = [
+    ("kling-4.0", {"720p": (47.37, 47.37), "1080p": (70.91, 70.91), "4k": (165.65, 165.65)}),
+    ("kling-v3", {"720p": (17.72, 26.59), "1080p": (23.63, 35.45), "4k": (88.62, 88.62)}),
+    ("veo-3.1-fast", {"720p": (16.88, 21.1), "1080p": (21.1, 25.32), "4k": (52.75, 63.3)}),
+    ("veo-3.1-lite", {"720p": (6.33, 10.55), "1080p": (10.55, 16.88)}),
+    ("veo-3.1", {"720p": (42.2, 84.4), "1080p": (42.2, 84.4), "4k": (84.4, 126.6)}),
+]
+
+
+def per_second(mid, res, sound):
+    m = (mid or "").lower()
+    if "magi-2" in m:
+        return _MAGI
+    for key, rows in _TABLE:
+        if key in m:
+            r = rows.get((res or "").lower())
+            if r:
+                return r[1] if sound else r[0]
+    return None

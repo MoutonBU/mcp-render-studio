@@ -1430,7 +1430,10 @@ class NodeCanvas(QGraphicsView):
                 learned = self.learned_rate(n)
                 if err or not res or res["source"] == "unknown":
                     why = "" if not res else res.get("reason", "")
-                    if learned:
+                    table = self.table_price(n)
+                    if table:
+                        n.est = "%s (ComfyUI price list)" % self.money(table)
+                    elif learned:
                         n.est = "about %s (from your last run)" % self.money(learned)
                     elif err:
                         n.est = "price not available"
@@ -1457,6 +1460,20 @@ class NodeCanvas(QGraphicsView):
 
     def _rates_file(self):
         return os.path.join(os.path.dirname(self.store), "credit_rates.json")
+
+    def table_price(self, n):
+        """Credits for the whole node from ComfyUI's published price list (per second x seconds x clips), or None."""
+        req = getattr(n, "_cost_req", None)
+        if not req:
+            return None
+        try:
+            import comfy_prices
+            mid, _, variant = req[0].partition("|")
+            res, snd = (variant.split("|") + ["", ""])[:2]
+            ps = comfy_prices.per_second(mid, res, snd == "snd")
+            return ps * req[1] if ps else None
+        except Exception:
+            return None
 
     def learned_rate(self, n):
         """Credits a run of this kind used last time (for models the Router cannot quote), scaled to this node's settings."""
