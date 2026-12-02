@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QStyledItemDelegate, QStyle, QCheckBox, QApplicat
 import cloud_client
 import cloud_models
 import look
+import window_capture
 
 ACCENT = "#86c9a0"
 PORT_HIT = 18
@@ -472,6 +473,9 @@ class GenNode(Node):
         self.count.setFixedWidth(58)
         self.count.valueChanged.connect(lambda _=0: self.canvas.touch())
         self.row.addWidget(self.count)
+        if self.kind == "gen":
+            import node_mark
+            node_mark.add_preset_button(self)
 
     def extra_json(self):
         d = dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), n=self.count.value())
@@ -907,6 +911,7 @@ class NodeCanvas(QGraphicsView):
         self.total_lab = QLabel("", self)
         self.total_lab.setStyleSheet("color:#c7cbd1;font-size:12px;background:transparent;")
         self.total_lab.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        window_capture.shared().hit.connect(self.hotkey_capture)
 
     # ---------- floating toolbar (left, like the reference)
     def _build_bar(self):
@@ -1393,29 +1398,67 @@ class NodeCanvas(QGraphicsView):
         return isinstance(fi, QGraphicsProxyWidget) or isinstance(QApplication.focusWidget(), QPlainTextEdit)
 
     def capture_screen(self):
-        """Grab the screen (for example the ArchiCAD view) into a picture node: this window steps aside for a moment."""
+        """The eye button: bring ArchiCAD to the front and grab only its window (the whole screen when ArchiCAD is not found)."""
         w = self.window()
+        hw = window_capture.find_archicad()
         w.showMinimized()
 
         def grab():
+            path = ""
             try:
-                scr = QApplication.primaryScreen()
-                pm = scr.grabWindow(0)
-                folder = self.win.outputs_dir()
-                os.makedirs(folder, exist_ok=True)
-                path = os.path.join(folder, "screen_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
-                pm.save(path, "PNG")
+                img = None
+                if hw:
+                    window_capture.bring_to_front(hw)
+                    QTimer.singleShot(0, lambda: None)
+                    QApplication.processEvents()
+                    time.sleep(0.5)
+                    img = window_capture.grab_window(hw)
+                if img is None or img.isNull():
+                    img = QApplication.primaryScreen().grabWindow(0).toImage()
+                path = self._save_capture(img)
             except Exception:
                 path = ""
             w.showNormal()
             w.raise_()
             w.activateWindow()
-            if path:
-                n = self.add_image(path, self._view_center())
-                self.scene().clearSelection()
-                n.setSelected(True)
-                self.touch()
+            self._capture_done(path, bool(hw))
         QTimer.singleShot(1100, grab)
+
+    def _save_capture(self, img):
+        folder = self.win.outputs_dir()
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, "archicad_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
+        img.save(path, "PNG")
+        return path
+
+    def _capture_done(self, path, was_window):
+        if not path:
+            return
+        n = self.add_image(path, self._view_center())
+        if n is None:
+            return
+        self.scene().clearSelection()
+        n.setSelected(True)
+        self.touch()
+
+    def hotkey_capture(self):
+        """Ctrl+Alt+R from anywhere: grab the ArchiCAD window in front (or the first one found) without bringing this program forward."""
+        if not self.isVisible():
+            return
+        try:
+            hw = window_capture.foreground_is_archicad() or window_capture.find_archicad()
+            img = window_capture.grab_window(hw) if hw else None
+            if img is None or img.isNull():
+                img = QApplication.primaryScreen().grabWindow(0).toImage()
+            path = self._save_capture(img)
+        except Exception:
+            return
+        self._capture_done(path, True)
+        try:
+            import winsound
+            winsound.MessageBeep()
+        except Exception:
+            pass
 
     def knife_on(self, on=True):
         """Y: the knife. Drag across connections to cut them. Y or Esc puts it away."""
@@ -2054,3 +2097,4 @@ COSTERS = {}                 # kind -> function(canvas, node) giving (router mod
 RUNNERS = {}                 # kind -> function(canvas, node) that starts the node (filled by node_media)
 EXTRA_ENTRIES = []           # (kind, title, description, input types) for the add menu and Spotlight (filled by node_media)
 import node_media  # noqa: E402,F401  (registers the video nodes and the picture-editing nodes)
+import node_mark  # noqa: E402,F401  (Mark & Edit, Area Upscale, Video Frame)

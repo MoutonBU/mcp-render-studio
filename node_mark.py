@@ -1,0 +1,757 @@
+"""Mark & Edit, Area Upscale, Last frame, and the prompt builder (presets and RAL colours) for the Workspace."""
+import math
+import os
+import time
+from types import SimpleNamespace
+
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap, QPolygonF
+from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QGraphicsPixmapItem, QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QTabWidget, QToolButton, QVBoxLayout, QWidget)
+
+import cloud_client
+import node_media
+from node_canvas import COSTERS, EXTRA_ENTRIES, MAKERS, RUNNERS, ENTRY_STYLE, GenNode, NodeCanvas, _png
+from node_media import _img_cost, combo, local_call, pics_in, row2, run_ffmpeg, tiny_png, videos_in
+
+MARK_COL = "#ff4d4d"
+
+
+# ------------------------------------------------------------------ drawing marks (the same code paints the node, the dialog and the picture sent to the model)
+def draw_marks(p, W, H, marks, sel=-1, numbers=True):
+    """marks: dicts with kind pin|arrow|box and coordinates 0..1 of the picture. W, H: size of the area they are painted on."""
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    u = max(W, H) / 1000.0
+    lw = max(2.0, 3.2 * u)
+    rad = max(9.0, 15 * u)
+    f = QFont(p.font())
+    f.setBold(True)
+    f.setPixelSize(int(rad * 1.25))
+    p.setFont(f)
+    for i, m in enumerate(marks):
+        col = QColor("#ffd84d" if i == sel else MARK_COL)
+        x1, y1 = m["x"] * W, m["y"] * H
+        pen = QPen(col, lw)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        k = m.get("kind", "pin")
+        if k == "arrow":
+            x2, y2 = m.get("x2", m["x"]) * W, m.get("y2", m["y"]) * H
+            p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
+            ang = math.atan2(y2 - y1, x2 - x1)
+            hl = rad * 1.6
+            pts = [QPointF(x2, y2), QPointF(x2 - hl * math.cos(ang - 0.45), y2 - hl * math.sin(ang - 0.45)), QPointF(x2 - hl * math.cos(ang + 0.45), y2 - hl * math.sin(ang + 0.45))]
+            p.setBrush(col)
+            p.drawPolygon(QPolygonF(pts))
+        elif k == "box":
+            x2, y2 = m.get("x2", m["x"]) * W, m.get("y2", m["y"]) * H
+            p.drawRoundedRect(QRectF(QPointF(min(x1, x2), min(y1, y2)), QPointF(max(x1, x2), max(y1, y2))), 4 * u, 4 * u)
+            x1, y1 = min(x1, x2), min(y1, y2)
+        if numbers or k == "pin":
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(col)
+            p.drawEllipse(QPointF(x1, y1), rad, rad)
+            p.setPen(QColor("#ffffff") if i != sel else QColor("#222222"))
+            p.drawText(QRectF(x1 - rad, y1 - rad, rad * 2, rad * 2), Qt.AlignmentFlag.AlignCenter, str(i + 1))
+
+
+def marked_image(img, marks, limit=2048):
+    if max(img.width(), img.height()) > limit:
+        img = img.scaled(limit, limit, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    out = img.convertToFormat(QImage.Format.Format_RGB32)
+    p = QPainter(out)
+    draw_marks(p, out.width(), out.height(), marks)
+    p.end()
+    return out
+
+
+# ------------------------------------------------------------------ the marking window
+class MarkView(QGraphicsView):
+    def __init__(self, dlg):
+        super().__init__()
+        self.dlg = dlg
+        self.setScene(QGraphicsScene(self))
+        self.item = QGraphicsPixmapItem()
+        self.scene().addItem(self.item)
+        self.setRenderHints(QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.Antialiasing)
+        self.setStyleSheet("background:#121316;border:1px solid #34383e;")
+        self._start = None
+        self._cur = None
+        self.setCursor(Qt.CursorShape.CrossCursor)
+
+    def show_image(self, img):
+        self.item.setPixmap(QPixmap.fromImage(img))
+        self.scene().setSceneRect(0, 0, img.width(), img.height())
+        self.fit()
+
+    def fit(self):
+        self.fitInView(self.scene().sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.fit()
+
+    def _norm(self, e):
+        pt = self.mapToScene(e.position().toPoint())
+        r = self.scene().sceneRect()
+        return QPointF(min(1.0, max(0.0, pt.x() / r.width())), min(1.0, max(0.0, pt.y() / r.height())))
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._start = self._norm(e)
+            self._cur = self._start
+            return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self._start is not None:
+            self._cur = self._norm(e)
+            self.dlg.preview_drag(self._start, self._cur)
+            return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if self._start is not None and e.button() == Qt.MouseButton.LeftButton:
+            a, b = self._start, self._norm(e)
+            self._start = None
+            self.dlg.finish_drag(a, b)
+            return
+        super().mouseReleaseEvent(e)
+
+
+class MarkDialog(QDialog):
+    """Pins, arrows and boxes on a picture, each with its own instruction and an optional reference picture. region=True: one box only (for Area Upscale)."""
+
+    def __init__(self, parent, img, marks, region=False):
+        super().__init__(parent)
+        self.setWindowTitle("Select the area" if region else "Mark the picture")
+        self.resize(1180, 760)
+        self.img, self.region = img, region
+        self.marks = [dict(m) for m in marks]
+        self.tool = "box" if region else "pin"
+        self.setStyleSheet("QDialog{background:#16171a;} QLabel{color:#eceef0;} QLineEdit,QPlainTextEdit{background:#121316;color:#eceef0;border:1px solid #34383e;border-radius:8px;padding:4px;}"
+                           "QPushButton,QToolButton{background:#262a2f;color:#eceef0;border:1px solid #3a3f46;border-radius:8px;padding:5px 12px;}"
+                           "QPushButton:hover,QToolButton:hover{border-color:#86c9a0;} QToolButton:checked{background:#86c9a0;color:#17261e;border-color:#86c9a0;}")
+        lay = QHBoxLayout(self)
+        left = QVBoxLayout()
+        bar = QHBoxLayout()
+        self.tools = {}
+        for key, lab, tip in (("pin", "Pin", "Click on an object"), ("arrow", "Arrow", "Drag from the object to where it points"), ("box", "Box", "Drag a box around the object or area")):
+            if region and key != "box":
+                continue
+            b = QToolButton()
+            b.setText(lab)
+            b.setToolTip(tip)
+            b.setCheckable(True)
+            b.setChecked(key == self.tool)
+            b.clicked.connect(lambda _=False, k=key: self.set_tool(k))
+            self.tools[key] = b
+            bar.addWidget(b)
+        bar.addStretch(1)
+        hint = QLabel("Drag on the picture to select the area you want to upscale." if region else "Pick a tool, mark an object, then type what should happen to it on the right.")
+        hint.setStyleSheet("color:#9aa0a8;")
+        bar.addWidget(hint)
+        left.addLayout(bar)
+        self.view = MarkView(self)
+        left.addWidget(self.view, 1)
+        lay.addLayout(left, 3)
+        right = QVBoxLayout()
+        self.rows_host = QWidget()
+        self.rows_host.setObjectName("hostbg")
+        self.rows_host.setStyleSheet("QWidget#hostbg{background:#16171a;}")
+        self.rows = QVBoxLayout(self.rows_host)
+        self.rows.setContentsMargins(0, 0, 0, 0)
+        self.rows.setSpacing(8)
+        self.rows.addStretch(1)
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setWidget(self.rows_host)
+        sc.setStyleSheet("QScrollArea{border:none;background:#16171a;}")
+        sc.viewport().setStyleSheet("background:#16171a;")
+        if not region:
+            right.addWidget(QLabel("Instructions"))
+            right.addWidget(sc, 1)
+        else:
+            self.info = QLabel("")
+            self.info.setWordWrap(True)
+            right.addWidget(self.info)
+            right.addStretch(1)
+        btns = QHBoxLayout()
+        clear = QPushButton("Clear")
+        clear.clicked.connect(self.clear_all)
+        ok = QPushButton("Done")
+        ok.setStyleSheet("background:#86c9a0;color:#17261e;border-color:#86c9a0;font-weight:700;")
+        ok.clicked.connect(self.accept)
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        btns.addWidget(clear)
+        btns.addStretch(1)
+        btns.addWidget(cancel)
+        btns.addWidget(ok)
+        right.addLayout(btns)
+        lay.addLayout(right, 1)
+        self._rows = []
+        self.sel = -1
+        self.rebuild_rows()
+        self.redraw()
+
+    def set_tool(self, k):
+        self.tool = k
+        for kk, b in self.tools.items():
+            b.setChecked(kk == k)
+
+    def redraw(self, extra=None):
+        base = self.img
+        if max(base.width(), base.height()) > 1800:
+            base = base.scaled(1800, 1800, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        out = base.convertToFormat(QImage.Format.Format_RGB32)
+        p = QPainter(out)
+        draw_marks(p, out.width(), out.height(), self.marks + ([extra] if extra else []), self.sel if not extra else -1, numbers=not self.region)
+        p.end()
+        self.view.show_image(out)
+
+    def preview_drag(self, a, b):
+        if self.tool == "pin":
+            return
+        self.redraw(dict(kind=self.tool, x=a.x(), y=a.y(), x2=b.x(), y2=b.y()))
+
+    def finish_drag(self, a, b):
+        far = math.hypot(b.x() - a.x(), b.y() - a.y()) > 0.01
+        if self.tool == "pin" or not far:
+            m = dict(kind="pin", x=a.x(), y=a.y())
+        else:
+            m = dict(kind=self.tool, x=a.x(), y=a.y(), x2=b.x(), y2=b.y())
+        if self.region:
+            if m["kind"] == "box":
+                self.marks = [m]
+            self.redraw()
+            self.rebuild_rows()
+            return
+        m.update(text="", ref="")
+        self.marks.append(m)
+        self.sel = len(self.marks) - 1
+        self.rebuild_rows()
+        self.redraw()
+        if self._rows:
+            self._rows[-1].edit.setFocus()
+
+    def clear_all(self):
+        self.marks = []
+        self.sel = -1
+        self.rebuild_rows()
+        self.redraw()
+
+    def remove(self, i):
+        if 0 <= i < len(self.marks):
+            self.marks.pop(i)
+            self.sel = -1
+            self.rebuild_rows()
+            self.redraw()
+
+    def rebuild_rows(self):
+        if self.region:
+            m = self.marks[0] if self.marks else None
+            if m:
+                w, h = abs(m["x2"] - m["x"]) * self.img.width(), abs(m["y2"] - m["y"]) * self.img.height()
+                self.info.setText("Selected area: %d x %d px" % (w, h))
+            else:
+                self.info.setText("Nothing selected yet.")
+            return
+        for r in self._rows:
+            r.setParent(None)
+            r.deleteLater()
+        self._rows = []
+        for i, m in enumerate(self.marks):
+            row = MarkRow(self, i, m)
+            self.rows.insertWidget(self.rows.count() - 1, row)
+            self._rows.append(row)
+
+    def select(self, i):
+        self.sel = i
+        self.redraw()
+
+
+class MarkRow(QWidget):
+    def __init__(self, dlg, i, m):
+        super().__init__()
+        self.dlg, self.i, self.m = dlg, i, m
+        self.setObjectName("rh")
+        self.setStyleSheet("QWidget#rh{background:#1f2125;border:1px solid #34383e;border-radius:10px;}")
+        v = QVBoxLayout(self)
+        v.setContentsMargins(8, 6, 8, 6)
+        v.setSpacing(4)
+        top = QHBoxLayout()
+        num = QLabel("<b>%d</b>  %s" % (i + 1, {"pin": "Pin", "arrow": "Arrow", "box": "Box"}[m["kind"]]))
+        top.addWidget(num)
+        top.addStretch(1)
+        x = QPushButton("×")
+        x.setFixedWidth(30)
+        x.clicked.connect(lambda: dlg.remove(i))
+        top.addWidget(x)
+        v.addLayout(top)
+        self.edit = QLineEdit(m.get("text", ""))
+        self.edit.setPlaceholderText("e.g. replace with oak cladding / remove / make it darker")
+        self.edit.textChanged.connect(lambda t: m.__setitem__("text", t))
+        self.edit.mousePressEvent = self._focus_wrap(self.edit.mousePressEvent)
+        v.addWidget(self.edit)
+        rr = QHBoxLayout()
+        self.ref = QPushButton("Reference picture..." if not m.get("ref") else os.path.basename(m["ref"])[:26])
+        self.ref.clicked.connect(self.pick)
+        rr.addWidget(self.ref, 1)
+        clr = QPushButton("×")
+        clr.setFixedWidth(30)
+        clr.setToolTip("Remove the reference picture")
+        clr.clicked.connect(self.clear_ref)
+        rr.addWidget(clr)
+        v.addLayout(rr)
+
+    def _focus_wrap(self, fn):
+        def w(e):
+            self.dlg.select(self.i)
+            fn(e)
+        return w
+
+    def pick(self):
+        f, _ = QFileDialog.getOpenFileName(self, "Reference picture", os.path.expanduser("~"), "Pictures (*.png *.jpg *.jpeg *.webp *.bmp)")
+        if f:
+            self.m["ref"] = f
+            self.ref.setText(os.path.basename(f)[:26])
+
+    def clear_ref(self):
+        self.m["ref"] = ""
+        self.ref.setText("Reference picture...")
+
+
+# ------------------------------------------------------------------ nodes that show their source picture with an overlay
+class SourceOverlay:
+    def source_path(self):
+        p = pics_in(self.canvas, self)
+        return p[0].path if p else ""
+
+    def overlay(self, p, rect):
+        pass
+
+    def paint_body(self, p, ir, c):
+        if self.pix is not None:
+            return super().paint_body(p, ir, c)
+        sp = self.source_path()
+        if not sp:
+            return super().paint_body(p, ir, c)
+        key = (sp, os.path.getmtime(sp) if os.path.exists(sp) else 0)
+        if getattr(self, "_src_key", None) != key:
+            img = QImage(sp)
+            self._src = QPixmap.fromImage(img.scaled(720, 720, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)) if not img.isNull() else None
+            self._src_key = key
+        p.fillRect(ir, QColor(c["img"]))
+        if self._src is None:
+            return
+        s = self._src.size().scaled(ir.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio)
+        r = QRectF(ir.x() + (ir.width() - s.width()) / 2, ir.y() + (ir.height() - s.height()) / 2, s.width(), s.height())
+        p.drawPixmap(r.toRect(), self._src)
+        p.save()
+        p.translate(r.topLeft())
+        self.overlay(p, r)
+        p.restore()
+
+
+class MarkNode(SourceOverlay, GenNode):
+    """Mark & Edit: point at objects on a picture and say what should change; one edit model does all of it in one go."""
+    kind = "mark"
+    in_types = ("image", "text")
+    PANEL_H = 150
+
+    def build_panel(self):
+        self.marks = []
+        self.prompt.setPlaceholderText("Extra instructions for the whole picture (optional)")
+        self.count = QSpinBox()
+        self.count.hide()
+        self.mark_btn = QPushButton("Mark...")
+        self.mark_btn.setToolTip("Open the picture and mark the objects to change")
+        self.mark_btn.clicked.connect(self.open_marks)
+        self.row.insertWidget(1, self.mark_btn)
+        add_preset_button(self)
+
+    def empty_text(self):
+        return "Connect a picture, press Mark...,\npoint at objects and say what to change"
+
+    def run_label(self):
+        return "Apply edits"
+
+    def overlay(self, p, r):
+        draw_marks(p, r.width(), r.height(), self.marks)
+
+    def open_marks(self):
+        sp = self.source_path()
+        if not sp:
+            self.status.setText("Connect a picture first.")
+            return
+        d = MarkDialog(self.canvas.window(), QImage(sp), self.marks)
+        if d.exec():
+            self.marks = d.marks
+            self.status.setText("%d mark%s." % (len(self.marks), "" if len(self.marks) == 1 else "s"))
+            self.canvas.touch()
+            self.update()
+
+    def mouseDoubleClickEvent(self, e):
+        if self.pix is None and self.source_path() and e.pos().y() < self.IMG_H:
+            self.open_marks()
+            return
+        super().mouseDoubleClickEvent(e)
+
+    def extra_json(self):
+        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), marks=self.marks, n=1)
+
+    def load_extra(self, d):
+        self.prompt.setPlainText(d.get("prompt", ""))
+        self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
+        self.marks = list(d.get("marks", []))
+
+
+def mark_prompt(marks, own, texts, ref_numbers):
+    lines = []
+    for i, m in enumerate(marks):
+        t = (m.get("text") or "").strip() or "improve this object"
+        r = ref_numbers.get(i)
+        lines.append("%d. %s%s" % (i + 1, t, " (use picture %d as the reference for this change)" % r if r else ""))
+    head = ("Picture 1 is the original architectural image. Picture 2 is the same image with red numbered markers (pins, arrows, boxes) that show which object each instruction below is about. "
+            "Edit picture 1 and carry out each numbered instruction on the marked object only:\n" + "\n".join(lines) +
+            "\nKeep everything else exactly as in picture 1: same camera, composition, perspective, lighting and geometry. The result must not contain any red markers or numbers.")
+    extra = "\n".join(texts + ([own] if own else []))
+    return head + ("\n" + extra if extra else "")
+
+
+def run_mark(c, g):
+    w = c.win.workflow_by_name(g.model.currentText())
+    pics = pics_in(c, g)
+    if not w:
+        g.status.setText("Pick an edit model first.")
+        return False
+    if not pics:
+        g.status.setText("Connect a picture first.")
+        return False
+    if not g.marks:
+        g.status.setText("Press Mark... and point at what should change.")
+        return False
+    texts, _l, _p = c._gather(g)
+    folder = c.win.outputs_dir()
+    os.makedirs(folder, exist_ok=True)
+    mp = os.path.join(folder, "marked_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
+    marked_image(QImage(pics[0].path), g.marks).save(mp, "PNG")
+    ordered = [pics[0], SimpleNamespace(path=mp)]
+    refs = {}
+    for i, m in enumerate(g.marks):
+        rp = m.get("ref") or ""
+        if rp and os.path.exists(rp) and len(ordered) < 10:
+            ordered.append(SimpleNamespace(path=rp))
+            refs[i] = len(ordered)
+    return c._start_batch(g, w, ordered, mark_prompt(g.marks, g.prompt.toPlainText().strip(), texts, refs), [""])
+
+
+# ------------------------------------------------------------------ Area upscale: upscale only a selected part
+from node_canvas import UpscaleNode  # noqa: E402
+
+
+class AreaUpscaleNode(SourceOverlay, UpscaleNode):
+    kind = "aup"
+    PANEL_H = 120
+
+    def build_panel(self):
+        super().build_panel()
+        self.region = None
+        self.area_btn = QPushButton("Select area...")
+        self.area_btn.clicked.connect(self.pick_area)
+        self.vbox.insertWidget(1, self.area_btn)
+
+    def empty_text(self):
+        return "Connect a picture, select the area,\nthen press Upscale"
+
+    def overlay(self, p, r):
+        if self.region:
+            x, y, x2, y2 = self.region
+            col = QColor("#86c9a0")
+            p.setPen(QPen(col, 2))
+            p.setBrush(QColor(134, 201, 160, 40))
+            p.drawRect(QRectF(x * r.width(), y * r.height(), (x2 - x) * r.width(), (y2 - y) * r.height()))
+
+    def pick_area(self):
+        sp = self.source_path()
+        if not sp:
+            self.status.setText("Connect a picture first.")
+            return
+        marks = []
+        if self.region:
+            marks = [dict(kind="box", x=self.region[0], y=self.region[1], x2=self.region[2], y2=self.region[3])]
+        d = MarkDialog(self.canvas.window(), QImage(sp), marks, region=True)
+        if d.exec():
+            m = d.marks[0] if d.marks else None
+            self.region = (min(m["x"], m["x2"]), min(m["y"], m["y2"]), max(m["x"], m["x2"]), max(m["y"], m["y2"])) if m else None
+            self.status.setText("Area selected." if m else "No area selected.")
+            self.canvas.touch()
+            self.update()
+
+    def extra_json(self):
+        d = super().extra_json()
+        d["region"] = list(self.region) if self.region else None
+        return d
+
+    def load_extra(self, d):
+        super().load_extra(d)
+        r = d.get("region")
+        self.region = tuple(r) if r else None
+
+
+def run_aup(c, g):
+    pics = pics_in(c, g)
+    if not pics:
+        g.status.setText("Connect a picture first.")
+        return False
+    if not g.region:
+        g.status.setText("Press Select area... first.")
+        return False
+    img = QImage(pics[0].path)
+    x, y, x2, y2 = g.region
+    crop = img.copy(int(x * img.width()), int(y * img.height()), max(8, int((x2 - x) * img.width())), max(8, int((y2 - y) * img.height())))
+    png = _png(crop)
+    scale, flavor = int(g.scale.currentText()[:-1]), g.flavor.currentData()
+    return c._cloud_call(g, lambda key, prog: cloud_client.upscale(key, png, scale, flavor, prog),
+                         lambda data: [g.add_result(p) for p in c.win.save_results([data], "Area upscale")], "Done. Saved in Pictures > MCP Render Studio.")
+
+
+# ------------------------------------------------------------------ Last frame: the first step of extending a clip
+class FrameNode(GenNode):
+    """Last (or first) frame of a video as a picture. Connect it to a Video generator as the first frame to continue the clip."""
+    kind = "lastframe"
+    in_types = ("video",)
+    single_input = True
+    PANEL_H = 96
+
+    def build_panel(self):
+        self.prompt.hide()
+        self.model.hide()
+        self.count = QSpinBox()
+        self.count.hide()
+        self.which = combo(["Last frame", "First frame"], self.canvas.touch)
+        self.row.insertWidget(0, self.which, 1)
+
+    fill_models = lambda self, names, keep="": None             # noqa: E731
+
+    def empty_text(self):
+        return "Connect a video, then press Get frame.\nUse it as the first frame of the next clip."
+
+    def run_label(self):
+        return "Get frame"
+
+    def extra_json(self):
+        return dict(which=self.which.currentIndex())
+
+    def load_extra(self, d):
+        self.which.setCurrentIndex(int(d.get("which", 0)))
+
+
+def run_frame(c, g):
+    vids = videos_in(c, g)
+    if not vids:
+        g.status.setText("Connect a video first.")
+        return False
+    src, last = vids[0].path, g.which.currentIndex() == 0
+    out = os.path.join(c.win.outputs_dir(), "frame_%s_%s.png" % ("last" if last else "first", time.strftime("%Y%m%d_%H%M%S")))
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+
+    def work(prog):
+        try:
+            run_ffmpeg((["-sseof", "-0.2"] if last else []) + ["-i", src, "-frames:v", "1", "-update", "1", out], 180)
+        except Exception:
+            run_ffmpeg(["-i", src, "-frames:v", "1", "-update", "1", out], 180)
+        if not os.path.exists(out):
+            raise RuntimeError("Could not read a frame from this video.")
+        return out
+    return local_call(c, g, work, lambda p: g.add_result(p), "Done. Connect it to a Video generator to continue the clip.")
+
+
+# ------------------------------------------------------------------ prompt builder: presets, options and RAL colours
+RAL = [("1001", "Beige", "#C2B078"), ("1013", "Oyster white", "#E3D9C6"), ("1015", "Light ivory", "#E6D2B5"), ("1019", "Grey beige", "#9E9764"),
+       ("3000", "Flame red", "#AB2524"), ("3005", "Wine red", "#5E2129"), ("3009", "Oxide red", "#6D342D"), ("3011", "Brown red", "#781F19"),
+       ("5002", "Ultramarine blue", "#20214F"), ("5008", "Grey blue", "#26252D"), ("5010", "Gentian blue", "#0E294B"),
+       ("6005", "Moss green", "#2F4538"), ("6009", "Fir green", "#27352A"), ("6011", "Reseda green", "#587246"), ("6021", "Pale green", "#89AC76"),
+       ("7001", "Silver grey", "#8A9597"), ("7004", "Signal grey", "#9B9B9B"), ("7005", "Mouse grey", "#6C6E6B"), ("7012", "Basalt grey", "#4D5645"),
+       ("7015", "Slate grey", "#4C514A"), ("7016", "Anthracite grey", "#293133"), ("7021", "Black grey", "#23282B"), ("7022", "Umbra grey", "#332F2C"),
+       ("7024", "Graphite grey", "#474A51"), ("7030", "Stone grey", "#8B8C7A"), ("7032", "Pebble grey", "#B8B799"), ("7035", "Light grey", "#CBD0CC"),
+       ("7037", "Dusty grey", "#7D7F7D"), ("7039", "Quartz grey", "#6C6960"), ("7040", "Window grey", "#9DA3A6"), ("7042", "Traffic grey A", "#8E9291"),
+       ("7043", "Traffic grey B", "#4F5250"), ("7044", "Silk grey", "#B6B3A9"), ("8001", "Ochre brown", "#9D622B"), ("8014", "Sepia brown", "#4A3526"),
+       ("8017", "Chocolate brown", "#45322E"), ("8019", "Grey brown", "#403A3A"), ("9001", "Cream", "#E9E0D2"), ("9002", "Grey white", "#D7D5CB"),
+       ("9003", "Signal white", "#ECECE7"), ("9005", "Jet black", "#0E0E10"), ("9006", "White aluminium", "#A1A1A0"), ("9007", "Grey aluminium", "#878581"),
+       ("9010", "Pure white", "#F1ECE1"), ("9016", "Traffic white", "#F1F0EA"), ("9017", "Traffic black", "#29292A"), ("9018", "Papyrus white", "#D7D7D7")]
+
+SURFACES = ["Walls", "Ceiling", "Floor", "Facade", "Roof", "Window frames", "Doors", "Kitchen cabinets", "Furniture", "Garage door", "Fence and gates", "Balustrade"]
+
+BUILDER = [
+    ("Space", ["", "Interior", "Exterior", "Aerial view", "Entrance and courtyard"]),
+    ("Time and light", ["", "bright midday sun", "soft morning light", "golden hour", "dusk with warm interior lights on", "night with warm lighting", "overcast soft light"]),
+    ("Weather", ["", "clear blue sky", "light clouds", "dramatic clouds", "after rain, wet surfaces"]),
+    ("Style", ["", "contemporary", "minimalist", "Scandinavian", "Cape Dutch inspired", "Mediterranean", "industrial", "warm modern", "luxury", "rustic"]),
+    ("Camera", ["", "eye-level 35 mm lens", "wide angle 24 mm", "low angle", "aerial drone view", "two-point perspective, vertical lines straight"]),
+    ("Mood", ["", "calm and inviting", "bright and airy", "cosy and warm", "moody and dramatic", "crisp architectural magazine photograph"]),
+    ("Landscape", ["", "lush indigenous garden", "neat lawn and trees", "dry fynbos landscape", "paved courtyard with planters", "people and cars for scale"]),
+]
+
+PRESETS = {
+    "Realistic render": ["Turn this into a photorealistic architectural photograph. Keep the design, geometry, camera and proportions exactly as in the picture.",
+                         "Photorealistic interior render, natural materials, soft daylight, accurate reflections and shadows, keep the layout and furniture exactly as drawn."],
+    "Time of day": ["Same view at golden hour, long warm light and soft shadows.", "Same view at dusk, sky in deep blue, interior lights glowing warm.", "Same view at night with warm exterior and interior lighting.",
+                    "Same view in bright midday sun with a clear blue sky."],
+    "Materials": ["Change the facade to off-white plaster with dark anthracite window frames.", "Change the facade to face brick with a slate roof.", "Change the cladding to timber slats and keep the rest.",
+                  "Change the floor to light oak boards.", "Change the countertops to white marble."],
+    "Landscape": ["Add lush landscaping, mature trees and a neat lawn around the building.", "Add a paved driveway, low walls and planters.", "Add a few people and cars for scale."],
+    "Interior": ["Style the room warm modern: oak, linen, soft neutrals, a few plants.", "Style the room minimalist and bright with white walls and light timber floor.", "Add curtains, rugs and soft furnishings."],
+}
+
+
+class PromptDialog(QDialog):
+    def __init__(self, parent, base=""):
+        super().__init__(parent)
+        self.setWindowTitle("Prompt builder")
+        self.resize(780, 620)
+        self.setStyleSheet("QDialog{background:#16171a;} QLabel{color:#eceef0;} QLineEdit,QPlainTextEdit,QListWidget,QComboBox{background:#121316;color:#eceef0;border:1px solid #34383e;border-radius:8px;padding:4px;}"
+                           "QPushButton{background:#262a2f;color:#eceef0;border:1px solid #3a3f46;border-radius:8px;padding:5px 12px;} QPushButton:hover{border-color:#86c9a0;}"
+                           "QTabWidget::pane{border:1px solid #34383e;} QTabBar::tab{background:#1f2125;color:#eceef0;padding:6px 14px;} QTabBar::tab:selected{background:#2a2e34;}")
+        v = QVBoxLayout(self)
+        self.out = QPlainTextEdit(base)
+        self.out.setPlaceholderText("Your prompt")
+        self.out.setFixedHeight(120)
+        tabs = QTabWidget()
+        # builder
+        b = QWidget()
+        bl = QVBoxLayout(b)
+        self.combos = []
+        for lab, items in BUILDER:
+            r = QHBoxLayout()
+            l = QLabel(lab)
+            l.setFixedWidth(110)
+            cb = QComboBox()
+            cb.addItems(items)
+            cb.setEditable(True)
+            r.addWidget(l)
+            r.addWidget(cb, 1)
+            bl.addLayout(r)
+            self.combos.append((lab, cb))
+        add = QPushButton("Add these to the prompt")
+        add.clicked.connect(self.add_builder)
+        bl.addWidget(add)
+        bl.addStretch(1)
+        tabs.addTab(b, "Builder")
+        # presets
+        p = QWidget()
+        pl = QVBoxLayout(p)
+        self.cat = QComboBox()
+        self.cat.addItems(list(PRESETS))
+        self.plist = QListWidget()
+        self.plist.setWordWrap(True)
+        self.cat.currentIndexChanged.connect(self.fill_presets)
+        self.plist.itemDoubleClicked.connect(lambda it: self.add_text(it.text()))
+        pl.addWidget(self.cat)
+        pl.addWidget(self.plist, 1)
+        pl.addWidget(QLabel("Double-click a preset to add it."))
+        tabs.addTab(p, "Presets")
+        # RAL
+        r = QWidget()
+        rl = QVBoxLayout(r)
+        top = QHBoxLayout()
+        self.surface = QComboBox()
+        self.surface.addItems(SURFACES)
+        self.surface.setEditable(True)
+        self.find = QLineEdit()
+        self.find.setPlaceholderText("Search RAL number or name")
+        self.find.textChanged.connect(self.fill_ral)
+        top.addWidget(QLabel("Surface"))
+        top.addWidget(self.surface, 1)
+        top.addWidget(self.find, 1)
+        rl.addLayout(top)
+        self.ral = QListWidget()
+        self.ral.itemDoubleClicked.connect(self.add_ral)
+        rl.addWidget(self.ral, 1)
+        note = QLabel("Double-click a colour to add \"<surface> in RAL ...\". The hex values are close screen matches, not a colour-proof.")
+        note.setWordWrap(True)
+        note.setStyleSheet("color:#9aa0a8;")
+        rl.addWidget(note)
+        tabs.addTab(r, "RAL colours")
+        v.addWidget(tabs, 1)
+        v.addWidget(self.out)
+        bt = QHBoxLayout()
+        bt.addStretch(1)
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        ok = QPushButton("Use this prompt")
+        ok.setStyleSheet("background:#86c9a0;color:#17261e;border-color:#86c9a0;font-weight:700;")
+        ok.clicked.connect(self.accept)
+        bt.addWidget(cancel)
+        bt.addWidget(ok)
+        v.addLayout(bt)
+        self.fill_presets()
+        self.fill_ral()
+
+    def text(self):
+        return self.out.toPlainText().strip()
+
+    def add_text(self, t):
+        cur = self.out.toPlainText().rstrip()
+        self.out.setPlainText((cur + "\n" if cur else "") + t)
+
+    def add_builder(self):
+        v = {lab: cb.currentText().strip() for lab, cb in self.combos}
+        parts = []
+        space = v.get("Space")
+        style = v.get("Style")
+        if space or style:
+            parts.append("Photorealistic %s %s architectural render" % (style or "", (space or "").lower()))
+        for k in ("Time and light", "Weather", "Landscape", "Mood", "Camera"):
+            if v.get(k):
+                parts.append(v[k])
+        if parts:
+            self.add_text(", ".join(x.strip() for x in parts if x.strip()).replace("  ", " ") + ". Keep the design and geometry exactly as in the picture.")
+
+    def fill_presets(self):
+        self.plist.clear()
+        for t in PRESETS[self.cat.currentText()]:
+            self.plist.addItem(t)
+
+    def fill_ral(self):
+        q = self.find.text().strip().lower()
+        self.ral.clear()
+        for code, name, hx in RAL:
+            if q and q not in code and q not in name.lower():
+                continue
+            it = QListWidgetItem("RAL %s  %s" % (code, name))
+            pm = QPixmap(28, 28)
+            pm.fill(QColor(hx))
+            it.setIcon(pm)
+            it.setData(Qt.ItemDataRole.UserRole, (code, name, hx))
+            self.ral.addItem(it)
+
+    def add_ral(self, it):
+        code, name, hx = it.data(Qt.ItemDataRole.UserRole)
+        self.add_text("%s in RAL %s %s (approx. %s)." % (self.surface.currentText().strip() or "Surface", code, name, hx))
+
+
+def open_prompt_builder(g):
+    d = PromptDialog(g.canvas.window(), g.prompt.toPlainText())
+    if d.exec():
+        g.prompt.setPlainText(d.text())
+
+
+def add_preset_button(g):
+    g.pre_btn = QPushButton("✦")
+    g.pre_btn.setFixedWidth(34)
+    g.pre_btn.setToolTip("Prompt builder: presets, style options, RAL colours")
+    g.pre_btn.clicked.connect(lambda: open_prompt_builder(g))
+    g.row.addWidget(g.pre_btn)
+
+
+# ------------------------------------------------------------------ register with the canvas
+COSTERS.update({"mark": lambda c, g: _img_cost(c, g, runs=1), "aup": node_media.cost_upscale, "lastframe": lambda c, g: "Free"})
+NodeCanvas.TOOLS.update({"mark": (MarkNode, "Mark & Edit"), "aup": (AreaUpscaleNode, "Area Upscale"), "lastframe": (FrameNode, "Video Frame")})
+RUNNERS.update({"mark": run_mark, "aup": run_aup, "lastframe": run_frame})
+ENTRY_STYLE.update({"Mark & edit": ("edit", "Image"), "Area upscale": ("search", "Image"), "Video frame": ("play", "Video")})
+EXTRA_ENTRIES.extend([("mark", "Mark & edit", "Point at objects, say what to change, one edit does it all", ("image", "text")),
+                      ("aup", "Area upscale", "Upscale only a selected part of a picture", ("image",)),
+                      ("lastframe", "Video frame", "Last or first frame of a video, to continue a clip", ("video",))])

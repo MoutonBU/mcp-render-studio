@@ -1,6 +1,15 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.26
+Current version: 1.0.27
+
+## 1.0.27
+Ideas taken from VizMaker, built into the Workspace:
+- Mark & Edit node: connect a picture, press Mark..., then place pins, arrows or boxes on the objects and type what should happen to each one ("replace with oak", "remove", "darker"). Each mark can have its own reference picture. One run sends the original, a copy with numbered markers and the references to the edit model, and you get the edited picture back.
+- ArchiCAD window capture: the eye button now brings ArchiCAD to the front and grabs only its window (not the whole screen). New hotkey Ctrl+Alt+R works from anywhere in Windows, also while ArchiCAD is in front: the picture appears in the Workspace and you hear a beep. If ArchiCAD is not found, the whole screen is used.
+- Prompt builder (the star button on the Image Generator and Mark & Edit): choose space, light, weather, style, camera, mood and landscape; ready-made presets (realistic render, time of day, materials, landscape, interior); and a RAL colour list (about 50 common colours) to say "Window frames in RAL 7016".
+- Area Upscale node: select a part of a picture and upscale only that part (2x, 4x, 8x).
+- Video Frame node: takes the last (or first) frame of a video. Connect it into a Video Generator as the first frame to continue a clip, then join the clips with the Video Combiner.
+- New nodes are in the add menu and the Spotlight list with their own icons.
 
 ## 1.0.26
 - Resize any node: drag the handle (three diagonal lines) at its bottom right corner. Works on every node (generators, video, text, pictures, media). Sizes are saved with the workspace.
