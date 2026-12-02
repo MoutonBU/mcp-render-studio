@@ -1,6 +1,10 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.49
+Current version: 1.0.50
+
+## 1.0.50
+- MiniMax H3 runs on your own card, including fine-tunes such as Singularity: "My own video model" recognises it and offers two kinds, MiniMax H3 (start frame) and MiniMax H3 (reference to video). The text encoder (Qwen3-VL), video VAE, audio VAE and turbo speed LoRA (4 or 8 steps) are found in your folders or downloaded from Comfy-Org/MiniMax-H3. The video comes with sound made by the model itself. Built from ComfyUI's own MiniMax H3 templates.
+- The engine needs a recent ComfyUI for MiniMax H3; the built-in engine is recent. Your own older ComfyUI may need updating.
 
 ## 1.0.49
 - Reference to video is recognised for more cloud models: MiniMax H3 / Hailuo and other models that name their reference picture, video or audio lists in their own way now get References in the Video Generator. All cloud models are read again once after this update.

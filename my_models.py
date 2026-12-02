@@ -336,7 +336,7 @@ class VideoBuilder(QDialog):
             items = sorted({x["file"] for x in self.rows if x["folder"] in fs}, key=str.lower)
             cb = QComboBox()
             cb.setEditable(True)
-            if slot.startswith("lora_"):
+            if slot.startswith("lora"):
                 cb.addItem("(none - no speed LoRA)")
             cb.addItems(items)
             want = (keep or {}).get(slot, picks.get(slot, ""))

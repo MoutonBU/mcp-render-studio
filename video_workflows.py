@@ -127,12 +127,59 @@ def ltxv(ckpt, clip, i2v=True):
 
 
 # what the builder offers: key -> (label, [(slot, folder, label)], function, takes_i2v)
+def minimax_h3(unet, clip, vae, audio_vae, i2v=True, lora="", ref=False):
+    """MiniMax H3 (and fine-tunes such as Singularity): video WITH sound in one pass. ref=True: the picture is a reference (ref2va),
+    otherwise it is the start frame (fl2va). A turbo LoRA brings it to 4 (reference) or 8 (start frame) steps."""
+    wf = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": unet, "weight_dtype": "default"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": clip, "type": "minimax", "device": "default"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": vae}},
+        "4": {"class_type": "VAELoader", "inputs": {"vae_name": audio_vae}},
+    }
+    model = ["1", 0]
+    if lora:
+        wf["20"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["1", 0], "lora_name": lora, "strength_model": 1.0}}
+        model = ["20", 0]
+    steps = (4 if ref else 8) if lora else 20
+    if i2v:
+        wf["5"] = {"class_type": "LoadImage", "inputs": {"image": "{{image}}"}}
+    if ref:
+        c = {"clip": ["2", 0], "vae": ["3", 0], "audio_vae": ["4", 0], "prompt": "{{prompt}}", "width": "{{width}}", "height": "{{height}}", "length": "{{frames}}",
+             "ref_image_size": "match"}
+        if i2v:
+            c["ref_images.ref_image_0"] = ["5", 0]
+        wf["6"] = {"class_type": "MiniMaxH3ReferenceToVideo", "inputs": c}
+    else:
+        c = {"clip": ["2", 0], "vae": ["3", 0], "prompt": "{{prompt}}", "width": "{{width}}", "height": "{{height}}", "length": "{{frames}}"}
+        if i2v:
+            c["first_frame"] = ["5", 0]
+        wf["6"] = {"class_type": "MiniMaxH3ImageToVideo", "inputs": c}
+    wf["7"] = {"class_type": "RandomNoise", "inputs": {"noise_seed": "{{seed}}"}}
+    wf["8"] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "res_multistep"}}
+    wf["9"] = {"class_type": "BasicScheduler", "inputs": {"model": model, "scheduler": "simple", "steps": steps, "denoise": 1.0}}
+    wf["10"] = {"class_type": "BasicGuider", "inputs": {"model": model, "conditioning": ["6", 0]}}
+    wf["11"] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": ["7", 0], "guider": ["10", 0], "sampler": ["8", 0], "sigmas": ["9", 0], "latent_image": ["6", 1]}}
+    wf["12"] = {"class_type": "VAEDecode", "inputs": {"samples": ["11", 0], "vae": ["3", 0]}}
+    wf["13"] = {"class_type": "VAEDecodeAudio", "inputs": {"samples": ["11", 0], "vae": ["4", 0]}}
+    wf["14"] = {"class_type": "CreateVideo", "inputs": {"images": ["12", 0], "audio": ["13", 0], "fps": "{{fps}}"}}
+    wf["15"] = {"class_type": "SaveVideo", "inputs": {"video": ["14", 0], "filename_prefix": "RenderStudio/minimax_h3", "format": "auto", "codec": "auto"}}
+    return wf
+
+
+def minimax_h3_ref(unet, clip, vae, audio_vae, i2v=True, lora=""):
+    return minimax_h3(unet, clip, vae, audio_vae, i2v, lora, ref=True)
+
+
 FAMILIES = {
     "wan21": ("Wan 2.1 (one model)", [("unet", "diffusion_models", "Diffusion model"), ("clip", "text_encoders", "Text encoder (umt5)"), ("vae", "vae", "VAE"),
                                       ("clip_vision", "clip_vision", "CLIP vision (needed for picture to video)")], wan21, True),
     "wan22_5b": ("Wan 2.2 5B (one model)", [("unet", "diffusion_models", "Diffusion model"), ("clip", "text_encoders", "Text encoder (umt5)"), ("vae", "vae", "VAE (wan2.2)")], wan22_5b, True),
     "wan22_14b": ("Wan 2.2 14B (high + low noise)", [("high", "diffusion_models", "High-noise model"), ("low", "diffusion_models", "Low-noise model"),
                                                     ("clip", "text_encoders", "Text encoder (umt5)"), ("vae", "vae", "VAE")], wan22_14b, True),
+    "minimax_h3": ("MiniMax H3 (start frame)", [("unet", "diffusion_models", "Diffusion model"), ("clip", "text_encoders", "Text encoder (Qwen3-VL)"), ("vae", "vae", "Video VAE"),
+                                                ("audio_vae", "vae", "Audio VAE"), ("lora", "loras", "Speed LoRA")], minimax_h3, True),
+    "minimax_h3_ref": ("MiniMax H3 (reference to video)", [("unet", "diffusion_models", "Diffusion model"), ("clip", "text_encoders", "Text encoder (Qwen3-VL)"), ("vae", "vae", "Video VAE"),
+                                                         ("audio_vae", "vae", "Audio VAE"), ("lora", "loras", "Speed LoRA")], minimax_h3_ref, True),
     "ltxv": ("LTX-Video (checkpoint)", [("ckpt", "checkpoints", "LTX checkpoint"), ("clip", "text_encoders", "Text encoder (t5xxl)")], ltxv, True),
 }
 
@@ -144,6 +191,8 @@ def build(key, picks, i2v):
         return fn(args[0], args[1], args[2], args[3], i2v)
     if key == "wan22_14b":
         return fn(*args, i2v, picks.get("lora_high", ""), picks.get("lora_low", ""))
+    if key in ("minimax_h3", "minimax_h3_ref"):
+        return fn(args[0], args[1], args[2], args[3], i2v, picks.get("lora", ""))
     return fn(*args, i2v)
 
 
@@ -158,7 +207,9 @@ def is_video_wf(wf):
 def video_settings(wf):
     """Frames per second, the step of the frame count (4n+1 or 8n+1) and the size grid for a local video workflow."""
     s = json.dumps(wf)
-    if "LTXV" in s:
+    if "MiniMaxH3" in s:
+        out = dict(fps=24, step=17, grid=32, offset=5)              # frame count on the 17k+5 grid
+    elif "LTXV" in s:
         out = dict(fps=24, step=8, grid=32)
     elif "Wan22ImageToVideoLatent" in s:
         out = dict(fps=24, step=4, grid=32)
@@ -193,6 +244,9 @@ def customize(wf, steps=0, cfg=0.0, fps=0, loras=()):
                 for ik, iv in (n.get("inputs") or {}).items():
                     if iv == [mid, 0]:
                         n["inputs"][ik] = prev
+    for n in wf.values():
+        if isinstance(n, dict) and n.get("class_type") == "BasicScheduler" and steps:
+            n["inputs"]["steps"] = int(steps)
     ks = [n for n in wf.values() if isinstance(n, dict) and n.get("class_type") in ("KSampler", "KSamplerAdvanced")]
     for n in ks:
         i = n["inputs"]
@@ -227,6 +281,6 @@ def sizes(ratio, res, grid):
     return r(w), r(h)
 
 
-def frames_for(seconds, fps, step):
-    n = max(1, int(round(seconds * fps / float(step))))
-    return n * step + 1
+def frames_for(seconds, fps, step, offset=1):
+    n = max(1, int(round((seconds * fps - offset) / float(step))))
+    return n * step + offset

@@ -322,7 +322,7 @@ def run_local_video(c, g, w):
         return False
     st = VW.video_settings(w["wf"])
     wd, ht = VW.sizes(g.ratio.currentText(), g.res.currentText(), st["grid"])
-    frames = VW.frames_for(int(g.dur.currentText().split()[0]), st["fps"], st["step"])
+    frames = VW.frames_for(int(g.dur.currentText().split()[0]), st["fps"], st["step"], st.get("offset", 1))
     png = c._png_of(ordered[0].path)[0] if (needs_pic and ordered) else None
     items = [it for it in (lists[0] if lists else [""]) for _ in range(g.count.value())]
     url, folder = M.comfy_target()

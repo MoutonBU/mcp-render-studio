@@ -14,6 +14,10 @@ VAE21 = (W21, "split_files/vae/wan_2.1_vae.safetensors", "vae", 0.25)
 VAE22 = (W22, "split_files/vae/wan2.2_vae.safetensors", "vae", 1.41)
 CLIPV = (W21, "split_files/clip_vision/clip_vision_h.safetensors", "clip_vision", 1.26)
 T5 = ("comfyanonymous/flux_text_encoders", "t5xxl_fp8_e4m3fn.safetensors", "text_encoders", 4.89)
+H3 = "Comfy-Org/MiniMax-H3"
+H3_FILES = [(H3, "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "text_encoders", 15.69), (H3, "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors", "text_encoders", 27.14),
+            (H3, "vae/minimax_h3_video_vae_int8_convrot.safetensors", "vae", 2.81), (H3, "vae/minimax_h3_audio_vae_fp32.safetensors", "vae", 0.61),
+            (H3, "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors", "loras", 1.96), (H3, "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors", "loras", 1.96)]
 
 
 def f22(name, folder, gb):
@@ -175,7 +179,7 @@ def ensure_files(wf, progress=None, cancel=None):
 
 
 # ---------------------------------------------------------------- pick one model file: everything else is worked out
-EXTRA_KNOWN = [CLIPV, T5, UMT5, VAE21, VAE22,
+EXTRA_KNOWN = H3_FILES + [CLIPV, T5, UMT5, VAE21, VAE22,
                f22("wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors", "loras", 1.23), f22("wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors", "loras", 1.23),
                f22("wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors", "loras", 1.23), f22("wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise.safetensors", "loras", 1.23)]
 
@@ -190,12 +194,16 @@ def _known_all():
 known_files_all = _known_all
 
 
-LABELS = {"wan21": "Wan 2.1", "wan22_5b": "Wan 2.2 5B", "wan22_14b": "Wan 2.2 14B", "ltxv": "LTX-Video"}
+LABELS = {"wan21": "Wan 2.1", "wan22_5b": "Wan 2.2 5B", "wan22_14b": "Wan 2.2 14B", "ltxv": "LTX-Video",
+          "minimax_h3": "MiniMax H3 (start frame)", "minimax_h3_ref": "MiniMax H3 (reference to video)"}
+
 
 
 def detect(name, force=""):
     """(family key, label, modes) for a model file name, or None when it is not a video model we can set up by itself. force: the kind you chose yourself."""
     n = name.lower().replace("\\", "/").rsplit("/", 1)[-1]
+    if force in ("minimax_h3", "minimax_h3_ref"):
+        return force, LABELS[force], (True, False)
     if force:
         modes = (False,) if "t2v" in n else (True,) if ("i2v" in n and force in ("wan21", "wan22_14b")) else (True, False)
         if force == "wan22_14b" and modes == (True, False):
@@ -203,6 +211,9 @@ def detect(name, force=""):
         return force, LABELS[force], modes
     if n.endswith(".gguf"):
         return None
+    if re.search(r"minimax|hailuo|(^|[_-])h3([_-]|$)", n):
+        key = "minimax_h3_ref" if re.search(r"ref", n) else "minimax_h3"
+        return key, LABELS[key], (True, False)
     if "ltx" in n:
         return "ltxv", "LTX-Video", (True, False)
     if re.search(r"wan.?2[._]?2", n):
@@ -240,7 +251,16 @@ def plan(model_row, rows, force=""):
         picks[slot] = f
         lines.append((what, f, have))
     f = model_row["file"]
-    if key == "ltxv":
+    if key in ("minimax_h3", "minimax_h3_ref"):
+        picks["unet"] = f
+        add("clip", te, r"qwen3vl.*minimax|minimax.*qwen3vl|qwen3vl_32b", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "Text encoder (Qwen3-VL)")
+        add("vae", vae, r"minimax_h3_video_vae|h3.*video.*vae", "minimax_h3_video_vae_int8_convrot.safetensors", "Video VAE")
+        add("audio_vae", vae, r"minimax_h3_audio_vae|h3.*audio.*vae", "minimax_h3_audio_vae_fp32.safetensors", "Audio VAE (for the sound)")
+        if key == "minimax_h3_ref":
+            add("lora", ("loras",), r"ref2v.*turbo|turbo.*ref2v", "minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors", "Speed LoRA (4 steps)")
+        else:
+            add("lora", ("loras",), r"fl2v.*turbo.*8step|fl2v.*turbo", "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors", "Speed LoRA (8 steps)")
+    elif key == "ltxv":
         picks["ckpt"] = f
         add("clip", te, r"t5xxl", "t5xxl_fp8_e4m3fn.safetensors", "Text encoder")
     elif key == "wan22_14b":
