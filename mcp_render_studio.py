@@ -36,6 +36,7 @@ except Exception:
     pass
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
 USER_WF_DIR = os.path.join(DATA_DIR, "workflows")
+EXTRA_PATHS_FILE = os.path.join(DATA_DIR, "extra_model_paths.yaml")
 OUT_DIR = os.path.join(os.path.expanduser("~"), "Pictures", "MCP Render Studio")
 SETTINGS = {}
 look.SETTINGS = SETTINGS
@@ -134,10 +135,11 @@ def ensure_comfy(url, folder):
         return "ComfyUI is not running and its folder is not set. Open Models and set the ComfyUI folder under Local models."
     main_dir = folder if os.path.exists(os.path.join(folder, "main.py")) else os.path.join(folder, "ComfyUI")
     py = next((p for p in (os.path.join(folder, "..", "python_embeded", "python.exe"), os.path.join(folder, "python_embeded", "python.exe"),
-                           os.path.join(folder, ".venv", "Scripts", "python.exe")) if os.path.exists(p)), "python")
+                           os.path.join(folder, ".venv", "Scripts", "python.exe"), os.path.join(folder, "standalone-env", "python.exe")) if os.path.exists(p)), "python")
     port = re.search(r":(\d+)", url)
     try:
-        _COMFY["proc"] = subprocess.Popen([py, "main.py", "--listen", "127.0.0.1", "--port", port.group(1) if port else "8188"], cwd=main_dir,
+        extra = ["--extra-model-paths-config", EXTRA_PATHS_FILE] if os.path.exists(EXTRA_PATHS_FILE) else []
+        _COMFY["proc"] = subprocess.Popen([py, "main.py", "--listen", "127.0.0.1", "--port", port.group(1) if port else "8188"] + extra, cwd=main_dir,
                                           creationflags=0x08000000 if sys.platform == "win32" else 0, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception as ex:
         return "ComfyUI could not be started: %s" % ex
@@ -815,6 +817,11 @@ class MainWindow(QMainWindow):
         gl.addLayout(br)
         gl.addWidget(self._note("To add a model: in ComfyUI open its workflow, choose Save (API format), then Import it here. Put {{prompt}} where the text goes and {{markup}} where the screenshot goes (see the built-in ones)."))
         iv.addWidget(g)
+        gm, gml = self.group("My models (the models you already have in ComfyUI)")
+        import my_models
+        self.my_models = my_models.MyModelsWidget(self)
+        gml.addWidget(self.my_models)
+        iv.addWidget(gm)
         gp, gpl = self.group("Find offline models (image and video you can run on your own card)")
         import model_portal
         self.portal = model_portal.PortalWidget(self)

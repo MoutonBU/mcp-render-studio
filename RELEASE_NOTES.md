@@ -1,6 +1,12 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.27
+Current version: 1.0.28
+
+## 1.0.28
+- Models page: new block "My models". Add the folder where your models already are (your ComfyUI portable folder, or a shared models folder) and the program lists every checkpoint, video and diffusion model, LoRA, VAE and text encoder in it, with sizes and what family it looks like (Wan, LTX, HunyuanVideo, FLUX, SDXL...). Nothing is copied.
+- When this program starts ComfyUI it now tells ComfyUI to read those folders too (extra model paths), and it also finds ComfyUI installs that use a "standalone-env" folder.
+- "Add my checkpoints as picture models" makes a ready-made screenshot-to-picture model for each checkpoint (they appear as "My model - ..." in the Render page and the Workspace).
+- "Import my saved ComfyUI workflows" brings in the workflows saved in your ComfyUI folder that are in API format, and tells you which others need Save (API format) once. Video models need such a workflow each.
 
 ## 1.0.27
 Ideas taken from VizMaker, built into the Workspace:
