@@ -45,7 +45,41 @@ def brand_of(*texts):
     return "", "AI model"
 
 
-def badge(letters, size=36):
+def logo_dir():
+    """Folder where you can put your own logo files, named after the company (for example Google.png, Black Forest Labs.png)."""
+    import os
+    try:
+        import mot_studio_render as M
+        d = os.path.join(M.DATA_DIR, "brand_logos")
+    except Exception:
+        d = os.path.join(os.path.expanduser("~"), "MOT_Studio_Render", "brand_logos")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def own_logo(name, size):
+    import os
+    base = os.path.join(logo_dir(), name)
+    for ext in (".png", ".webp", ".jpg", ".jpeg", ".svg"):
+        if os.path.exists(base + ext):
+            pm = QPixmap(base + ext)
+            if not pm.isNull():
+                out = QPixmap(size, size)
+                out.fill(Qt.GlobalColor.transparent)
+                p = QPainter(out)
+                p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                sc = pm.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                p.drawPixmap((size - sc.width()) // 2, (size - sc.height()) // 2, sc)
+                p.end()
+                return QIcon(out)
+    return None
+
+
+def badge(letters, size=36, name=""):
+    if name:
+        ic = own_logo(name, size)
+        if ic is not None:
+            return ic
     key = (letters, size)
     ic = _CACHE.get(key)
     if ic is not None:
@@ -84,5 +118,5 @@ def mark_combo(combo):
     for i in range(combo.count()):
         nm = combo.itemText(i)
         letters, name = brand_of(nm, ids.get(nm, ""), vids.get(nm, ""))
-        combo.setItemIcon(i, badge(letters))
+        combo.setItemIcon(i, badge(letters, 36, name))
         combo.setItemData(i, name, Qt.ItemDataRole.ToolTipRole)

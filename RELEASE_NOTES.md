@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.33
+Current version: 1.0.34
+
+## 1.0.34
+- Your own company logos: put a picture named after the company (Google.png, OpenAI.png, Black Forest Labs.png, ByteDance.png...) in the folder MOT_Studio_Render\brand_logos in your user folder, and it replaces the gold letter badge in every model list after a restart.
 
 ## 1.0.33
 - All icons are now gold to match the MOT logo: home tiles, Workspace menus and tools, and the wire and port colours.

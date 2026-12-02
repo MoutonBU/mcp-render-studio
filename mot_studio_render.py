@@ -649,7 +649,7 @@ class MainWindow(QMainWindow):
         self.wf_cb.blockSignals(True)
         self.wf_cb.clear()
         for w in self.workflows:
-            self.wf_cb.addItem(brands.badge(brands.brand_of(w["name"], w.get("router", ""))[0] if w["cloud"] else "PC"), w["name"])
+            self.wf_cb.addItem(brands.badge(*(brands.brand_of(w["name"], w.get("router", "")) if w["cloud"] else ("PC", "This computer"))[:1], 36, (brands.brand_of(w["name"], w.get("router", ""))[1] if w["cloud"] else "")), w["name"])
         i = self.wf_cb.findText(keep.replace("\u2601 ", ""))
         if i >= 0:
             self.wf_cb.setCurrentIndex(i)
