@@ -313,3 +313,63 @@ def speedup(wf):
             made[key] = [sid, 0]
         n["inputs"]["model"] = made[key]
     return wf
+
+
+SPEED_LORA = re.compile(r"turbo|lightx2v|lightning|[48]step|distill|causvid|fastwan", re.I)
+QUALITIES = ("Fast", "Balanced", "Best")
+
+
+def quality(wf, level, sparse=True):
+    """Low: speed LoRA + its few steps + sparse attention. Medium: speed LoRA with twice the steps, full attention, bigger references.
+    High: no speed LoRA, full steps and guidance, full attention, references at full size (best detail, several times slower)."""
+    wf = json.loads(json.dumps(wf))
+    lvl = {"low": 0, "fast": 0, "medium": 1, "balanced": 1, "high": 2, "best": 2}.get(str(level).split()[0].lower(), 0)
+    if lvl == 0:
+        return speedup(wf) if sparse else wf
+    for n in wf.values():
+        if isinstance(n, dict) and n.get("class_type") == "MiniMaxH3ReferenceToVideo":
+            n["inputs"]["ref_image_size"] = "max"
+    if lvl == 1:                                                  # Medium: double the steps (a speed LoRA still gains from a few more), full attention
+        for n in wf.values():
+            if isinstance(n, dict) and n.get("class_type") in ("BasicScheduler", "KSampler"):
+                n["inputs"]["steps"] = int(n["inputs"].get("steps", 20)) * 2 if int(n["inputs"].get("steps", 20)) < 15 else n["inputs"]["steps"]
+        adv = sorted([n for n in wf.values() if isinstance(n, dict) and n.get("class_type") == "KSamplerAdvanced"], key=lambda n: n["inputs"].get("start_at_step", 0))
+        if len(adv) == 2 and adv[0]["inputs"]["steps"] < 15:
+            st = adv[0]["inputs"]["steps"] * 2
+            for n in adv:
+                n["inputs"]["steps"] = st
+            adv[0]["inputs"]["end_at_step"] = st // 2
+            adv[1]["inputs"]["start_at_step"] = st // 2
+        return wf
+    # High: take the speed LoRAs out and give the model its full steps back
+    speed = [k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "LoraLoaderModelOnly" and SPEED_LORA.search(str(n["inputs"].get("lora_name", "")))]
+    for k in speed:
+        src = wf[k]["inputs"]["model"]
+        del wf[k]
+        for n in wf.values():
+            if isinstance(n, dict):
+                for ik, iv in (n.get("inputs") or {}).items():
+                    if iv == [k, 0]:
+                        n["inputs"][ik] = src
+    s = json.dumps(wf)
+    h3 = "MiniMaxH3" in s
+    for n in wf.values():
+        if not isinstance(n, dict):
+            continue
+        i = n.get("inputs") or {}
+        if n.get("class_type") == "BasicScheduler":
+            i["steps"] = max(int(i.get("steps", 20)), 30 if h3 else 20)
+            if "MiniMaxH3ReferenceToVideo" in s:
+                i["scheduler"] = "beta"                       # works better than simple for reference-heavy H3 prompts (ComfyUI's H3 template)
+        elif n.get("class_type") == "KSampler":
+            i["steps"] = max(int(i.get("steps", 20)), 30)
+            i["cfg"] = max(float(i.get("cfg", 5.0)), 3.0)
+    adv = sorted([n for n in wf.values() if isinstance(n, dict) and n.get("class_type") == "KSamplerAdvanced"], key=lambda n: n["inputs"].get("start_at_step", 0))
+    if len(adv) == 2:
+        for n in adv:
+            n["inputs"]["steps"] = max(int(n["inputs"]["steps"]), 20)
+            n["inputs"]["cfg"] = max(float(n["inputs"]["cfg"]), 3.5)
+        cut = adv[0]["inputs"]["steps"] // 2
+        adv[0]["inputs"]["end_at_step"] = cut
+        adv[1]["inputs"]["start_at_step"] = cut
+    return wf

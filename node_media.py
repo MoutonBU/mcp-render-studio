@@ -199,7 +199,11 @@ class VideoNode(GenNode):
         self.sound = QCheckBox("Sound")
         self.sound.setToolTip("Let the model make sound too (costs more on some models)")
         self.sound.toggled.connect(lambda _=False: t())
-        row2(self, [self.use, self.ratio, self.dur, self.res, self.sound])
+        import video_workflows as _VW
+        self.qual = combo(list(_VW.QUALITIES), t)
+        self.qual.setToolTip("Quality (models on this computer). Fast: speed LoRA and sparse attention. Balanced: twice the steps, full attention, sharper references. Best: full steps without the speed LoRA, best detail, several times slower.")
+        self.qual.setVisible(False)
+        row2(self, [self.use, self.ratio, self.dur, self.res, self.qual, self.sound])
         self.model.currentTextChanged.connect(lambda _=None: self.sync_opts())
         self.use.currentIndexChanged.connect(lambda _=0: self.update())
         self.w = 540                                      # wider than a picture node: the options of a video model need room
@@ -232,7 +236,7 @@ class VideoNode(GenNode):
         """Ratio, length and quality choices of the chosen model (every model offers different ones)."""
         sp = cloud_client.VIDEO_MODELS.get(self.model.currentText())
         if not sp and self.is_local():
-            sp = dict(ratios=["16:9", "9:16", "1:1", "4:3", "3:4"], durs=[3, 5, 8], ress=["480p", "720p"], text_only=False, local=True)
+            sp = dict(ratios=["16:9", "9:16", "1:1", "4:3", "3:4"], durs=[3, 5, 8, 10], ress=["480p", "720p", "1080p"], text_only=False, local=True)
         if not sp:
             return
         want = want or {}
@@ -251,7 +255,8 @@ class VideoNode(GenNode):
         self.caps = (mi, mv, ma)
         self.update()
         self.use.setEnabled(not sp.get("text_only"))
-        self.sound.setVisible(bool(sp.get("audio") or sp.get("sound") or sp.get("fam") in ("kling", "veo", "ltx", "pixverse")))
+        self.sound.setVisible(not sp.get("local") and bool(sp.get("audio") or sp.get("sound") or sp.get("fam") in ("kling", "veo", "ltx", "pixverse")))
+        self.qual.setVisible(bool(sp.get("local")))
         tip = "This model works from the prompt only." if sp.get("text_only") else "How the connected media are used. References: up to %d pictures, %d videos, %d audio files." % (mi, mv, ma)
         self.use.setToolTip(tip)
 
@@ -281,13 +286,14 @@ class VideoNode(GenNode):
 
     def extra_json(self):
         return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), n=self.count.value(), use=self.use.currentIndex(),
-                    ratio_t=self.ratio.currentText(), dur_t=self.dur.currentText(), res_t=self.res.currentText(), sound=self.sound.isChecked())
+                    ratio_t=self.ratio.currentText(), dur_t=self.dur.currentText(), res_t=self.res.currentText(), sound=self.sound.isChecked(), qual=self.qual.currentIndex())
 
     def load_extra(self, d):
         super().load_extra(d)
         self.use.setCurrentIndex(int(d.get("use", 0)))
         self.sync_opts(dict(ratio=d.get("ratio_t"), dur=d.get("dur_t"), res=d.get("res_t")))
         self.sound.setChecked(bool(d.get("sound", False)))
+        self.qual.setCurrentIndex(int(d.get("qual", 0)))
 
 
 def save_clip(canvas, vid, lastb):
@@ -312,6 +318,7 @@ def run_local_video(c, g, w):
     own = g.prompt.toPlainText().strip()
     base = "\n".join(texts + ([own] if own else []))
     wf_text = json.dumps(w["wf"])
+    qual = g.qual.currentText() if hasattr(g, "qual") else "Low"
     needs_pic = "{{image}}" in wf_text
     ordered = c._mentioned_first(pics, own)
     if needs_pic and not ordered:
@@ -334,8 +341,8 @@ def run_local_video(c, g, w):
             raise RuntimeError(msg)
         import model_kits
         wf_run = w["wf"]
-        if "RenderStudio/" in wf_text and "rs_nospeed" not in wf_text:            # the program's own video models get sparse attention (much faster on long clips)
-            wf_run = VW.speedup(wf_run)
+        if "RenderStudio/" in wf_text:            # the program's own video models: the quality choice (Low = speed LoRA + sparse attention ... High = full steps)
+            wf_run = VW.quality(wf_run, qual, "rs_nospeed" not in wf_text)
         missing = model_kits.ensure_files(wf_run, prog, lambda: c._stopped)        # text encoder, VAE, LoRAs... come by themselves
         if missing:
             raise RuntimeError("These files are missing and I do not know where to get them: %s. Put them in your models folder." % ", ".join(missing[:4]))

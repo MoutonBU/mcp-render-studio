@@ -1,6 +1,10 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.52
+Current version: 1.0.53
+
+## 1.0.53
+- Quality choice on the Video Generator for models on this computer: Fast (speed LoRA, sparse attention), Balanced (twice the steps, full attention, references at full size), Best (no speed LoRA, full steps and guidance, best detail, several times slower). For MiniMax H3 reference to video, Best also uses the beta scheduler that ComfyUI's H3 template recommends.
+- Local video models can now also make 1080p and 10 second clips.
 
 ## 1.0.52
 - Fixed "Value not in list - lora_name: H3/..." for models, LoRAs, VAEs and text encoders in sub folders. Before a job is sent, every file name is written exactly the way ComfyUI lists it (Windows uses \ in sub folders), and a file that sits in another sub folder is found by its name.
