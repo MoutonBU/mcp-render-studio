@@ -31,6 +31,7 @@ APP_NAME = "MCP Render Studio"
 FROZEN = UC.FROZEN
 DATA_DIR = UC._user_data_dir()
 CATALOG_FILE = os.path.join(DATA_DIR, "cloud_models.json")
+cloud_catalog.load_learned(os.path.join(DATA_DIR, "url_only_models.json"))
 try:
     cloud_catalog.apply(cloud_catalog.load(CATALOG_FILE))        # the models found the last time, ready at start-up
 except Exception:
@@ -342,6 +343,18 @@ class MainWindow(QMainWindow):
         mid.addWidget(t)
         lay.addLayout(mid)
         lay.addStretch(1)
+        self.bal = QPushButton("")
+        self.bal.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.bal.setToolTip("Credits left on your Comfy account. Click to refresh.")
+        self.bal.clicked.connect(lambda: self.refresh_balance())
+        self.bal.hide()
+        lay.addWidget(self.bal, 0, Qt.AlignmentFlag.AlignTop)
+        self._bal_t = QTimer(self)
+        self._bal_t.setSingleShot(True)
+        self._bal_t.timeout.connect(self._balance_now)
+        self._bal_every = QTimer(self)
+        self._bal_every.timeout.connect(self._balance_now)
+        self._bal_every.start(60000)
         self.pill = QPushButton()
         self.pill.setCursor(Qt.CursorShape.PointingHandCursor)
         self.pill.clicked.connect(lambda: self.show_page(self.account_page))
@@ -832,6 +845,11 @@ class MainWindow(QMainWindow):
         self.my_models = my_models.MyModelsWidget(self)
         gml.addWidget(self.my_models)
         iv.addWidget(gm)
+        ga, gal = self.group("Voice and writing assistant (speak what you want, the assistant writes the prompt)")
+        import ai_ui
+        self.assist = ai_ui.AssistantSetup(self)
+        gal.addWidget(self.assist)
+        iv.addWidget(ga)
         gp, gpl = self.group("Find offline models (image and video you can run on your own card)")
         import model_portal
         self.portal = model_portal.PortalWidget(self)
@@ -871,6 +889,8 @@ class MainWindow(QMainWindow):
 
     def _gpu_done(self, g):
         self.gpu_gb = (g[1] / 1024.0) if g else 0
+        if hasattr(self, "assist"):
+            self.assist.recommend(self.gpu_gb)
         if g is None:
             self.gpu_lab.setText("<b>No NVIDIA graphics card found.</b> Cloud models (Seedream 5.5) work on any computer; local models need an NVIDIA card.")
             return
@@ -1035,10 +1055,46 @@ class MainWindow(QMainWindow):
             pass
         self.key_msg.setText("A key is saved. Cloud models are ready." if SETTINGS.get("key_enc") else "No key saved yet. Paste one above to use cloud models.")
 
+    def refresh_balance(self, delay=300):
+        """Live balance: now, a moment after every run, and once a minute."""
+        self._bal_t.start(delay)
+
+    def _balance_now(self):
+        key = self.cloud_key()
+        if not key:
+            self.bal.hide()
+            return
+        if getattr(self, "_bal_busy", False):
+            return
+        self._bal_busy = True
+        th = _Bg(lambda: cloud_client.balance(key), self)
+
+        def done(b):
+            self._bal_busy = False
+            if not b:
+                if not getattr(self, "_bal_last", None):
+                    self.bal.hide()
+                return
+            self._bal_last = b
+            low = b["usd"] < 1.0
+            col = "#c9a227" if low else "#8fd0a8"
+            self.bal.setText("%.0f cr  \u00b7  $%.2f left" % (b["credits"], b["usd"]))
+            self.bal.setToolTip("Credits left on your Comfy account: $%.2f in total (top-ups $%.2f, plan $%.2f). Click to refresh." % (b["usd"], b["prepaid_usd"], b["plan_usd"]))
+            self.bal.setStyleSheet("QPushButton{background:transparent;border:1px solid #34383e;border-radius:14px;color:%s;font-weight:600;padding:5px 14px;}QPushButton:hover{border-color:%s;}" % (col, col))
+            self.bal.show()
+        th.got.connect(done)
+        th.finished.connect(th.deleteLater)
+        self._bal_th = th
+        th.start()
+
     def refresh_status(self):
         """The header pill shows whether a Comfy API key is saved (what cloud models need). Local ComfyUI is only checked on the Models page."""
         ok = bool(SETTINGS.get("key_enc"))
         self.pill.setText("Cloud  \u00b7  " + ("ready" if ok else "add your key"))
+        if ok:
+            self.refresh_balance(1500)
+        else:
+            self.bal.hide()
         col = "#2f9e5b" if ok else "#c9a227"
         self.pill.setStyleSheet("QPushButton{background:%s;border:1px solid %s;border-radius:14px;color:#ffffff;font-weight:600;padding:5px 16px;}" % (col, col))
 

@@ -1,0 +1,318 @@
+"""The program's own voice and writing assistant, no setup needed by the user:
+- Whisper (speech to text) in three sizes, run inside the program
+- Gemma or Qwen (a small language model) that turns a few spoken or typed words into a proper image / video prompt
+Files are downloaded once, on request, into the program's data folder. Nothing is sent to the cloud."""
+import atexit
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+import zipfile
+
+HF = "https://huggingface.co/%s/resolve/main/%s?download=true"
+WHISPER = [("low", "Low (fastest)", "ggerganov/whisper.cpp", "ggml-base-q5_1.bin", 60),
+           ("medium", "Medium (balanced)", "ggerganov/whisper.cpp", "ggml-small-q5_1.bin", 190),
+           ("high", "High (most accurate)", "ggerganov/whisper.cpp", "ggml-large-v3-turbo-q5_0.bin", 574)]
+LLMS = [("gemma4b", "Gemma 3 4B (recommended)", "unsloth/gemma-3-4b-it-GGUF", "gemma-3-4b-it-Q4_K_M.gguf", 2490, 4),
+        ("gemma12b", "Gemma 3 12B (best wording, 12 GB card)", "unsloth/gemma-3-12b-it-GGUF", "gemma-3-12b-it-Q4_K_M.gguf", 7301, 10),
+        ("gemma1b", "Gemma 3 1B (very small, any computer)", "unsloth/gemma-3-1b-it-GGUF", "gemma-3-1b-it-Q4_K_M.gguf", 806, 0),
+        ("qwen4b", "Qwen3 4B", "unsloth/Qwen3-4B-GGUF", "Qwen3-4B-Q4_K_M.gguf", 2497, 4),
+        ("qwen8b", "Qwen3 8B (strong, 8 GB card)", "unsloth/Qwen3-8B-GGUF", "Qwen3-8B-Q4_K_M.gguf", 5028, 7),
+        ("qwen17b", "Qwen3 1.7B (small)", "unsloth/Qwen3-1.7B-GGUF", "Qwen3-1.7B-Q4_K_M.gguf", 1107, 0)]
+PORT = 8765
+
+
+def ai_dir():
+    base = os.environ.get("RS_AI_DIR")
+    if not base:
+        import mcp_render_studio as M
+        base = os.path.join(M.DATA_DIR, "ai")
+    d = base
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def models_dir():
+    d = os.path.join(ai_dir(), "models")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def whisper_item(key):
+    return next((w for w in WHISPER if w[0] == key), WHISPER[1])
+
+
+def llm_item(key):
+    return next((m for m in LLMS if m[0] == key), LLMS[0])
+
+
+def whisper_path(key):
+    return os.path.join(models_dir(), whisper_item(key)[3])
+
+
+def llm_path(key):
+    return os.path.join(models_dir(), llm_item(key)[3])
+
+
+def recommend_llm(gpu_gb):
+    if gpu_gb >= 12:
+        return "gemma12b" if gpu_gb >= 16 else "gemma4b"
+    if gpu_gb >= 4:
+        return "gemma4b"
+    return "gemma1b"
+
+
+class Cancelled(Exception):
+    pass
+
+
+def download(url, dest, progress=None, cancel=None, label=""):
+    """Downloads with resume. progress(fraction, text)."""
+    part = dest + ".part"
+    have = os.path.getsize(part) if os.path.exists(part) else 0
+    req = urllib.request.Request(url, headers={"User-Agent": "MCP-Render-Studio", **({"Range": "bytes=%d-" % have} if have else {})})
+    try:
+        r = urllib.request.urlopen(req, timeout=60)
+    except urllib.error.HTTPError as ex:
+        if ex.code == 416 and have:                    # the .part file is already complete
+            os.replace(part, dest)
+            return dest
+        raise RuntimeError("Download failed (%s). %s" % (ex.code, "This model needs a Hugging Face login." if ex.code in (401, 403) else ""))
+    total = int(r.headers.get("Content-Length") or 0) + (have if r.status == 206 else 0)
+    if r.status != 206:
+        have = 0
+    t0, got = time.time(), have
+    with open(part, "ab" if have else "wb") as f:
+        while True:
+            if cancel and cancel():
+                raise Cancelled()
+            chunk = r.read(1 << 20)
+            if not chunk:
+                break
+            f.write(chunk)
+            got += len(chunk)
+            if progress and total:
+                rate = (got - have) / max(0.1, time.time() - t0)
+                progress(got / float(total), "%s %.0f of %.0f MB  (%.1f MB/s)" % (label, got / 1048576.0, total / 1048576.0, rate / 1048576.0))
+    os.replace(part, dest)
+    return dest
+
+
+def whisper_ready(key):
+    return os.path.exists(whisper_path(key))
+
+
+def llm_ready(key):
+    return os.path.exists(llm_path(key)) and bool(llama_exe())
+
+
+def install_whisper(key, progress=None, cancel=None):
+    w = whisper_item(key)
+    download(HF % (w[2], w[3]), whisper_path(key), progress, cancel, "Voice model")
+
+
+def install_llm_model(key, progress=None, cancel=None):
+    m = llm_item(key)
+    download(HF % (m[2], m[3]), llm_path(key), progress, cancel, m[1].split(" (")[0])
+
+
+# ---------------------------------------------------------------- the llama.cpp program (runs the language model)
+def llama_exe():
+    env = os.environ.get("LLAMA_SERVER")
+    if env and os.path.exists(env):
+        return env
+    root = os.path.join(ai_dir(), "llama")
+    name = "llama-server.exe" if sys.platform == "win32" else "llama-server"
+    for r, _d, files in os.walk(root):
+        if name in files:
+            return os.path.join(r, name)
+    return ""
+
+
+def _github_json(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "MCP-Render-Studio", "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def pick_llama_assets(names, nvidia):
+    """Which downloads of a llama.cpp release to take on Windows: CUDA (with its runtime) on NVIDIA cards, else Vulkan, else plain CPU."""
+    out = []
+    if nvidia:
+        cu = []
+        for n in names:
+            m = re.search(r"bin-win-cuda-(\d+)\.(\d+)-x64\.zip$", n)
+            if m and not n.startswith("cudart"):
+                cu.append(((int(m.group(1)), int(m.group(2))), n))
+        if cu:
+            ver, main = max(cu)
+            rt = [n for n in names if n.startswith("cudart") and ("cuda-%d.%d-" % ver) in n]
+            return [main] + rt[:1]
+    for pat in (r"bin-win-vulkan-x64\.zip$", r"bin-win-cpu-x64\.zip$", r"bin-win-avx2-x64\.zip$"):
+        hit = [n for n in names if re.search(pat, n)]
+        if hit:
+            return hit[:1]
+    return out
+
+
+def install_llama(nvidia, progress=None, cancel=None):
+    if sys.platform != "win32":
+        raise RuntimeError("Automatic download of the language-model engine is for Windows. Set LLAMA_SERVER to a llama-server file.")
+    rel = _github_json("https://api.github.com/repos/ggml-org/llama.cpp/releases/latest")
+    assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
+    picks = pick_llama_assets(list(assets), nvidia)
+    if not picks:
+        raise RuntimeError("No Windows build was found in the latest llama.cpp release.")
+    dest = os.path.join(ai_dir(), "llama")
+    os.makedirs(dest, exist_ok=True)
+    for i, n in enumerate(picks):
+        z = os.path.join(dest, n)
+        download(assets[n], z, (lambda f, t, i=i: progress((i + f) / len(picks), t)) if progress else None, cancel, "Engine")
+        with zipfile.ZipFile(z) as zf:
+            zf.extractall(dest)
+        os.remove(z)
+
+
+# ---------------------------------------------------------------- the writing assistant
+SYSTEMS = {
+    "image": ("You write prompts for AI image generators for an architecture and interior design studio in South Africa. The user describes what they want in a few words; the words may be spoken, "
+              "misspelled, or in Afrikaans. Fix the wording and write ONE detailed English prompt of 50 to 110 words: the subject and layout, materials and colours, light and time of day, camera "
+              "view and lens, mood. Photorealistic unless the user asks for another style. Keep every fact the user gave and do not invent room sizes. Output only the prompt, with no quotes and no explanation."),
+    "video": ("You write prompts for AI video generators for an architecture studio. The user describes the shot in a few words (spoken, misspelled or Afrikaans is fine). Write ONE English prompt of "
+              "40 to 90 words for a single continuous shot: what is in view, the camera movement (slow push in, orbit, pan, drone rise), the motion in the scene, light and mood. No cuts. "
+              "Output only the prompt, with no quotes and no explanation."),
+    "edit": ("You write short instructions for an AI picture-editing model. The user says what should change in a picture (spoken, misspelled or Afrikaans is fine). Write ONE clear English "
+             "instruction of 1 to 3 sentences that says what to change and to keep everything else the same. Output only the instruction."),
+    "fix": ("Correct the spelling, grammar and wording of the user's text. Keep its meaning and language. Output only the corrected text."),
+}
+
+
+def clean_reply(t):
+    t = re.sub(r"<think>.*?</think>", "", t or "", flags=re.S).strip()
+    t = re.sub(r"^(prompt|instruction)\s*:\s*", "", t, flags=re.I).strip()
+    return t.strip("\"' \n")
+
+
+class Llm:
+    """The language model server on this computer: starts when needed, stops when idle or when the program closes."""
+    proc = None
+    key = ""
+    lock = threading.Lock()
+    idle = None
+
+    @classmethod
+    def alive(cls):
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d/health" % PORT, timeout=2) as r:
+                return r.status == 200
+        except Exception:
+            return False
+
+    @classmethod
+    def start(cls, key, progress=None):
+        with cls.lock:
+            if cls.proc and cls.proc.poll() is None and cls.key == key and cls.alive():
+                return
+            cls.stop()
+            exe, model = llama_exe(), llm_path(key)
+            if not exe or not os.path.exists(model):
+                raise RuntimeError("The writing assistant is not installed yet (Models > Voice and assistant).")
+            args = [exe, "-m", model, "--host", "127.0.0.1", "--port", str(PORT), "-c", "4096", "-ngl", "99"]
+            cls.proc = subprocess.Popen(args, cwd=os.path.dirname(exe), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                        creationflags=0x08000000 if sys.platform == "win32" else 0)
+            cls.key = key
+            for i in range(240):
+                time.sleep(0.5)
+                if progress and i % 4 == 0:
+                    progress("Waking the assistant...")
+                if cls.proc.poll() is not None:
+                    raise RuntimeError("The writing assistant could not start (the engine closed). A smaller model may suit this computer.")
+                if cls.alive():
+                    return
+            raise RuntimeError("The writing assistant did not start in two minutes.")
+
+    @classmethod
+    def stop(cls):
+        if cls.proc and cls.proc.poll() is None:
+            try:
+                cls.proc.terminate()
+                cls.proc.wait(5)
+            except Exception:
+                try:
+                    cls.proc.kill()
+                except Exception:
+                    pass
+        cls.proc = None
+
+    @classmethod
+    def _arm_idle(cls):
+        if cls.idle:
+            cls.idle.cancel()
+        cls.idle = threading.Timer(600, cls.stop)         # frees the graphics card after ten idle minutes
+        cls.idle.daemon = True
+        cls.idle.start()
+
+    @classmethod
+    def chat(cls, key, system, user, max_tokens=500, temperature=0.7, progress=None):
+        cls.start(key, progress)
+        if key.startswith("qwen"):
+            user = user + " /no_think"
+        body = {"messages": [{"role": "system", "content": system}, {"role": "user", "content": user}], "max_tokens": max_tokens, "temperature": temperature, "stream": False}
+        req = urllib.request.Request("http://127.0.0.1:%d/v1/chat/completions" % PORT, data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=300) as r:
+                d = json.loads(r.read().decode("utf-8"))
+        except Exception as ex:
+            raise RuntimeError("The writing assistant did not answer: %s" % ex)
+        cls._arm_idle()
+        return clean_reply(d["choices"][0]["message"]["content"])
+
+
+atexit.register(Llm.stop)
+
+
+def write_prompt(key, text, kind="image", progress=None):
+    return Llm.chat(key, SYSTEMS.get(kind, SYSTEMS["image"]), text, progress=progress)
+
+
+# ---------------------------------------------------------------- Whisper
+_WH = {}
+
+
+def transcribe(key, audio, progress=None):
+    """audio: float32 numpy array, 16 kHz mono. Returns the text."""
+    from pywhispercpp.model import Model
+    path = whisper_path(key)
+    if not os.path.exists(path):
+        raise RuntimeError("The voice model is not installed yet (Models > Voice and assistant).")
+    if _WH.get("key") != key:
+        if progress:
+            progress("Loading the voice model...")
+        _WH["m"], _WH["key"] = Model(path, n_threads=max(2, (os.cpu_count() or 4) - 1), print_progress=False, print_realtime=False), key
+    segs = _WH["m"].transcribe(audio, language="")           # empty language: Whisper detects English or Afrikaans by itself
+    return " ".join(s.text.strip() for s in segs).strip()
+
+
+def pcm_to_float(data, rate, channels, fmt):
+    """Raw microphone bytes -> 16 kHz mono float32. fmt: 'int16', 'int32', 'uint8' or 'float32'."""
+    import numpy as np
+    dt = {"int16": np.int16, "int32": np.int32, "uint8": np.uint8, "float32": np.float32}[fmt]
+    a = np.frombuffer(data, dtype=dt).astype(np.float32)
+    if fmt == "int16":
+        a /= 32768.0
+    elif fmt == "int32":
+        a /= 2147483648.0
+    elif fmt == "uint8":
+        a = (a - 128.0) / 128.0
+    if channels > 1:
+        a = a[: len(a) // channels * channels].reshape(-1, channels).mean(axis=1)
+    if rate != 16000 and len(a):
+        n = int(len(a) * 16000.0 / rate)
+        a = np.interp(np.linspace(0, len(a) - 1, n), np.arange(len(a)), a).astype(np.float32)
+    return a

@@ -105,6 +105,30 @@ def _enum_list(j, f):
     return []
 
 
+LEARNED = set()                      # models the cloud itself refused because they only take web links for pictures
+LEARN_FILE = ""
+
+
+def learn_url_only(mid):
+    LEARNED.add(mid)
+    if LEARN_FILE:
+        try:
+            with open(LEARN_FILE, "w", encoding="utf-8") as f:
+                json.dump(sorted(LEARNED), f)
+        except Exception:
+            pass
+
+
+def load_learned(path):
+    global LEARN_FILE
+    LEARN_FILE = path
+    try:
+        with open(path, encoding="utf-8") as f:
+            LEARNED.update(json.load(f))
+    except Exception:
+        pass
+
+
 def profile(mid, kind, j):
     """What we know about one model from its schema, or None when it is not something we can drive."""
     top_s = request_schema(j)
@@ -144,6 +168,10 @@ def profile(mid, kind, j):
                     en_ = [str(x) for x in _enum_list(j, f)]
                     if en_:
                         mp[role]["en"] = en_
+                if role in ("first", "last", "refs_img"):                      # a short text limit on a picture field: the picture itself cannot be sent, only a web link
+                    ml = f.get("maxLength") or _res(j, f.get("items") or {}).get("maxLength")
+                    if ml and int(ml) < 100000:
+                        pf_url = True
                 if role in ("first", "last", "refs_img") and str(f.get("pattern") or (_res(j, f.get("items") or {}).get("pattern") or "")).startswith("^http"):
                     pf_url = True
                 break
@@ -282,7 +310,7 @@ def apply(data):
     for mid, pf in sorted(models.items()):
         if pf.get("skip") or not pf.get("map"):
             continue
-        if pf.get("url_only") or mid in ("bfl/flux-3-video", "pika/pika-h3-flex-reference-to-video", "pika/pika-h3-flex-text-to-video", "pika/pika-seedance-2.0"):                           # only takes web addresses for pictures: cannot be driven from here
+        if pf.get("url_only") or mid in LEARNED or mid in ("sandbase/magi-2-reference-to-video", "bfl/flux-3-video", "pika/pika-h3-flex-reference-to-video", "pika/pika-h3-flex-text-to-video", "pika/pika-seedance-2.0"):                           # only takes web addresses for pictures: cannot be driven from here
             for n in [n for n, v in M.VIDEO_MODELS.items() if v["id"] == mid]:
                 del M.VIDEO_MODELS[n]
             continue

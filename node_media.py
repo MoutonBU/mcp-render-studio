@@ -192,6 +192,8 @@ class VideoNode(GenNode):
         self.model.currentTextChanged.connect(lambda _=None: self.sync_opts())
         self.use.currentIndexChanged.connect(lambda _=0: self.update())
         self.w = 540                                      # wider than a picture node: the options of a video model need room
+        import node_mark
+        node_mark.add_preset_button(self)                 # prompt builder and the microphone
         self.fit_panel()
         self.MIN_W = 540
         self.MIN_H = self.PANEL_H + 120
@@ -396,6 +398,12 @@ def run_video(c, g):
                                                 lambda s, tag=tag: prog(tag + s), lambda: c._stopped, vids, auds, sound)
             except Exception as ex:
                 err = str(ex)
+                if "max_length" in err and "image" in err:           # the cloud wants web links for pictures: this model cannot be used from here
+                    import cloud_catalog
+                    mid = (cloud_client.VIDEO_MODELS.get(model) or {}).get("id")
+                    if mid:
+                        cloud_catalog.learn_url_only(mid)
+                    err = "REMOVE:This model only accepts pictures as web links, so it cannot be used from here. It was removed from the list: pick another model."
                 break
             done.append((vid, lastb))
         return done, err
@@ -405,6 +413,10 @@ def run_video(c, g):
             g.add_result(save_clip(c, vid, lastb))
 
     def text(res):
+        if res[1].startswith("REMOVE:"):
+            cloud_client.VIDEO_MODELS.pop(model, None)
+            c.win.refresh_workflows()
+            return res[1][7:]
         if res[1] and res[1] != "Stopped.":
             return "Finished %d clip(s), then: %s" % (len(res[0]), res[1])
         return "Stopped." if c._stopped else "Done. Saved in Pictures > MCP Render Studio. Double-click to play."

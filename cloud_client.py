@@ -296,3 +296,20 @@ def remove_background(key, png, progress=None):
     if not url:
         raise CloudError("The cloud finished but sent no picture.")
     return _download(url)
+
+
+def balance(key):
+    """What is left on the account: {'usd', 'credits', 'prepaid_usd', 'plan_usd'} from the Comfy cloud billing report (amounts there are in cents)."""
+    req = urllib.request.Request("https://cloud.comfy.org/api/billing/usage/timeseries?months=1&granularity=month", headers={"X-API-Key": key, "User-Agent": "MCP-Render-Studio"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            d = json.loads(r.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as ex:
+        raise CloudError("Balance not available (%s)." % ex.code)
+    except Exception as ex:
+        raise CloudError("Could not reach the Comfy cloud: %s" % ex)
+    b = ((d.get("summary") or {}).get("balance")) or None
+    if not b:
+        raise CloudError("The account did not report a balance.")
+    usd = float(b.get("amount_micros", 0)) / 100.0
+    return dict(usd=usd, credits=usd * CREDITS_PER_USD, prepaid_usd=float(b.get("prepaid_balance_micros", 0)) / 100.0, plan_usd=float(b.get("cloud_credit_balance_micros", 0)) / 100.0)

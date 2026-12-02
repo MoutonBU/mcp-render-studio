@@ -1,6 +1,13 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.29
+Current version: 1.0.30
+
+## 1.0.30
+- Live credit balance at the top of the window (credits and dollars left on your Comfy account). It refreshes when the program starts, after every run, and once a minute; click it to refresh. It turns amber under $1.
+- Voice: a Mic button on the Image, Video and Mark & Edit generators. Click, speak, click again, and the words are typed into the prompt. Whisper runs inside the program (Low, Medium or High accuracy, 60 MB / 190 MB / 574 MB), downloaded once when you first use it. English and Afrikaans are recognised automatically.
+- Writing assistant: Gemma 3 (1B, 4B, 12B) or Qwen3 (1.7B, 4B, 8B) runs on this computer. Say or type a few words and it writes a proper image, video or edit prompt. It is in the prompt builder (star button: "Tell the assistant what you want"), after the Mic (spoken words become a finished prompt), and as a new "Prompt agent" node that feeds the generator after it. Models page > Voice and writing assistant: choose the size and download; the program suggests one for your graphics card.
+- The Video Generator now has the prompt builder and Mic too.
+- Magi 2 reference to video was refused by the cloud because it only accepts pictures as web links. It is now removed from the list, and any other model that answers the same way is removed automatically the first time it does.
 
 ## 1.0.29
 Local video models (the ones you keep in ComfyUI) in the Video Generator:

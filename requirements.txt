@@ -2,3 +2,6 @@ PySide6-Essentials
 pyinstaller
 Pillow
 imageio-ffmpeg
+numpy
+sounddevice
+pywhispercpp

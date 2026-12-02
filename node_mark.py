@@ -608,14 +608,27 @@ PRESETS = {
 
 
 class PromptDialog(QDialog):
-    def __init__(self, parent, base=""):
+    def __init__(self, parent, base="", kind="image"):
         super().__init__(parent)
+        self.kind = kind
         self.setWindowTitle("Prompt builder")
         self.resize(780, 620)
         self.setStyleSheet("QDialog{background:#16171a;} QLabel{color:#eceef0;} QLineEdit,QPlainTextEdit,QListWidget,QComboBox{background:#121316;color:#eceef0;border:1px solid #34383e;border-radius:8px;padding:4px;}"
                            "QPushButton{background:#262a2f;color:#eceef0;border:1px solid #3a3f46;border-radius:8px;padding:5px 12px;} QPushButton:hover{border-color:#86c9a0;}"
                            "QTabWidget::pane{border:1px solid #34383e;} QTabBar::tab{background:#1f2125;color:#eceef0;padding:6px 14px;} QTabBar::tab:selected{background:#2a2e34;}")
         v = QVBoxLayout(self)
+        ar = QHBoxLayout()
+        self.ask = QLineEdit()
+        self.ask.setPlaceholderText("Tell the assistant what you want in your own words, it writes the prompt...")
+        import ai_ui
+        self.mic = ai_ui.VoiceButton(kind, self, polish=False)
+        self.mic.text_ready.connect(self.ask.setText)
+        self.ask_btn = QPushButton("Write prompt")
+        self.ask_btn.clicked.connect(self.ask_assistant)
+        ar.addWidget(self.ask, 1)
+        ar.addWidget(self.mic)
+        ar.addWidget(self.ask_btn)
+        v.addLayout(ar)
         self.out = QPlainTextEdit(base)
         self.out.setPlaceholderText("Your prompt")
         self.out.setFixedHeight(120)
@@ -690,6 +703,29 @@ class PromptDialog(QDialog):
         self.fill_presets()
         self.fill_ral()
 
+    def ask_assistant(self):
+        import ai_ui
+        import local_ai
+        t = self.ask.text().strip()
+        if not t or not ai_ui.ensure_llm(self):
+            return
+        self.ask_btn.setEnabled(False)
+        self.ask_btn.setText("Writing...")
+        k, kind = ai_ui.llm_key(), self.kind
+        th = ai_ui.Job(lambda prog, cancel: local_ai.write_prompt(k, t, kind), self)
+
+        def done(r, e):
+            self.ask_btn.setEnabled(True)
+            self.ask_btn.setText("Write prompt")
+            if r:
+                self.add_text(r)
+            elif e:
+                self.add_text("(" + e + ")")
+        th.done.connect(done)
+        th.finished.connect(th.deleteLater)
+        self._th = th
+        th.start()
+
     def text(self):
         return self.out.toPlainText().strip()
 
@@ -734,7 +770,7 @@ class PromptDialog(QDialog):
 
 
 def open_prompt_builder(g):
-    d = PromptDialog(g.canvas.window(), g.prompt.toPlainText())
+    d = PromptDialog(g.canvas.window(), g.prompt.toPlainText(), {"gen": "image", "mark": "edit", "video": "video"}.get(g.kind, "image"))
     if d.exec():
         g.prompt.setPlainText(d.text())
 
@@ -745,6 +781,8 @@ def add_preset_button(g):
     g.pre_btn.setToolTip("Prompt builder: presets, style options, RAL colours")
     g.pre_btn.clicked.connect(lambda: open_prompt_builder(g))
     g.row.addWidget(g.pre_btn)
+    import ai_ui
+    ai_ui.add_voice_button(g, {"gen": "image", "mark": "edit", "video": "video"}.get(g.kind, "image"))
 
 
 # ------------------------------------------------------------------ register with the canvas

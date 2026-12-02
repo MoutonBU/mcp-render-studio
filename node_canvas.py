@@ -1934,6 +1934,10 @@ class NodeCanvas(QGraphicsView):
             except Exception:
                 pass
         n.used = (getattr(n, "used", None) or 0.0) + credits
+        try:
+            self.win.refresh_balance(2500)
+        except Exception:
+            pass
         self._used_total += credits
         self.credit_lab.setText("Credits used this session: %s" % self.money(self._used_total))
         self.credit_lab.adjustSize()
@@ -2062,7 +2066,7 @@ class NodeCanvas(QGraphicsView):
             n = self.add_tool(k, pos, nid, d.get("title"))
             n.load_extra(d)
             hist = d.get("history", [])
-            n.history = hist if k == "assistant" else [p for p in hist if os.path.exists(p)]
+            n.history = hist if k in ("assistant", "agent") else [p for p in hist if os.path.exists(p)]
             if n.history:
                 n.show_history(d.get("hi", len(n.history) - 1))
             elif d.get("path") and os.path.exists(d["path"]):
@@ -2098,3 +2102,4 @@ RUNNERS = {}                 # kind -> function(canvas, node) that starts the no
 EXTRA_ENTRIES = []           # (kind, title, description, input types) for the add menu and Spotlight (filled by node_media)
 import node_media  # noqa: E402,F401  (registers the video nodes and the picture-editing nodes)
 import node_mark  # noqa: E402,F401  (Mark & Edit, Area Upscale, Video Frame)
+import ai_ui  # noqa: E402,F401  (Prompt Agent, voice)
