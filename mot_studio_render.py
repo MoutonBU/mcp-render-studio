@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
                                QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QScrollArea,
                                QSizePolicy, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
+import brands
 import look
 import secrets_store
 import update_core as UC
@@ -648,8 +649,8 @@ class MainWindow(QMainWindow):
         self.wf_cb.blockSignals(True)
         self.wf_cb.clear()
         for w in self.workflows:
-            self.wf_cb.addItem(("\u2601 " if w["cloud"] else "") + w["name"])
-        i = self.wf_cb.findText(keep)
+            self.wf_cb.addItem(brands.badge(brands.brand_of(w["name"], w.get("router", ""))[0] if w["cloud"] else "PC"), w["name"])
+        i = self.wf_cb.findText(keep.replace("\u2601 ", ""))
         if i >= 0:
             self.wf_cb.setCurrentIndex(i)
         self.wf_cb.blockSignals(False)

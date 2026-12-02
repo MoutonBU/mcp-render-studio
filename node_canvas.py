@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QStyledItemDelegate, QStyle, QCheckBox, QApplicat
 
 import cloud_client
 import cloud_models
+import brands
 import look
 import window_capture
 
@@ -58,7 +59,7 @@ class _Work(QThread):
             self.done.emit(None, str(ex))
 
 
-TYPE_COL = {"image": "#a587e0", "text": "#5ba3e0", "video": "#4fbf8a", "audio": "#e0a458"}          # port colours by data type, as in Magnific (image purple, text blue)
+TYPE_COL = {"image": "#e0cf94", "text": "#b39a55", "video": "#cdb675", "audio": "#9a8446"}          # port colours by data type, as in Magnific (image purple, text blue)
 
 
 def draw_port(p, pos, t, c, enabled, n):
@@ -560,6 +561,7 @@ class GenNode(Node):
         self.model.blockSignals(True)
         self.model.clear()
         self.model.addItems(names)
+        brands.mark_combo(self.model)
         i = self.model.findText(cur)
         self.model.setCurrentIndex(i if i >= 0 else 0)
         self.model.blockSignals(False)
@@ -768,7 +770,7 @@ class TextNode(Node):
 
 
 # ---------------------------------------------------------------- add-node list: coloured icon tiles like Magnific
-CAT_COL = {"Image": "#7f9cff", "Video": "#3fcf8e", "Text": "#a58bff", "Audio": "#2fc4b2", "Utilities": "#f0b429"}
+CAT_COL = {"Image": "#e0cf94", "Video": "#cdb675", "Text": "#b39a55", "Audio": "#a38c4a", "Utilities": "#c9b36e"}
 ENTRY_STYLE = {                       # title -> (icon, category)
     "Image generator": ("image", "Image"), "Image upscaler": ("search", "Image"), "Camera angles": ("eye", "Image"), "Assistant": ("star", "Text"),
     "Video generator": ("play", "Video"), "Video combiner": ("layers", "Video"), "Video upscaler": ("search", "Video"), "Variations": ("layers", "Image"),

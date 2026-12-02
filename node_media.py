@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import zlib
+import brands
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPixmap, QPolygonF, QTransform
@@ -259,6 +260,7 @@ class VideoNode(GenNode):
         self.model.blockSignals(True)
         self.model.clear()
         self.model.addItems(list(cloud_client.VIDEO_MODELS) + list(getattr(self.canvas.win, "local_video_names", lambda: [])()))
+        brands.mark_combo(self.model)
         i = self.model.findText(cur)
         self.model.setCurrentIndex(i if i >= 0 else 0)
         self.model.blockSignals(False)
@@ -1082,7 +1084,7 @@ class VideoFileNode(MediaFileNode):
     is_video = True
 
 
-TYPE_AUDIO = "#e0a458"
+TYPE_AUDIO = "#9a8446"
 MEDIA_CLS = {"afile": MediaFileNode, "vfile": VideoFileNode}
 MEDIA_TITLE = {"afile": "Audio", "vfile": "Video"}
 

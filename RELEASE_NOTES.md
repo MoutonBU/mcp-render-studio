@@ -1,6 +1,10 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.32
+Current version: 1.0.33
+
+## 1.0.33
+- All icons are now gold to match the MOT logo: home tiles, Workspace menus and tools, and the wire and port colours.
+- Every model in the model lists (Image Generator, Video Generator, Render page) has a small gold badge for the company behind it (ByteDance, Google, OpenAI, Black Forest Labs, Kling, Runway, Alibaba, and more; models on this computer get a PC badge). Hover a badge for the company name. These are our own letter badges in the logo's style, not the companies' own logos.
 
 ## 1.0.32
 - The program is now MOT Studio Render: new name, the MOT logo as program icon, taskbar icon, desktop shortcut, start-up card and installer, and a gold and black look. Your settings, API key, workflows and workspace are carried over automatically on the first start.

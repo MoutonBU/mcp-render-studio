@@ -11,8 +11,8 @@ SUBJECTS = [(0, "Project", "home"), (6, "Drawing register", "clipboard"), (10, "
             (3, "Coverage && FAR", "building"), (4, "Detail notes", "ruler"), (5, "Costing", "calc"),
             (8, "Building lines", "compass"), (12, "House placing", "land"), (15, "SDP Creator", "plan"), (9, "Guidelines review", "check_circle")]
 CTX = {13: "sans", 11: "invoicing", 10: "orders", 1: "sans", 2: "sans", 3: "sans", 4: "detail", 5: "costing", 6: "register", 7: "site", 8: "site", 9: "rules", 12: "site", 15: "site"}      # which tool a main tab belongs to
-TOOL_COL = {"sans": "#b39a55", "invoicing": "#55b57a", "orders": "#e2a93f", "detail": "#5b9be6", "costing": "#a587e0", "register": "#36b3a6", "site": "#c08e5c", "rules": "#93a0b4",
-            "lv": "#e8b84a", "xa": "#f0795a", "cov": "#d9628f", "mail": "#4aa3df", "board": "#9bc53d"}      # each tool has its own colour: the same as its card on the home screen
+TOOL_COL = {"sans": "#b39a55", "invoicing": "#c9b36e", "orders": "#cdb675", "detail": "#b39a55", "costing": "#e0cf94", "register": "#c9b36e", "site": "#b39a55", "rules": "#cdb675",
+            "lv": "#e0cf94", "xa": "#c9b36e", "cov": "#cdb675", "mail": "#b39a55", "board": "#e0cf94"}      # each tool has its own colour: the same as its card on the home screen
 TAB_KEY = {"Light && Ventilation": "lv", "Light & Ventilation": "lv", "Energy (XA)": "xa", "Coverage && FAR": "cov", "Coverage & FAR": "cov", "Mail": "mail", "Projects": "board"}
 PSUB_ICONS = {"Drawings": "clipboard", "Orders": "tag", "Client changes": "edit", "Sent and revisions": "export",
               "Fixtures and sanitary ware": "drop", "Building materials": "layers", "Whole building and budget": "calc"}
