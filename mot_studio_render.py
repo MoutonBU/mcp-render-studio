@@ -978,6 +978,39 @@ class MainWindow(QMainWindow):
         self.key_msg.setObjectName("xaSub")
         l2.addWidget(self.key_msg)
         v.addWidget(g2)
+        gl, ll = self.group("Picture links (for models such as Magi 2 reference to video)")
+        ll.addWidget(self._note("Some models cannot take a big picture, only a web link. Fill in a folder on your own web space (FTP details from your hosting, for example Domains.co.za). "
+                                "The program uploads the picture there only while a video is made, gives the model the link, and deletes the file afterwards. The password is stored encrypted for your Windows user."))
+        self.lh = {}
+        lc = SETTINGS.get("link_host") or {}
+        for key_, label_, ph_ in (("host", "FTP server", "ftp.yourdomain.co.za"), ("port", "Port", "21"), ("user", "User name", ""), ("pw", "Password", ""),
+                                  ("folder", "Folder on the server", "public_html/render-temp"), ("base_url", "Web address of that folder", "https://yourdomain.co.za/render-temp")):
+            ed = QLineEdit()
+            ed.setPlaceholderText(ph_)
+            if key_ == "pw":
+                ed.setEchoMode(QLineEdit.EchoMode.Password)
+                ed.setText(secrets_store.unprotect(lc.get("pw_enc", "")) if lc.get("pw_enc") else "")
+            else:
+                ed.setText(str(lc.get(key_, "")))
+            rw = QHBoxLayout()
+            lb = QLabel(label_)
+            lb.setMinimumWidth(190)
+            rw.addWidget(lb)
+            rw.addWidget(ed, 1)
+            ll.addLayout(rw)
+            self.lh[key_] = ed
+        lr = QHBoxLayout()
+        for txt, fn in (("Save and test", self.save_link_host), ("Remove", self.remove_link_host)):
+            b = QPushButton(txt)
+            b.clicked.connect(lambda _=False, f=fn: f())
+            lr.addWidget(b)
+        lr.addStretch(1)
+        ll.addLayout(lr)
+        self.lh_msg = QLabel("")
+        self.lh_msg.setObjectName("xaSub")
+        self.lh_msg.setWordWrap(True)
+        ll.addWidget(self.lh_msg)
+        v.addWidget(gl)
         g3, l3 = self.group("Updates")
         b = QPushButton("Check for updates")
         b.clicked.connect(self.gh_settings)
@@ -1034,6 +1067,25 @@ class MainWindow(QMainWindow):
     def _toggle_key(self, on):
         self.key_ed.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password)
         self.key_show.setText("Hide" if on else "Show")
+
+    def save_link_host(self):
+        import link_host
+        d = {k: e.text().strip() for k, e in self.lh.items()}
+        pw = d.pop("pw", "")
+        d["pw_enc"] = secrets_store.protect(pw) if pw else ""
+        SETTINGS["link_host"] = d
+        save_settings()
+        self.lh_msg.setText("Testing...")
+        QApplication.processEvents()
+        msg = link_host.test()
+        self.lh_msg.setText("Works. Models that need a picture link will use it." if not msg else msg)
+
+    def remove_link_host(self):
+        SETTINGS.pop("link_host", None)
+        save_settings()
+        for e in self.lh.values():
+            e.clear()
+        self.lh_msg.setText("Removed.")
 
     def save_key(self):
         k = self.key_ed.text().strip()

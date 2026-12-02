@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.40
+Current version: 1.0.41
+
+## 1.0.41
+- Picture links: Cloud account > Picture links. Enter an FTP folder on your own web space (server, user, password, folder, and its web address) and press Save and test. For models that only take pictures as web links (Magi 2 reference to video), the program uploads the full-size picture there while the video is made, gives the model the link, and deletes the file straight afterwards. Without it, pictures are shrunk to fit as before.
 
 ## 1.0.40
 - Magi 2 reference to video: when the cloud says a picture field has a text limit ("maximum string length is 8192"), the program now shrinks the pictures to fit and tries again by itself. This works even when the model list was saved before the limit was known.
