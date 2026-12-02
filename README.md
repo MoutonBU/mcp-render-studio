@@ -14,7 +14,8 @@ Tell Claude: "Read the Handover section of README.md, then continue where it lea
 - `launcher.py`, `update_core.py`, `release_kind.py`, `installer.iss`, `mcp_render_studio.spec`, `.github/workflows/build.yml`: the Practice Suite's start-up splash, update system and build.
 - `node_canvas.py`: the Workspace page (nodes on an endless canvas: picture nodes, generator nodes, wires, @name in prompts, autosave to ~/MCP_Render_Studio/workspace.json). A generator uses its first connected picture (the one @-mentioned first); generators can feed generators.
 - `markup_canvas.py`: the screenshot with mask brush, pen, arrow, box, notes. Exports original, markup and mask pictures.
-- `comfy_client.py`: talks to ComfyUI (upload, queue, wait, fetch). The Comfy account key goes in `extra_data.api_key_comfy_org`.
+- `cloud_client.py`: cloud models called directly with the Comfy API key (no ComfyUI).
+- `comfy_client.py`: talks to a local ComfyUI (local models only) (upload, queue, wait, fetch). The Comfy account key goes in `extra_data.api_key_comfy_org`.
 - `workflow_templates.py`: built-in ComfyUI workflows (API format) with placeholders `{{prompt}} {{seed}} {{width}} {{height}} {{image}} {{markup}} {{mask}}`, the style presets and the model guide.
 - `secrets_store.py`: the Comfy API key encrypted with Windows DPAPI.
 
@@ -25,7 +26,7 @@ Tell Claude: "Read the Handover section of README.md, then continue where it lea
 - Each release: bump `RELEASE_NUMBER`, add a note. Small = quick code update, large or non-.py change = full installer (`release_kind.py`).
 
 ## Known open items
-- The Seedream 5.5 template node name and settings are a best guess (`ByteDanceSeedreamNode`); if ComfyUI rejects it, export the official template in API format and import it.
+- Cloud models go straight to the Comfy Router (`cloud_client.py`: POST api.comfy.org/v2/models/<id>, header X-API-Key, up to 10 reference pictures, size as WxH, response b64_json). Only Seedream 5.5 (byteplus/seedream-5-5-261028) is listed; add more ids to `cloud_client.MODELS` (check each model's request fields in the Comfy Router docs). Not yet tested against the live service with a real key.
 - No FLUX.2 klein / MOSS Image templates yet (they need an export from the user's ComfyUI).
 - Updates read the releases of the repo in `app_config.json`. While that repo is private the program needs a token; the Practice Suite solves this with a public releases repo plus a RELEASES_TOKEN secret (`mcp-render-studio-releases`).
 - The Appearance dialog (24 colour presets) of the Practice Suite is not wired in yet (`ui_theme.py` is already here).

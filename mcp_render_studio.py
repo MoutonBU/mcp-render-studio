@@ -20,6 +20,7 @@ import look
 import secrets_store
 import update_core as UC
 import workflow_templates as WT
+import cloud_client
 from comfy_client import ComfyClient, ComfyError, fill_workflow, is_cloud_workflow, needs_image
 from markup_canvas import MarkupCanvas
 from node_canvas import NodeCanvas
@@ -99,7 +100,8 @@ def ago(ts):
 
 # ---------------------------------------------------------------- workflows
 def list_workflows():
-    out = [{"id": "b:" + n, "name": n, "wf": wf, "builtin": True} for n, wf in WT.BUILTIN.items()]
+    out = [{"id": "r:" + mid, "name": n, "wf": None, "router": mid, "builtin": True, "cloud": True, "needs_image": False} for n, mid in cloud_client.MODELS.items()]
+    out += [{"id": "b:" + n, "name": n, "wf": wf, "builtin": True} for n, wf in WT.BUILTIN.items()]
     for f in sorted(glob.glob(os.path.join(USER_WF_DIR, "*.json"))):
         try:
             with open(f, encoding="utf-8") as fh:
@@ -108,7 +110,8 @@ def list_workflows():
         except Exception:
             pass
     for w in out:
-        w["cloud"], w["needs_image"] = is_cloud_workflow(w["wf"]), needs_image(w["wf"])
+        if not w.get("router"):
+            w["cloud"], w["needs_image"] = is_cloud_workflow(w["wf"]), needs_image(w["wf"])
     return out
 
 
@@ -122,7 +125,7 @@ def ensure_comfy(url, folder):
     if c.alive():
         return ""
     if not folder or not os.path.isdir(folder):
-        return "ComfyUI is not running and its folder is not set. Open Cloud and ComfyUI and choose the ComfyUI folder."
+        return "ComfyUI is not running and its folder is not set. Open Models and set the ComfyUI folder under Local models."
     main_dir = folder if os.path.exists(os.path.join(folder, "main.py")) else os.path.join(folder, "ComfyUI")
     py = next((p for p in (os.path.join(folder, "..", "python_embeded", "python.exe"), os.path.join(folder, "python_embeded", "python.exe"),
                            os.path.join(folder, ".venv", "Scripts", "python.exe")) if os.path.exists(p)), "python")
@@ -164,6 +167,14 @@ class RenderThread(QThread):
 
     def run(self):
         try:
+            if self.wf.get("router"):                          # cloud model: just the API key, no ComfyUI
+                key = secrets_store.unprotect(SETTINGS.get("key_enc", ""))
+                if not key:
+                    raise ComfyError("Add your Comfy API key under Cloud account first (it also needs credits on your Comfy account).")
+                j = self.job
+                imgs = list(j.get("images") or [p for p in (j.get("markup"), ) if p is not None])
+                self.done.emit(cloud_client.generate(key, self.wf["router"], j["prompt"], imgs, j["seed"], cloud_client.size_for(j.get("width"), j.get("height")), self.progress.emit), "")
+                return
             url, folder = SETTINGS.get("comfy_url", "http://127.0.0.1:8188"), SETTINGS.get("comfy_dir", "")
             self.progress.emit("Starting ComfyUI...")
             msg = ensure_comfy(url, folder)
@@ -171,7 +182,7 @@ class RenderThread(QThread):
                 raise ComfyError(msg)
             key = secrets_store.unprotect(SETTINGS.get("key_enc", ""))
             if self.wf["cloud"] and not key:
-                raise ComfyError("This model runs in the cloud. Add your Comfy API key under Cloud and ComfyUI first (it also needs credits on your Comfy account).")
+                raise ComfyError("This model runs in the cloud. Add your Comfy API key under Cloud account first (it also needs credits on your Comfy account).")
             c = ComfyClient(url)
             stamp = int(time.time() * 1000)
             names = {}
@@ -233,10 +244,7 @@ class MainWindow(QMainWindow):
         self.refresh_workflows()
         self.refresh_recent()
         self.show_page(self.home_page)
-        QTimer.singleShot(300, self.refresh_status)
-        self._st = QTimer(self)
-        self._st.timeout.connect(self.refresh_status)
-        self._st.start(6000)
+        self.refresh_status()
 
     # ---------- small helpers
     def sheet(self, w, css):
@@ -274,6 +282,8 @@ class MainWindow(QMainWindow):
         self._style_header()
         if p is self.gallery_page:
             self.refresh_gallery()
+        if p is self.models_page:
+            self.refresh_comfy_state()
         if p is self.nodes_page and not self._nodes_loaded:
             self._nodes_loaded = True
             self.nodes.load()
@@ -341,7 +351,7 @@ class MainWindow(QMainWindow):
             fm.addAction(a)
         mm = mb.addMenu("Models")
         for txt, fn in (("Models and workflows...", lambda: self.show_page(self.models_page)), ("Import ComfyUI workflow...", self.import_workflow),
-                        ("Cloud and ComfyUI...", lambda: self.show_page(self.account_page))):
+                        ("Cloud account...", lambda: self.show_page(self.account_page))):
             a = QAction(txt, self)
             a.triggered.connect(lambda _=False, f=fn: f())
             mm.addAction(a)
@@ -395,7 +405,7 @@ class MainWindow(QMainWindow):
         tiles = (("Workspace", "Nodes on an endless canvas: pictures, generators and wires between them. Chain edits, like a flow chart.", "plan", "#7cc4c0", lambda: self.show_page(self.nodes_page)),
                  ("Render", "Open an ArchiCAD screenshot, mark up what must change, and turn it into a rendered picture.", "image", "#4aa3df", lambda: self.show_page(self.render_page)),
                  ("Models", "Which AI models suit your graphics card, and your own ComfyUI workflows.", "layers", "#a587e0", lambda: self.show_page(self.models_page)),
-                 ("Cloud and ComfyUI", "Your ComfyUI folder and your Comfy API key for cloud models such as Seedream 5.5.", "globe", "#9bc53d", lambda: self.show_page(self.account_page)),
+                 ("Cloud account", "Paste your Comfy API key and use cloud models such as Seedream 5.5 straight away, nothing to install.", "globe", "#9bc53d", lambda: self.show_page(self.account_page)),
                  ("Gallery", "Every picture you have made, ready to use again as a starting point.", "folder", "#e2a93f", lambda: self.show_page(self.gallery_page)))
         for i, (t, s, ic, col, tgt) in enumerate(tiles):
             b = self._tile(t, s, ic, col, None)
@@ -752,6 +762,7 @@ class MainWindow(QMainWindow):
         gl.addLayout(br)
         gl.addWidget(self._note("To add a model: in ComfyUI open its workflow, choose Save (API format), then Import it here. Put {{prompt}} where the text goes and {{markup}} where the screenshot goes (see the built-in ones)."))
         iv.addWidget(g)
+        self._comfy_group(iv)
         for tier, rows in WT.MODEL_GUIDE:
             g2, l2 = self.group(tier)
             for name, note, lic in rows:
@@ -832,33 +843,9 @@ class MainWindow(QMainWindow):
 
     # ---------- cloud and ComfyUI page
     def _build_account(self):
-        w, v = self.page("Cloud and ComfyUI")
-        g1, l1 = self.group("ComfyUI (does the work)")
-        l1.addWidget(QLabel("Address"))
-        self.url_ed = QLineEdit(SETTINGS.get("comfy_url", "http://127.0.0.1:8188"))
-        l1.addWidget(self.url_ed)
-        l1.addWidget(QLabel("ComfyUI folder (so this program can start it for you)"))
-        row = QHBoxLayout()
-        self.dir_ed = QLineEdit(SETTINGS.get("comfy_dir", ""))
-        row.addWidget(self.dir_ed, 1)
-        bb = QPushButton("Browse...")
-        bb.clicked.connect(lambda: self.dir_ed.setText(QFileDialog.getExistingDirectory(self, "ComfyUI folder") or self.dir_ed.text()))
-        row.addWidget(bb)
-        l1.addLayout(row)
-        row2 = QHBoxLayout()
-        for txt, fn in (("Save", self.save_comfy), ("Start ComfyUI now", self.start_comfy)):
-            b = QPushButton(txt)
-            b.clicked.connect(lambda _=False, f=fn: f())
-            row2.addWidget(b)
-        row2.addStretch(1)
-        l1.addLayout(row2)
-        self.comfy_msg = QLabel("")
-        self.comfy_msg.setObjectName("xaSub")
-        self.comfy_msg.setWordWrap(True)
-        l1.addWidget(self.comfy_msg)
-        v.addWidget(g1)
-        g2, l2 = self.group("Comfy account (for cloud models such as Seedream 5.5)")
-        l2.addWidget(self._note("Sign in by pasting your <b>Comfy API key</b> (from platform.comfy.org). It is kept encrypted for your Windows user and is sent only when you run a cloud model. Cloud runs use credits on your Comfy account."))
+        w, v = self.page("Cloud account")
+        g2, l2 = self.group("Comfy API key (for cloud models such as Seedream 5.5)")
+        l2.addWidget(self._note("Paste your <b>Comfy API key</b> (from platform.comfy.org). That is all the cloud models need: the program talks straight to the Comfy cloud, nothing has to be installed. The key is kept encrypted for your Windows user and is only sent when you run a cloud model. Runs use credits on your Comfy account."))
         row3 = QHBoxLayout()
         self.key_ed = QLineEdit()
         self.key_ed.setEchoMode(QLineEdit.EchoMode.Password)
@@ -882,12 +869,41 @@ class MainWindow(QMainWindow):
         self._refresh_key_msg()
         return w
 
+    def _comfy_group(self, iv):
+        g1, l1 = self.group("Local models: your own ComfyUI (optional, not needed for cloud models)")
+        l1.addWidget(QLabel("Address"))
+        self.url_ed = QLineEdit(SETTINGS.get("comfy_url", "http://127.0.0.1:8188"))
+        l1.addWidget(self.url_ed)
+        l1.addWidget(QLabel("ComfyUI folder (so this program can start it for you)"))
+        row = QHBoxLayout()
+        self.dir_ed = QLineEdit(SETTINGS.get("comfy_dir", ""))
+        row.addWidget(self.dir_ed, 1)
+        bb = QPushButton("Browse...")
+        bb.clicked.connect(lambda: self.dir_ed.setText(QFileDialog.getExistingDirectory(self, "ComfyUI folder") or self.dir_ed.text()))
+        row.addWidget(bb)
+        l1.addLayout(row)
+        row2 = QHBoxLayout()
+        for txt, fn in (("Save", self.save_comfy), ("Start ComfyUI now", self.start_comfy)):
+            b = QPushButton(txt)
+            b.clicked.connect(lambda _=False, f=fn: f())
+            row2.addWidget(b)
+        row2.addStretch(1)
+        l1.addLayout(row2)
+        self.comfy_msg = QLabel("")
+        self.comfy_msg.setObjectName("xaSub")
+        self.comfy_msg.setWordWrap(True)
+        l1.addWidget(self.comfy_msg)
+        self.comfy_state = QLabel("")
+        self.comfy_state.setObjectName("xaSub")
+        l1.addWidget(self.comfy_state)
+        iv.addWidget(g1)
+
     def save_comfy(self):
         SETTINGS["comfy_url"] = self.url_ed.text().strip() or "http://127.0.0.1:8188"
         SETTINGS["comfy_dir"] = self.dir_ed.text().strip()
         save_settings()
         self.comfy_msg.setText("Saved.")
-        self.refresh_status()
+        self.refresh_comfy_state()
 
     def start_comfy(self):
         self.save_comfy()
@@ -895,7 +911,7 @@ class MainWindow(QMainWindow):
         QApplication.processEvents()
         m = ensure_comfy(SETTINGS["comfy_url"], SETTINGS["comfy_dir"])
         self.comfy_msg.setText(m or "ComfyUI is running.")
-        self.refresh_status()
+        self.refresh_comfy_state()
 
     def save_key(self):
         k = self.key_ed.text().strip()
@@ -909,32 +925,38 @@ class MainWindow(QMainWindow):
         save_settings()
         self.key_ed.clear()
         self._refresh_key_msg()
+        self.refresh_status()
 
     def remove_key(self):
         SETTINGS.pop("key_enc", None)
         save_settings()
         self._refresh_key_msg()
+        self.refresh_status()
 
     def _refresh_key_msg(self):
-        self.key_msg.setText("A key is saved. Cloud models are ready." if SETTINGS.get("key_enc") else "No key saved yet. Local models work without one.")
+        self.key_msg.setText("A key is saved. Cloud models are ready." if SETTINGS.get("key_enc") else "No key saved yet. Paste one above to use cloud models.")
 
     def refresh_status(self):
+        """The header pill shows whether a Comfy API key is saved (what cloud models need). Local ComfyUI is only checked on the Models page."""
+        ok = bool(SETTINGS.get("key_enc"))
+        self.pill.setText("Cloud  \u00b7  " + ("ready" if ok else "add your key"))
+        col = "#2f9e5b" if ok else "#c9a227"
+        self.pill.setStyleSheet("QPushButton{background:%s;border:1px solid %s;border-radius:14px;color:#ffffff;font-weight:600;padding:5px 16px;}" % (col, col))
+
+    def refresh_comfy_state(self):
         if getattr(self, "_st_busy", False):
             return
         self._st_busy = True
         url = SETTINGS.get("comfy_url", "http://127.0.0.1:8188")
         th = _Bg(lambda: ComfyClient(url).alive(), self)
-        th.got.connect(self._status_done)
+        th.got.connect(self._comfy_state_done)
         th.finished.connect(th.deleteLater)
         self._st_th = th
         th.start()
 
-    def _status_done(self, ok):
+    def _comfy_state_done(self, ok):
         self._st_busy = False
-        ok = bool(ok)
-        self.pill.setText("ComfyUI  \u00b7  " + ("running" if ok else "not running"))
-        col = "#2f9e5b" if ok else "#e0102a"
-        self.pill.setStyleSheet("QPushButton{background:%s;border:1px solid %s;border-radius:14px;color:#ffffff;font-weight:600;padding:5px 16px;}" % (col, col))
+        self.comfy_state.setText("ComfyUI is running." if ok else "ComfyUI is not running (only needed for local models).")
 
     # ---------- gallery
     def _build_gallery(self):

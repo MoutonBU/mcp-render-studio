@@ -2,19 +2,6 @@
 Your own workflows can be added with Models > Import ComfyUI workflow (saved from ComfyUI with Save (API format))."""
 
 BUILTIN = {
-    "Seedream 5.5 - edit (cloud)": {
-        "1": {"class_type": "LoadImage", "inputs": {"image": "{{markup}}"}, "_meta": {"title": "Screenshot with markup"}},
-        "2": {"class_type": "ByteDanceSeedreamNode", "inputs": {
-            "model": "seedream 5.5", "prompt": "{{prompt}}", "image": ["1", 0], "size_preset": "(2K) 2048x2048 (1:1)",
-            "width": 2048, "height": 2048, "num_images": 1, "seed": "{{seed}}", "watermark": False}, "_meta": {"title": "Seedream 5.5"}},
-        "3": {"class_type": "SaveImage", "inputs": {"images": ["2", 0], "filename_prefix": "RenderStudio/seedream"}, "_meta": {"title": "Save"}},
-    },
-    "Seedream 5.5 - text to image (cloud)": {
-        "1": {"class_type": "ByteDanceSeedreamNode", "inputs": {
-            "model": "seedream 5.5", "prompt": "{{prompt}}", "size_preset": "(2K) 2048x2048 (1:1)",
-            "width": 2048, "height": 2048, "num_images": 1, "seed": "{{seed}}", "watermark": False}, "_meta": {"title": "Seedream 5.5"}},
-        "2": {"class_type": "SaveImage", "inputs": {"images": ["1", 0], "filename_prefix": "RenderStudio/seedream_t2i"}, "_meta": {"title": "Save"}},
-    },
     "SDXL - from your screenshot (local)": {
         "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "sd_xl_base_1.0.safetensors"}, "_meta": {"title": "Checkpoint"}},
         "2": {"class_type": "LoadImage", "inputs": {"image": "{{markup}}"}, "_meta": {"title": "Screenshot with markup"}},

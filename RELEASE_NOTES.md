@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.5
+Current version: 1.0.6
+
+## 1.0.6
+- Cloud models (Seedream 5.5) now run straight from your Comfy API key. No ComfyUI needed. Up to 10 reference pictures. The ComfyUI folder settings moved to Models, under local models.
 
 ## 1.0.5
 - Fixed the ghost trails around generator nodes in the Workspace.

@@ -649,6 +649,14 @@ class NodeCanvas(QGraphicsView):
                 img = img.scaled(2048, 2048, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
             png = _png(img)
             job.update(width=img.width(), height=img.height(), image=png, markup=png)
+            if w.get("router"):                               # cloud models take several reference pictures: all connected ones, @-mentioned first
+                pics = [png]
+                for n in ordered[1:10]:
+                    im2 = QImage(n.path)
+                    if max(im2.width(), im2.height()) > 2048:
+                        im2 = im2.scaled(2048, 2048, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                    pics.append(_png(im2))
+                job["images"] = pics
         g.set_busy(True, "Starting...")
         th = self.win.start_job(w, job, lambda s, g=g: g.status.setText(s), lambda imgs, err, g=g, wn=w["name"]: self._done(g, imgs, err, wn))
         self._threads.append(th)
