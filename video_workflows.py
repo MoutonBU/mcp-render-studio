@@ -457,3 +457,44 @@ def tag_prompt(text, pics, vids, auds):
             nm = n.title.replace(" ", "_")
             text = re.sub(r"@" + re.escape(nm) + r"\b", "<%s %d>" % (tag, i + 1), text, flags=re.I)
     return text
+
+
+def _insert_after(wf, src_class, out_index, make):
+    """Puts a node after every node of src_class and moves its users over. make(src_ref) -> node dict."""
+    nxt = max(int(k) for k in wf if k.isdigit()) + 1
+    for k in [k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == src_class]:
+        nid = str(nxt)
+        nxt += 1
+        for n in wf.values():
+            if isinstance(n, dict):
+                for ik, iv in (n.get("inputs") or {}).items():
+                    if iv == [k, out_index]:
+                        n["inputs"][ik] = [nid, 0]
+        wf[nid] = make([k, out_index])
+    return wf
+
+
+def multigpu(wf, gpus):
+    """Two or more graphics cards: the text encoder and the VAEs run on the second card, so the first card keeps all its memory for the
+    video model (no swapping, faster, longer clips fit). With guidance above 1 (Best on Wan / LTX) the two halves of each step are
+    also shared between the cards (ComfyUI's MultiGPU CFG Split)."""
+    if gpus < 2:
+        return wf
+    wf = json.loads(json.dumps(wf))
+    if any(isinstance(n, dict) and n.get("class_type") in ("SelectCLIPDevice", "SelectVAEDevice") for n in wf.values()):
+        return wf
+    wf = _insert_after(wf, "CLIPLoader", 0, lambda r: {"class_type": "SelectCLIPDevice", "inputs": {"clip": r, "device": "gpu:1"}})
+    wf = _insert_after(wf, "VAELoader", 0, lambda r: {"class_type": "SelectVAEDevice", "inputs": {"vae": r, "device": "gpu:1"}})
+    cfg = [float(n["inputs"].get("cfg", 1)) for n in wf.values() if isinstance(n, dict) and n.get("class_type") in ("KSampler", "KSamplerAdvanced")]
+    if cfg and max(cfg) > 1.0:
+        nxt = max(int(k) for k in wf if k.isdigit()) + 1
+        made = {}
+        for n in list(wf.values()):
+            if isinstance(n, dict) and n.get("class_type") in ("KSampler", "KSamplerAdvanced"):
+                src = tuple(n["inputs"]["model"])
+                if src not in made:
+                    wf[str(nxt)] = {"class_type": "MultiGPU_WorkUnits", "inputs": {"model": list(src), "max_gpus": int(gpus)}}
+                    made[src] = [str(nxt), 0]
+                    nxt += 1
+                n["inputs"]["model"] = made[src]
+    return wf

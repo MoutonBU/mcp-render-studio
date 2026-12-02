@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.57
+Current version: 1.0.58
+
+## 1.0.58
+- Two graphics cards: with two or more NVIDIA cards the program's local video models put the text encoder and the VAEs on the second card, so the first card keeps all its memory for the video model (no swapping, faster, longer clips fit). With guidance above 1 (Best on Wan and LTX) each step is also shared between the cards. Switch it off under Models > Built-in engine.
 
 ## 1.0.57
 - MiniMax H3 clips up to 15 seconds (5, 6, 8, 10, 12, 15 s), the length the model is trained for (362 frames at 15 s).

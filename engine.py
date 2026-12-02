@@ -42,6 +42,23 @@ def has_nvidia():
         return False
 
 
+_GPUS = []
+
+
+def gpu_count():
+    """How many NVIDIA graphics cards this computer has (0 when it cannot tell)."""
+    if not _GPUS:
+        n = 0
+        if shutil.which("nvidia-smi"):
+            try:
+                r = subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True, creationflags=_flags(), timeout=20)
+                n = len([l for l in r.stdout.splitlines() if l.strip().startswith("GPU ")])
+            except Exception:
+                n = 0
+        _GPUS.append(n)
+    return _GPUS[0]
+
+
 def gpu_names():
     try:
         r = subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_VideoController).Name"], capture_output=True, text=True, creationflags=_flags(), timeout=30)

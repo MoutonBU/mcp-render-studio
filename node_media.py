@@ -421,6 +421,9 @@ def run_local_video(c, g, w):
         st_, lo_ = g.local_extras() if hasattr(g, "local_extras") else (0, [])
         if st_ or lo_:
             wf_run = VW.customize(wf_run, steps=st_, loras=lo_)
+        import engine as _eng
+        if "RenderStudio/" in wf_text and not M.SETTINGS.get("one_gpu"):
+            wf_run = VW.multigpu(wf_run, _eng.gpu_count())          # a second graphics card takes the text encoder and VAE (and shares the steps)
         missing = model_kits.ensure_files(wf_run, prog, lambda: c._stopped)        # text encoder, VAE, LoRAs... come by themselves
         if missing:
             raise RuntimeError("These files are missing and I do not know where to get them: %s. Put them in your models folder." % ", ".join(missing[:4]))
