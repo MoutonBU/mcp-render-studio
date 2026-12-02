@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPixmap, QPolygonF, QTransfo
 from PySide6.QtWidgets import QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QListWidget, QPushButton, QSlider, QSpinBox
 
 import cloud_client
-from node_canvas import EXTRA_ENTRIES, RUNNERS, GenNode, NodeCanvas, _png, _Work
+from node_canvas import COSTERS, EXTRA_ENTRIES, RUNNERS, GenNode, NodeCanvas, _png, _Work
 
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".m4v")
 
@@ -79,8 +79,11 @@ def local_call(canvas, n, fn, on_result, done_text):
     th = _Work(fn, canvas)
     th.progress.connect(n.status.setText)
 
+    n.used = None
+
     def fin(res, err):
         canvas._threads = [t for t in canvas._threads if t.isRunning()]
+        canvas.add_used(n, th.credits)
         if err:
             canvas._finish(n, False, "Error: " + err)
             return
@@ -176,6 +179,26 @@ class VideoNode(GenNode):
         self.res = combo(self.RESS, t)
         self.dur.setCurrentIndex(1)
         row2(self, [self.use, self.ratio, self.dur, self.res])
+        self.model.currentTextChanged.connect(lambda _=None: self.sync_opts())
+
+    def sync_opts(self, want=None):
+        """Ratio, length and quality choices of the chosen model (every model offers different ones)."""
+        sp = cloud_client.VIDEO_MODELS.get(self.model.currentText())
+        if not sp:
+            return
+        want = want or {}
+        for cb, items, key in ((self.ratio, list(sp["ratios"]), "ratio"), (self.dur, ["%d s" % d for d in sp["durs"]], "dur"), (self.res, list(sp["ress"]), "res")):
+            cur = want.get(key) or cb.currentText()
+            cb.blockSignals(True)
+            cb.clear()
+            cb.addItems(items)
+            i = cb.findText(cur)
+            if i < 0 and key == "dur":
+                i = cb.findText("5 s")
+            cb.setCurrentIndex(i if i >= 0 else 0)
+            cb.blockSignals(False)
+        self.use.setEnabled(not sp.get("text_only"))
+        self.use.setToolTip("This model works from the prompt only." if sp.get("text_only") else "How the connected pictures are used")
 
     def empty_text(self):
         return "Write a prompt (and connect a start picture),\nthen press Generate video"
@@ -191,20 +214,19 @@ class VideoNode(GenNode):
         i = self.model.findText(cur)
         self.model.setCurrentIndex(i if i >= 0 else 0)
         self.model.blockSignals(False)
+        self.sync_opts()
 
     show_value = video_show
     paint_body = video_paint
 
     def extra_json(self):
         return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), n=self.count.value(), use=self.use.currentIndex(),
-                    ratio=self.ratio.currentIndex(), dur=self.dur.currentIndex(), res=self.res.currentIndex())
+                    ratio_t=self.ratio.currentText(), dur_t=self.dur.currentText(), res_t=self.res.currentText())
 
     def load_extra(self, d):
         super().load_extra(d)
         self.use.setCurrentIndex(int(d.get("use", 0)))
-        self.ratio.setCurrentIndex(int(d.get("ratio", 0)))
-        self.dur.setCurrentIndex(int(d.get("dur", 1)))
-        self.res.setCurrentIndex(int(d.get("res", 0)))
+        self.sync_opts(dict(ratio=d.get("ratio_t"), dur=d.get("dur_t"), res=d.get("res_t")))
 
 
 def save_clip(canvas, vid, lastb):
@@ -856,6 +878,77 @@ def run_variations(c, g):
     prompt = ("Make one image that is a %dx%d grid of %d equal cells with no gaps, borders, text or numbers. Each cell shows a variation of the given picture: %s. "
               "Keep the same design and subject recognisable in every cell, and make each cell different." % (n, n, n * n, what))
     return c._start_batch(g, w, pics[:1], prompt, [""])
+
+
+# ------------------------------------------------------------------ price quotes (what a run will cost, asked from the Router before running)
+_TINY = []
+
+
+def tiny_png():
+    """A 64x64 stand-in picture: the Router prices by settings, not by picture bytes, so quotes stay small and quick."""
+    if not _TINY:
+        img = QImage(64, 64, QImage.Format.Format_RGB32)
+        img.fill(QColor("#888888"))
+        _TINY.append(_png(img))
+    return _TINY[0]
+
+
+def _img_cost(c, g, ordered_cnt=None, runs=None):
+    w = c.win.workflow_by_name(g.model.currentText())
+    if not w:
+        return None
+    if not w.get("router"):
+        return "Free (this computer)"
+    pics = pics_in(c, g)
+    wd = ht = None
+    if pics:
+        _p, wd, ht = c._png_of(pics[0].path)
+    body = cloud_client.image_body(w["router"], "x", [tiny_png()] * min(len(pics), 10), 1, cloud_client.size_for(wd, ht))
+    texts, lists, _pp = c._gather(g)
+    n = max(1, len(lists[0]) if lists else 1) * (g.count.value() if runs is None else runs)
+    return w["router"], body, n
+
+
+def cost_video(c, g):
+    sp = cloud_client.VIDEO_MODELS.get(g.model.currentText())
+    if not sp:
+        return None
+    pics = pics_in(c, g)
+    use = g.use.currentIndex()
+    t = tiny_png()
+    first = t if pics and use in (0, 1) else None
+    last = t if len(pics) > 1 and use == 1 else None
+    refs = [t] * min(len(pics), 4) if use == 2 else []
+    try:
+        mid, body = cloud_client.video_body(g.model.currentText(), "x", first, last, refs, int(g.dur.currentText().split()[0]), g.ratio.currentText(), g.res.currentText())
+    except cloud_client.CloudError as ex:
+        return str(ex)[:40]
+    _t, lists, _pp = c._gather(g)
+    return mid, body, max(1, len(lists[0]) if lists else 1) * g.count.value()
+
+
+def cost_upscale(c, g):
+    if not pics_in(c, g):
+        return None
+    return cloud_client.UPSCALER, cloud_client.upscale_body(tiny_png(), int(g.scale.currentText()[:-1]), g.flavor.currentData()), 1
+
+
+def cost_assistant(c, g):
+    return cloud_client.ASSISTANT, cloud_client.assistant_body(g.prompt.toPlainText() or "x", "x", []), 1
+
+
+def cost_removebg(c, g):
+    if g.mode.currentIndex() == 2:
+        return _img_cost(c, g, runs=1)
+    if not pics_in(c, g):
+        return None
+    return cloud_client.REMOVE_BG, cloud_client.remove_bg_body(tiny_png()), 1
+
+
+COSTERS.update({"gen": _img_cost, "camera": lambda c, g: _img_cost(c, g, runs=1), "expand": lambda c, g: _img_cost(c, g, runs=1),
+                "variations": lambda c, g: _img_cost(c, g, runs=1), "video": cost_video, "upscale": cost_upscale, "assistant": cost_assistant,
+                "removebg": cost_removebg, "combine": lambda c, g: "Free (this computer)", "vupscale": lambda c, g: "Free (this computer)",
+                "crop": lambda c, g: "Free", "adjust": lambda c, g: "Free"})
 
 
 # ------------------------------------------------------------------ register with the canvas

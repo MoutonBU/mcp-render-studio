@@ -161,6 +161,8 @@ class RenderThread(QThread):
     progress = Signal(str)
     done = Signal(object, str)          # list of PNG bytes, error text
 
+    credits = None            # what the run cost on the Comfy account (the Router tells us), None when unknown
+
     def __init__(self, wf, job, parent=None):
         super().__init__(parent)
         self.wf, self.job = wf, job
@@ -173,7 +175,10 @@ class RenderThread(QThread):
                     raise ComfyError("Add your Comfy API key under Cloud account first (it also needs credits on your Comfy account).")
                 j = self.job
                 imgs = list(j.get("images") or [p for p in (j.get("markup"), ) if p is not None])
-                self.done.emit(cloud_client.generate(key, self.wf["router"], j["prompt"], imgs, j["seed"], cloud_client.size_for(j.get("width"), j.get("height")), self.progress.emit), "")
+                cloud_client.pop_credits()
+                res = cloud_client.generate(key, self.wf["router"], j["prompt"], imgs, j["seed"], cloud_client.size_for(j.get("width"), j.get("height")), self.progress.emit)
+                self.credits = cloud_client.pop_credits()
+                self.done.emit(res, "")
                 return
             url, folder = SETTINGS.get("comfy_url", "http://127.0.0.1:8188"), SETTINGS.get("comfy_dir", "")
             self.progress.emit("Starting ComfyUI...")
@@ -196,6 +201,7 @@ class RenderThread(QThread):
             imgs = c.wait(pid, lambda s: self.progress.emit("Generating... %ds" % s))
             self.done.emit([c.fetch_image(im) for im in imgs], "")
         except Exception as ex:
+            self.credits = cloud_client.pop_credits()
             self.done.emit([], str(ex))
 
 

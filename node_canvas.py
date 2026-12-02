@@ -43,10 +43,16 @@ class _Work(QThread):
         super().__init__(parent)
         self.fn = fn
 
+    credits = None
+
     def run(self):
         try:
-            self.done.emit(self.fn(self.progress.emit), "")
+            cloud_client.pop_credits()
+            res = self.fn(self.progress.emit)
+            self.credits = cloud_client.pop_credits()
+            self.done.emit(res, "")
         except Exception as ex:
+            self.credits = cloud_client.pop_credits()
             self.done.emit(None, str(ex))
 
 
@@ -70,6 +76,7 @@ class Node(QGraphicsItem):
         self.pix = None
         self.path = ""
         self.wires = []
+        self.cost_text = ""         # what a run costs (price quote) and what it used, drawn at the right of the title
 
     @property
     def has_in(self):
@@ -135,7 +142,14 @@ class Node(QGraphicsItem):
         f.setBold(True)
         p.setFont(f)
         p.setPen(QColor(c["sub"]))
-        p.drawText(QRectF(4, -24, self.w - 8, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, p.fontMetrics().elidedText(self.title, Qt.TextElideMode.ElideRight, int(self.w - 8)))
+        fm = p.fontMetrics()
+        cw = 0
+        if self.cost_text:
+            cw = fm.horizontalAdvance(self.cost_text) + 8
+            p.setPen(QColor(ACCENT))
+            p.drawText(QRectF(self.w - cw - 2, -24, cw, 18), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, self.cost_text)
+            p.setPen(QColor(c["sub"]))
+        p.drawText(QRectF(4, -24, self.w - 8 - cw, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, fm.elidedText(self.title, Qt.TextElideMode.ElideRight, int(self.w - 8 - cw)))
         for show, pos, col in ((self.has_out, QPointF(self.w + 12, 26), TYPE_COL.get(self.out_type, c["wire"])), (self.has_in, QPointF(-12, 26), c["wire"])):
             if show:
                 p.setPen(QPen(QColor(c["edge"]), 1))
@@ -575,6 +589,11 @@ class NodeCanvas(QGraphicsView):
         self._save_t = QTimer(self)
         self._save_t.setSingleShot(True)
         self._save_t.timeout.connect(self.save)
+        self._cost_t = QTimer(self)                 # price quotes: a moment after the last change
+        self._cost_t.setSingleShot(True)
+        self._cost_t.timeout.connect(self.refresh_costs)
+        self._cost_busy = set()
+        self._used_total = 0.0
         self._loading = False
         self._threads = []
         self._chain, self._stopped = [], False
@@ -583,6 +602,9 @@ class NodeCanvas(QGraphicsView):
         self.hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.hint.setStyleSheet("color:#6c7078;font-size:15px;background:transparent;")
         self.hint.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.credit_lab = QLabel("", self)
+        self.credit_lab.setStyleSheet("color:#86c9a0;font-size:12px;background:transparent;")
+        self.credit_lab.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
     # ---------- floating toolbar (left, like the reference)
     def _build_bar(self):
@@ -628,6 +650,8 @@ class NodeCanvas(QGraphicsView):
         self.bar.adjustSize()
         self.bar.move(16, max(12, (self.height() - self.bar.height()) // 2))
         self.hint.setGeometry(0, 0, self.width(), self.height())
+        self.credit_lab.adjustSize()
+        self.credit_lab.move(self.width() - self.credit_lab.width() - 16, 12)
 
     def _add_menu(self):
         m = QMenu(self)
@@ -1091,12 +1115,26 @@ class NodeCanvas(QGraphicsView):
                 pics.append(n)
         return texts, lists, pics
 
+    _png_cache = {}
+
     @staticmethod
     def _png_of(path):
+        try:
+            key = (path, os.path.getmtime(path))
+        except OSError:
+            key = None
+        hit = NodeCanvas._png_cache.get(key) if key else None
+        if hit:
+            return hit
         img = QImage(path)
         if max(img.width(), img.height()) > 2048:
             img = img.scaled(2048, 2048, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-        return _png(img), img.width(), img.height()
+        res = (_png(img), img.width(), img.height())
+        if key:
+            if len(NodeCanvas._png_cache) > 24:
+                NodeCanvas._png_cache.clear()
+            NodeCanvas._png_cache[key] = res
+        return res
 
     def run_or_stop(self, n):
         if n.busy:
@@ -1192,6 +1230,7 @@ class NodeCanvas(QGraphicsView):
             if w.get("router"):                               # cloud models take several reference pictures: all connected ones, @-mentioned first
                 job["images"] = [png] + [self._png_of(n.path)[0] for n in ordered[1:10]]
         g._batch = {"w": w, "job": job, "base": base, "items": items, "i": 0}
+        g.used = None
         g.set_busy(True, "Starting...")
         self._run_next(g)
         return True
@@ -1201,11 +1240,14 @@ class NodeCanvas(QGraphicsView):
         item = bt["items"][bt["i"]]
         job = dict(bt["job"], prompt=(bt["base"] + ("\n" if bt["base"] and item else "") + item).strip(), seed=random.randint(0, 2 ** 31 - 1))
         tag = "" if len(bt["items"]) == 1 else "(%d of %d) " % (bt["i"] + 1, len(bt["items"]))
-        th = self.win.start_job(bt["w"], job, lambda s, g=g, tag=tag: g.status.setText(tag + s), lambda imgs, err, g=g: self._done(g, imgs, err))
+        ref = []
+        th = self.win.start_job(bt["w"], job, lambda s, g=g, tag=tag: g.status.setText(tag + s), lambda imgs, err, g=g: self._done(g, imgs, err, ref[0] if ref else None))
+        ref.append(th)
         self._threads.append(th)
 
-    def _done(self, g, imgs, err):
+    def _done(self, g, imgs, err, th=None):
         self._threads = [t for t in self._threads if t.isRunning()]
+        self.add_used(g, getattr(th, "credits", None))
         bt = g._batch
         if err:
             self._finish(g, False, "Error: " + err)
@@ -1224,11 +1266,13 @@ class NodeCanvas(QGraphicsView):
             n.status.setText("Add your Comfy API key under Cloud account first.")
             return False
         n.set_busy(True, "Starting...")
+        n.used = None
         th = _Work(lambda prog: fn(key, prog), self)
         th.progress.connect(n.status.setText)
 
         def fin(res, err):
             self._threads = [t for t in self._threads if t.isRunning()]
+            self.add_used(n, th.credits)
             if err:
                 self._finish(n, False, "Error: " + err)
                 return
@@ -1260,10 +1304,84 @@ class NodeCanvas(QGraphicsView):
         pngs = [self._png_of(p.path)[0] for p in pics[:6]]
         return self._cloud_call(n, lambda key, prog: cloud_client.assistant(key, own, text, pngs, prog), n.add_result, "Done. Double-click the text to copy it.")
 
+    # ---------- what things cost (the Router's /estimate before a run, X-Comfy-Credits-Used after it)
+    @staticmethod
+    def money(credits):
+        usd = credits / cloud_client.CREDITS_PER_USD
+        return "%.2f cr  \u00b7  $%.*f" % (credits, 3 if usd < 0.1 else 2, usd)
+
+    def cost_sig(self, n):
+        try:
+            return json.dumps([n.extra_json(), [(x.nid, x.path, x.title) for x in self.inputs_of(n)]], sort_keys=True, default=str)
+        except Exception:
+            return ""
+
+    def refresh_costs(self):
+        key = self.win.cloud_key()
+        for n in self.nodes:
+            if not isinstance(n, GenNode) or n in self._cost_busy:
+                continue
+            sig = self.cost_sig(n)
+            if sig == getattr(n, "_cost_sig", None):
+                continue
+            n._cost_sig = sig
+            fn = COSTERS.get(n.kind)
+            try:
+                req = fn(self, n) if fn else None
+            except Exception:
+                req = None
+            if isinstance(req, str):
+                n.est = req                                # "Free" (runs on this computer) or a note
+                self._show_cost(n)
+                continue
+            if not req or not key:
+                n.est = ""
+                self._show_cost(n)
+                continue
+            mid, body, mult = req
+            self._cost_busy.add(n)
+            th = _Work(lambda prog, key=key, mid=mid, body=body: cloud_client.estimate(key, mid, body), self)
+
+            def fin(res, err, n=n, mult=mult, sig=sig):
+                self._cost_busy.discard(n)
+                self._threads = [t for t in self._threads if t.isRunning()]
+                if err or not res:
+                    n.est = "Price not available"
+                elif res["source"] in ("exact", "free"):
+                    n.est = ("Free" if res["source"] == "free" else ("x%d  " % mult if mult > 1 else "") + self.money(res["credits"] * mult))
+                elif res["source"] == "estimated":
+                    n.est = "about %.1f-%.1f cr" % (res["lo"] * cloud_client.CREDITS_PER_USD * mult, res["hi"] * cloud_client.CREDITS_PER_USD * mult)
+                else:
+                    n.est = "Price unknown"
+                self._show_cost(n)
+                if getattr(n, "_cost_sig", None) != self.cost_sig(n):
+                    self._cost_t.start(300)
+            th.done.connect(fin)
+            th.finished.connect(th.deleteLater)
+            self._threads.append(th)
+            th.start()
+
+    def _show_cost(self, n):
+        used = getattr(n, "used", None)
+        n.cost_text = "  |  ".join(x for x in (("est. " + n.est) if getattr(n, "est", "") else "", ("used " + self.money(used)) if used else "") if x)
+        n.update()
+
+    def add_used(self, n, credits):
+        """Called when a run has finished: what it really used, on the node and in the session total."""
+        if credits is None:
+            return
+        n.used = (getattr(n, "used", None) or 0.0) + credits
+        self._used_total += credits
+        self.credit_lab.setText("Credits used this session: %s" % self.money(self._used_total))
+        self.credit_lab.adjustSize()
+        self.credit_lab.move(self.width() - self.credit_lab.width() - 16, 12)
+        self._show_cost(n)
+
     # ---------- saving the workspace
     def touch(self):
         if not self._loading:
             self._save_t.start(700)
+            self._cost_t.start(1200)
 
     def save(self):
         try:
@@ -1292,6 +1410,7 @@ class NodeCanvas(QGraphicsView):
             if a in by and b in by:
                 self.connect_nodes(by[a], by[b])
         self._loading = False
+        self._cost_t.start(1500)
         self.hint.setVisible(not self.nodes)
         QTimer.singleShot(0, self.fit_all)
 
@@ -1332,6 +1451,7 @@ class NodeCanvas(QGraphicsView):
                 n.fill_models(names)
 
 
+COSTERS = {}                 # kind -> function(canvas, node) giving (router model id, request body, number of runs), a note text, or None
 RUNNERS = {}                 # kind -> function(canvas, node) that starts the node (filled by node_media)
 EXTRA_ENTRIES = []           # (kind, title, description, input types) for the add menu and Spotlight (filled by node_media)
 import node_media  # noqa: E402,F401  (registers the video nodes and the picture-editing nodes)

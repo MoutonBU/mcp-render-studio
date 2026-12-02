@@ -1,6 +1,11 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.11
+Current version: 1.0.12
+
+## 1.0.12
+- Every cloud node now shows its price in the title bar before you run it ("est. 105.50 cr | $0.50", asked from the Comfy Router for exactly the settings on the node, x N for several clips or pictures), and what the run really used afterwards ("used ..."). A running total for the session sits top right of the Workspace. Local steps (combine, upscale video, crop, adjust) say Free. Prices of image generations made from the main window are counted too.
+- Many more cloud models. Pictures: Seedream 5.5 / 5.0 Pro / 4.5, FLUX.2 Pro and Max, GPT Image 2, Nano Banana Pro and Gemini 3.1 Flash Image, Grok Imagine Image, Ideogram v3, Recraft v3. Video: Seedance 2.5 / 2.5 Flash / 2.0 / 2.0 Fast / 2.0 Mini / 1.0 Pro / Pro Fast / Lite, Kling 3.0 and 2.6, Veo 3.1 / Fast / Lite, Wan 2.7 and 2.6, Grok Imagine Video (1.0 and 1.5), LTX 2.5 Fast and Pro, PixVerse V6, Pika 2.5, Runway Gen-4 Turbo. The Video Generator shows only the ratios, lengths and qualities the chosen model really offers.
+- Not built: Kling 4.0 / 3.0 Turbo, Luma Ray, MiniMax Hailuo (not reachable with a key yet). The new models follow the Router's published request format but were not run with a live key here: if one answers with an error, send me the message.
 
 ## 1.0.11
 - Workspace gets the Magnific video nodes: Video Generator (Seedance 2.5 / 2.0 / 2.0 Fast / 1.0 Pro / 1.0 Lite through your Comfy key; prompt with @pictures, start frame, start + end frame or reference pictures, ratio, 4-10 s, 480p-1080p, up to 10 clips per run; a video port in green), Video Combiner (clips in an order you set, joined on this computer) and Video Upscaler (on this computer: 720p to 4K, sharpen, 60 fps boost). Double-click plays a video; right-click, "Use the last frame as a picture node", chains clips.

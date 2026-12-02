@@ -1,0 +1,285 @@
+"""The cloud models of the Comfy Router and how to ask each one. No network here: only the model lists and the request bodies, so the price
+quote (/estimate) and the real run send exactly the same thing. Every field name below comes from the Router's published schema of that model
+(https://docs.comfy.org/router-schemas/<provider>/<model>.json)."""
+import base64
+import math
+import random
+
+
+class CloudError(Exception):
+    pass
+
+
+def b64(b):
+    return base64.b64encode(b).decode()
+
+
+def uri(b):
+    return "data:image/png;base64," + b64(b)
+
+
+def size_for(w, h):
+    """Seedream wants 'WxH' with 0.92 to 4.6 million pixels and an aspect ratio between 1:16 and 16:1. Match the picture's shape, about 4 MP."""
+    if not w or not h:
+        return "2K"
+    ar = max(1 / 16.0, min(16.0, w / float(h)))
+    px = 3900000.0
+    ww = int(round(math.sqrt(px * ar) / 16.0)) * 16
+    hh = int(round(math.sqrt(px / ar) / 16.0)) * 16
+    while ww * hh > 4620000:
+        ww, hh = ww - 16, hh - 16
+    return "%dx%d" % (max(ww, 16), max(hh, 16))
+
+
+def _wh(size):
+    try:
+        a, b = str(size).lower().split("x")
+        return int(a), int(b)
+    except Exception:
+        return 1024, 1024
+
+
+def wh_for(size, mp, mult=16):
+    """Same shape as `size`, but about `mp` million pixels, sides a multiple of `mult`."""
+    w, h = _wh(size)
+    ar = w / float(h)
+    ww = int(round(math.sqrt(mp * 1e6 * ar) / mult)) * mult
+    hh = int(round(math.sqrt(mp * 1e6 / ar) / mult)) * mult
+    return max(ww, mult), max(hh, mult)
+
+
+def nearest(ratio, options, sep=":"):
+    """The option ('16:9') closest to the wanted w/h ratio."""
+    def val(o):
+        a, b = o.split(sep)
+        return float(a) / float(b)
+    return min(options, key=lambda o: abs(math.log(val(o) / ratio)))
+
+
+# ------------------------------------------------------------------ pictures
+IMAGE_MODELS = {                                    # name shown -> (Router model id, family)
+    "Seedream 5.5 (cloud)": ("byteplus/seedream-5-5-261028", "seedream"),
+    "Seedream 5.0 Pro (cloud)": ("byteplus/seedream-5-0-pro-260628", "seedream"),
+    "Seedream 4.5 (cloud)": ("byteplus/seedream-4-5-251128", "seedream"),
+    "FLUX.2 Pro (cloud)": ("bfl/flux-2-pro", "bfl"),
+    "FLUX.2 Max (cloud)": ("bfl/flux-2-max", "bfl"),
+    "GPT Image 2 (cloud)": ("openai/gpt-image-2", "openai"),
+    "Nano Banana Pro, Gemini 3 Pro Image (cloud)": ("vertexai/gemini-3-pro-image", "gemini"),
+    "Gemini 3.1 Flash Image (cloud)": ("vertexai/gemini-3.1-flash-image", "gemini"),
+    "Grok Imagine Image (cloud)": ("xai/grok-imagine-image", "grok"),
+    "Ideogram v3, text only (cloud)": ("ideogram/ideogram-v3", "ideogram"),
+    "Recraft v3, text only (cloud)": ("recraft/recraftv3", "recraft"),
+}
+MODELS = {n: v[0] for n, v in IMAGE_MODELS.items()}
+FAMILY = {v[0]: v[1] for v in IMAGE_MODELS.values()}
+MAX_IMAGES = 10
+GEMINI_RATIOS = ("1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9")
+GROK_RATIOS = ("1:1", "3:4", "4:3", "9:16", "16:9", "2:3", "3:2")
+IDEOGRAM_RATIOS = ("1x1", "4x3", "3x4", "16x9", "9x16", "3x2", "2x3")
+RECRAFT_SIZES = ("1024x1024", "1365x1024", "1024x1365", "1536x1024", "1024x1536", "1820x1024", "1024x1820")
+
+
+def image_body(model_id, prompt, pngs, seed, size):
+    """The request body for a picture model. pngs: reference pictures (bytes). size: 'WxH' of the wanted shape (or '2K')."""
+    fam = FAMILY.get(model_id, "seedream")
+    prompt = (prompt or "").strip()
+    w, h = _wh(size)
+    ratio = w / float(h)
+    pngs = list(pngs or [])[:MAX_IMAGES]
+    if fam == "seedream":
+        body = {"prompt": prompt, "response_format": "b64_json", "watermark": False, "size": size}
+        if seed is not None and seed >= 0:
+            body["seed"] = int(seed)
+        if pngs:
+            body["image"] = [uri(p) for p in pngs]
+        return body
+    if fam == "bfl":
+        ww, hh = wh_for(size, 2.0)
+        body = {"prompt": prompt, "width": ww, "height": hh, "output_format": "png"}
+        if seed is not None and seed >= 0:
+            body["seed"] = int(seed)
+        for i, p in enumerate(pngs[:9]):
+            body["input_image" if i == 0 else "input_image_%d" % (i + 1)] = b64(p)
+        return body
+    if fam == "openai":
+        body = {"prompt": prompt, "n": 1, "output_format": "png", "quality": "auto", "size": "auto"}
+        if pngs:
+            body["image"] = [uri(p) for p in pngs]
+        return body
+    if fam == "gemini":
+        parts = [{"text": prompt}] + [{"inlineData": {"mimeType": "image/png", "data": b64(p)}} for p in pngs[:10]]
+        return {"contents": [{"role": "user", "parts": parts}],
+                "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"aspectRatio": nearest(ratio, GEMINI_RATIOS)}}}
+    if fam == "grok":
+        body = {"prompt": prompt, "n": 1, "aspect_ratio": nearest(ratio, GROK_RATIOS), "resolution": "2k", "response_format": "b64_json"}
+        if pngs:
+            body["images"] = [{"type": "image_url", "url": uri(p)} for p in pngs[:5]]
+        return body
+    if fam == "ideogram":
+        return {"prompt": prompt, "rendering_speed": "DEFAULT", "aspect_ratio": nearest(ratio, IDEOGRAM_RATIOS, "x"), "num_images": 1,
+                **({"seed": int(seed)} if seed is not None and seed >= 0 else {})}
+    if fam == "recraft":
+        best = min(RECRAFT_SIZES, key=lambda s: abs(math.log((_wh(s)[0] / float(_wh(s)[1])) / ratio)))
+        return {"prompt": prompt, "size": best, "n": 1, "response_format": "b64_json"}
+    raise CloudError("Unknown model family %s" % fam)
+
+
+def url_keys_skip(k):
+    k = k.lower()
+    return any(w in k for w in ("last_frame", "watermark", "thumbnail", "cover", "status", "response_url", "cancel", "callback", "first_frame"))
+
+
+def all_urls(d, key="", out=None):
+    """Every http address in a JSON answer, in order, as (key, url)."""
+    out = [] if out is None else out
+    if isinstance(d, dict):
+        for k, v in d.items():
+            all_urls(v, k, out)
+    elif isinstance(d, list):
+        for v in d:
+            all_urls(v, key, out)
+    elif isinstance(d, str) and d.startswith("http"):
+        out.append((key, d))
+    return out
+
+
+def first_url(d, exts=()):
+    cands = [(k, u) for k, u in all_urls(d) if not url_keys_skip(k)]
+    if exts:
+        for k, u in cands:
+            if u.split("?")[0].lower().endswith(exts):
+                return u
+    return cands[0][1] if cands else None
+
+
+def find_b64(d, keys=("b64_json", "bytesBase64Encoded", "data")):
+    """A base64 picture or video hiding in an answer: (bytes or None)."""
+    if isinstance(d, dict):
+        for k in ("b64_json", "bytesBase64Encoded"):
+            if isinstance(d.get(k), str) and len(d[k]) > 200:
+                return base64.b64decode(d[k])
+        im = d.get("inlineData")
+        if isinstance(im, dict) and isinstance(im.get("data"), str):
+            return base64.b64decode(im["data"])
+        for v in d.values():
+            r = find_b64(v)
+            if r:
+                return r
+    elif isinstance(d, list):
+        for v in d:
+            r = find_b64(v)
+            if r:
+                return r
+    return None
+
+
+# ------------------------------------------------------------------ video
+RATIOS_ALL = ("16:9", "9:16", "1:1", "4:3", "3:4", "21:9")
+VIDEO_MODELS = {                                    # name shown -> spec (id / id_t2v: the Router model; fam: which request shape)
+    "Seedance 2.5": dict(id="byteplus/dreamina-seedance-2-5-260628", fam="seedance", durs=(4, 5, 8, 10), ress=("720p", "1080p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True),
+    "Seedance 2.5 Flash": dict(id="byteplus/dreamina-seedance-2-5-flash-261115", fam="seedance", durs=(4, 5, 8, 10), ress=("720p", "1080p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True),
+    "Seedance 2.0": dict(id="byteplus/dreamina-seedance-2-0-260128", fam="seedance", durs=(4, 5, 8, 10), ress=("720p", "1080p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True),
+    "Seedance 2.0 Fast": dict(id="byteplus/dreamina-seedance-2-0-fast-260128", fam="seedance", durs=(4, 5, 8, 10), ress=("720p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True),
+    "Seedance 2.0 Mini": dict(id="byteplus/dreamina-seedance-2-0-mini", fam="seedance", durs=(4, 5, 8, 10), ress=("720p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True),
+    "Seedance 1.0 Pro": dict(id="byteplus/seedance-1-0-pro-250528", fam="seedance", durs=(5, 8, 10), ress=("720p", "1080p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=False),
+    "Seedance 1.0 Pro Fast": dict(id="byteplus/seedance-1-0-pro-fast-251015", fam="seedance", durs=(5, 8, 10), ress=("720p", "1080p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=False, refs=False),
+    "Seedance 1.0 Lite": dict(id="byteplus/seedance-1-0-lite-i2v-250428", id_t2v="byteplus/seedance-1-0-lite-t2v-250428", fam="seedance", durs=(5, 8, 10), ress=("720p", "480p", "1080p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=False),
+    "Kling 3.0": dict(id="kling/kling-v3", fam="kling", durs=(5, 10), ress=("std", "pro"), ratios=("16:9", "9:16", "1:1"), frames=True, refs=False),
+    "Kling 2.6": dict(id="kling/kling-v2-6", fam="kling", durs=(5, 10), ress=("std", "pro"), ratios=("16:9", "9:16", "1:1"), frames=True, refs=False),
+    "Veo 3.1 Fast": dict(id="veo/veo-3.1-fast-generate-001", fam="veo", durs=(4, 6, 8), ress=("720p", "1080p"), ratios=("16:9", "9:16"), frames=True, refs=True),
+    "Veo 3.1": dict(id="veo/veo-3.1-generate-001", fam="veo", durs=(4, 6, 8), ress=("720p", "1080p"), ratios=("16:9", "9:16"), frames=True, refs=True),
+    "Veo 3.1 Lite": dict(id="veo/veo-3.1-lite-generate-001", fam="veo", durs=(4, 6, 8), ress=("720p", "1080p"), ratios=("16:9", "9:16"), frames=True, refs=True),
+    "Wan 2.7": dict(id="wan/wan2.7-i2v", id_t2v="wan/wan2.7-t2v", fam="wan", durs=(5, 10), ress=("720P", "1080P"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4"), frames=False, refs=False),
+    "Wan 2.6": dict(id="wan/wan2.6-i2v", id_t2v="wan/wan2.6-t2v", fam="wan", durs=(5, 10), ress=("720P", "1080P"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4"), frames=False, refs=False),
+    "Grok Imagine Video": dict(id="xai/grok-imagine-video", fam="grok", durs=(5, 8, 10), ress=("720p", "480p"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"), frames=False, refs=True),
+    "Grok Imagine Video 1.5": dict(id="xai/grok-imagine-video-1.5", fam="grok", durs=(5, 8, 10), ress=("720p", "480p"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"), frames=False, refs=True),
+    "LTX 2.5 Fast, text only": dict(id="ltx/ltx-2-5-fast", fam="ltx", durs=(4, 6, 8, 10), ress=("720p", "1080p"), ratios=("16:9", "9:16"), frames=False, refs=False, text_only=True),
+    "LTX 2.5 Pro, text only": dict(id="ltx/ltx-2-5-pro", fam="ltx", durs=(4, 6, 8, 10), ress=("720p", "1080p"), ratios=("16:9", "9:16"), frames=False, refs=False, text_only=True),
+    "PixVerse V6, text only": dict(id="pixverse/v6", fam="pixverse", durs=(5, 8), ress=("720p", "1080p", "540p"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4", "21:9"), frames=False, refs=False, text_only=True),
+    "Pika 2.5": dict(id="pika/pika-2.5-image-to-video", id_t2v="pika/pika-2.5-text-to-video", fam="pika", durs=(5, 10), ress=("720p", "1080p"), ratios=("same as picture",), frames=False, refs=False),
+    "Runway Gen-4 Turbo, needs a start picture": dict(id="runway/gen4_turbo", fam="runway", durs=(5, 10), ress=("720p",), ratios=("16:9", "9:16", "4:3", "3:4", "1:1"), frames=False, refs=False, needs_image=True),
+}
+RUNWAY_RATIO = {"16:9": "1280:720", "9:16": "720:1280", "4:3": "1104:832", "3:4": "832:1104", "1:1": "960:960"}
+WAN_SIZE = {"720P": {"16:9": "1280*720", "9:16": "720*1280", "1:1": "960*960", "4:3": "1088*832", "3:4": "832*1088"},
+            "1080P": {"16:9": "1920*1080", "9:16": "1080*1920", "1:1": "1440*1440", "4:3": "1632*1248", "3:4": "1248*1632"}}
+
+
+def video_body(name, prompt, first=None, last=None, refs=None, dur=5, ratio="16:9", res="720p"):
+    """(Router model id, request body) for one clip. first / last: start and end frame, refs: reference pictures (bytes)."""
+    sp = VIDEO_MODELS[name]
+    fam = sp["fam"]
+    prompt = (prompt or "").strip()
+    refs = list(refs or [])
+    if sp.get("text_only"):
+        first = last = None
+        refs = []
+    if not sp.get("frames"):
+        last = None
+    if not sp.get("refs"):
+        refs = []
+    if first is None and not prompt and not refs:
+        raise CloudError("Write a prompt first (or connect a start picture).")
+    if sp.get("needs_image") and first is None:
+        raise CloudError("This model needs a start picture: connect a picture and use \"Start frame\".")
+    mid = sp["id"] if (first is not None or refs or not sp.get("id_t2v")) else sp["id_t2v"]
+    if fam == "seedance":
+        content = [{"type": "text", "text": prompt or "Gently animate this picture."}]
+        if first is not None:
+            content.append({"type": "image_url", "role": "first_frame", "image_url": {"url": uri(first)}})
+            if last is not None:
+                content.append({"type": "image_url", "role": "last_frame", "image_url": {"url": uri(last)}})
+        else:
+            for r in refs[:4]:
+                content.append({"type": "image_url", "role": "reference_image", "image_url": {"url": uri(r)}})
+        return mid, {"content": content, "duration": int(dur), "ratio": ratio, "resolution": res, "return_last_frame": True}
+    if fam == "kling":
+        body = {"prompt": prompt, "duration": str(int(dur)), "aspect_ratio": ratio if ratio in ("16:9", "9:16", "1:1") else "16:9", "mode": res, "sound": "off"}
+        if first is not None:
+            body["image"] = b64(first)
+            if last is not None:
+                body["image_tail"] = b64(last)
+        return mid, body
+    if fam == "veo":
+        inst = {"prompt": prompt}
+        if first is not None:
+            inst["image"] = {"bytesBase64Encoded": b64(first), "mimeType": "image/png"}
+            if last is not None:
+                inst["lastFrame"] = {"bytesBase64Encoded": b64(last), "mimeType": "image/png"}
+        elif refs:
+            inst["referenceImages"] = [{"image": {"bytesBase64Encoded": b64(r), "mimeType": "image/png"}, "referenceType": "asset"} for r in refs[:3]]
+        return mid, {"instances": [inst], "parameters": {"aspectRatio": ratio if ratio in ("16:9", "9:16") else "16:9", "durationSeconds": int(dur), "resolution": res,
+                                                         "sampleCount": 1, "generateAudio": False}}
+    if fam == "wan":
+        inp = {"prompt": prompt}
+        par = {"resolution": res, "duration": int(dur), "prompt_extend": True, "watermark": False}
+        if first is not None:
+            inp["img_url"] = uri(first)
+        else:
+            par["size"] = WAN_SIZE.get(res, WAN_SIZE["720P"]).get(ratio, "1280*720")
+        return mid, {"input": inp, "parameters": par}
+    if fam == "grok":
+        body = {"prompt": prompt or "Gently animate this picture.", "duration": int(dur), "aspect_ratio": ratio, "resolution": res}
+        if first is not None:
+            body["image"] = {"type": "image_url", "url": uri(first)}
+        elif refs:
+            body["reference_images"] = [{"url": uri(r)} for r in refs[:4]]
+        return mid, body
+    if fam == "ltx":
+        w, h = (1280, 720) if res == "720p" else (1920, 1080)
+        if ratio == "9:16":
+            w, h = h, w
+        return mid, {"prompt": prompt, "duration": int(dur), "resolution": "%dx%d" % (w, h), "fps": 24, "generate_audio": False}
+    if fam == "pixverse":
+        return mid, {"prompt": prompt, "aspect_ratio": ratio, "duration": int(dur), "quality": res, "generate_audio_switch": False}
+    if fam == "pika":
+        body = {"duration_s": int(dur), "resolution": res}
+        if prompt:
+            body["prompt"] = prompt
+        if first is not None:
+            body["image"] = uri(first)
+        elif not prompt:
+            raise CloudError("Write a prompt first (or connect a start picture).")
+        return mid, body
+    if fam == "runway":
+        return mid, {"promptImage": uri(first), "promptText": prompt, "ratio": RUNWAY_RATIO.get(ratio, "1280:720"), "duration": int(dur), "seed": random.randint(0, 2 ** 31 - 1)}
+    raise CloudError("Unknown model family %s" % fam)

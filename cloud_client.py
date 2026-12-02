@@ -2,32 +2,37 @@
 POST https://api.comfy.org/v2/models/<model id>  with header X-API-Key. Reference pictures go in as data URIs (up to 10)."""
 import base64
 import json
-import math
+import threading
 import time
 import urllib.error
 import urllib.request
 import uuid
 
 BASE = "https://api.comfy.org/v2/models/"
-MODELS = {"Seedream 5.5 (cloud)": "byteplus/seedream-5-5-261028"}        # name shown in the program -> Comfy Router model id
-MAX_IMAGES = 10
+from cloud_models import (MAX_IMAGES, MODELS, VIDEO_MODELS, CloudError, find_b64, first_url, image_body, size_for, video_body)  # noqa: E402,F401
+
+REMOVE_BG = "bria/image-edit-remove-background"
+CREDITS_PER_USD = 211.0
+_KEEP = (MAX_IMAGES, MODELS, VIDEO_MODELS, size_for)        # used by other files through this module
+_tl = threading.local()
 
 
-class CloudError(Exception):
-    pass
+def _add_credits(headers):
+    """Remember the credits a call cost (the Router's X-Comfy-Credits-Used header), per thread, so a node can show exactly what its run used."""
+    try:
+        v = headers.get("X-Comfy-Credits-Used")
+        if v not in (None, ""):
+            _tl.credits = getattr(_tl, "credits", 0.0) + float(v)
+            _tl.known = True
+    except Exception:
+        pass
 
 
-def size_for(w, h):
-    """Seedream wants 'WxH' with 0.92 to 4.6 million pixels and an aspect ratio between 1:16 and 16:1. Match the picture's shape, about 4 MP."""
-    if not w or not h:
-        return "2K"
-    ar = max(1 / 16.0, min(16.0, w / float(h)))
-    px = 3900000.0
-    ww = int(round(math.sqrt(px * ar) / 16.0)) * 16
-    hh = int(round(math.sqrt(px / ar) / 16.0)) * 16
-    while ww * hh > 4620000:
-        ww, hh = ww - 16, hh - 16
-    return "%dx%d" % (max(ww, 16), max(hh, 16))
+def pop_credits():
+    """Credits used by the calls this thread made since the last pop: a number, or None when the Router reported no cost."""
+    v = getattr(_tl, "credits", 0.0) if getattr(_tl, "known", False) else None
+    _tl.credits, _tl.known = 0.0, False
+    return v
 
 
 def _explain(code, body, err_type):
@@ -59,6 +64,7 @@ def _post(key, model_id, body, progress=None, msg=""):
     try:
         with urllib.request.urlopen(req, timeout=620) as r:
             data = json.loads(r.read().decode("utf-8"))
+            _add_credits(r.headers)
     except urllib.error.HTTPError as ex:
         raise CloudError(_explain(ex.code, ex.read().decode("utf-8", "replace"), ex.headers.get("X-Comfy-Error-Type", "")))
     except Exception as ex:
@@ -74,24 +80,61 @@ def _download(url):
         return r.read()
 
 
+def images_from(data):
+    """All pictures (bytes) in a Router answer: OpenAI / Seedream style data[], Gemini inlineData, BFL result.sample, or any picture address."""
+    out = []
+    d = data
+    if isinstance(d, dict) and isinstance(d.get("data"), list):
+        for it in d["data"]:
+            if isinstance(it, dict):
+                if it.get("b64_json"):
+                    out.append(base64.b64decode(it["b64_json"]))
+                elif it.get("url"):
+                    out.append(_download(it["url"]))
+    if out:
+        return out
+    try:
+        for p in d["candidates"][0]["content"]["parts"]:
+            if isinstance(p.get("inlineData"), dict):
+                out.append(base64.b64decode(p["inlineData"]["data"]))
+    except Exception:
+        pass
+    if out:
+        return out
+    b = find_b64(d)
+    if b:
+        return [b]
+    u = first_url(d, (".png", ".jpg", ".jpeg", ".webp"))
+    return [_download(u)] if u else []
+
+
 def generate(key, model_id, prompt, images_png, seed, size, progress=None):
     """Returns a list of PNG/JPEG bytes. Raises CloudError with a plain message."""
     if not (prompt or "").strip():
         raise CloudError("Write a prompt first: this model needs a description of what to make.")
-    body = {"prompt": prompt, "response_format": "b64_json", "watermark": False, "size": size}
-    if seed is not None and seed >= 0:
-        body["seed"] = int(seed)
-    if images_png:
-        body["image"] = ["data:image/png;base64," + base64.b64encode(p).decode() for p in images_png[:MAX_IMAGES]]
+    body = image_body(model_id, prompt, images_png, seed, size)
     data = _post(key, model_id, body, progress, "Sending to the cloud... this takes about a minute.")
-    out = []
-    for it in (data.get("data") or []):
-        if it.get("b64_json"):
-            out.append(base64.b64decode(it["b64_json"]))
-        elif it.get("url"):
-            out.append(_download(it["url"]))
+    out = images_from(data)
     if not out:
         raise CloudError("The cloud finished but sent no picture.")
+    return out
+
+
+def estimate(key, model_id, body):
+    """What a run would cost, without running it (the Router's /estimate). Returns {'source', 'credits', 'usd', 'lo', 'hi', 'reason'} or raises CloudError."""
+    _c, d, _h = _call(key, BASE + model_id + "/estimate", "POST", body)
+    src = str(d.get("source", "unknown"))
+    out = {"source": src, "reason": d.get("reason", "")}
+    try:
+        if src in ("exact", "free"):
+            out["usd"] = float(d.get("amount", 0) or 0)
+            out["credits"] = float(d["credits"]) if d.get("credits") is not None else out["usd"] * CREDITS_PER_USD
+        elif src == "estimated":
+            out["lo"], out["hi"] = float(d["min_amount"]), float(d["max_amount"])
+            out["usd"] = (out["lo"] + out["hi"]) / 2
+            out["credits"] = out["usd"] * CREDITS_PER_USD
+    except Exception:
+        out["source"] = "unknown"
     return out
 
 
@@ -99,9 +142,13 @@ UPSCALER = "freepik/ai-image-upscaler-precision-v2"
 ASSISTANT = "vertexai/gemini-3.5-flash"
 
 
+def upscale_body(png, scale=2, flavor="photo"):
+    return {"image": base64.b64encode(png).decode(), "scale_factor": int(scale), "flavor": flavor}
+
+
 def upscale(key, png, scale=2, flavor="photo", progress=None):
     """AI upscaler (Freepik Precision V2 through the Comfy Router). Returns the picture bytes."""
-    data = _post(key, UPSCALER, {"image": base64.b64encode(png).decode(), "scale_factor": int(scale), "flavor": flavor}, progress, "Upscaling in the cloud...")
+    data = _post(key, UPSCALER, upscale_body(png, scale, flavor), progress, "Upscaling in the cloud...")
     d = data.get("data", data) if isinstance(data, dict) else {}
     urls = d.get("generated") or []
     if not urls:
@@ -109,8 +156,7 @@ def upscale(key, png, scale=2, flavor="photo", progress=None):
     return _download(urls[0])
 
 
-def assistant(key, instruction, text, images_png, progress=None):
-    """Text out: writes or refines prompts, describes pictures (Gemini through the Comfy Router)."""
+def assistant_body(instruction, text, images_png):
     parts = []
     if text:
         parts.append({"text": text})
@@ -121,6 +167,12 @@ def assistant(key, instruction, text, images_png, progress=None):
     body = {"contents": [{"role": "user", "parts": parts}], "generationConfig": {"temperature": 0.7, "maxOutputTokens": 1024}}
     if instruction:
         body["systemInstruction"] = {"parts": [{"text": instruction}]}
+    return body
+
+
+def assistant(key, instruction, text, images_png, progress=None):
+    """Text out: writes or refines prompts, describes pictures (Gemini through the Comfy Router)."""
+    body = assistant_body(instruction, text, images_png)
     data = _post(key, ASSISTANT, body, progress, "Asking the assistant...")
     d = data.get("data", data) if isinstance(data, dict) and "candidates" not in data else data
     try:
@@ -130,16 +182,6 @@ def assistant(key, instruction, text, images_png, progress=None):
 
 
 # ---------------------------------------------------------------- video (Seedance through the Comfy Router) and background removal
-VIDEO_MODELS = {                                     # name shown -> (model id with pictures, model id for text only)
-    "Seedance 2.5": ("byteplus/dreamina-seedance-2-5-260628", "byteplus/dreamina-seedance-2-5-260628"),
-    "Seedance 2.0": ("byteplus/dreamina-seedance-2-0-260128", "byteplus/dreamina-seedance-2-0-260128"),
-    "Seedance 2.0 Fast": ("byteplus/dreamina-seedance-2-0-fast-260128", "byteplus/dreamina-seedance-2-0-fast-260128"),
-    "Seedance 1.0 Pro": ("byteplus/seedance-1-0-pro-250528", "byteplus/seedance-1-0-pro-250528"),
-    "Seedance 1.0 Lite": ("byteplus/seedance-1-0-lite-i2v-250428", "byteplus/seedance-1-0-lite-t2v-250428"),
-}
-REMOVE_BG = "bria/image-edit-remove-background"
-
-
 def _find(d, names):
     """First string value stored under one of these keys anywhere in a JSON answer (the video address sits at a different depth per model)."""
     if isinstance(d, dict):
@@ -166,6 +208,8 @@ def _call(key, url, method="GET", body=None):
     try:
         with urllib.request.urlopen(req, timeout=120) as r:
             raw = r.read().decode("utf-8") or "{}"
+            if r.status == 200:
+                _add_credits(r.headers)
             return r.status, json.loads(raw), r.headers
     except urllib.error.HTTPError as ex:
         raise CloudError(_explain(ex.code, ex.read().decode("utf-8", "replace"), ex.headers.get("X-Comfy-Error-Type", "")))
@@ -214,30 +258,26 @@ def _queue(key, model_id, body, progress=None, stopped=None, wait_max=1500):
             time.sleep(0.25)
 
 
+def video_from(data):
+    """(video bytes, last frame url) out of a Router answer; every provider puts the address somewhere else, Veo sends the bytes."""
+    b = None
+    try:
+        b = base64.b64decode(data["response"]["videos"][0]["bytesBase64Encoded"])
+    except Exception:
+        pass
+    url = first_url(data, (".mp4", ".mov", ".webm", ".m4v"))
+    if b is None and not url:
+        raise CloudError("The cloud finished but sent no video.")
+    return (b if b is not None else _download(url)), _find(data, ("last_frame_url",))
+
+
 def video(key, model_name, prompt, first=None, last=None, refs=None, duration=5, ratio="16:9", resolution="720p", progress=None, stopped=None):
     """Makes one video clip. first/last/refs are picture bytes. Returns (video bytes, last frame bytes or None)."""
-    with_pic, text_only = VIDEO_MODELS[model_name]
-    if not (prompt or "").strip() and not first:
-        raise CloudError("Write a prompt first (or connect a start picture).")
-    content = [{"type": "text", "text": prompt or "Gently animate this picture."}]
-
-    def pic(b, role):
-        content.append({"type": "image_url", "role": role, "image_url": {"url": "data:image/png;base64," + base64.b64encode(b).decode()}})
-    if first:
-        pic(first, "first_frame")
-    if last and first:
-        pic(last, "last_frame")
-    for r in (refs or [])[:4]:
-        pic(r, "reference_image")
-    body = {"content": content, "duration": int(duration), "ratio": ratio, "resolution": resolution, "return_last_frame": True}
-    data = _queue(key, with_pic if (first or refs) else text_only, body, progress, stopped)
-    url = _find(data, ("video_url", "video", "url"))
-    if not url:
-        raise CloudError("The cloud finished but sent no video.")
+    mid, body = video_body(model_name, prompt, first, last, refs, duration, ratio, resolution)
+    data = _queue(key, mid, body, progress, stopped)
     if progress:
         progress("Downloading the video...")
-    vid = _download(url)
-    lf = _find(data, ("last_frame_url",))
+    vid, lf = video_from(data)
     try:
         lastb = _download(lf) if lf else None
     except Exception:
@@ -245,9 +285,13 @@ def video(key, model_name, prompt, first=None, last=None, refs=None, duration=5,
     return vid, lastb
 
 
+def remove_bg_body(png):
+    return {"image": base64.b64encode(png).decode()}
+
+
 def remove_background(key, png, progress=None):
     """Cut-out with a transparent background (Bria through the Comfy Router). Returns PNG bytes."""
-    data = _post(key, REMOVE_BG, {"image": base64.b64encode(png).decode()}, progress, "Removing the background in the cloud...")
+    data = _post(key, REMOVE_BG, remove_bg_body(png), progress, "Removing the background in the cloud...")
     url = _find(data, ("image_url",))
     if not url:
         raise CloudError("The cloud finished but sent no picture.")
