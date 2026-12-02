@@ -1,7 +1,7 @@
 """The markup canvas: an ArchiCAD screenshot with a mask brush (the area the AI may change), a pen, arrows, boxes and text notes."""
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
-from PySide6.QtWidgets import (QApplication, QLabel, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem, QGraphicsPixmapItem, QGraphicsPolygonItem,
+from PySide6.QtWidgets import (QApplication, QLabel, QGraphicsLineItem, QGraphicsPathItem, QGraphicsPixmapItem, QGraphicsPolygonItem,
                                QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView, QInputDialog)
 import math
 
@@ -18,6 +18,8 @@ class MarkupCanvas(QGraphicsView):
         self.setScene(QGraphicsScene(self))
         self.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         self.setBackgroundBrush(QBrush(QColor("#121316")))
+        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.MinimalViewportUpdate)
+        self.setOptimizationFlags(QGraphicsView.OptimizationFlag.DontSavePainterState | QGraphicsView.OptimizationFlag.DontAdjustForAntialiasing)
         self.setFrameShape(QGraphicsView.Shape.NoFrame)
         self.setAcceptDrops(True)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
@@ -43,7 +45,16 @@ class MarkupCanvas(QGraphicsView):
         self.scene().clear()
         self.mask_items, self.markup_items, self._undo = [], [], []
         self.base_image = img.convertToFormat(QImage.Format.Format_ARGB32)
-        self.base_item = QGraphicsPixmapItem(QPixmap.fromImage(self.base_image))
+        disp = self.base_image                              # show a screen-sized copy: painting over a 4K picture on every pen move is what makes drawing lag
+        big = max(disp.width(), disp.height())
+        k = 1.0
+        if big > 2200:
+            k = 2200.0 / big
+            disp = disp.scaled(int(disp.width() * k), int(disp.height() * k), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        self.base_item = QGraphicsPixmapItem(QPixmap.fromImage(disp))
+        self.base_item.setScale(1.0 / k)
+        self.base_item.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
+        self.base_item.setCacheMode(QGraphicsPixmapItem.CacheMode.DeviceCoordinateCache)
         self.hint.hide()
         self.base_item.setZValue(0)
         self.scene().addItem(self.base_item)
@@ -143,6 +154,9 @@ class MarkupCanvas(QGraphicsView):
         p = self.mapToScene(e.position().toPoint())
         it = self._cur
         if isinstance(it, QGraphicsPathItem):
+            last = self._path.currentPosition()
+            if abs(p.x() - last.x()) + abs(p.y() - last.y()) < 1.5 / max(self.px_scale(), 1e-6):
+                return e.accept()                            # less than a screen pixel: nothing to draw
             self._path.lineTo(p)
             it.setPath(self._path)
         elif isinstance(it, QGraphicsLineItem):

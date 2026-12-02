@@ -11,7 +11,7 @@ import tempfile
 import time
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QProcess, QSize, Qt, QThread, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import QAction, QColor, QFont, QIcon, QImage, QKeySequence, QPixmap
+from PySide6.QtGui import QAction, QColor, QFont, QIcon, QImage, QImageReader, QKeySequence, QPixmap
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QScrollArea,
                                QSizePolicy, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
@@ -138,6 +138,21 @@ def ensure_comfy(url, folder):
     return "ComfyUI did not start within two minutes. Check the ComfyUI folder."
 
 
+class _Bg(QThread):
+    """Runs a slow call (network, nvidia-smi) off the window thread so clicks never wait."""
+    got = Signal(object)
+
+    def __init__(self, fn, parent=None):
+        super().__init__(parent)
+        self.fn = fn
+
+    def run(self):
+        try:
+            self.got.emit(self.fn())
+        except Exception:
+            self.got.emit(None)
+
+
 class RenderThread(QThread):
     progress = Signal(str)
     done = Signal(object, str)          # list of PNG bytes, error text
@@ -214,9 +229,8 @@ class MainWindow(QMainWindow):
         self._build_menu()
         self.refresh_workflows()
         self.refresh_recent()
-        self.refresh_gallery()
-        self.refresh_status()
         self.show_page(self.home_page)
+        QTimer.singleShot(300, self.refresh_status)
         self._st = QTimer(self)
         self._st.timeout.connect(self.refresh_status)
         self._st.start(6000)
@@ -713,7 +727,14 @@ class MainWindow(QMainWindow):
         return lab
 
     def _refresh_gpu(self):
-        g = gpu_info()
+        self.gpu_lab.setText("Looking for your graphics card...")
+        th = _Bg(gpu_info, self)
+        th.got.connect(self._gpu_done)
+        th.finished.connect(th.deleteLater)
+        self._gpu_th = th
+        th.start()
+
+    def _gpu_done(self, g):
         if g is None:
             self.gpu_lab.setText("<b>No NVIDIA graphics card found.</b> Cloud models (Seedream 5.5) work on any computer; local models need an NVIDIA card.")
             return
@@ -856,7 +877,19 @@ class MainWindow(QMainWindow):
         self.key_msg.setText("A key is saved. Cloud models are ready." if SETTINGS.get("key_enc") else "No key saved yet. Local models work without one.")
 
     def refresh_status(self):
-        ok = ComfyClient(SETTINGS.get("comfy_url", "http://127.0.0.1:8188")).alive()
+        if getattr(self, "_st_busy", False):
+            return
+        self._st_busy = True
+        url = SETTINGS.get("comfy_url", "http://127.0.0.1:8188")
+        th = _Bg(lambda: ComfyClient(url).alive(), self)
+        th.got.connect(self._status_done)
+        th.finished.connect(th.deleteLater)
+        self._st_th = th
+        th.start()
+
+    def _status_done(self, ok):
+        self._st_busy = False
+        ok = bool(ok)
         self.pill.setText("ComfyUI  \u00b7  " + ("running" if ok else "not running"))
         col = "#2f9e5b" if ok else "#e0102a"
         self.pill.setStyleSheet("QPushButton{background:%s;border:1px solid %s;border-radius:14px;color:#ffffff;font-weight:600;padding:5px 16px;}" % (col, col))
@@ -878,10 +911,18 @@ class MainWindow(QMainWindow):
         return w
 
     def refresh_gallery(self):
+        files = sorted(glob.glob(os.path.join(OUT_DIR, "*.png")), key=os.path.getmtime, reverse=True)[:60]
+        if files == getattr(self, "_gal_files", None):
+            return                                            # nothing new: keep what is shown
+        self._gal_files = files
         self.gallery.clear()
-        files = sorted(glob.glob(os.path.join(OUT_DIR, "*.png")), key=os.path.getmtime, reverse=True)[:200]
         for f in files:
-            it = QListWidgetItem(QIcon(QPixmap(f).scaled(220, 160, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)), time.strftime("%d %b %H:%M", time.localtime(os.path.getmtime(f))))
+            rd = QImageReader(f)
+            sz = rd.size()
+            if sz.isValid():
+                rd.setScaledSize(sz.scaled(220, 160, Qt.AspectRatioMode.KeepAspectRatio))    # decode small, not the full picture
+            img = rd.read()
+            it = QListWidgetItem(QIcon(QPixmap.fromImage(img)), time.strftime("%d %b %H:%M", time.localtime(os.path.getmtime(f))))
             it.setData(Qt.ItemDataRole.UserRole, f)
             self.gallery.addItem(it)
 

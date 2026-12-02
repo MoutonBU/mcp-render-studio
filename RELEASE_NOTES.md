@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.1
+Current version: 1.0.2
+
+## 1.0.2
+- Faster: the window no longer waits on ComfyUI or the graphics card check, the gallery loads small thumbnails only, drawing on large screenshots is smooth.
 
 ## 1.0.1 (first installer)
 - Full installer build.
