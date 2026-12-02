@@ -182,7 +182,7 @@ class RenderThread(QThread):
                 j = self.job
                 imgs = list(j.get("images") or [p for p in (j.get("markup"), ) if p is not None])
                 cloud_client.pop_credits()
-                res = cloud_client.generate(key, self.wf["router"], j["prompt"], imgs, j["seed"], cloud_client.size_for(j.get("width"), j.get("height")), self.progress.emit)
+                res = cloud_client.generate(key, self.wf["router"], j["prompt"], imgs, j["seed"], cloud_client.size_for(j.get("width"), j.get("height")), self.progress.emit, j.get("opts"))
                 self.credits = cloud_client.pop_credits()
                 self.done.emit(res, "")
                 return
@@ -1235,17 +1235,23 @@ def main():
         win.resize(min(1400, av.width() - 40), min(860, av.height() - 60))
     except Exception:
         win.resize(1300, 800)
-    win.show()
     spl = getattr(app, "_splash", None)
-    if spl is not None:
-        an = QVariantAnimation(spl)
-        an.setStartValue(1.0)
-        an.setEndValue(0.0)
-        an.setDuration(260)
-        an.valueChanged.connect(lambda v: spl.setWindowOpacity(float(v)))
-        an.finished.connect(spl.close)
-        an.start()
-        spl._fade = an
+
+    def reveal():
+        win.show()
+        if spl is not None:
+            an = QVariantAnimation(spl)
+            an.setStartValue(1.0)
+            an.setEndValue(0.0)
+            an.setDuration(320)
+            an.valueChanged.connect(lambda v: spl.setWindowOpacity(float(v)))
+            an.finished.connect(spl.close)
+            an.start()
+            spl._fade = an
+    if spl is not None and hasattr(spl, "t"):
+        QTimer.singleShot(max(0, 3000 - spl.t.elapsed()), reveal)      # the splash stays long enough for its animation to finish
+    else:
+        reveal()
     if FROZEN:
         QTimer.singleShot(4000, win.gh_check)
         t = QTimer(win)

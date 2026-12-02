@@ -82,10 +82,44 @@ IDEOGRAM_RATIOS = ("1x1", "4x3", "3x4", "16x9", "9x16", "3x2", "2x3")
 RECRAFT_SIZES = ("1024x1024", "1365x1024", "1024x1365", "1536x1024", "1024x1536", "1820x1024", "1024x1820")
 
 
-def image_body(model_id, prompt, pngs, seed, size):
+TIER_MP = {"1K": 1.0, "1.5K": 2.25, "2K": 4.0, "4K": 16.0}
+FAM_MAX_TIER = {"seedream": "2K", "bfl": "2K", "openai": "1K", "gemini": "4K", "grok": "2K", "ideogram": "1K", "recraft": "1K", "auto": "2K"}
+IMAGE_RATIOS = ("Auto", "1:1", "4:3", "3:2", "16:9", "21:9", "3:4", "2:3", "9:16")
+
+
+def image_caps(model_id):
+    """What the picture settings of a model offer: sizes (1K..4K), shapes, and whether it can make a see-through (transparent) picture."""
+    fam = FAMILY.get(model_id, "auto")
+    order = ["1K", "1.5K", "2K", "4K"]
+    top = FAM_MAX_TIER.get(fam, "2K")
+    tiers = [t for t in order if order.index(t) <= order.index(top) and t != "1.5K"] if fam != "gemini" else ["1K", "2K", "4K"]
+    return {"tiers": tiers, "ratios": list(IMAGE_RATIOS), "transparent": fam == "openai" or "gpt-image" in (model_id or "")}
+
+
+def opts_size(opts, w, h, cap_mp=None):
+    """'WxH' for the chosen shape and size (1K = about 1 megapixel, 2K = 4, 4K = 16), sides in steps of 16."""
+    ratio = (opts or {}).get("ratio") or "Auto"
+    if ratio != "Auto":
+        a, b = ratio.split(":")
+        ar = float(a) / float(b)
+    else:
+        ar = (w / float(h)) if w and h else 1.0
+    mp = TIER_MP.get((opts or {}).get("tier") or "2K", 4.0)
+    if cap_mp:
+        mp = min(mp, cap_mp)
+    ww = int(round(math.sqrt(mp * 1e6 * ar) / 16.0)) * 16
+    hh = int(round(math.sqrt(mp * 1e6 / ar) / 16.0)) * 16
+    return "%dx%d" % (max(ww, 16), max(hh, 16))
+
+
+def image_body(model_id, prompt, pngs, seed, size, opts=None):
     """The request body for a picture model. pngs: reference pictures (bytes). size: 'WxH' of the wanted shape (or '2K')."""
     fam = FAMILY.get(model_id, "seedream")
     prompt = (prompt or "").strip()
+    opts = opts or {}
+    if opts.get("tier") or (opts.get("ratio") and opts.get("ratio") != "Auto"):
+        w0, h0 = _wh(size)
+        size = opts_size(opts, w0, h0, 4.6 if fam == "seedream" else None)
     w, h = _wh(size)
     ratio = w / float(h)
     pngs = list(pngs or [])[:MAX_IMAGES]
@@ -99,7 +133,7 @@ def image_body(model_id, prompt, pngs, seed, size):
             body["image"] = [uri(p) for p in pngs]
         return body
     if fam == "bfl":
-        ww, hh = wh_for(size, 2.0)
+        ww, hh = wh_for(size, 2.0 if not opts.get("tier") else min(4.0, TIER_MP.get(opts["tier"], 2.0)))
         body = {"prompt": prompt, "width": ww, "height": hh, "output_format": "png"}
         if seed is not None and seed >= 0:
             body["seed"] = int(seed)
@@ -107,16 +141,19 @@ def image_body(model_id, prompt, pngs, seed, size):
             body["input_image" if i == 0 else "input_image_%d" % (i + 1)] = b64(p)
         return body
     if fam == "openai":
-        body = {"prompt": prompt, "n": 1, "output_format": "png", "quality": "auto", "size": "auto"}
+        osz = "auto" if (opts.get("ratio") in (None, "Auto") and not opts.get("tier")) else min(("1024x1024", "1536x1024", "1024x1536"), key=lambda s_: abs(math.log((_wh(s_)[0] / float(_wh(s_)[1])) / ratio)))
+        body = {"prompt": prompt, "n": 1, "output_format": "png", "quality": "auto", "size": osz}
+        if opts.get("transparent"):
+            body["background"] = "transparent"
         if pngs:
             body["image"] = [uri(p) for p in pngs]
         return body
     if fam == "gemini":
         parts = [{"text": prompt}] + [{"inlineData": {"mimeType": "image/png", "data": b64(p)}} for p in pngs[:10]]
         return {"contents": [{"role": "user", "parts": parts}],
-                "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"aspectRatio": nearest(ratio, GEMINI_RATIOS)}}}
+                "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": dict({"aspectRatio": nearest(ratio, GEMINI_RATIOS)}, **({"imageSize": opts["tier"]} if opts.get("tier") in ("2K", "4K") and "gemini-3" in model_id else {}))}}
     if fam == "grok":
-        body = {"prompt": prompt, "n": 1, "aspect_ratio": nearest(ratio, GROK_RATIOS), "resolution": "2k", "response_format": "b64_json"}
+        body = {"prompt": prompt, "n": 1, "aspect_ratio": nearest(ratio, GROK_RATIOS), "resolution": "1k" if opts.get("tier") == "1K" else "2k", "response_format": "b64_json"}
         if pngs:
             body["images"] = [{"type": "image_url", "url": uri(p)} for p in pngs[:5]]
         return body

@@ -10,10 +10,11 @@ import time
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap, QPolygonF
-from PySide6.QtWidgets import (QStyledItemDelegate, QStyle, QApplication, QComboBox, QDialog, QFileDialog, QLineEdit, QListWidget, QListWidgetItem, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene,
+from PySide6.QtWidgets import (QStyledItemDelegate, QStyle, QCheckBox, QApplication, QComboBox, QDialog, QFileDialog, QLineEdit, QListWidget, QListWidgetItem, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene,
                                QGraphicsView, QLabel, QMenu, QPlainTextEdit, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget, QHBoxLayout)
 
 import cloud_client
+import cloud_models
 import look
 
 ACCENT = "#86c9a0"
@@ -23,7 +24,7 @@ PORT_HIT = 18
 def pal():
     if look.light():
         return dict(bg="#e9ebee", dot="#c5c9d0", card="#ffffff", edge="#c9ccd2", sub="#4a4f57", wire="#5b6fb5", img="#dfe2e7")
-    return dict(bg="#232528", dot="#44474d", card="#35383d", edge="#4a4e55", sub="#c7cbd1", wire="#4a5a9a", img="#2b2d31")
+    return dict(bg="#131416", dot="#2a2c30", card="#1e2023", edge="#33363b", sub="#c7cbd1", wire="#4a5a9a", img="#0e0f10")
 
 
 def _png(img):
@@ -260,6 +261,8 @@ class GenNode(Node):
     def __init__(self, canvas, nid, title):
         super().__init__(canvas, nid, title)
         self.w = 420
+        if self.kind == "gen":
+            self.PANEL_H = 172                              # room for the size / shape / transparent row
         self.h = self.IMG_H + self.PANEL_H
         self.busy = False
         self.history, self.hi = [], -1
@@ -287,15 +290,76 @@ class GenNode(Node):
         self.run_btn.clicked.connect(lambda: canvas.run_or_stop(self))
         self.row.addWidget(self.run_btn)
         v.addLayout(self.row)
+        if self.kind == "gen":
+            self.build_image_opts()
         self.status = QLabel("")
         self.status.setStyleSheet("color:#9aa0a8;font-size:11px;")
         self.status.setWordWrap(True)
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         v.addWidget(self.status)
+        self.fit_panel()
         gw.resize(self.w, self.PANEL_H)
         self.proxy = QGraphicsProxyWidget(self)
         self.proxy.setWidget(gw)
         self.proxy.setPos(0, self.IMG_H)
+
+    def fit_panel(self):
+        """Long model names must never push the controls out of the card: the drop-downs shrink to the card width."""
+        for cb in self.gw.findChildren(QComboBox):
+            cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            cb.setMinimumContentsLength(6)
+        self.gw.setMinimumWidth(0)
+
+    def build_image_opts(self):
+        r = QHBoxLayout()
+        self.shape = QComboBox()
+        self.shape.setToolTip("Shape of the picture (Auto follows the first connected picture)")
+        self.tier = QComboBox()
+        self.tier.setToolTip("Size of the picture: 1K is about 1 megapixel, 2K about 4, 4K about 16")
+        self.transp = QCheckBox("Transparent")
+        self.transp.setToolTip("See-through background (only models that can do it)")
+        for wdg in (self.shape, self.tier):
+            wdg.currentIndexChanged.connect(lambda _=0: self.canvas.touch())
+        self.transp.toggled.connect(lambda _=False: self.canvas.touch())
+        r.addWidget(self.shape, 1)
+        r.addWidget(self.tier, 1)
+        r.addWidget(self.transp)
+        self.opts_row = r
+        self.vbox.addLayout(r)
+        self.model.currentIndexChanged.connect(lambda _=0: self.sync_image_opts())
+        self.sync_image_opts()
+
+    def sync_image_opts(self, keep=None):
+        """Offer the sizes and shapes the chosen cloud model really supports; a local model just follows the picture."""
+        if not hasattr(self, "shape"):
+            return
+        w = self.canvas.win.workflow_by_name(self.model.currentText()) if self.model.count() else None
+        rid = (w or {}).get("router")
+        keep = keep or dict(ratio=self.shape.currentText(), tier=self.tier.currentText(), transparent=self.transp.isChecked())
+        caps = cloud_models.image_caps(rid) if rid else None
+        for wdg in (self.shape, self.tier, self.transp):
+            wdg.setVisible(bool(caps))
+        if not caps:
+            return
+        self.shape.blockSignals(True)
+        self.tier.blockSignals(True)
+        self.shape.clear()
+        self.shape.addItems(caps["ratios"])
+        self.tier.clear()
+        self.tier.addItems(caps["tiers"])
+        i = self.shape.findText(keep.get("ratio") or "Auto")
+        self.shape.setCurrentIndex(max(0, i))
+        j = self.tier.findText(keep.get("tier") or "")
+        self.tier.setCurrentIndex(j if j >= 0 else max(0, self.tier.findText("2K") if "2K" in caps["tiers"] else 0))
+        self.shape.blockSignals(False)
+        self.tier.blockSignals(False)
+        self.transp.setVisible(caps["transparent"])
+        self.transp.setChecked(bool(keep.get("transparent")) and caps["transparent"])
+
+    def image_opts(self):
+        if not hasattr(self, "shape") or not self.shape.isVisible() and not self.tier.isVisible():
+            return None
+        return dict(ratio=self.shape.currentText(), tier=self.tier.currentText(), transparent=self.transp.isChecked() and self.transp.isVisible())
 
     # --- the parts a subclass changes
     def build_panel(self):
@@ -313,11 +377,16 @@ class GenNode(Node):
         self.row.addWidget(self.count)
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), n=self.count.value())
+        d = dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), n=self.count.value())
+        if self.image_opts():
+            d["iopts"] = self.image_opts()
+        return d
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
         self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
+        if d.get("iopts"):
+            self.sync_image_opts(d["iopts"])
         self.count.setValue(int(d.get("n", 1) or 1))
 
     def img_rect(self):
@@ -377,7 +446,7 @@ class GenNode(Node):
         if look.light():
             c = dict(bg="#ffffff", tx="#1d2024", ed="#f1f2f4", bd="#c9ccd2", bt="#e6e8eb")
         else:
-            c = dict(bg="#35383d", tx="#eceef0", ed="#2b2d31", bd="#4a4e55", bt="#3e4147")
+            c = dict(bg="#1e2023", tx="#eceef0", ed="#151618", bd="#33363b", bt="#2a2d31")
         self.gw.setStyleSheet("QWidget#gw{background:%(bg)s;border-bottom-left-radius:12px;border-bottom-right-radius:12px;} QWidget{color:%(tx)s;}"
                               "QLabel{background:transparent;} QPlainTextEdit{background:%(ed)s;border:1px solid %(bd)s;border-radius:8px;padding:4px;}"
                               "QListWidget{background:%(ed)s;border:1px solid %(bd)s;border-radius:8px;} QListWidget::item:selected{background:#86c9a0;color:#17261e;}"
@@ -393,6 +462,7 @@ class GenNode(Node):
         i = self.model.findText(cur)
         self.model.setCurrentIndex(i if i >= 0 else 0)
         self.model.blockSignals(False)
+        self.sync_image_opts()
 
     def _at_menu(self):
         m = QMenu(self.at_btn)
@@ -1429,6 +1499,8 @@ class NodeCanvas(QGraphicsView):
 
     def _start_batch(self, g, w, ordered, base, items):
         job = {"width": 1024, "height": 1024}
+        if hasattr(g, "image_opts") and g.image_opts():
+            job["opts"] = g.image_opts()
         if ordered:
             png, wd, ht = self._png_of(ordered[0].path)
             job.update(width=wd, height=ht, image=png, markup=png)

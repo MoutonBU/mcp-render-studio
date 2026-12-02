@@ -1,6 +1,12 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.18
+Current version: 1.0.19
+
+## 1.0.19
+- Fixed: the buttons and drop-downs of a node could stick out past the edge of the card (long model names pushed them). They now stay inside; the Video Generator card is a little wider.
+- Darker workspace so pictures stand out: near-black canvas, slightly lighter cards.
+- Image Generator settings like Magnific: shape (Auto, 1:1, 16:9 ...), size (1K, 2K, 4K, as far as the chosen model goes) and a Transparent switch for models that can make a see-through picture (GPT Image). The price quote follows these settings.
+- The start-up splash now stays about 3 seconds so its animation finishes.
 
 ## 1.0.18
 - Add-node list like Magnific: right-click an empty spot on the canvas (or press Space) and a list opens with a coloured icon tile, the node name and its kind (Image, Video, Text, Audio, Utilities). The + menu has the same icons.

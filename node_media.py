@@ -189,7 +189,8 @@ class VideoNode(GenNode):
         row2(self, [self.use, self.ratio, self.dur, self.res, self.sound])
         self.model.currentTextChanged.connect(lambda _=None: self.sync_opts())
         self.use.currentIndexChanged.connect(lambda _=0: self.update())
-        self.w = 500                                      # wider than a picture node: the options of a video model need room
+        self.w = 540                                      # wider than a picture node: the options of a video model need room
+        self.fit_panel()
         self.gw.resize(self.w, self.PANEL_H)
         self.prepareGeometryChange()
 
@@ -1041,7 +1042,7 @@ def _img_cost(c, g, ordered_cnt=None, runs=None):
     wd = ht = None
     if pics:
         _p, wd, ht = c._png_of(pics[0].path)
-    body = cloud_client.image_body(w["router"], "x", [tiny_png()] * min(len(pics), 10), 1, cloud_client.size_for(wd, ht))
+    body = cloud_client.image_body(w["router"], "x", [tiny_png()] * min(len(pics), 10), 1, cloud_client.size_for(wd, ht), g.image_opts() if hasattr(g, "image_opts") else None)
     texts, lists, _pp = c._gather(g)
     n = max(1, len(lists[0]) if lists else 1) * (g.count.value() if runs is None else runs)
     return w["router"], body, n

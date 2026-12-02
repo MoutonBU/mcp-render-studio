@@ -108,11 +108,11 @@ def images_from(data):
     return [_download(u)] if u else []
 
 
-def generate(key, model_id, prompt, images_png, seed, size, progress=None):
+def generate(key, model_id, prompt, images_png, seed, size, progress=None, opts=None):
     """Returns a list of PNG/JPEG bytes. Raises CloudError with a plain message."""
     if not (prompt or "").strip():
         raise CloudError("Write a prompt first: this model needs a description of what to make.")
-    body = image_body(model_id, prompt, images_png, seed, size)
+    body = image_body(model_id, prompt, images_png, seed, size, opts)
     data = _post(key, model_id, body, progress, "Sending to the cloud... this takes about a minute.")
     out = images_from(data)
     if not out:
