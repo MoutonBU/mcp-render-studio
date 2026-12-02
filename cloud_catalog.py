@@ -171,7 +171,7 @@ def profile(mid, kind, j):
                 if role in ("first", "last", "refs_img"):                      # a short text limit on a picture field: the picture itself cannot be sent, only a web link
                     ml = f.get("maxLength") or _res(j, f.get("items") or {}).get("maxLength")
                     if ml and int(ml) < 100000:
-                        pf_url = True
+                        mp[role]["cap"] = int(ml)          # a short text limit: the picture is shrunk to fit it (see cloud_models._enc)
                 if role in ("first", "last", "refs_img") and str(f.get("pattern") or (_res(j, f.get("items") or {}).get("pattern") or "")).startswith("^http"):
                     pf_url = True
                 break
@@ -310,7 +310,7 @@ def apply(data):
     for mid, pf in sorted(models.items()):
         if pf.get("skip") or not pf.get("map"):
             continue
-        if pf.get("url_only") or mid in LEARNED or mid in ("sandbase/magi-2-reference-to-video", "bfl/flux-3-video", "pika/pika-h3-flex-reference-to-video", "pika/pika-h3-flex-text-to-video", "pika/pika-seedance-2.0"):                           # only takes web addresses for pictures: cannot be driven from here
+        if pf.get("url_only") or mid in LEARNED or mid in ("bfl/flux-3-video", "pika/pika-h3-flex-reference-to-video", "pika/pika-h3-flex-text-to-video", "pika/pika-seedance-2.0"):                           # only takes web addresses for pictures: cannot be driven from here
             for n in [n for n, v in M.VIDEO_MODELS.items() if v["id"] == mid]:
                 del M.VIDEO_MODELS[n]
             continue

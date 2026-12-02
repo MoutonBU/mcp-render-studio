@@ -375,7 +375,30 @@ def video_body(name, prompt, first=None, last=None, refs=None, dur=5, ratio="16:
 
 
 # ------------------------------------------------------------------ models found in the catalog (request shape read from the model's own schema)
+def shrink_to(data, chars):
+    """A JPEG of the picture whose base64 text is at most `chars` long (for cloud fields with a short text limit). Small, but it fits."""
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
+    from PySide6.QtGui import QImage
+    im = QImage()
+    im.loadFromData(data)
+    if im.isNull():
+        return data
+    for side in (384, 288, 224, 176, 144, 112, 96, 72, 56, 40, 24):
+        sc = im.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        for q in (70, 50, 30, 15):
+            ba = QByteArray()
+            buf = QBuffer(ba)
+            buf.open(QIODevice.OpenModeFlag.WriteOnly)
+            sc.save(buf, "JPG", q)
+            if len(ba) * 4 // 3 + 4 <= chars:
+                return bytes(ba)
+    return bytes(ba)
+
+
 def _enc(f, data, mime="image/png"):
+    if f.get("cap") and mime == "image/png":
+        mime = "image/jpeg"
+        data = shrink_to(data, int(f["cap"]) - len("data:image/jpeg;base64,") - 8)
     return b64(data) if f.get("raw") else "data:%s;base64,%s" % (mime, b64(data))
 
 

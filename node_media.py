@@ -400,12 +400,8 @@ def run_video(c, g):
                                                 lambda s, tag=tag: prog(tag + s), lambda: c._stopped, vids, auds, sound)
             except Exception as ex:
                 err = str(ex)
-                if "max_length" in err and "image" in err:           # the cloud wants web links for pictures: this model cannot be used from here
-                    import cloud_catalog
-                    mid = (cloud_client.VIDEO_MODELS.get(model) or {}).get("id")
-                    if mid:
-                        cloud_catalog.learn_url_only(mid)
-                    err = "REMOVE:This model only accepts pictures as web links, so it cannot be used from here. It was removed from the list: pick another model."
+                if "max_length" in err and "image" in err:           # the cloud limits the length of the picture text: it was shrunk, but still too long
+                    err += " (This model takes only small pictures or web links for references.)"
                 break
             done.append((vid, lastb))
         return done, err

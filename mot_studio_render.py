@@ -33,7 +33,7 @@ APP_NAME = "MOT Studio Render"
 FROZEN = UC.FROZEN
 DATA_DIR = UC._user_data_dir()
 CATALOG_FILE = os.path.join(DATA_DIR, "cloud_models.json")
-cloud_catalog.load_learned(os.path.join(DATA_DIR, "url_only_models.json"))
+cloud_catalog.load_learned(os.path.join(DATA_DIR, "url_only_models_v2.json"))
 try:
     cloud_catalog.apply(cloud_catalog.load(CATALOG_FILE))        # the models found the last time, ready at start-up
 except Exception:

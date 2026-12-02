@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.37
+Current version: 1.0.38
+
+## 1.0.38
+- Magi 2 reference to video is back in the Video Generator. Its picture fields only take very short text, so the program shrinks each reference picture to a small JPEG that fits. The result follows the reference loosely; if the cloud still refuses, the message now says why.
 
 ## 1.0.37
 - Cloud refusals (422) now say which setting was wrong in plain words ("generate_audio: Extra inputs are not permitted") instead of a long dump. When the cloud says a model does not take a setting (for example Sound on Magi 2), the program leaves it out, tries again by itself, and remembers it for the next run.
