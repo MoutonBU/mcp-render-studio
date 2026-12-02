@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.0
+Current version: 1.0.1
+
+## 1.0.1 (first installer)
+- Full installer build.
 
 ## 1.0.0
 - First version. Open or paste an ArchiCAD screenshot, mark it up (mask brush, pen, arrow, box, notes) and turn it into a picture with ComfyUI.
