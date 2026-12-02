@@ -114,6 +114,7 @@ def profile(mid, kind, j):
     if not top:
         return None
     mp, fs = {}, {}
+    pf_url = False
     for cname, props in _containers(j, top):
         for role, names, want in ROLES:
             if role in mp:
@@ -139,10 +140,31 @@ def profile(mid, kind, j):
                     raw = False
                 fs[role] = f
                 mp[role] = dict(c=cname, n=nm, t=typ, raw=raw, min=f.get("minimum"), max=f.get("maximum"), mx=f.get("maxItems"))
+                if role == "sound":
+                    en_ = [str(x) for x in _enum_list(j, f)]
+                    if en_:
+                        mp[role]["en"] = en_
+                if role in ("first", "last", "refs_img") and str(f.get("pattern") or (_res(j, f.get("items") or {}).get("pattern") or "")).startswith("^http"):
+                    pf_url = True
                 break
     if "prompt" not in mp:
         return None
     pf = dict(id=mid, kind=kind, map=mp)
+    if pf_url:
+        pf["url_only"] = True                       # wants a web address for pictures; we only have the picture itself
+    mapped = {v["n"] for v in mp.values()}
+    known = {nm for _r, names, _w in ROLES for nm in names} | {"model"}
+    extra = []
+    for rq in (_res(j, top_s).get("required") or []):
+        if rq in mapped or rq in known:
+            continue
+        f = _res(j, top.get(rq) or {})
+        en = _enum_list(j, f)
+        v = f.get("default") if f.get("default") is not None else (en[0] if en else None)
+        if v is not None and (en or f.get("default") is not None):
+            extra.append(dict(c="", n=rq, v=v))
+    if extra:
+        pf["extra"] = extra
     get = lambda role: fs.get(role, {})  # noqa: E731
     if "dur" in mp:
         f = get("dur")
@@ -255,6 +277,10 @@ def apply(data):
     for mid, pf in sorted(models.items()):
         if pf.get("skip") or not pf.get("map"):
             continue
+        if pf.get("url_only") or mid in ("bfl/flux-3-video", "pika/pika-h3-flex-reference-to-video", "pika/pika-h3-flex-text-to-video", "pika/pika-seedance-2.0"):                           # only takes web addresses for pictures: cannot be driven from here
+            for n in [n for n, v in M.VIDEO_MODELS.items() if v["id"] == mid]:
+                del M.VIDEO_MODELS[n]
+            continue
         if mid in M.VIDEO_STATIC_IDS or mid in M.IMAGE_STATIC_IDS:       # built-in model: take the lengths / ratios / qualities from its schema
             for sp in M.VIDEO_MODELS.values():
                 if sp["id"] == mid:
@@ -268,7 +294,7 @@ def apply(data):
         if pf["kind"] == "video" and mid not in have_v:
             M.VIDEO_MODELS[pretty(mid)] = dict(id=mid, fam="auto", map=pf["map"], durs=tuple(pf.get("durs") or (5,)), ress=tuple(pf.get("ress") or ()),
                                                ratios=tuple(pf.get("ratios") or ()), frames=bool(pf.get("frames")), refs=bool(pf["mi"] > 1 or pf["mv"] or pf["ma"]),
-                                               mi=pf["mi"], mv=pf["mv"], ma=pf["ma"], text_only=pf["text_only"], needs_image=pf["needs_image"], sound="sound" in pf["map"])
+                                               mi=pf["mi"], mv=pf["mv"], ma=pf["ma"], text_only=pf["text_only"], needs_image=pf["needs_image"], sound="sound" in pf["map"], extra=pf.get("extra"))
         elif pf["kind"] == "image" and mid not in have_i:
             nm = pretty(mid)[:-1] + ", cloud)"
             M.IMAGE_MODELS[nm] = (mid, "auto")

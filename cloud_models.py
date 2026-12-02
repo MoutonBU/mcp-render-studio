@@ -53,7 +53,10 @@ def nearest(ratio, options, sep=":"):
     def val(o):
         a, b = o.split(sep)
         return float(a) / float(b)
-    return min(options, key=lambda o: abs(math.log(val(o) / ratio)))
+    ok = [o for o in options if o.count(sep) == 1 and all(x.replace(".", "", 1).isdigit() for x in o.split(sep))]
+    if not ok:
+        return options[0]                                     # only words such as "auto"
+    return min(ok, key=lambda o: abs(math.log(val(o) / ratio)))
 
 
 # ------------------------------------------------------------------ pictures
@@ -93,7 +96,16 @@ def image_caps(model_id):
     order = ["1K", "1.5K", "2K", "4K"]
     top = FAM_MAX_TIER.get(fam, "2K")
     tiers = [t for t in order if order.index(t) <= order.index(top) and t != "1.5K"] if fam != "gemini" else ["1K", "2K", "4K"]
-    return {"tiers": tiers, "ratios": list(IMAGE_RATIOS), "transparent": fam == "openai" or "gpt-image" in (model_id or "")}
+    ratios = list(IMAGE_RATIOS)
+    pf = IMAGE_AUTO.get(model_id)
+    if pf:                                                  # a model found through the API key: offer what its own schema lists
+        rs = [r_ for r_ in (pf.get("ratios") or []) if r_.count(":") == 1 and all(x.replace(".", "", 1).isdigit() for x in r_.split(":"))]
+        if rs:
+            ratios = ["Auto"] + rs
+        ts = [t for t in order if t.lower() in [x.lower() for x in (pf.get("ress") or [])]]
+        if ts:
+            tiers = ts
+    return {"tiers": tiers, "ratios": ratios, "transparent": fam == "openai" or "gpt-image" in (model_id or "")}
 
 
 def opts_size(opts, w, h, cap_mp=None):
@@ -124,7 +136,7 @@ def image_body(model_id, prompt, pngs, seed, size, opts=None):
     ratio = w / float(h)
     pngs = list(pngs or [])[:MAX_IMAGES]
     if fam == "auto":
-        return auto_image_body(IMAGE_AUTO[model_id], prompt, pngs, seed, w, h)
+        return auto_image_body(IMAGE_AUTO[model_id], prompt, pngs, seed, w, h, opts)
     if fam == "seedream":
         body = {"prompt": prompt, "response_format": "b64_json", "watermark": False, "size": size}
         if seed is not None and seed >= 0:
@@ -295,12 +307,14 @@ def video_body(name, prompt, first=None, last=None, refs=None, dur=5, ratio="16:
                 content.append({"type": "video_url", "role": "reference_video", "video_url": {"url": "data:video/mp4;base64," + b64(v)}})
             for a in auds:
                 content.append({"type": "audio_url", "role": "reference_audio", "audio_url": {"url": "data:audio/mpeg;base64," + b64(a)}})
-        body = {"content": content, "duration": int(dur), "ratio": ratio, "resolution": res, "return_last_frame": True}
+        body = {"content": content, "duration": int(dur), "resolution": res, "return_last_frame": True}
+        if first is None and last is None:
+            body["ratio"] = ratio                        # with a start / end picture the shape follows the picture and the Router refuses a ratio
         if sp.get("audio"):
             body["generate_audio"] = bool(sound)
         return mid, body
     if fam == "kling":
-        body = {"prompt": prompt, "duration": str(int(dur)), "aspect_ratio": ratio if ratio in ("16:9", "9:16", "1:1") else "16:9", "mode": res, "sound": "on" if sound else "off"}
+        body = {"prompt": prompt, "duration": str(int(dur)), "aspect_ratio": ratio if ratio in ("16:9", "9:16", "1:1") else "16:9", "mode": {"720p": "std", "1080p": "pro", "4k": "4k"}.get(str(res).lower(), res), "sound": "on" if sound else "off"}
         if first is not None:
             body["image"] = b64(first)
             if last is not None:
@@ -399,11 +413,15 @@ def auto_video_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res, 
     if m.get("res") and res in (sp.get("ress") or ()):
         _put(body, m["res"], res)
     if m.get("sound"):
-        _put(body, m["sound"], bool(sound))
+        en = m["sound"].get("en")
+        _put(body, m["sound"], (("on" if sound else "off") if "on" in en else (en[-1] if sound else en[0])) if en else bool(sound))
+    for x in sp.get("extra") or []:
+        if x["n"] not in body:
+            _put(body, x, x["v"])
     return sp["id"], body
 
 
-def auto_image_body(pf, prompt, pngs, seed, w, h):
+def auto_image_body(pf, prompt, pngs, seed, w, h, opts=None):
     m = pf["map"]
     body = {}
     if not m.get("prompt"):
@@ -432,8 +450,15 @@ def auto_image_body(pf, prompt, pngs, seed, w, h):
             if f.get("max"):
                 v = min(v, int(f["max"]))
             _put(body, f, v)
+    if m.get("res") and pf.get("ress"):
+        want = ((opts or {}).get("tier") or "").lower()
+        pick = [r_ for r_ in pf["ress"] if r_.lower() == want]
+        _put(body, m["res"], pick[0] if pick else pf["ress"][0])
     if m.get("seed") and seed is not None and seed >= 0:
         _put(body, m["seed"], int(seed))
     if m.get("n"):
         _put(body, m["n"], 1)
+    for x in pf.get("extra") or []:
+        if x["n"] not in body:
+            _put(body, x, x["v"])
     return body

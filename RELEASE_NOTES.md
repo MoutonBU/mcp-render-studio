@@ -1,6 +1,16 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.24
+Current version: 1.0.25
+
+## 1.0.25
+Tested against the live Comfy cloud with your key (quotes only, nothing was generated, no credits used):
+- Seedance 2.5 / Flash: a start or end picture no longer sends a ratio (the cloud refused it).
+- Kling: quality names fixed (std / pro / 4k) and the sound switch follows each model's own on/off setting.
+- Models whose schema demands more fields (for example PixVerse quality) now get them filled in automatically.
+- Models that only accept web addresses for pictures (Pika) and a few not served yet are hidden instead of failing.
+- Picture models found through your key now offer the sizes and shapes their own schema lists; a shape list that contained "auto" no longer crashes.
+- Magi 2: text / image to video are quoted exactly by Comfy (16.88 cr per second); reference to video uses ComfyUI's list (24.14 per second, 724.2 for 30 s).
+- Found 357 models on your key: 62 picture and 56 video models usable in the program.
 
 ## 1.0.24
 - Cloud account: your saved Comfy API key now shows in the key box (as dots) with a Show / Hide button, so you can read and copy it.

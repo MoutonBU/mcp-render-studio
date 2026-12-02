@@ -15,8 +15,10 @@ _TABLE = [
 
 def per_second(mid, res, sound):
     m = (mid or "").lower()
+    if "magi-2-reference" in m:
+        return _MAGI                     # the only Magi 2 node the Router cannot quote (text / image to video are 16.88 per second, quoted exactly)
     if "magi-2" in m:
-        return _MAGI
+        return 16.88
     for key, rows in _TABLE:
         if key in m:
             r = rows.get((res or "").lower())
