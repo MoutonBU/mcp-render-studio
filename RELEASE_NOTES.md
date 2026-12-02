@@ -1,6 +1,10 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.48
+Current version: 1.0.49
+
+## 1.0.49
+- Reference to video is recognised for more cloud models: MiniMax H3 / Hailuo and other models that name their reference picture, video or audio lists in their own way now get References in the Video Generator. All cloud models are read again once after this update.
+- A copy of each cloud model's settings is kept in MOT_Studio_Render\model_settings, so a model that still misses something can be checked.
 
 ## 1.0.48
 - Models > My models > "My own video model...": pick any base model file (also ones with your own names). The kind is recognised, or you choose it (Wan 2.1, Wan 2.2 5B, Wan 2.2 14B, LTX-Video). Text encoder, VAE, vision encoder, the second 14B model and speed LoRAs are filled in by themselves, and you can change any of them. Add up to three of your own LoRAs with strength, and set steps, guidance and frames per second. Save it under your own name; it appears in the Video Generator. Open it again from "Start from" to change it, or delete it. Missing standard files download by themselves.

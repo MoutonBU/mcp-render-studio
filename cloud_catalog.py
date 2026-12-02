@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 import cloud_client
 import cloud_models as M
 
-_VID = re.compile(r"seedance|kling|veo|wan|ltx|pixverse|pika|runway|grok-imagine-video|magi|minimax-h3$|luma|happyhorse|omnihuman|p-video|higgsfield|kelly|video", re.I)
+_VID = re.compile(r"seedance|kling|veo|wan|ltx|pixverse|pika|runway|grok-imagine-video|magi|minimax|hailuo|luma|happyhorse|omnihuman|p-video|higgsfield|kelly|video", re.I)
 _IMG = re.compile(r"image|t2i|i2i|seedream|flux|nano-banana|ideogram|recraft|krea|uni-1|fibo|sdxl|sd3|generate-|quiver|qwen", re.I)
 _BAD = re.compile(r"upscal|edit|erase|remove|background|lipsync|sync|green|avatar|clean|motion|viggle|reframe|hdr|3d|meshy|tripo|audio|music|sfx|eleven|control|mask|inpaint|"
                   r"outpaint|relight|restore|vector|utility|anthropic|tryon|vto|fill|expand|swing|rigging|remesh|relief|animations|chat|/o3|gemini-[0-9.]+-(pro|flash)(-preview)?$|"
@@ -65,9 +65,10 @@ def request_schema(j):
 ROLES = (("prompt", ("prompt", "text", "positive_prompt"), "str"),
          ("first", ("image", "image_url", "first_frame", "start_image", "img_url", "input_image", "init_image", "first_frame_image", "start_frame", "image_start"), "str"),
          ("last", ("last_frame", "end_image", "image_tail", "tail_image", "last_frame_image", "end_frame", "image_end", "final_frame"), "str"),
-         ("refs_img", ("images", "reference_images", "image_urls", "reference_image_urls", "input_images", "image_references", "reference_images_urls", "image"), "arr"),
-         ("refs_vid", ("videos", "reference_videos", "video_urls", "reference_video_urls"), "arr"),
-         ("refs_aud", ("audios", "reference_audios", "audio_urls", "reference_audio_urls"), "arr"),
+         ("refs_img", ("images", "reference_images", "image_urls", "reference_image_urls", "input_images", "image_references", "reference_images_urls", "ref_images",
+                       "subject_images", "subject_reference", "reference_image", "references", "image_list", "image"), "arr"),
+         ("refs_vid", ("videos", "reference_videos", "video_urls", "reference_video_urls", "ref_videos", "reference_video", "video_list"), "arr"),
+         ("refs_aud", ("audios", "reference_audios", "audio_urls", "reference_audio_urls", "ref_audios", "reference_audio", "audio_list"), "arr"),
          ("dur", ("duration", "duration_s", "seconds", "length"), "any"),
          ("ratio", ("aspect_ratio", "ratio"), "any"),
          ("res", ("resolution",), "any"),
@@ -105,6 +106,7 @@ def _enum_list(j, f):
     return []
 
 
+PROFILE_VERSION = 2                   # raise when the way a schema is read changes, so every model is read again
 LEARNED = set()                      # models the cloud itself refused because they only take web links for pictures
 LEARN_FILE = ""
 
@@ -175,6 +177,18 @@ def profile(mid, kind, j):
                 if role in ("first", "last", "refs_img") and str(f.get("pattern") or (_res(j, f.get("items") or {}).get("pattern") or "")).startswith("^http"):
                     pf_url = True
                 break
+    for cname, props in _containers(j, top):          # other reference lists, named in the model's own way (for example MiniMax H3)
+        for nm, raw_f in props.items():
+            f = _res(j, raw_f or {})
+            if f.get("type") != "array" or not _item_is_text(j, f) or nm in {v["n"] for v in mp.values()}:
+                continue
+            low = nm.lower()
+            role = "refs_vid" if "video" in low else "refs_aud" if "audio" in low else "refs_img" if re.search(r"image|img|ref|subject|character|frame", low) else ""
+            if role and role not in mp:
+                mp[role] = dict(c=cname, n=nm, t="array", raw=False, min=None, max=None, mx=f.get("maxItems"))
+                ml = _res(j, f.get("items") or {}).get("maxLength")
+                if role == "refs_img" and ml and int(ml) < 100000:
+                    mp[role]["cap"] = int(ml)
     if "prompt" not in mp:
         return None
     pf = dict(id=mid, kind=kind, map=mp)
@@ -251,7 +265,7 @@ def refresh(key, path, progress=None):
         if not kind:
             continue
         o = (old.get("models") or {}).get(mid)
-        if o and o.get("etag") == et and o.get("etag"):
+        if o and o.get("etag") == et and o.get("etag") and o.get("pv") == PROFILE_VERSION:
             keep[mid] = o
         else:
             todo.append((mid, et, kind))
@@ -261,13 +275,21 @@ def refresh(key, path, progress=None):
         mid, et, kind = t
         try:
             _c, j, _h = cloud_client._call(key, cloud_client.BASE + mid + "/openapi.json", "GET", None)
+            try:
+                import mot_studio_render as MS
+                sd = os.path.join(MS.DATA_DIR, "model_settings")
+                os.makedirs(sd, exist_ok=True)
+                with open(os.path.join(sd, mid.replace("/", "__") + ".json"), "w", encoding="utf-8") as fh:
+                    json.dump(j, fh, indent=1)
+            except Exception:
+                pass
             pf = profile(mid, kind, j)
         except Exception:
             return mid, None
         done[0] += 1
         if progress:
             progress("Reading model %d of %d..." % (done[0], len(todo)))
-        return mid, dict(pf or {}, etag=et, kind=kind, skip=pf is None)
+        return mid, dict(pf or {}, etag=et, kind=kind, skip=pf is None, pv=PROFILE_VERSION)
 
     with ThreadPoolExecutor(8) as ex:
         for mid, pf in ex.map(one, todo):
