@@ -228,7 +228,7 @@ class MainWindow(QMainWindow):
         self.workflows = list_workflows()
         self.base_path = ""
 
-        self.sheet(self, "QMainWindow#rsMain{background:#2b2d31;}")
+        self.sheet(self, "QMainWindow#rsMain{background:#08090a;}")
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
@@ -319,7 +319,7 @@ class MainWindow(QMainWindow):
         self.mode_btn = QPushButton()
         self.mode_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.mode_btn.clicked.connect(self.toggle_mode)
-        self.sheet(self.mode_btn, "QPushButton{background:#35383d;border:1px solid #4a4e55;border-radius:15px;padding:5px 14px;}")
+        self.sheet(self.mode_btn, "QPushButton{background:#101113;border:1px solid #2c2e32;border-radius:15px;padding:5px 14px;}")
         lay.addWidget(self.mode_btn, 0, Qt.AlignmentFlag.AlignTop)
         lay.addStretch(1)
         mid = QVBoxLayout()
@@ -462,7 +462,7 @@ class MainWindow(QMainWindow):
             b = QPushButton()
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setMinimumHeight(110)
-            self.sheet(b, "QPushButton{background:#35383d;border:1px solid #43464d;border-left:3px solid #86c9a0;border-radius:12px;text-align:left;padding:0;}"
+            self.sheet(b, "QPushButton{background:#101113;border:1px solid #26282b;border-left:3px solid #86c9a0;border-radius:12px;text-align:left;padding:0;}"
                           "QPushButton:hover{border:1px solid #86c9a0;border-left:3px solid #86c9a0;}")
             hl = QHBoxLayout(b)
             hl.setContentsMargins(14, 10, 14, 10)

@@ -43,11 +43,11 @@ def _palette(is_light):
 
 def _palette0(is_light):
     if is_light:
-        p = dict(rail="#eceef1", ribbon="#f3f4f6", line="#d4d7dc", text="#303338", muted="#59616b", hover="#e1e4e8",
+        p = dict(rail="#eceef1", ribbon="#f3f4f6", line="#d4d7dc", text="#0e0f11", muted="#3a3f45", hover="#e1e4e8",
                  sel="#e3f3e9", accent="#72b78d", hot="#e3f3e9", hotline="#e8a7af", card="#ffffff")
     else:
-        p = dict(rail="#232427", ribbon="#232427", line="#3b3c42", text="#eceef0", muted="#b0b6be", hover="#33343a",
-                 sel="#33363b", accent="#98d5b0", hot="#3a161d", hotline="#7a1c29", card="#292b2f")
+        p = dict(rail="#050506", ribbon="#050506", line="#141517", text="#eceef0", muted="#b0b6be", hover="#0f1012",
+                 sel="#1f2124", accent="#98d5b0", hot="#3a161d", hotline="#7a1c29", card="#0b0c0d")
     return CUSTOM[0](p, is_light) if CUSTOM[0] else p
 
 
@@ -186,7 +186,7 @@ class Rail(QFrame):
     def icons(self):
         if not self.make_icon:
             return
-        col = "#303338" if self.light_fn() else "#eceef0"
+        col = "#0e0f11" if self.light_fn() else "#eceef0"
         own = {b: TOOL_COL.get(TAB_KEY.get(self.win.main_tabs.tabText(i_), CTX.get(i_))) for i_, b in self.nav.items()}          # each tool's own colour on its icon
         if ACC[0]:
             col = _palette(bool(self.light_fn()))["accent"]
@@ -226,7 +226,7 @@ class Rail(QFrame):
         from PySide6.QtWidgets import QMenu
         m = QMenu(self)
         w = self.win
-        col = "#303338" if self.light_fn() else "#eceef0"
+        col = "#0e0f11" if self.light_fn() else "#eceef0"
         for label, idx, ico in (("Drawing register", 6, "clipboard"), ("Orders", 10, "tag"), ("Detail tool", 4, "ruler"), ("Costing", 5, "calc"), (None, None, None),
                                 ("Light && Ventilation", 1, "lightvent"), ("Energy (XA)", 2, "bolt"), ("Coverage && FAR", 3, "building"), (None, None, None),
                                 ("Building lines", 8, "land"), ("House placing", 12, "land"), ("SDP Creator", 15, "plan"), ("Guidelines review", 9, "clipboard"), (None, None, None),
@@ -597,7 +597,7 @@ class Ribbon(QFrame):
         self.icon_names()
 
     def icon_names(self):
-        col = "#303338" if self.light_fn() else "#eceef0"
+        col = "#0e0f11" if self.light_fn() else "#eceef0"
         if ACC[0]:                                                    # the open tool's card colour on its ribbon icons
             col = _palette(bool(self.light_fn()))["accent"]
         for b in self.findChildren(QToolButton):

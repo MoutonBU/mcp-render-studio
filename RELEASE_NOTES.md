@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.20
+Current version: 1.0.21
+
+## 1.0.21
+- Black theme like the MCP Practice Suite: the whole program, the workspace canvas and cards, the splash screen and its animation, and the program icon (desktop and taskbar) now sit on black instead of dark grey. Pastel green stays as the accent.
 
 ## 1.0.20
 - Fixed: the Workspace crashed when opened (a new picture-shape setting clashed with a built-in name). 1.0.19 has this fault, use 1.0.20.
