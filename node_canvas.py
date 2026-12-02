@@ -142,11 +142,9 @@ class GenNode(Node):
         self.h = self.IMG_H + self.PANEL_H
         self.busy = False
         gw = QWidget()
-        gw.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        gw.setStyleSheet("QWidget{background:transparent;color:#eceef0;} QPlainTextEdit{background:#2b2d31;border:1px solid #4a4e55;border-radius:8px;padding:4px;color:#eceef0;}"
-                         "QComboBox{background:#3e4147;border:1px solid #4a4e55;border-radius:8px;padding:3px 8px;color:#eceef0;}"
-                         "QPushButton{background:#3e4147;border:1px solid #4a4e55;border-radius:8px;padding:4px 10px;color:#eceef0;}"
-                         "QPushButton:hover{border-color:#86c9a0;} QPushButton#run{background:#86c9a0;border-color:#86c9a0;font-weight:700;color:#17261e;}")
+        gw.setObjectName("gw")
+        self.gw = gw
+        self.apply_theme()
         v = QVBoxLayout(gw)
         v.setContentsMargins(10, 8, 10, 8)
         v.setSpacing(6)
@@ -179,6 +177,18 @@ class GenNode(Node):
 
     def img_rect(self):
         return QRectF(0, 0, self.w, self.IMG_H)
+
+    def apply_theme(self):
+        """The panel under the picture is opaque and follows the dark / light look (a see-through proxy widget leaves ghost trails)."""
+        if look.light():
+            c = dict(bg="#ffffff", tx="#1d2024", ed="#f1f2f4", bd="#c9ccd2", bt="#e6e8eb")
+        else:
+            c = dict(bg="#35383d", tx="#eceef0", ed="#2b2d31", bd="#4a4e55", bt="#3e4147")
+        self.gw.setStyleSheet("QWidget#gw{background:%(bg)s;border-bottom-left-radius:12px;border-bottom-right-radius:12px;} QWidget{color:%(tx)s;}"
+                              "QLabel{background:transparent;} QPlainTextEdit{background:%(ed)s;border:1px solid %(bd)s;border-radius:8px;padding:4px;}"
+                              "QComboBox{background:%(bt)s;border:1px solid %(bd)s;border-radius:8px;padding:3px 8px;}"
+                              "QPushButton{background:%(bt)s;border:1px solid %(bd)s;border-radius:8px;padding:4px 10px;}"
+                              "QPushButton:hover{border-color:#86c9a0;} QPushButton#run{background:#86c9a0;border-color:#86c9a0;font-weight:700;color:#17261e;}" % c)
 
     def empty_text(self):
         return "Connect pictures in, write a prompt,\nthen press Generate"
@@ -257,7 +267,7 @@ class NodeCanvas(QGraphicsView):
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.MinimalViewportUpdate)
+        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)   # partial updates left ghost trails around generator nodes
         self.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
         self.setAcceptDrops(True)
         self.nodes, self.wires = [], []
@@ -308,6 +318,9 @@ class NodeCanvas(QGraphicsView):
                                "QToolButton:hover{background:%s;} QToolButton:checked{background:%s;}" % (c["card"], c["edge"], c["edge"], ACCENT))
         for b, ic in self._bar_btns:
             b.setIcon(QIcon(look.icon_pixmap(ic, "#c7cbd1" if not look.light() else "#44474d", 20, 2)))
+        for n in self.nodes:
+            if isinstance(n, GenNode):
+                n.apply_theme()
         self.viewport().update()
 
     def resizeEvent(self, e):

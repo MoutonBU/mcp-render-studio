@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.4
+Current version: 1.0.5
+
+## 1.0.5
+- Fixed the ghost trails around generator nodes in the Workspace.
 
 ## 1.0.4
 - New look: grey surfaces with a pastel green accent. New green logo, program icon and installer art.
