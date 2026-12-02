@@ -325,7 +325,7 @@ def video_from(data):
 def video(key, model_name, prompt, first=None, last=None, refs=None, duration=5, ratio="16:9", resolution="720p", progress=None, stopped=None, vids=None, auds=None, sound=False):
     """Makes one video clip. first/last/refs are picture bytes. Returns (video bytes, last frame bytes or None)."""
     import link_host
-    link_host.begin()
+    link_host.begin(key)
     try:
         mid, body = video_body(model_name, prompt, first, last, refs, duration, ratio, resolution, vids, auds, sound)
         try:

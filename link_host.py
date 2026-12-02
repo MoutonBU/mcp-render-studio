@@ -1,112 +1,60 @@
-"""Picture links: some cloud models take pictures only as web links (or very short text). When you set up a place on your own web space,
-the program uploads the picture there for the length of one run, gives the model the link, and deletes the file afterwards."""
-import ftplib
-import io
-import os
+"""Picture links: some cloud models take pictures only as web links (or very short text). The program uploads the full-size picture to YOUR Comfy cloud
+account (its own input storage), asks Comfy for the temporary signed link of that file, and gives the model that link. Nothing goes to any third party."""
+import json
 import threading
+import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
-import secrets_store
-
+BASE = "https://cloud.comfy.org"
 _tl = threading.local()
 
 
-def _cfg():
-    import mot_studio_render as M
-    return M.SETTINGS.get("link_host") or {}
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
 
 
-def configured():
-    c = _cfg()
-    return bool(c.get("host") and c.get("user") and c.get("pw_enc") and c.get("base_url"))
-
-
-def active():
-    return bool(getattr(_tl, "on", False)) and configured()
-
-
-def begin():
-    _tl.on = True
-    _tl.files = []
+def begin(key):
+    _tl.key = key
 
 
 def end():
-    """Deletes every file this run uploaded."""
-    _tl.on = False
-    for name in getattr(_tl, "files", []):
-        try:
-            _delete(name)
-        except Exception:
-            pass
-    _tl.files = []
+    _tl.key = ""
 
 
-def _connect():
-    c = _cfg()
-    pw = secrets_store.unprotect(c.get("pw_enc", ""))
-    host, port = c["host"], int(c.get("port") or 21)
+def active():
+    return bool(getattr(_tl, "key", ""))
+
+
+def _multipart(name, data, fields):
+    b = uuid.uuid4().hex
+    out = b""
+    for k, v in fields.items():
+        out += ('--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n' % (b, k, v)).encode()
+    out += ('--%s\r\nContent-Disposition: form-data; name="image"; filename="%s"\r\nContent-Type: image/png\r\n\r\n' % (b, name)).encode() + data + ("\r\n--%s--\r\n" % b).encode()
+    return out, "multipart/form-data; boundary=" + b
+
+
+def upload(data, base=None):
+    """Uploads the picture to the Comfy cloud and returns a temporary web address for it."""
+    base = base or BASE
+    key = getattr(_tl, "key", "")
+    name = uuid.uuid4().hex + ".png"
+    body, ctype = _multipart(name, data, {"type": "input", "overwrite": "true"})
+    req = urllib.request.Request(base + "/api/upload/image", data=body, method="POST", headers={"X-API-Key": key, "Content-Type": ctype, "User-Agent": "MOT-Studio-Render"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        j = json.loads(r.read().decode("utf-8"))
+    fn = j.get("name") or name
+    q = urllib.parse.urlencode({"filename": fn, "subfolder": j.get("subfolder", ""), "type": j.get("type", "input")})
+    op = urllib.request.build_opener(_NoRedirect)
     try:
-        ftp = ftplib.FTP_TLS(timeout=60)
-        ftp.connect(host, port)
-        ftp.login(c["user"], pw)
-        ftp.prot_p()
-    except Exception:
-        ftp = ftplib.FTP(timeout=60)
-        ftp.connect(host, port)
-        ftp.login(c["user"], pw)
-    if c.get("folder"):
-        ftp.cwd(c["folder"])
-    return ftp
-
-
-def _put(data, name):
-    ftp = _connect()
-    try:
-        ftp.storbinary("STOR " + name, io.BytesIO(data))
-    finally:
-        try:
-            ftp.quit()
-        except Exception:
-            pass
-
-
-def _delete(name):
-    ftp = _connect()
-    try:
-        ftp.delete(name)
-    finally:
-        try:
-            ftp.quit()
-        except Exception:
-            pass
-
-
-def upload(data, ext=".png"):
-    """Puts the picture on the web space under a random name and returns its web address."""
-    name = uuid.uuid4().hex + ext
-    _put(data, name)
-    _tl.files = getattr(_tl, "files", []) + [name]
-    return _cfg()["base_url"].rstrip("/") + "/" + name
-
-
-def test():
-    """'' when it works, else a plain message."""
-    if not configured():
-        return "Fill in every box first."
-    name = "test_" + uuid.uuid4().hex + ".txt"
-    try:
-        _put(b"MOT Studio Render test", name)
-    except Exception as ex:
-        return "Could not upload: %s" % ex
-    try:
-        got = urllib.request.urlopen(urllib.request.Request(_cfg()["base_url"].rstrip("/") + "/" + name, headers={"User-Agent": "MOT-Studio-Render"}), timeout=30).read()
-        ok = got.startswith(b"MOT Studio Render")
-    except Exception as ex:
-        ok = False
-        why = str(ex)
-    try:
-        _delete(name)
-    except Exception:
-        pass
-    return "" if ok else "The upload worked, but the web address does not show the file (%s). Check the web address and the folder." % (locals().get("why") or "wrong content")
+        r = op.open(urllib.request.Request(base + "/api/view?" + q, headers={"X-API-Key": key, "User-Agent": "MOT-Studio-Render"}), timeout=60)
+        r.read()
+    except urllib.error.HTTPError as ex:
+        loc = ex.headers.get("Location")
+        if ex.code in (301, 302, 303, 307, 308) and loc:
+            return loc
+        raise
+    raise RuntimeError("The Comfy cloud gave no web link for the picture.")

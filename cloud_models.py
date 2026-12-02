@@ -397,8 +397,11 @@ def shrink_to(data, chars):
 
 def _enc(f, data, mime="image/png"):
     import link_host
-    if f.get("cap") and mime == "image/png" and link_host.active():          # your own web space is set up: the model gets a link to the full picture
-        return link_host.upload(data)
+    if f.get("cap") and mime == "image/png" and link_host.active():          # the model takes only short text: it gets a link to the full picture (kept in your Comfy account)
+        try:
+            return link_host.upload(data)
+        except Exception:
+            pass                                                              # no link possible: the shrunk picture below is used instead
     if f.get("cap") and mime == "image/png":
         mime = "image/jpeg"
         data = shrink_to(data, int(f["cap"]) - len("data:image/jpeg;base64,") - 8)
