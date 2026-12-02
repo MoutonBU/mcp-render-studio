@@ -1,23 +1,126 @@
-name: Build Windows installer
+name: Build installer
 on:
   push:
     branches: [main]
+    paths: ["RELEASE_NUMBER"]
   workflow_dispatch:
+    inputs:
+      full:
+        description: "Build a full installer even if only code changed"
+        type: boolean
+        default: false
 permissions:
   contents: write
+concurrency:
+  group: build-installer
+  cancel-in-progress: true     # a newer push replaces a build that is still running
+env:
+  # Releases go to a separate PUBLIC repository when the RELEASES_TOKEN secret exists, so the source stays private
+  REL_REPO: ${{ secrets.RELEASES_TOKEN != '' && 'MoutonBU/mcp-render-studio-releases' || github.repository }}
 jobs:
   build:
     runs-on: windows-latest
     steps:
+      - name: Speed up the runner (virus scanning slows every file write)
+        shell: powershell
+        run: |
+          try { Set-MpPreference -DisableRealtimeMonitoring $true } catch { Write-Host "could not switch the scanner off" }
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - name: Full installer or code-only update?
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
+          FORCE_FULL: ${{ inputs.full }}
+        run: |
+          # Only program code changed since the last release -> a small code update (about a minute) instead of a new installer (about 12 minutes)
+          KIND="$(python release_kind.py)"
+          [ "$FORCE_FULL" = "true" ] && KIND=full
+          # A small release is a quick (code only) update; a large one (many files or lines changed, new libraries, non-code files, or [full] in the commit message)
+          # is a full installer, which also carries a quick variant for people on the previous installer (see release_kind.py).
+          # the installer version people have now: a code update is built for it (and a full release carries a quick variant for it too)
+          BASE="$(gh release list --repo "$REL_REPO" --exclude-pre-releases --limit 1 --json tagName -q '.[0].tagName' | tr -d 'v\r\n')"
+          if [ "$KIND" = "code" ] && [ -z "$BASE" ]; then
+            KIND=full
+          fi
+          echo "Release kind: $KIND (installer version it applies to: $BASE)"
+          echo "KIND=$KIND" >> "$GITHUB_ENV"
+          echo "BASE=$BASE" >> "$GITHUB_ENV"
+      - if: env.KIND == 'full'
+        run: pip install -r requirements.txt
+      - name: Version files
+        shell: bash
+        run: |
+          VER="$(tr -d ' \r\n' < RELEASE_NUMBER)"
+          echo "${VER}" > version.txt
+          echo "{\"repo\": \"${REL_REPO}\"}" > app_config.json
+          echo "APP_VER=${VER}" >> "$GITHUB_ENV"
+      - name: Cache the PyInstaller work
+        if: env.KIND == 'full'
+        uses: actions/cache@v4
         with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run dist
-      - uses: softprops/action-gh-release@v2
+          path: |
+            build
+            ~\AppData\Local\pyinstaller
+          key: pyi-${{ runner.os }}-${{ hashFiles('requirements.txt', 'mcp_render_studio.spec') }}
+          restore-keys: pyi-${{ runner.os }}-
+      - if: env.KIND == 'full'
+        run: pyinstaller --noconfirm mcp_render_studio.spec
+      - if: env.KIND == 'full'
+        run: choco install innosetup -y --no-progress
+      - if: env.KIND == 'full'
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss'
+      - uses: actions/upload-artifact@v4
+        if: env.KIND == 'full'
+        continue-on-error: true   # a full storage quota must never stop the release below
         with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: MCP Render Studio 0.1.${{ github.run_number }}
-          files: release/*.exe
+          name: installer
+          retention-days: 1
+          path: installer_out/MCP_Render_Studio_Setup_*.exe
+      - name: Release
+        if: github.ref_type == 'branch' && env.KIND == 'full'
+        shell: bash
+        env:
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
+        run: |
+          EXTRA=""
+          [ "$REL_REPO" = "$GITHUB_REPOSITORY" ] && EXTRA="--target $GITHUB_SHA"
+          cp "installer_out/MCP_Render_Studio_Setup_${APP_VER}.exe" installer_out/MCP_Render_Studio_Setup.exe
+          QUICK=""
+          NOTE=""
+          if [ -n "$BASE" ] && [ "$BASE" != "$APP_VER" ]; then
+            # a quick variant for people on the previous installer: the program code only (the new parts come with the full one)
+            QUICK="MCP_Render_Studio_Code_${APP_VER}.zip"
+            echo "{\"ver\": \"${APP_VER}\", \"base\": \"${BASE}\"}" > meta.json
+            python -c "import subprocess,zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED); [z.write(f) for f in subprocess.check_output(['git','ls-files','*.py'],text=True).split() if f not in ('launcher.py','release_kind.py')]; z.write('RELEASE_NOTES.md'); z.write('meta.json')" "$QUICK"
+            NOTE=" Quick variant (code only) for installer ${BASE}. base=${BASE}"
+          fi
+          gh release create "v${APP_VER}" "installer_out/MCP_Render_Studio_Setup_${APP_VER}.exe" installer_out/MCP_Render_Studio_Setup.exe $QUICK --repo "$REL_REPO" $EXTRA --title "Version ${APP_VER}" --notes "MCP Render Studio ${APP_VER}.${NOTE}"
+      - name: Code-only update
+        if: github.ref_type == 'branch' && env.KIND == 'code'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
+        run: |
+          # A small zip of the program's .py files. The installed program loads them in place of the ones in its installer (see launcher.py).
+          # One zip for every recent installer it fits (a person who took the quick update of the last full release is on the installer before it).
+          BASES="$BASE"
+          for T in $(gh release list --repo "$REL_REPO" --exclude-pre-releases --limit 6 --json tagName -q '.[].tagName' | tr -d 'v\r'); do
+            [ "$T" = "$BASE" ] && continue
+            C="$(git log --format=%H -S"$T" -- RELEASE_NUMBER | tail -1)"
+            if [ -n "$C" ] && python release_kind.py compat "$C"; then BASES="$BASES $T"; fi
+          done
+          echo "Quick update fits the installers: $BASES"
+          FILES=""
+          for B in $BASES; do
+            ZIP="MCP_Render_Studio_Code_${APP_VER}_b${B}.zip"
+            echo "{\"ver\": \"${APP_VER}\", \"base\": \"${B}\"}" > meta.json
+            python -c "import subprocess,zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED); [z.write(f) for f in subprocess.check_output(['git','ls-files','*.py'],text=True).split() if f not in ('launcher.py','release_kind.py')]; z.write('RELEASE_NOTES.md'); z.write('meta.json')" "$ZIP"
+            FILES="$FILES $ZIP"
+          done
+          EXTRA=""
+          [ "$REL_REPO" = "$GITHUB_REPOSITORY" ] && EXTRA="--target $GITHUB_SHA"
+          gh release create "v${APP_VER}" $FILES --repo "$REL_REPO" $EXTRA --prerelease --title "Version ${APP_VER} (code update)" --notes "MCP Render Studio ${APP_VER}, code update for installer ${BASE}. base=${BASE}"

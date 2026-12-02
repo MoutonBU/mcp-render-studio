@@ -1,0 +1,1097 @@
+"""MCP Render Studio: an ArchiCAD screenshot + markup -> an AI picture, through ComfyUI (local models) or the Comfy account (cloud models such as Seedream 5.5).
+Same look, logo, installer and update system as the MCP Practice Suite."""
+import glob
+import json
+import os
+import random
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QProcess, QSize, Qt, QThread, QTimer, QVariantAnimation, Signal
+from PySide6.QtGui import QAction, QColor, QFont, QIcon, QImage, QKeySequence, QPixmap
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
+                               QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QScrollArea,
+                               QSizePolicy, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+
+import look
+import secrets_store
+import update_core as UC
+import workflow_templates as WT
+from comfy_client import ComfyClient, ComfyError, fill_workflow, is_cloud_workflow, needs_image
+from markup_canvas import MarkupCanvas
+
+APP_NAME = "MCP Render Studio"
+FROZEN = UC.FROZEN
+DATA_DIR = UC._user_data_dir()
+SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
+USER_WF_DIR = os.path.join(DATA_DIR, "workflows")
+OUT_DIR = os.path.join(os.path.expanduser("~"), "Pictures", "MCP Render Studio")
+SETTINGS = {}
+look.SETTINGS = SETTINGS
+UC.SETTINGS = SETTINGS
+
+
+def load_settings():
+    try:
+        with open(SETTINGS_PATH, encoding="utf-8") as f:
+            SETTINGS.update(json.load(f))
+    except Exception:
+        pass
+
+
+def save_settings():
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(SETTINGS_PATH, "w", encoding="utf-8") as f:
+            json.dump(SETTINGS, f, indent=1)
+    except Exception:
+        pass
+
+
+def lq(css):
+    """A style sheet written for the dark look, in the current look."""
+    return look.light_qss(css) if look.light() else css
+
+
+def final_qss():
+    q = look.light_qss(look.STUDIO_QSS) if look.light() else look.STUDIO_QSS
+    return q.replace("@TICK@", look._tick_png()).replace("@UP@", look._arrow_png(True)).replace("@DOWN@", look._arrow_png(False))
+
+
+def apply_look(app):
+    look.mode_palette(app)
+    app.setStyleSheet(final_qss())
+
+
+def qimage_png(img):
+    ba = QByteArray()
+    buf = QBuffer(ba)
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    img.save(buf, "PNG")
+    return bytes(ba.data())
+
+
+def gpu_info():
+    """(name, video memory in MB) of the first NVIDIA card, or None."""
+    try:
+        flags = 0x08000000 if sys.platform == "win32" else 0
+        out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=6, creationflags=flags).stdout
+        name, mem = [x.strip() for x in out.strip().split("\n")[0].split(",")]
+        return name, int(mem)
+    except Exception:
+        return None
+
+
+def ago(ts):
+    s = max(0, time.time() - ts)
+    if s < 90:
+        return "just now"
+    for n, u in ((86400, "day"), (3600, "hour"), (60, "minute")):
+        if s >= n:
+            k = int(s // n)
+            return "%d %s%s ago" % (k, u, "" if k == 1 else "s")
+    return "just now"
+
+
+# ---------------------------------------------------------------- workflows
+def list_workflows():
+    out = [{"id": "b:" + n, "name": n, "wf": wf, "builtin": True} for n, wf in WT.BUILTIN.items()]
+    for f in sorted(glob.glob(os.path.join(USER_WF_DIR, "*.json"))):
+        try:
+            with open(f, encoding="utf-8") as fh:
+                wf = json.load(fh)
+            out.append({"id": "u:" + os.path.basename(f), "name": os.path.splitext(os.path.basename(f))[0].replace("_", " "), "wf": wf, "builtin": False, "file": f})
+        except Exception:
+            pass
+    for w in out:
+        w["cloud"], w["needs_image"] = is_cloud_workflow(w["wf"]), needs_image(w["wf"])
+    return out
+
+
+# ---------------------------------------------------------------- ComfyUI process
+_COMFY = {"proc": None}
+
+
+def ensure_comfy(url, folder):
+    """Make sure ComfyUI answers. Starts it from the chosen folder when it is not running. Returns '' or a plain message."""
+    c = ComfyClient(url)
+    if c.alive():
+        return ""
+    if not folder or not os.path.isdir(folder):
+        return "ComfyUI is not running and its folder is not set. Open Cloud and ComfyUI and choose the ComfyUI folder."
+    main_dir = folder if os.path.exists(os.path.join(folder, "main.py")) else os.path.join(folder, "ComfyUI")
+    py = next((p for p in (os.path.join(folder, "..", "python_embeded", "python.exe"), os.path.join(folder, "python_embeded", "python.exe"),
+                           os.path.join(folder, ".venv", "Scripts", "python.exe")) if os.path.exists(p)), "python")
+    port = re.search(r":(\d+)", url)
+    try:
+        _COMFY["proc"] = subprocess.Popen([py, "main.py", "--listen", "127.0.0.1", "--port", port.group(1) if port else "8188"], cwd=main_dir,
+                                          creationflags=0x08000000 if sys.platform == "win32" else 0, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as ex:
+        return "ComfyUI could not be started: %s" % ex
+    for _ in range(120):
+        time.sleep(1)
+        if c.alive():
+            return ""
+    return "ComfyUI did not start within two minutes. Check the ComfyUI folder."
+
+
+class RenderThread(QThread):
+    progress = Signal(str)
+    done = Signal(object, str)          # list of PNG bytes, error text
+
+    def __init__(self, wf, job, parent=None):
+        super().__init__(parent)
+        self.wf, self.job = wf, job
+
+    def run(self):
+        try:
+            url, folder = SETTINGS.get("comfy_url", "http://127.0.0.1:8188"), SETTINGS.get("comfy_dir", "")
+            self.progress.emit("Starting ComfyUI...")
+            msg = ensure_comfy(url, folder)
+            if msg:
+                raise ComfyError(msg)
+            key = secrets_store.unprotect(SETTINGS.get("key_enc", ""))
+            if self.wf["cloud"] and not key:
+                raise ComfyError("This model runs in the cloud. Add your Comfy API key under Cloud and ComfyUI first (it also needs credits on your Comfy account).")
+            c = ComfyClient(url)
+            stamp = int(time.time() * 1000)
+            names = {}
+            self.progress.emit("Sending the pictures...")
+            for k in ("image", "markup", "mask"):
+                if self.job.get(k) is not None:
+                    names[k] = c.upload("rs_%d_%s.png" % (stamp, k), self.job[k])
+            wf = fill_workflow(self.wf["wf"], dict(prompt=self.job["prompt"], seed=self.job["seed"], width=self.job["width"], height=self.job["height"], **names))
+            self.progress.emit("Queued...")
+            pid = c.queue(wf, key if self.wf["cloud"] else "")
+            imgs = c.wait(pid, lambda s: self.progress.emit("Generating... %ds" % s))
+            self.done.emit([c.fetch_image(im) for im in imgs], "")
+        except Exception as ex:
+            self.done.emit([], str(ex))
+
+
+# ---------------------------------------------------------------- main window
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle(APP_NAME)
+        self.setWindowIcon(look.app_icon())
+        self.setObjectName("rsMain")
+        self._icons = []            # (label, name, colour, size) re-drawn when the look changes
+        self._sheets = []           # (widget, dark css) re-applied when the look changes
+        self._update_ready = False
+        self._gh_new = None
+        self._gh_busy = False
+        self._thread = None
+        self.workflows = list_workflows()
+        self.base_path = ""
+
+        self.sheet(self, "QMainWindow#rsMain{background:#16171a;}")
+        central = QWidget()
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        root.addWidget(self._build_header())
+        self.stack = QStackedWidget()
+        root.addWidget(self.stack, 1)
+        self.update_btn = QPushButton()
+        self.update_btn.setProperty("accent", True)
+        self.update_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update_btn.clicked.connect(self.update_now)
+        self.update_btn.hide()
+        root.addWidget(self.update_btn)
+
+        self.home_page = self._build_home()
+        self.render_page = self._build_render()
+        self.models_page = self._build_models()
+        self.account_page = self._build_account()
+        self.gallery_page = self._build_gallery()
+        for p in (self.home_page, self.render_page, self.models_page, self.account_page, self.gallery_page):
+            self.stack.addWidget(p)
+        self._build_menu()
+        self.refresh_workflows()
+        self.refresh_recent()
+        self.refresh_gallery()
+        self.refresh_status()
+        self.show_page(self.home_page)
+        self._st = QTimer(self)
+        self._st.timeout.connect(self.refresh_status)
+        self._st.start(6000)
+
+    # ---------- small helpers
+    def sheet(self, w, css):
+        self._sheets.append((w, css))
+        w.setStyleSheet(lq(css))
+
+    def icon_label(self, name, col, size, box=None):
+        lab = QLabel()
+        lab.setPixmap(look.icon_pixmap(name, col, size, 4))
+        lab.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lab.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        if box:
+            lab.setFixedSize(box, box)
+        self._icons.append((lab, name, col, size))
+        return lab
+
+    def page(self, title):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(36, 24, 36, 24)
+        v.setSpacing(16)
+        top = QHBoxLayout()
+        bb = QPushButton("\u2039  Back")
+        bb.setCursor(Qt.CursorShape.PointingHandCursor)
+        bb.clicked.connect(lambda: self.show_page(self.home_page))
+        top.addWidget(bb)
+        top.addWidget(QLabel("<span style='font-size:20px; font-weight:700;'>%s</span>" % title))
+        top.addStretch(1)
+        v.addLayout(top)
+        return w, v
+
+    def show_page(self, p):
+        self.stack.setCurrentWidget(p)
+        self._compact = p is not self.home_page
+        self._style_header()
+        if p is self.gallery_page:
+            self.refresh_gallery()
+        if p is self.home_page:
+            self.refresh_recent()
+
+    def group(self, title):
+        g = QGroupBox(title)
+        g.setObjectName("xaGroup")
+        v = QVBoxLayout(g)
+        v.setContentsMargins(14, 8, 14, 12)
+        v.setSpacing(8)
+        return g, v
+
+    # ---------- header and menu
+    def _build_header(self):
+        h = QWidget()
+        lay = QHBoxLayout(h)
+        lay.setContentsMargins(24, 10, 24, 4)
+        self.mode_btn = QPushButton()
+        self.mode_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.mode_btn.clicked.connect(self.toggle_mode)
+        self.sheet(self.mode_btn, "QPushButton{background:#1f2125;border:1px solid #34383e;border-radius:15px;padding:5px 14px;}")
+        lay.addWidget(self.mode_btn, 0, Qt.AlignmentFlag.AlignTop)
+        lay.addStretch(1)
+        mid = QVBoxLayout()
+        mid.setSpacing(2)
+        self.logo_lab = QLabel()
+        self.logo_lab.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        mid.addWidget(self.logo_lab)
+        t = QLabel("MCP ARCHITECTURE & INTERIORS")
+        f = QFont(t.font())
+        f.setBold(True)
+        f.setPointSizeF(10.5)
+        f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 3.2)
+        t.setFont(f)
+        t.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.title_lab = t
+        mid.addWidget(t)
+        lay.addLayout(mid)
+        lay.addStretch(1)
+        self.pill = QPushButton()
+        self.pill.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.pill.clicked.connect(lambda: self.show_page(self.account_page))
+        lay.addWidget(self.pill, 0, Qt.AlignmentFlag.AlignTop)
+        self._style_header()
+        return h
+
+    def _style_header(self):
+        compact = getattr(self, "_compact", False)          # inside a tool the header shrinks, as in the Practice Suite
+        self.logo_lab.setPixmap(look.logo_pixmap().scaledToHeight(30 if compact else 64, Qt.TransformationMode.SmoothTransformation))
+        self.title_lab.setVisible(not compact)
+        self.mode_btn.setIcon(look.make_icon("sun", "#eceef0", 16))
+        self.mode_btn.setText("  Dark" if look.light() else "  Light")
+
+    def _build_menu(self):
+        mb = self.menuBar()
+        fm = mb.addMenu("File")
+        for txt, fn in (("New render", self.new_render), ("Open image...", self.open_image), ("Open the renders folder", self.open_outputs), (None, None), ("Exit", self.close)):
+            if txt is None:
+                fm.addSeparator()
+                continue
+            a = QAction(txt, self)
+            a.triggered.connect(lambda _=False, f=fn: f())
+            fm.addAction(a)
+        mm = mb.addMenu("Models")
+        for txt, fn in (("Models and workflows...", lambda: self.show_page(self.models_page)), ("Import ComfyUI workflow...", self.import_workflow),
+                        ("Cloud and ComfyUI...", lambda: self.show_page(self.account_page))):
+            a = QAction(txt, self)
+            a.triggered.connect(lambda _=False, f=fn: f())
+            mm.addAction(a)
+        hm = mb.addMenu("Help")
+        for txt, fn in (("Check for updates", self.gh_settings), ("Version", self.show_version)):
+            a = QAction(txt, self)
+            a.triggered.connect(lambda _=False, f=fn: f())
+            hm.addAction(a)
+
+    # ---------- home
+    def _tile(self, title, sub, ico, col, target):
+        b = QPushButton()
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        b.setMinimumSize(220, 168)
+        b.setToolTip("Open " + title + "\n" + sub)
+        lab = QLabel("<div align='center'><b style='font-size:20px'>%s</b><br><br>%s</div>" % (title, sub), b)
+        lab.setWordWrap(True)
+        lab.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        lab.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        icl = self.icon_label(ico, col, 72, 104)
+        b.setStyleSheet("QPushButton{border:1px solid transparent;border-radius:14px;} QPushButton:hover{border:1px solid %s;}" % col)
+        b.setProperty("glow", col)
+        bl = QVBoxLayout(b)
+        bl.setContentsMargins(18, 18, 18, 18)
+        bl.setSpacing(-14)
+        bl.addStretch(1)
+        bl.addWidget(icl, 0, Qt.AlignmentFlag.AlignHCenter)
+        bl.addWidget(lab, 0)
+        bl.addStretch(1)
+        b.clicked.connect(lambda _=False: self.show_page(target))
+        return b
+
+    def _build_home(self):
+        w = QWidget()
+        outer = QVBoxLayout(w)
+        outer.setContentsMargins(0, 0, 0, 0)
+        sa = QScrollArea()
+        sa.setWidgetResizable(True)
+        sa.setFrameShape(QFrame.Shape.NoFrame)
+        sa.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        sa.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        outer.addWidget(sa)
+        inner = QWidget()
+        sa.setWidget(inner)
+        v = QVBoxLayout(inner)
+        v.setContentsMargins(36, 24, 36, 36)
+        v.setSpacing(18)
+        g = QGridLayout()
+        g.setSpacing(24)
+        tiles = (("Render", "Open an ArchiCAD screenshot, mark up what must change, and turn it into a rendered picture.", "image", "#4aa3df", lambda: self.show_page(self.render_page)),
+                 ("Models", "Which AI models suit your graphics card, and your own ComfyUI workflows.", "layers", "#a587e0", lambda: self.show_page(self.models_page)),
+                 ("Cloud and ComfyUI", "Your ComfyUI folder and your Comfy API key for cloud models such as Seedream 5.5.", "globe", "#9bc53d", lambda: self.show_page(self.account_page)),
+                 ("Gallery", "Every picture you have made, ready to use again as a starting point.", "folder", "#e2a93f", lambda: self.show_page(self.gallery_page)))
+        for i, (t, s, ic, col, tgt) in enumerate(tiles):
+            b = self._tile(t, s, ic, col, None)
+            b.clicked.disconnect()
+            b.clicked.connect(lambda _=False, f=tgt: f())
+            g.addWidget(b, i // 2, i % 2)
+        for k in (0, 1):
+            g.setRowStretch(k, 1)
+            g.setColumnStretch(k, 1)
+        v.addLayout(g, 1)
+        rh = QHBoxLayout()
+        rh.addWidget(QLabel("<span style='font-size:15px; font-weight:700;'>Jump back in</span>"))
+        rh.addStretch(1)
+        for txt, fn in (("New render", self.new_render), ("Open an image...", self.open_image)):
+            rb = QPushButton(txt)
+            rb.setCursor(Qt.CursorShape.PointingHandCursor)
+            rb.clicked.connect(lambda _=False, f=fn: f())
+            rh.addWidget(rb)
+        v.addLayout(rh)
+        self.recent_grid = QGridLayout()
+        self.recent_grid.setSpacing(14)
+        v.addLayout(self.recent_grid)
+        v.addStretch(1)
+        return w
+
+    def refresh_recent(self):
+        while self.recent_grid.count():
+            it = self.recent_grid.takeAt(0)
+            wd = it.widget()
+            if wd is not None:
+                wd.hide()
+                wd.setParent(None)
+                wd.deleteLater()
+        items = [r for r in SETTINGS.get("recent", []) if os.path.exists(r.get("path", ""))][:8]
+        if not items:
+            lab = QLabel("Nothing yet. Your renders will appear here.")
+            lab.setStyleSheet("color:#858b94;")
+            self.recent_grid.addWidget(lab, 0, 0)
+            return
+        for i, r in enumerate(items):
+            b = QPushButton()
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setMinimumHeight(110)
+            self.sheet(b, "QPushButton{background:#1f2125;border:1px solid #2a2e34;border-left:3px solid #d8132b;border-radius:12px;text-align:left;padding:0;}"
+                          "QPushButton:hover{border:1px solid #d8132b;border-left:3px solid #d8132b;}")
+            hl = QHBoxLayout(b)
+            hl.setContentsMargins(14, 10, 14, 10)
+            th = QLabel()
+            th.setFixedSize(84, 84)
+            th.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            pm = QPixmap(r["path"]).scaled(84, 84, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            th.setPixmap(pm)
+            th.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            hl.addWidget(th)
+            tx = QLabel("<b style='font-size:14px'>%s</b><br><span style='color:#8a9099'>Made %s</span><br><span style='color:#8a9099'>%s</span>" % (
+                os.path.basename(r["path"]), ago(r.get("when", 0)), r.get("wf", "")))
+            tx.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            tx.setWordWrap(True)
+            hl.addWidget(tx, 1)
+            b.clicked.connect(lambda _=False, p=r["path"]: self.load_path(p))
+            self.recent_grid.addWidget(b, i // 4, i % 4)
+        for c in range(4):
+            self.recent_grid.setColumnStretch(c, 1)
+
+    # ---------- render page
+    def _build_render(self):
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(16, 12, 16, 12)
+        h.setSpacing(12)
+        # tools
+        tools = QWidget()
+        tools.setFixedWidth(150)
+        tv = QVBoxLayout(tools)
+        tv.setContentsMargins(0, 0, 0, 0)
+        tv.setSpacing(6)
+        back = QPushButton("\u2039  Back")
+        back.clicked.connect(lambda: self.show_page(self.home_page))
+        tv.addWidget(back)
+        self.tool_group = QButtonGroup(self)
+        self.tool_group.setExclusive(True)
+        for key, txt, ico, tip in (("brush", "Mask brush", "layers", "Paint the area the AI may change"), ("pen", "Pen", "edit", "Freehand line"), ("arrow", "Arrow", "north", "Arrow"),
+                                   ("box", "Box", "plan", "Rectangle"), ("text", "Note", "clipboard", "Click on the picture to place a note")):
+            b = QPushButton(txt)
+            b.setIcon(look.make_icon(ico, "#eceef0", 16))
+            b.setCheckable(True)
+            b.setToolTip(tip)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setProperty("tool", key)
+            self.sheet(b, "QPushButton:checked{background:#d8132b;border:1px solid #d8132b;color:#ffffff;}")
+            self.tool_group.addButton(b)
+            tv.addWidget(b)
+            if key == "brush":
+                b.setChecked(True)
+        self.tool_group.buttonClicked.connect(lambda b: setattr(self.canvas, "tool", b.property("tool")))
+        tv.addSpacing(6)
+        tv.addWidget(QLabel("Size"))
+        self.size_sp = QSpinBox()
+        self.size_sp.setRange(2, 120)
+        self.size_sp.setValue(24)
+        self.size_sp.valueChanged.connect(lambda v: setattr(self.canvas, "size", v))
+        tv.addWidget(self.size_sp)
+        self.color_cb = QComboBox()
+        for name, hx in (("Red", "#ff3b30"), ("Yellow", "#ffd60a"), ("Green", "#34c759"), ("Blue", "#0a84ff"), ("White", "#ffffff"), ("Black", "#000000")):
+            self.color_cb.addItem(name, hx)
+        self.color_cb.currentIndexChanged.connect(lambda _: setattr(self.canvas, "color", QColor(self.color_cb.currentData())))
+        tv.addWidget(QLabel("Colour"))
+        tv.addWidget(self.color_cb)
+        tv.addSpacing(6)
+        for txt, fn in (("Undo", lambda: self.canvas.undo()), ("Clear mask", lambda: self.canvas.clear_mask()), ("Clear markup", lambda: self.canvas.clear_markup()),
+                        ("Open image...", self.open_image), ("Paste (Ctrl+V)", lambda: self.canvas.paste_image())):
+            b = QPushButton(txt)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _=False, f=fn: f())
+            tv.addWidget(b)
+        tv.addStretch(1)
+        h.addWidget(tools)
+        # canvas
+        self.canvas = MarkupCanvas()
+        self.canvas.imageDropped.connect(self.set_base_image)
+        h.addWidget(self.canvas, 1)
+        # right panel
+        panel = QWidget()
+        panel.setFixedWidth(350)
+        pv = QVBoxLayout(panel)
+        pv.setContentsMargins(0, 0, 0, 0)
+        pv.setSpacing(10)
+        g1, l1 = self.group("Model")
+        self.wf_cb = QComboBox()
+        self.wf_cb.currentIndexChanged.connect(self._wf_hint)
+        l1.addWidget(self.wf_cb)
+        self.wf_hint = QLabel()
+        self.wf_hint.setWordWrap(True)
+        self.wf_hint.setObjectName("xaSub")
+        l1.addWidget(self.wf_hint)
+        pv.addWidget(g1)
+        g2, l2 = self.group("What to make")
+        self.preset_cb = QComboBox()
+        self.preset_cb.addItems(list(WT.PRESETS))
+        self.preset_cb.currentTextChanged.connect(lambda t: self.prompt.setPlainText(WT.PRESETS.get(t, "")))
+        l2.addWidget(self.preset_cb)
+        self.prompt = QPlainTextEdit()
+        self.prompt.setPlainText(WT.PRESETS["Photoreal exterior"])
+        self.prompt.setMinimumHeight(130)
+        l2.addWidget(self.prompt)
+        sr = QHBoxLayout()
+        sr.addWidget(QLabel("Seed"))
+        self.seed_sp = QSpinBox()
+        self.seed_sp.setRange(-1, 2147483647)
+        self.seed_sp.setValue(-1)
+        self.seed_sp.setToolTip("-1 = a new random one each time")
+        sr.addWidget(self.seed_sp)
+        l2.addLayout(sr)
+        self.use_mask = QCheckBox("Only change the painted (mask) area")
+        self.use_mask.setChecked(True)
+        l2.addWidget(self.use_mask)
+        pv.addWidget(g2)
+        self.gen_btn = QPushButton("Generate")
+        self.gen_btn.setProperty("accent", True)
+        self.gen_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.gen_btn.clicked.connect(self.generate)
+        pv.addWidget(self.gen_btn)
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        self.status.setObjectName("xaSub")
+        pv.addWidget(self.status)
+        g3, l3 = self.group("Results")
+        self.results = QListWidget()
+        self.results.setViewMode(QListWidget.ViewMode.IconMode)
+        self.results.setIconSize(QSize(150, 110))
+        self.results.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.results.setMovement(QListWidget.Movement.Static)
+        self.results.itemDoubleClicked.connect(lambda it: self.load_path(it.data(Qt.ItemDataRole.UserRole)))
+        self.results.setToolTip("Double-click a result to use it as the new starting picture")
+        l3.addWidget(self.results)
+        pv.addWidget(g3, 1)
+        h.addWidget(panel)
+        self.canvas.changed.connect(lambda: None)
+        return w
+
+    def _wf_hint(self):
+        w = self.current_wf()
+        if not w:
+            self.wf_hint.setText("No workflows found. Add one with Models > Import ComfyUI workflow.")
+        elif w["cloud"]:
+            self.wf_hint.setText("Cloud model: uses your Comfy API key and credits.")
+        else:
+            self.wf_hint.setText("Runs on your own graphics card.")
+
+    def current_wf(self):
+        i = self.wf_cb.currentIndex()
+        return self.workflows[i] if 0 <= i < len(self.workflows) else None
+
+    def refresh_workflows(self):
+        keep = self.wf_cb.currentText()
+        self.workflows = list_workflows()
+        self.wf_cb.blockSignals(True)
+        self.wf_cb.clear()
+        for w in self.workflows:
+            self.wf_cb.addItem(("\u2601 " if w["cloud"] else "") + w["name"])
+        i = self.wf_cb.findText(keep)
+        if i >= 0:
+            self.wf_cb.setCurrentIndex(i)
+        self.wf_cb.blockSignals(False)
+        self._wf_hint()
+        self._fill_workflow_table()
+
+    def set_base_image(self, img):
+        self.canvas.set_image(img)
+        self.show_page(self.render_page)
+
+    def load_path(self, path):
+        img = QImage(path)
+        if img.isNull():
+            QMessageBox.warning(self, APP_NAME, "That picture could not be opened.")
+            return
+        self.base_path = path
+        self.set_base_image(img)
+
+    def open_image(self):
+        p, _ = QFileDialog.getOpenFileName(self, "Open a screenshot", os.path.expanduser("~"), "Pictures (*.png *.jpg *.jpeg *.webp *.bmp)")
+        if p:
+            self.load_path(p)
+
+    def new_render(self):
+        self.show_page(self.render_page)
+
+    def keyPressEvent(self, e):
+        if e.matches(QKeySequence.StandardKey.Paste) and self.stack.currentWidget() in (self.render_page, self.home_page):
+            if self.canvas.paste_image():
+                return
+        if e.matches(QKeySequence.StandardKey.Undo) and self.stack.currentWidget() is self.render_page:
+            self.canvas.undo()
+            return
+        super().keyPressEvent(e)
+
+    def generate(self):
+        w = self.current_wf()
+        if not w:
+            self.status.setText("Pick a model first.")
+            return
+        if w["needs_image"] and not self.canvas.has_image():
+            self.status.setText("Open or paste a screenshot first.")
+            return
+        prompt = self.prompt.toPlainText().strip()
+        job = {"width": 1024, "height": 1024}
+        if self.canvas.has_image():
+            notes = self.canvas.notes()
+            if notes:
+                prompt += "\nFollow the annotations drawn on the image: %s." % "; ".join(notes)
+            im = self.canvas.base_image
+            job.update(width=im.width(), height=im.height(), image=qimage_png(self.canvas.export_original()), markup=qimage_png(self.canvas.export_markup()))
+            if self.use_mask.isChecked():
+                m = self.canvas.export_mask()
+                if m is not None:
+                    job["mask"] = qimage_png(m)
+        seed = self.seed_sp.value()
+        job["seed"] = seed if seed >= 0 else random.randint(0, 2 ** 31 - 1)
+        job["prompt"] = prompt
+        self.gen_btn.setEnabled(False)
+        self._thread = RenderThread(w, job, self)
+        self._thread.progress.connect(self.status.setText)
+        self._thread.done.connect(lambda imgs, err, wn=w["name"]: self._generated(imgs, err, wn))
+        self._thread.start()
+
+    def _generated(self, imgs, err, wf_name):
+        self.gen_btn.setEnabled(True)
+        if err:
+            self.status.setText("Error: " + err)
+            return
+        os.makedirs(OUT_DIR, exist_ok=True)
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        rec = SETTINGS.setdefault("recent", [])
+        for i, data in enumerate(imgs):
+            p = os.path.join(OUT_DIR, "render_%s_%d.png" % (stamp, i + 1))
+            with open(p, "wb") as f:
+                f.write(data)
+            rec.insert(0, {"path": p, "when": time.time(), "wf": wf_name})
+            it = QListWidgetItem(QIcon(QPixmap(p)), "")
+            it.setData(Qt.ItemDataRole.UserRole, p)
+            self.results.insertItem(0, it)
+        del rec[40:]
+        save_settings()
+        self.status.setText("Done. Saved in Pictures > MCP Render Studio.")
+        self.refresh_gallery()
+
+    # ---------- models page
+    def _build_models(self):
+        w, v = self.page("Models")
+        sa = QScrollArea()
+        sa.setWidgetResizable(True)
+        sa.setFrameShape(QFrame.Shape.NoFrame)
+        sa.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        inner = QWidget()
+        sa.setWidget(inner)
+        iv = QVBoxLayout(inner)
+        iv.setContentsMargins(0, 0, 8, 0)
+        iv.setSpacing(14)
+        self.gpu_lab = QLabel("")
+        self.gpu_lab.setWordWrap(True)
+        iv.addWidget(self.gpu_lab)
+        g, gl = self.group("Your workflows (the models the program can run)")
+        self.wf_table = QTableWidget(0, 3)
+        self.wf_table.setHorizontalHeaderLabels(["Name", "Runs", "From"])
+        self.wf_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.wf_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.wf_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.wf_table.verticalHeader().hide()
+        self.wf_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.wf_table.setMinimumHeight(170)
+        gl.addWidget(self.wf_table)
+        br = QHBoxLayout()
+        for txt, fn in (("Import ComfyUI workflow...", self.import_workflow), ("Open the workflows folder", self.open_workflows_folder)):
+            b = QPushButton(txt)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _=False, f=fn: f())
+            br.addWidget(b)
+        br.addStretch(1)
+        gl.addLayout(br)
+        gl.addWidget(self._note("To add a model: in ComfyUI open its workflow, choose Save (API format), then Import it here. Put {{prompt}} where the text goes and {{markup}} where the screenshot goes (see the built-in ones)."))
+        iv.addWidget(g)
+        for tier, rows in WT.MODEL_GUIDE:
+            g2, l2 = self.group(tier)
+            for name, note, lic in rows:
+                l2.addWidget(self._note("<b>%s</b> - %s <span style='color:#8a9099'>(%s)</span>" % (name, note, lic)))
+            iv.addWidget(g2)
+        iv.addStretch(1)
+        v.addWidget(sa, 1)
+        self._refresh_gpu()
+        return w
+
+    def _note(self, html):
+        lab = QLabel(html)
+        lab.setWordWrap(True)
+        lab.setTextFormat(Qt.TextFormat.RichText)
+        return lab
+
+    def _refresh_gpu(self):
+        g = gpu_info()
+        if g is None:
+            self.gpu_lab.setText("<b>No NVIDIA graphics card found.</b> Cloud models (Seedream 5.5) work on any computer; local models need an NVIDIA card.")
+            return
+        gb = g[1] / 1024
+        tier = "small (about 8 GB): MOSS Image, FLUX 3 Image Klein, SDXL" if gb < 10 else ("medium (12 to 16 GB): FLUX.2 klein 4B, Z-Image-Turbo, MOSS Image, LongCat" if gb < 20 else "large (24 GB or more): everything below, plus Ideogram 4.0, ERNIE-Image and Qwen-Image")
+        self.gpu_lab.setText("<b>%s - %.0f GB.</b> Suits the %s." % (g[0], gb, tier))
+
+    def _fill_workflow_table(self):
+        t = self.wf_table
+        t.setRowCount(len(self.workflows))
+        for r, w in enumerate(self.workflows):
+            for c, val in enumerate((w["name"], "In the cloud (needs key)" if w["cloud"] else "On your graphics card", "Built in" if w["builtin"] else "Imported")):
+                t.setItem(r, c, QTableWidgetItem(val))
+
+    def import_workflow(self):
+        files, _ = QFileDialog.getOpenFileNames(self, "Choose ComfyUI workflow files (API format)", os.path.expanduser("~"), "Workflow (*.json)")
+        if not files:
+            return
+        os.makedirs(USER_WF_DIR, exist_ok=True)
+        n = 0
+        for f in files:
+            try:
+                with open(f, encoding="utf-8") as fh:
+                    wf = json.load(fh)
+                if not isinstance(wf, dict) or not any(isinstance(v, dict) and "class_type" in v for v in wf.values()):
+                    raise ValueError("This is not an API-format workflow. In ComfyUI use Save (API format).")
+                with open(os.path.join(USER_WF_DIR, os.path.basename(f)), "w", encoding="utf-8") as out:
+                    json.dump(wf, out, indent=1)
+                n += 1
+            except Exception as ex:
+                QMessageBox.warning(self, APP_NAME, "%s:\n%s" % (os.path.basename(f), ex))
+        if n:
+            self.refresh_workflows()
+            QMessageBox.information(self, APP_NAME, "%d workflow(s) added. Pick them in the Model list on the Render page." % n)
+
+    def open_workflows_folder(self):
+        os.makedirs(USER_WF_DIR, exist_ok=True)
+        self._open_folder(USER_WF_DIR)
+
+    @staticmethod
+    def _open_folder(p):
+        try:
+            if sys.platform == "win32":
+                os.startfile(p)       # noqa
+            else:
+                subprocess.Popen(["xdg-open", p])
+        except Exception:
+            pass
+
+    def open_outputs(self):
+        os.makedirs(OUT_DIR, exist_ok=True)
+        self._open_folder(OUT_DIR)
+
+    # ---------- cloud and ComfyUI page
+    def _build_account(self):
+        w, v = self.page("Cloud and ComfyUI")
+        g1, l1 = self.group("ComfyUI (does the work)")
+        l1.addWidget(QLabel("Address"))
+        self.url_ed = QLineEdit(SETTINGS.get("comfy_url", "http://127.0.0.1:8188"))
+        l1.addWidget(self.url_ed)
+        l1.addWidget(QLabel("ComfyUI folder (so this program can start it for you)"))
+        row = QHBoxLayout()
+        self.dir_ed = QLineEdit(SETTINGS.get("comfy_dir", ""))
+        row.addWidget(self.dir_ed, 1)
+        bb = QPushButton("Browse...")
+        bb.clicked.connect(lambda: self.dir_ed.setText(QFileDialog.getExistingDirectory(self, "ComfyUI folder") or self.dir_ed.text()))
+        row.addWidget(bb)
+        l1.addLayout(row)
+        row2 = QHBoxLayout()
+        for txt, fn in (("Save", self.save_comfy), ("Start ComfyUI now", self.start_comfy)):
+            b = QPushButton(txt)
+            b.clicked.connect(lambda _=False, f=fn: f())
+            row2.addWidget(b)
+        row2.addStretch(1)
+        l1.addLayout(row2)
+        self.comfy_msg = QLabel("")
+        self.comfy_msg.setObjectName("xaSub")
+        self.comfy_msg.setWordWrap(True)
+        l1.addWidget(self.comfy_msg)
+        v.addWidget(g1)
+        g2, l2 = self.group("Comfy account (for cloud models such as Seedream 5.5)")
+        l2.addWidget(self._note("Sign in by pasting your <b>Comfy API key</b> (from platform.comfy.org). It is kept encrypted for your Windows user and is sent only when you run a cloud model. Cloud runs use credits on your Comfy account."))
+        row3 = QHBoxLayout()
+        self.key_ed = QLineEdit()
+        self.key_ed.setEchoMode(QLineEdit.EchoMode.Password)
+        self.key_ed.setPlaceholderText("Paste the key here")
+        row3.addWidget(self.key_ed, 1)
+        for txt, fn in (("Save key", self.save_key), ("Remove key", self.remove_key)):
+            b = QPushButton(txt)
+            b.clicked.connect(lambda _=False, f=fn: f())
+            row3.addWidget(b)
+        l2.addLayout(row3)
+        self.key_msg = QLabel("")
+        self.key_msg.setObjectName("xaSub")
+        l2.addWidget(self.key_msg)
+        v.addWidget(g2)
+        g3, l3 = self.group("Updates")
+        b = QPushButton("Check for updates")
+        b.clicked.connect(self.gh_settings)
+        l3.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft)
+        v.addWidget(g3)
+        v.addStretch(1)
+        self._refresh_key_msg()
+        return w
+
+    def save_comfy(self):
+        SETTINGS["comfy_url"] = self.url_ed.text().strip() or "http://127.0.0.1:8188"
+        SETTINGS["comfy_dir"] = self.dir_ed.text().strip()
+        save_settings()
+        self.comfy_msg.setText("Saved.")
+        self.refresh_status()
+
+    def start_comfy(self):
+        self.save_comfy()
+        self.comfy_msg.setText("Starting ComfyUI... this can take a minute.")
+        QApplication.processEvents()
+        m = ensure_comfy(SETTINGS["comfy_url"], SETTINGS["comfy_dir"])
+        self.comfy_msg.setText(m or "ComfyUI is running.")
+        self.refresh_status()
+
+    def save_key(self):
+        k = self.key_ed.text().strip()
+        if not k:
+            return
+        try:
+            SETTINGS["key_enc"] = secrets_store.protect(k)
+        except Exception as ex:
+            QMessageBox.warning(self, APP_NAME, "The key could not be saved safely:\n%s" % ex)
+            return
+        save_settings()
+        self.key_ed.clear()
+        self._refresh_key_msg()
+
+    def remove_key(self):
+        SETTINGS.pop("key_enc", None)
+        save_settings()
+        self._refresh_key_msg()
+
+    def _refresh_key_msg(self):
+        self.key_msg.setText("A key is saved. Cloud models are ready." if SETTINGS.get("key_enc") else "No key saved yet. Local models work without one.")
+
+    def refresh_status(self):
+        ok = ComfyClient(SETTINGS.get("comfy_url", "http://127.0.0.1:8188")).alive()
+        self.pill.setText("ComfyUI  \u00b7  " + ("running" if ok else "not running"))
+        col = "#2f9e5b" if ok else "#e0102a"
+        self.pill.setStyleSheet("QPushButton{background:%s;border:1px solid %s;border-radius:14px;color:#ffffff;font-weight:600;padding:5px 16px;}" % (col, col))
+
+    # ---------- gallery
+    def _build_gallery(self):
+        w, v = self.page("Gallery")
+        self.gallery = QListWidget()
+        self.gallery.setViewMode(QListWidget.ViewMode.IconMode)
+        self.gallery.setIconSize(QSize(220, 160))
+        self.gallery.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.gallery.setMovement(QListWidget.Movement.Static)
+        self.gallery.setSpacing(10)
+        self.gallery.itemDoubleClicked.connect(lambda it: self.load_path(it.data(Qt.ItemDataRole.UserRole)))
+        v.addWidget(self.gallery, 1)
+        b = QPushButton("Open the renders folder")
+        b.clicked.connect(self.open_outputs)
+        v.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft)
+        return w
+
+    def refresh_gallery(self):
+        self.gallery.clear()
+        files = sorted(glob.glob(os.path.join(OUT_DIR, "*.png")), key=os.path.getmtime, reverse=True)[:200]
+        for f in files:
+            it = QListWidgetItem(QIcon(QPixmap(f).scaled(220, 160, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)), time.strftime("%d %b %H:%M", time.localtime(os.path.getmtime(f))))
+            it.setData(Qt.ItemDataRole.UserRole, f)
+            self.gallery.addItem(it)
+
+    # ---------- look
+    def toggle_mode(self):
+        SETTINGS["mode"] = "dark" if look.light() else "light"
+        save_settings()
+        apply_look(QApplication.instance())
+        look._ICON_CACHE.clear()
+        for w, css in self._sheets:
+            w.setStyleSheet(lq(css))
+        for lab, name, col, size in self._icons:
+            lab.setPixmap(look.icon_pixmap(name, col, size, 4))
+        self._style_header()
+        self.refresh_recent()
+        self.refresh_status()
+
+    # ---------- updates (same system as the Practice Suite: full installer or quick code update)
+    def show_version(self):
+        QMessageBox.information(self, APP_NAME, "Running: %s\nInstaller: %s\nCode update in use: %s" % (UC.vtext(UC.app_version()), UC.vtext(UC.installed_version()), os.environ.get("MOT_CODE_VER", "-")))
+
+    def gh_settings(self):
+        self.gh_check(manual=True)
+
+    def gh_check(self, manual=False):
+        if self._gh_busy:
+            return
+        self._gh_busy = True
+        th = UC._GhThread("check", UC.gh_repo_name(), SETTINGS.get("gh_token", ""), parent=self)
+        self._gh_th = th
+
+        def done(res, err):
+            self._gh_busy = False
+            if err:
+                if manual:
+                    QMessageBox.information(self, APP_NAME, "Could not check for updates.\n" + err)
+                return
+            cur = UC.app_version()
+            if cur and res["ver"] > cur:
+                self._gh_new = res
+                self._update_ready = True
+                self.update_btn.setText("\u27F3  Update available (you have %s, new version %s) - click to update" % (UC.vtext(cur), UC.vtext(res["ver"])))
+                self.update_btn.show()
+                if manual:
+                    QMessageBox.information(self, APP_NAME, "Version %s is available (you have %s). Click the red update button at the bottom." % (UC.vtext(res["ver"]), UC.vtext(cur)))
+                else:
+                    self._offer_update(res)
+            elif manual:
+                QMessageBox.information(self, APP_NAME, "You have the latest version (%s)." % UC.vtext(cur))
+        th.done.connect(done)
+        th.start()
+
+    def _offer_update(self, res):
+        if getattr(self, "_offered", None) == res["ver"]:
+            return
+        self._offered = res["ver"]
+        mb = QMessageBox(self)
+        mb.setIcon(QMessageBox.Icon.Information)
+        mb.setWindowTitle("New update")
+        mb.setText("A new version of %s is ready: %s (you have %s)." % (APP_NAME, UC.vtext(res["ver"]), UC.vtext(UC.app_version())))
+        mb.setInformativeText("Update now? The program opens again by itself. Choose Later to keep working; the red update button at the bottom stays until you update.")
+        now_b = mb.addButton("Update now", QMessageBox.ButtonRole.AcceptRole)
+        mb.addButton("Later", QMessageBox.ButtonRole.RejectRole)
+        mb.exec()
+        if mb.clickedButton() is now_b:
+            self._gh_install()
+
+    def update_now(self):
+        if self._gh_new:
+            self._gh_install()
+        else:
+            self.gh_check(manual=True)
+
+    def _download(self, info, dest):
+        dlg = QProgressDialog("Downloading version %s..." % UC.vtext(info["ver"]), "Cancel", 0, 100, self)
+        dlg.setWindowModality(Qt.WindowModality.WindowModal)
+        dlg.setMinimumDuration(0)
+        th = UC._GhThread("download", UC.gh_repo_name(), SETTINGS.get("gh_token", ""), info["asset_id"], dest, parent=self)
+        self._gh_th = th
+        st = {"err": None, "path": None, "fin": False}
+        th.prog.connect(lambda g, t: dlg.setValue(int(100 * g / t)) if t else None)
+        dlg.canceled.connect(lambda: setattr(th, "stop", True))
+
+        def done(res, err):
+            st.update(fin=True, path=res, err=err)
+        th.done.connect(done)
+        th.start()
+        while not st["fin"]:
+            QApplication.processEvents()
+            th.wait(40)
+        dlg.close()
+        if st["err"] or not st["path"]:
+            self.update_btn.setText("\u27F3  Update failed - click to retry")
+            if st["err"] and st["err"] != "Cancelled.":
+                QMessageBox.warning(self, APP_NAME, "The update could not be downloaded:\n" + st["err"])
+            return None
+        return st["path"]
+
+    def _gh_install(self):
+        info = self._gh_new
+        if info.get("alt"):
+            mb = QMessageBox(self)
+            mb.setWindowTitle("Update to %s" % UC.vtext(info["ver"]))
+            mb.setText("Version %s can be installed in two ways." % UC.vtext(info["ver"]))
+            mb.setInformativeText("Full update: the new installer, with everything new in it (a few minutes, the program restarts).\n\n"
+                                  "Quick update: only the program code (about a minute). Anything that needs the installer waits for a later full update.")
+            full_b = mb.addButton("Full update (recommended)", QMessageBox.ButtonRole.AcceptRole)
+            quick_b = mb.addButton("Quick update", QMessageBox.ButtonRole.ActionRole)
+            mb.addButton("Not now", QMessageBox.ButtonRole.RejectRole)
+            mb.exec()
+            if mb.clickedButton() is quick_b:
+                info = dict(info["alt"])
+            elif mb.clickedButton() is not full_b:
+                return
+        dest = os.path.join(tempfile.gettempdir(), info["name"])
+        path = self._download(info, dest)
+        if not path:
+            return
+        if info.get("kind") == "code":
+            return self._code_install(path, info)
+        ok = QProcess.startDetached(path, ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/LOG=" + os.path.join(tempfile.gettempdir(), "mcp_render_setup.log")])
+        if isinstance(ok, tuple):
+            ok = ok[0]
+        if ok:
+            self.hide()
+            QTimer.singleShot(600, lambda: os._exit(0))
+        else:
+            QMessageBox.warning(self, APP_NAME, "The installer could not be started:\n" + path)
+
+    def _code_install(self, zip_path, info):
+        import shutil
+        import zipfile
+        d = UC.code_update_dir()
+        tmp = d + ".new"
+        try:
+            shutil.rmtree(tmp, ignore_errors=True)
+            with zipfile.ZipFile(zip_path) as z:
+                names = z.namelist()
+                if "meta.json" not in names or "mcp_render_studio.py" not in names:
+                    raise RuntimeError("The update file is not complete.")
+                z.extractall(tmp)
+            UC._precompile(tmp)
+            UC.install_code_folder(tmp, d)
+        except Exception as ex:
+            shutil.rmtree(tmp, ignore_errors=True)
+            self.update_btn.setText("\u27F3  Update failed - click to retry")
+            QMessageBox.warning(self, APP_NAME, "The update could not be installed:\n%s" % ex)
+            return
+        self.restart_app()
+
+    def restart_app(self):
+        args = ["--after-update"]
+        if FROZEN:
+            ok = QProcess.startDetached(sys.executable, args)
+        else:
+            ok = QProcess.startDetached(sys.executable, [os.path.join(os.path.dirname(os.path.abspath(__file__)), "launcher.py")] + args)
+        if isinstance(ok, tuple):
+            ok = ok[0]
+        if ok:
+            self.hide()
+            QTimer.singleShot(400, lambda: os._exit(0))
+
+    def closeEvent(self, e):
+        p = _COMFY.get("proc")
+        if p is not None and p.poll() is None:
+            try:
+                p.terminate()
+            except Exception:
+                pass
+        super().closeEvent(e)
+
+
+def main():
+    try:
+        from PySide6.QtGui import QGuiApplication
+        QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    except Exception:
+        pass
+    app = QApplication.instance() or QApplication(sys.argv)
+    load_settings()
+    try:
+        import button_fx
+        button_fx.install(app)                        # the same soft glow on every button as the Practice Suite
+    except Exception:
+        pass
+    apply_look(app)
+    win = MainWindow()
+    try:
+        av = app.primaryScreen().availableGeometry()
+        win.resize(min(1400, av.width() - 40), min(860, av.height() - 60))
+    except Exception:
+        win.resize(1300, 800)
+    win.show()
+    spl = getattr(app, "_splash", None)
+    if spl is not None:
+        an = QVariantAnimation(spl)
+        an.setStartValue(1.0)
+        an.setEndValue(0.0)
+        an.setDuration(260)
+        an.valueChanged.connect(lambda v: spl.setWindowOpacity(float(v)))
+        an.finished.connect(spl.close)
+        an.start()
+        spl._fade = an
+    if FROZEN:
+        QTimer.singleShot(4000, win.gh_check)
+        t = QTimer(win)
+        t.timeout.connect(lambda: (not win._update_ready) and win.gh_check())
+        t.start(30 * 60 * 1000)
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()

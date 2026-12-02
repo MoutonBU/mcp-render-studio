@@ -1,3 +1,7 @@
-node_modules/
+__pycache__/
+build/
 dist/
-release/
+installer_out/
+version.txt
+app_config.json
+bundled_models/

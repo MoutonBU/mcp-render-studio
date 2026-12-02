@@ -1,0 +1,133 @@
+"""ComfyUI client: sends a workflow to a running ComfyUI and collects the pictures. Standard library only.
+
+Workflows are ComfyUI 'API format' JSON. Placeholders in any text value:
+  {{prompt}} {{seed}} {{width}} {{height}} {{image}} {{markup}} {{mask}}
+{{image}} = the original screenshot, {{markup}} = screenshot with the drawn markup, {{mask}} = white-on-black brush mask."""
+import json
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+
+CLOUD_NODE = re.compile(r"ByteDance|Seedream|OpenAIDalle|OpenAIGPTImage|GeminiImage|IdeogramV|Recraft|BFL|FluxPro|FluxKontextPro|FluxKontextMax|StabilityStable|Luma|Kling|Runway|Vidu|Pika|MinimaxImage|Moonvalley|Tripo|Rodin", re.I)
+
+
+def fill_workflow(template, vars_):
+    numeric = {"seed": vars_["seed"], "width": vars_["width"], "height": vars_["height"]}
+    text = {"prompt": vars_["prompt"], "image": vars_.get("image", ""), "markup": vars_.get("markup", ""), "mask": vars_.get("mask", "")}
+
+    def walk(v):
+        if isinstance(v, str):
+            m = re.fullmatch(r"\{\{(\w+)\}\}", v)
+            if m and m.group(1) in numeric:
+                return numeric[m.group(1)]
+            return re.sub(r"\{\{(\w+)\}\}", lambda mm: text.get(mm.group(1), str(numeric.get(mm.group(1), mm.group(0)))), v)
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        if isinstance(v, dict):
+            return {k: walk(x) for k, x in v.items()}
+        return v
+    return walk(template)
+
+
+def is_cloud_workflow(wf):
+    return any(isinstance(n, dict) and CLOUD_NODE.search(str(n.get("class_type", ""))) for n in wf.values())
+
+
+def needs_image(wf):
+    return bool(re.search(r"\{\{(image|markup|mask)\}\}", json.dumps(wf)))
+
+
+class ComfyError(Exception):
+    pass
+
+
+class ComfyClient:
+    def __init__(self, base):
+        self.base = base.rstrip("/")
+        self.client_id = uuid.uuid4().hex
+
+    def _req(self, path, data=None, headers=None, timeout=30):
+        req = urllib.request.Request(self.base + path, data=data, headers=headers or {})
+        return urllib.request.urlopen(req, timeout=timeout)
+
+    def alive(self):
+        try:
+            with self._req("/system_stats", timeout=2.5) as r:
+                return r.status == 200
+        except Exception:
+            return False
+
+    def upload(self, name, png_bytes):
+        b = uuid.uuid4().hex
+        parts = []
+        for k, v in (("overwrite", "true"),):
+            parts.append(("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n" % (b, k, v)).encode())
+        parts.append(("--%s\r\nContent-Disposition: form-data; name=\"image\"; filename=\"%s\"\r\nContent-Type: image/png\r\n\r\n" % (b, name)).encode())
+        parts.append(png_bytes)
+        parts.append(("\r\n--%s--\r\n" % b).encode())
+        try:
+            with self._req("/upload/image", data=b"".join(parts), headers={"Content-Type": "multipart/form-data; boundary=" + b}, timeout=120) as r:
+                j = json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as ex:
+            raise ComfyError("Upload failed (%s)." % ex.code)
+        return (j["subfolder"] + "/" + j["name"]) if j.get("subfolder") else j["name"]
+
+    def queue(self, workflow, api_key=""):
+        body = {"prompt": workflow, "client_id": self.client_id, "extra_data": {}}
+        if api_key:
+            body["extra_data"]["api_key_comfy_org"] = api_key     # how ComfyUI learns the Comfy account key for paid Partner Nodes
+        try:
+            with self._req("/prompt", data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"}) as r:
+                return json.loads(r.read().decode("utf-8"))["prompt_id"]
+        except urllib.error.HTTPError as ex:
+            raise ComfyError(_explain(ex.read().decode("utf-8", "replace"), ex.code))
+
+    def wait(self, pid, tick=None, timeout=900):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            time.sleep(1.0)
+            if tick:
+                tick(int(time.time() - t0))
+            try:
+                with self._req("/history/" + pid) as r:
+                    h = json.loads(r.read().decode("utf-8")).get(pid)
+            except Exception:
+                continue
+            if not h:
+                continue
+            st = h.get("status", {})
+            if st.get("status_str") == "error":
+                for m in st.get("messages", []):
+                    if m and m[0] == "execution_error":
+                        raise ComfyError(str(m[1].get("exception_message") or "ComfyUI execution error").strip())
+                raise ComfyError("ComfyUI execution error")
+            imgs = [im for node in (h.get("outputs") or {}).values() for im in node.get("images", []) if im.get("type") != "temp"]
+            if imgs:
+                return imgs
+            if st.get("completed"):
+                raise ComfyError("The workflow finished but made no picture. It needs a Save Image node.")
+        raise ComfyError("Timed out waiting for ComfyUI.")
+
+    def fetch_image(self, im):
+        q = urllib.parse.urlencode({"filename": im["filename"], "subfolder": im.get("subfolder", ""), "type": im.get("type", "output")})
+        with self._req("/view?" + q, timeout=120) as r:
+            return r.read()
+
+
+def _explain(text, status):
+    try:
+        j = json.loads(text)
+        out = []
+        if isinstance(j.get("error"), dict) and j["error"].get("message"):
+            out.append(j["error"]["message"])
+        for n in (j.get("node_errors") or {}).values():
+            for e in n.get("errors", []):
+                out.append("%s: %s%s" % (n.get("class_type"), e.get("message"), (" - " + e["details"]) if e.get("details") else ""))
+        if out:
+            return "\n".join(out)
+    except Exception:
+        pass
+    return "ComfyUI refused the job (%s): %s" % (status, text[:400])
