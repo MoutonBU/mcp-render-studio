@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QListWidgetItem, QMessageBox, QProgressDialog, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 HF = "https://huggingface.co"
-UA = {"User-Agent": "MCP-Render-Studio"}
+UA = {"User-Agent": "MOT-Studio-Render"}
 
 KINDS = [("Image models", "text-to-image"), ("Image edit / image to image", "image-to-image"), ("Video models (text to video)", "text-to-video"),
          ("Video models (image to video)", "image-to-video")]

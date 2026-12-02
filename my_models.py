@@ -79,7 +79,7 @@ def fmt_size(b):
 
 
 def yaml_text(dirs):
-    lines = ["# Written by MCP Render Studio. It tells ComfyUI where your own models are. Change the folders in the program (Models > My models)."]
+    lines = ["# Written by MOT Studio Render. It tells ComfyUI where your own models are. Change the folders in the program (Models > My models)."]
     for i, d in enumerate(dirs):
         lines.append("renderstudio_%d:" % i)
         lines.append("    base_path: \"%s\"" % d.replace("\\", "/"))
@@ -167,8 +167,8 @@ class VideoBuilder(QDialog):
         self.resize(640, 460)
         self.rows = rows
         self.combos = {}
-        self.setStyleSheet("QDialog{background:#16171a;} QLabel,QCheckBox{color:#eceef0;} QComboBox{background:#262a2f;color:#eceef0;border:1px solid #3a3f46;border-radius:8px;padding:4px 8px;}"
-                           "QPushButton{background:#262a2f;color:#eceef0;border:1px solid #3a3f46;border-radius:8px;padding:5px 12px;} QPushButton:hover{border-color:#86c9a0;}")
+        self.setStyleSheet("QDialog{background:#0d0d0c;} QLabel,QCheckBox{color:#eceef0;} QComboBox{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:4px 8px;}"
+                           "QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;} QPushButton:hover{border-color:#b39a55;}")
         v = QVBoxLayout(self)
         self.fam = QComboBox()
         for k, (lab, _s, _f, _i) in VW.FAMILIES.items():
@@ -192,7 +192,7 @@ class VideoBuilder(QDialog):
         c = QPushButton("Cancel")
         c.clicked.connect(self.reject)
         ok = QPushButton("Add to the Video Generator")
-        ok.setStyleSheet("background:#86c9a0;color:#17261e;border-color:#86c9a0;font-weight:700;")
+        ok.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
         ok.clicked.connect(self.accept)
         bt.addWidget(c)
         bt.addWidget(ok)
@@ -295,7 +295,7 @@ class MyModelsWidget(QWidget):
         return [d for d in self.win_settings().get("model_folders", []) if os.path.isdir(d)]
 
     def win_settings(self):
-        import mcp_render_studio as M
+        import mot_studio_render as M
         return M.SETTINGS
 
     def reload(self):
@@ -329,7 +329,7 @@ class MyModelsWidget(QWidget):
         self.reload()
 
     def save(self):
-        import mcp_render_studio as M
+        import mot_studio_render as M
         M.save_settings()
         write_paths(M.EXTRA_PATHS_FILE, self.dirs())
 
@@ -367,7 +367,7 @@ class MyModelsWidget(QWidget):
                 self.table.setItem(i, c, QTableWidgetItem(val))
 
     def add_ckpts(self):
-        import mcp_render_studio as M
+        import mot_studio_render as M
         n = add_checkpoints(self.rows, M.USER_WF_DIR)
         if not n:
             QMessageBox.information(self, "My models", "No picture checkpoints found in your folders.")
@@ -377,7 +377,7 @@ class MyModelsWidget(QWidget):
                                 "They run through ComfyUI on your graphics card, so ComfyUI must be started by this program once so that it sees your folders." % n)
 
     def import_saved(self):
-        import mcp_render_studio as M
+        import mot_studio_render as M
         d = (self.win_settings().get("comfy_dir") or "").strip()
         if not d:
             QMessageBox.information(self, "My models", "Set the ComfyUI folder first (Cloud account page, Local models).")
@@ -400,12 +400,12 @@ class MyModelsWidget(QWidget):
         """Pick a model by name; the program downloads it with everything it needs and sets it up."""
         import model_kits as K
         import ai_ui
-        import mcp_render_studio as M
+        import mot_studio_render as M
         d = QDialog(self)
         d.setWindowTitle("Get a video model")
         d.resize(620, 360)
-        d.setStyleSheet("QDialog{background:#16171a;} QLabel{color:#eceef0;} QListWidget{background:#1d2024;color:#eceef0;border:1px solid #3a3f46;border-radius:8px;} QListWidget::item{padding:8px;} "
-                        "QListWidget::item:selected{background:#2b3a31;} QPushButton{background:#262a2f;color:#eceef0;border:1px solid #3a3f46;border-radius:8px;padding:5px 12px;}")
+        d.setStyleSheet("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QListWidget{background:#151412;color:#eceef0;border:1px solid #3a352b;border-radius:8px;} QListWidget::item{padding:8px;} "
+                        "QListWidget::item:selected{background:#3a3320;} QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;}")
         v = QVBoxLayout(d)
         v.addWidget(QLabel("Pick one. The program downloads it with its text encoder, VAE and speed files and sets everything up. Nothing else to do."))
         lw = QListWidget()
@@ -424,7 +424,7 @@ class MyModelsWidget(QWidget):
         c = QPushButton("Cancel")
         c.clicked.connect(d.reject)
         ok = QPushButton("Download and set up")
-        ok.setStyleSheet("background:#86c9a0;color:#17261e;border-color:#86c9a0;font-weight:700;")
+        ok.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
         ok.clicked.connect(d.accept)
         bt.addWidget(c)
         bt.addWidget(ok)
@@ -449,7 +449,7 @@ class MyModelsWidget(QWidget):
         QMessageBox.information(self, "Get a video model", "%s is ready. Open the Workspace, add a Video Generator and pick \"%s\" from the model list." % (kit["label"], VW.file_name(kit["label"], kit["modes"][0])[:-5]))
 
     def build_video(self):
-        import mcp_render_studio as M
+        import mot_studio_render as M
         if not self.rows:
             QMessageBox.information(self, "My models", "Add your models folder first.")
             return

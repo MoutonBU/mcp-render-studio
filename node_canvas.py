@@ -18,14 +18,14 @@ import cloud_models
 import look
 import window_capture
 
-ACCENT = "#86c9a0"
+ACCENT = "#b39a55"
 PORT_HIT = 18
 
 
 def pal():
     if look.light():
         return dict(bg="#e9ebee", dot="#c5c9d0", card="#ffffff", edge="#c9ccd2", sub="#4a4f57", wire="#5b6fb5", img="#dfe2e7")
-    return dict(bg="#121316", dot="#2a2e34", card="#1f2125", edge="#34383e", sub="#c7cbd1", wire="#4a5a9a", img="#121316")
+    return dict(bg="#0a0a09", dot="#211f1a", card="#151412", edge="#2a2721", sub="#c7cbd1", wire="#4a5a9a", img="#0a0a09")
 
 
 def _png(img):
@@ -545,15 +545,15 @@ class GenNode(Node):
     def apply_theme(self):
         """The panel under the picture is opaque and follows the dark / light look (a see-through proxy widget leaves ghost trails)."""
         if look.light():
-            c = dict(bg="#ffffff", tx="#1d2024", ed="#f1f2f4", bd="#c9ccd2", bt="#e6e8eb")
+            c = dict(bg="#ffffff", tx="#151412", ed="#f1f2f4", bd="#c9ccd2", bt="#e6e8eb")
         else:
-            c = dict(bg="#1f2125", tx="#eceef0", ed="#121316", bd="#34383e", bt="#262a2f")
+            c = dict(bg="#151412", tx="#eceef0", ed="#0a0a09", bd="#2a2721", bt="#1e1c18")
         self.gw.setStyleSheet("QWidget#gw{background:%(bg)s;border-bottom-left-radius:12px;border-bottom-right-radius:12px;} QWidget{color:%(tx)s;}"
                               "QLabel{background:transparent;} QPlainTextEdit{background:%(ed)s;border:1px solid %(bd)s;border-radius:8px;padding:4px;}"
-                              "QListWidget{background:%(ed)s;border:1px solid %(bd)s;border-radius:8px;} QListWidget::item:selected{background:#86c9a0;color:#17261e;}"
+                              "QListWidget{background:%(ed)s;border:1px solid %(bd)s;border-radius:8px;} QListWidget::item:selected{background:#b39a55;color:#1a1608;}"
                               "QComboBox,QSpinBox{background:%(bt)s;border:1px solid %(bd)s;border-radius:8px;padding:3px 8px;}"
                               "QPushButton{background:%(bt)s;border:1px solid %(bd)s;border-radius:8px;padding:4px 10px;}"
-                              "QPushButton:hover{border-color:#86c9a0;} QPushButton#run{background:#86c9a0;border-color:#86c9a0;font-weight:700;color:#17261e;}" % c)
+                              "QPushButton:hover{border-color:#b39a55;} QPushButton#run{background:#b39a55;border-color:#b39a55;font-weight:700;color:#1a1608;}" % c)
 
     def fill_models(self, names, keep=""):
         cur = keep or self.model.currentText()
@@ -749,7 +749,7 @@ class TextNode(Node):
         return "#f4e9a8" if self.sticky else pal()["card"]
 
     def apply_theme(self):
-        col = "#2b2a1c" if self.sticky else ("#1d2024" if look.light() else "#eceef0")
+        col = "#2b2a1c" if self.sticky else ("#151412" if look.light() else "#eceef0")
         self.edit.setStyleSheet("QPlainTextEdit{background:transparent;border:none;padding:6px;color:%s;}" % col)
 
     def paint_body(self, p, ir, c):
@@ -906,7 +906,7 @@ class NodeCanvas(QGraphicsView):
         self.hint.setStyleSheet("color:#6c7078;font-size:15px;background:transparent;")
         self.hint.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.credit_lab = QLabel("", self)
-        self.credit_lab.setStyleSheet("color:#86c9a0;font-size:12px;background:transparent;")
+        self.credit_lab.setStyleSheet("color:#b39a55;font-size:12px;background:transparent;")
         self.credit_lab.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.total_lab = QLabel("", self)
         self.total_lab.setStyleSheet("color:#c7cbd1;font-size:12px;background:transparent;")
@@ -949,7 +949,7 @@ class NodeCanvas(QGraphicsView):
         self.bar.setStyleSheet("QFrame#nodeBar{background:%s;border:1px solid %s;border-radius:14px;} QToolButton{background:transparent;border:none;border-radius:10px;}"
                                "QToolButton:hover{background:%s;} QToolButton:checked{background:%s;}" % (c["card"], c["edge"], c["edge"], ACCENT))
         for b, ic in self._bar_btns:
-            b.setIcon(QIcon(look.icon_pixmap(ic, "#c7cbd1" if not look.light() else "#2a2e34", 20, 2)))
+            b.setIcon(QIcon(look.icon_pixmap(ic, "#c7cbd1" if not look.light() else "#211f1a", 20, 2)))
         for n in self.nodes:
             if isinstance(n, (GenNode, TextNode)):
                 n.apply_theme()
@@ -1735,7 +1735,7 @@ class NodeCanvas(QGraphicsView):
         if bt["i"] < len(bt["items"]) and not self._stopped:
             self._run_next(g)
             return
-        self._finish(g, not self._stopped, "Stopped." if self._stopped else "Done. Saved in Pictures > MCP Render Studio.")
+        self._finish(g, not self._stopped, "Stopped." if self._stopped else "Done. Saved in Pictures > MOT Studio Render.")
 
     def _cloud_call(self, n, fn, on_result, done_text):
         key = self.win.cloud_key()
@@ -1769,7 +1769,7 @@ class NodeCanvas(QGraphicsView):
         png = self._png_of(pics[0].path)[0]
         scale, flavor = int(n.scale.currentText()[:-1]), n.flavor.currentData()
         return self._cloud_call(n, lambda key, prog: cloud_client.upscale(key, png, scale, flavor, prog),
-                                lambda data: [n.add_result(p) for p in self.win.save_results([data], "Upscale")], "Done. Saved in Pictures > MCP Render Studio.")
+                                lambda data: [n.add_result(p) for p in self.win.save_results([data], "Upscale")], "Done. Saved in Pictures > MOT Studio Render.")
 
     def _run_assistant(self, n):
         texts, lists, pics = self._gather(n)

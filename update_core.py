@@ -14,7 +14,15 @@ SETTINGS = {}
 
 
 def _user_data_dir():
-    return os.path.join(os.path.expanduser("~"), "MCP_Render_Studio")
+    new = os.path.join(os.path.expanduser("~"), "MOT_Studio_Render")
+    old = os.path.join(os.path.expanduser("~"), "MCP_Render_Studio")
+    if not os.path.exists(new) and os.path.isdir(old):          # first start after the rename: keep the settings, key, workflows and workspace
+        import shutil
+        try:
+            shutil.copytree(old, new, ignore=shutil.ignore_patterns("code_update", "*.part"))
+        except Exception:
+            pass
+    return new
 
 
 def gh_repo_name():
@@ -25,7 +33,7 @@ def gh_repo_name():
                 return r
     except Exception:
         pass
-    return (SETTINGS.get("gh_repo") or "").strip() or "MoutonBU/mcp-render-studio"
+    return (SETTINGS.get("gh_repo") or "").strip() or "MoutonBU/mot-studio-render"
 
 
 def _app_data_file(name):
@@ -178,7 +186,7 @@ def _gh_releases_web(repo, timeout=15):
     """The same list as the API gives, read from GitHub's public web pages (the release feed and the file list of each release). Returns API-shaped dicts."""
     import xml.etree.ElementTree as ET
     import html as _h
-    hdr = {"User-Agent": "MCP-Render-Studio"}
+    hdr = {"User-Agent": "MOT-Studio-Render"}
     with urllib.request.urlopen(urllib.request.Request("https://github.com/%s/releases.atom" % repo, headers=hdr), timeout=timeout) as r:
         root = ET.fromstring(r.read())
     ns = "{http://www.w3.org/2005/Atom}"
@@ -207,7 +215,7 @@ def gh_latest_release(repo, token, timeout=15, base=()):
     if not repo:
         raise RuntimeError("No update source is set.")
     req = urllib.request.Request(GH_API + "/repos/%s/releases?per_page=20" % repo,
-                                 headers={"Accept": "application/vnd.github+json", "User-Agent": "MCP-Render-Studio",
+                                 headers={"Accept": "application/vnd.github+json", "User-Agent": "MOT-Studio-Render",
                                           **({"Authorization": "Bearer " + token} if token else {})})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -227,7 +235,7 @@ def gh_latest_release(repo, token, timeout=15, base=()):
     try:                                          # GitHub's release list can lag behind (a new release missing for a while): also ask for the newest one directly
         have = {d.get("id") for d in rels}
         extra = []
-        hdr = {"Accept": "application/vnd.github+json", "User-Agent": "MCP-Render-Studio", **({"Authorization": "Bearer " + token} if token else {})}
+        hdr = {"Accept": "application/vnd.github+json", "User-Agent": "MOT-Studio-Render", **({"Authorization": "Bearer " + token} if token else {})}
         urls = [GH_API + "/repos/%s/releases/latest" % repo]
         cur = [int(x) for x in re.findall(r"\d+", vtext(app_version() or base))] if (app_version() or base) else []
         if len(cur) >= 3:
@@ -298,7 +306,7 @@ def _parallel_download(url, dest, total, progress=None, workers=32, block=2 << 2
                     state["i"] += 1
                 for k in range(tries):
                     try:
-                        req = urllib.request.Request(url, headers={"User-Agent": "MCP-Render-Studio", "Range": "bytes=%d-%d" % (a, b)})
+                        req = urllib.request.Request(url, headers={"User-Agent": "MOT-Studio-Render", "Range": "bytes=%d-%d" % (a, b)})
                         with urllib.request.urlopen(req, timeout=60) as r:
                             if r.status != 206:
                                 raise RuntimeError("The server does not allow partial downloads.")
@@ -335,16 +343,16 @@ def _parallel_download(url, dest, total, progress=None, workers=32, block=2 << 2
 
 def gh_download_asset(repo, token, asset_id, dest, progress=None, timeout=60):
     """Download a release file of a private repository. The signed link GitHub redirects to must not receive the token."""
-    hdr = {"Accept": "application/octet-stream", "User-Agent": "MCP-Render-Studio", **({"Authorization": "Bearer " + token} if token else {})}
+    hdr = {"Accept": "application/octet-stream", "User-Agent": "MOT-Studio-Render", **({"Authorization": "Bearer " + token} if token else {})}
     url = GH_API + "/repos/%s/releases/assets/%s" % (repo, asset_id)
     if isinstance(asset_id, str) and asset_id.startswith("https://"):          # found through the web pages: a plain public link, no key
-        url, hdr = asset_id, {"User-Agent": "MCP-Render-Studio"}
+        url, hdr = asset_id, {"User-Agent": "MOT-Studio-Render"}
     op = urllib.request.build_opener(_NoRedirect)
     try:
         resp = op.open(urllib.request.Request(url, headers=hdr), timeout=timeout)
     except urllib.error.HTTPError as ex:
         if ex.code in (301, 302, 303, 307, 308) and ex.headers.get("Location"):
-            resp = urllib.request.urlopen(urllib.request.Request(ex.headers["Location"], headers={"User-Agent": "MCP-Render-Studio"}), timeout=timeout)
+            resp = urllib.request.urlopen(urllib.request.Request(ex.headers["Location"], headers={"User-Agent": "MOT-Studio-Render"}), timeout=timeout)
         else:
             raise RuntimeError("Download refused (%s)." % ex.code)
     total = int(resp.headers.get("Content-Length") or 0)
@@ -360,7 +368,7 @@ def gh_download_asset(repo, token, asset_id, dest, progress=None, timeout=60):
                 raise
         except Exception:
             pass
-        resp = urllib.request.urlopen(urllib.request.Request(url2, headers={"User-Agent": "MCP-Render-Studio"}), timeout=timeout)
+        resp = urllib.request.urlopen(urllib.request.Request(url2, headers={"User-Agent": "MOT-Studio-Render"}), timeout=timeout)
     with open(dest, "wb") as f:
         while True:
             b = resp.read(1 << 20)

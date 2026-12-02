@@ -293,7 +293,7 @@ def save_clip(canvas, vid, lastb):
 
 def run_local_video(c, g, w):
     """A video model on this computer, through ComfyUI (a workflow in Models > My models)."""
-    import mcp_render_studio as M
+    import mot_studio_render as M
     import video_workflows as VW
     from comfy_client import ComfyClient, ComfyError, fill_workflow
     texts, lists, pics = c._gather(g)
@@ -351,7 +351,7 @@ def run_local_video(c, g, w):
     def got(res):
         for vid, lastb in res[0]:
             g.add_result(save_clip(c, vid, lastb))
-    return local_call(c, g, work, got, lambda res: "Stopped." if c._stopped else "Done. Saved in Pictures > MCP Render Studio. Double-click to play.")
+    return local_call(c, g, work, got, lambda res: "Stopped." if c._stopped else "Done. Saved in Pictures > MOT Studio Render. Double-click to play.")
 
 
 def run_video(c, g):
@@ -419,7 +419,7 @@ def run_video(c, g):
             return res[1][7:]
         if res[1] and res[1] != "Stopped.":
             return "Finished %d clip(s), then: %s" % (len(res[0]), res[1])
-        return "Stopped." if c._stopped else "Done. Saved in Pictures > MCP Render Studio. Double-click to play."
+        return "Stopped." if c._stopped else "Done. Saved in Pictures > MOT Studio Render. Double-click to play."
     return local_call(c, g, work, got, text)
 
 
@@ -657,7 +657,7 @@ def run_crop(c, g):
         g.status.setText("Connect a picture first.")
         return False
     img = crop_image(QImage(pics[0].path), g.ratio.currentData(), g.angle.value())
-    c._finish(g, True, "Done. Saved in Pictures > MCP Render Studio.")
+    c._finish(g, True, "Done. Saved in Pictures > MOT Studio Render.")
     for p in _save(c, _png(img), "Crop"):
         g.add_result(p)
     return True
@@ -795,7 +795,7 @@ def run_adjust(c, g):
     except Exception as ex:
         g.status.setText("Error: %s" % ex)
         return False
-    c._finish(g, True, "Done. Saved in Pictures > MCP Render Studio.")
+    c._finish(g, True, "Done. Saved in Pictures > MOT Studio Render.")
     for p in _save(c, b.getvalue(), "Adjust"):
         g.add_result(p)
     return True
@@ -929,7 +929,7 @@ def run_removebg(c, g):
             q.end()
             return _png(bg)
         return cut
-    return local_call(c, g, work, lambda data: [g.add_result(p) for p in _save(c, data, "Remove background")], "Done. Saved in Pictures > MCP Render Studio.")
+    return local_call(c, g, work, lambda data: [g.add_result(p) for p in _save(c, data, "Remove background")], "Done. Saved in Pictures > MOT Studio Render.")
 
 
 class VariationsNode(GenNode):

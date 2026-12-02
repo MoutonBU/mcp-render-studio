@@ -1,39 +1,39 @@
 #define AppVer GetEnv("APP_VER")
 [Setup]
-AppId=MCP Render Studio
-AppName=MCP Render Studio
+AppId=MOT Studio Render
+AppName=MOT Studio Render
 AppVersion={#AppVer}
-AppVerName=MCP Render Studio {#AppVer}
+AppVerName=MOT Studio Render {#AppVer}
 VersionInfoVersion={#AppVer}.0
 VersionInfoProductVersion={#AppVer}.0
-UninstallDisplayName=MCP Render Studio {#AppVer}
+UninstallDisplayName=MOT Studio Render {#AppVer}
 AppPublisher=MCP Architecture & Interiors
-DefaultDirName={autopf}\MCP Render Studio
-DefaultGroupName=MCP Render Studio
-OutputBaseFilename=MCP_Render_Studio_Setup_{#AppVer}
+DefaultDirName={autopf}\MOT Studio Render
+DefaultGroupName=MOT Studio Render
+OutputBaseFilename=MOT_Studio_Render_Setup_{#AppVer}
 OutputDir=installer_out
-SetupIconFile=mcp_logo.ico
+SetupIconFile=mot_logo.ico
 WizardStyle=modern
 WizardImageFile=wiz_big.bmp
 WizardSmallImageFile=wiz_small.bmp
-WizardImageBackColor=$1A1716
+WizardImageBackColor=$0C0D0D
 Compression=lzma2/fast
 SolidCompression=yes
 CloseApplications=yes
 RestartApplications=no
 PrivilegesRequired=lowest
 [Files]
-Source: "dist\MCP_Render_Studio\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "dist\MOT_Studio_Render\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 [Icons]
-Name: "{group}\MCP Render Studio"; Filename: "{app}\MCP_Render_Studio.exe"
-Name: "{autodesktop}\MCP Render Studio"; Filename: "{app}\MCP_Render_Studio.exe"
+Name: "{group}\MOT Studio Render"; Filename: "{app}\MOT_Studio_Render.exe"
+Name: "{autodesktop}\MOT Studio Render"; Filename: "{app}\MOT_Studio_Render.exe"
 [Run]
-Filename: "{app}\MCP_Render_Studio.exe"; Parameters: "--after-update"; Flags: nowait postinstall skipifsilent runasoriginaluser
-Filename: "{app}\MCP_Render_Studio.exe"; Parameters: "--after-update"; Flags: nowait runasoriginaluser; Check: WizardSilent
+Filename: "{app}\MOT_Studio_Render.exe"; Parameters: "--after-update"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\MOT_Studio_Render.exe"; Parameters: "--after-update"; Flags: nowait runasoriginaluser; Check: WizardSilent
 [Code]
 const
-  BGC = $312D2B;      { #2b2d31 }
-  PANEL = $3D3835;    { #35383d }
+  BGC = $0C0D0D;      { #0d0d0c }
+  PANEL = $121415;    { #151412 }
   TXT = $F0EEEC;      { #eceef0 }
   SUB = $A8A09A;      { #9aa0a8 }
 
@@ -100,7 +100,7 @@ procedure InitializeWizard;
 var
   V: TNewStaticText;
 begin
-  WizardForm.Caption := 'MCP Render Studio {#AppVer} - Setup';
+  WizardForm.Caption := 'MOT Studio Render {#AppVer} - Setup';
   V := TNewStaticText.Create(WizardForm);
   V.Parent := WizardForm;
   V.Caption := 'Version {#AppVer}';

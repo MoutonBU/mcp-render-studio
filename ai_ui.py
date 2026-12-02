@@ -11,12 +11,12 @@ from node_media import combo, local_call, row2
 
 
 def settings():
-    import mcp_render_studio as M
+    import mot_studio_render as M
     return M.SETTINGS
 
 
 def save():
-    import mcp_render_studio as M
+    import mot_studio_render as M
     M.save_settings()
 
 

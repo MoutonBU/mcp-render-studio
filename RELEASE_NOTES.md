@@ -1,6 +1,10 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.31
+Current version: 1.0.32
+
+## 1.0.32
+- The program is now MOT Studio Render: new name, the MOT logo as program icon, taskbar icon, desktop shortcut, start-up card and installer, and a gold and black look. Your settings, API key, workflows and workspace are carried over automatically on the first start.
+- The installer is MOT_Studio_Render_Setup. The GitHub project is now MoutonBU/mot-studio-render.
 
 ## 1.0.31
 - Models > My models > "Get a video model (one click)": pick Wan 2.2 (5B or 14B), Wan 2.1 1.3B or LTX-Video. The program downloads the model with its text encoder, VAE, vision encoder and speed LoRAs, sets everything up and adds it to the Video Generator. Files you already have in your own folders are not downloaded again. A stopped download carries on where it left off.

@@ -1,4 +1,4 @@
-"""MCP Render Studio: an ArchiCAD screenshot + markup -> an AI picture, through ComfyUI (local models) or the Comfy account (cloud models such as Seedream 5.5).
+"""MOT Studio Render: an ArchiCAD screenshot + markup -> an AI picture, through ComfyUI (local models) or the Comfy account (cloud models such as Seedream 5.5).
 Same look, logo, installer and update system as the MCP Practice Suite."""
 import glob
 import json
@@ -28,7 +28,7 @@ from comfy_client import ComfyClient, ComfyError, fill_workflow, is_cloud_workfl
 from markup_canvas import MarkupCanvas
 from node_canvas import NodeCanvas
 
-APP_NAME = "MCP Render Studio"
+APP_NAME = "MOT Studio Render"
 FROZEN = UC.FROZEN
 DATA_DIR = UC._user_data_dir()
 CATALOG_FILE = os.path.join(DATA_DIR, "cloud_models.json")
@@ -40,7 +40,7 @@ except Exception:
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
 USER_WF_DIR = os.path.join(DATA_DIR, "workflows")
 EXTRA_PATHS_FILE = os.path.join(DATA_DIR, "extra_model_paths.yaml")
-OUT_DIR = os.path.join(os.path.expanduser("~"), "Pictures", "MCP Render Studio")
+OUT_DIR = os.path.join(os.path.expanduser("~"), "Pictures", "MOT Studio Render")
 SETTINGS = {}
 look.SETTINGS = SETTINGS
 UC.SETTINGS = SETTINGS
@@ -241,7 +241,7 @@ class MainWindow(QMainWindow):
         self._set_workflows()
         self.base_path = ""
 
-        self.sheet(self, "QMainWindow#rsMain{background:#16171a;}")
+        self.sheet(self, "QMainWindow#rsMain{background:#0d0d0c;}")
         central = QWidget()
         self.setCentralWidget(central)
         root = QVBoxLayout(central)
@@ -332,7 +332,7 @@ class MainWindow(QMainWindow):
         self.mode_btn = QPushButton()
         self.mode_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.mode_btn.clicked.connect(self.toggle_mode)
-        self.sheet(self.mode_btn, "QPushButton{background:#1f2125;border:1px solid #3a3f46;border-radius:15px;padding:5px 14px;}")
+        self.sheet(self.mode_btn, "QPushButton{background:#151412;border:1px solid #3a352b;border-radius:15px;padding:5px 14px;}")
         lay.addWidget(self.mode_btn, 0, Qt.AlignmentFlag.AlignTop)
         lay.addStretch(1)
         mid = QVBoxLayout()
@@ -340,7 +340,7 @@ class MainWindow(QMainWindow):
         self.logo_lab = QLabel()
         self.logo_lab.setAlignment(Qt.AlignmentFlag.AlignCenter)
         mid.addWidget(self.logo_lab)
-        t = QLabel("MCP ARCHITECTURE & INTERIORS")
+        t = QLabel("MOT STUDIO RENDER")
         f = QFont(t.font())
         f.setBold(True)
         f.setPointSizeF(10.5)
@@ -440,11 +440,11 @@ class MainWindow(QMainWindow):
         v.setSpacing(18)
         g = QGridLayout()
         g.setSpacing(24)
-        tiles = (("Workspace", "Nodes on an endless canvas: pictures, generators and wires between them. Chain edits, like a flow chart.", "plan", "#7cc4c0", lambda: self.show_page(self.nodes_page)),
-                 ("Render", "Open an ArchiCAD screenshot, mark up what must change, and turn it into a rendered picture.", "image", "#4aa3df", lambda: self.show_page(self.render_page)),
-                 ("Models", "Which AI models suit your graphics card, and your own ComfyUI workflows.", "layers", "#a587e0", lambda: self.show_page(self.models_page)),
-                 ("Cloud account", "Paste your Comfy API key and use cloud models such as Seedream 5.5 straight away, nothing to install.", "globe", "#9bc53d", lambda: self.show_page(self.account_page)),
-                 ("Gallery", "Every picture you have made, ready to use again as a starting point.", "folder", "#e2a93f", lambda: self.show_page(self.gallery_page)))
+        tiles = (("Workspace", "Nodes on an endless canvas: pictures, generators and wires between them. Chain edits, like a flow chart.", "plan", "#c9b36e", lambda: self.show_page(self.nodes_page)),
+                 ("Render", "Open an ArchiCAD screenshot, mark up what must change, and turn it into a rendered picture.", "image", "#b39a55", lambda: self.show_page(self.render_page)),
+                 ("Models", "Which AI models suit your graphics card, and your own ComfyUI workflows.", "layers", "#cdb675", lambda: self.show_page(self.models_page)),
+                 ("Cloud account", "Paste your Comfy API key and use cloud models such as Seedream 5.5 straight away, nothing to install.", "globe", "#e0cf94", lambda: self.show_page(self.account_page)),
+                 ("Gallery", "Every picture you have made, ready to use again as a starting point.", "folder", "#9a8446", lambda: self.show_page(self.gallery_page)))
         for i, (t, s, ic, col, tgt) in enumerate(tiles):
             b = self._tile(t, s, ic, col, None)
             b.clicked.disconnect()
@@ -487,8 +487,8 @@ class MainWindow(QMainWindow):
             b = QPushButton()
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setMinimumHeight(110)
-            self.sheet(b, "QPushButton{background:#1f2125;border:1px solid #34383e;border-left:3px solid #86c9a0;border-radius:12px;text-align:left;padding:0;}"
-                          "QPushButton:hover{border:1px solid #86c9a0;border-left:3px solid #86c9a0;}")
+            self.sheet(b, "QPushButton{background:#151412;border:1px solid #2a2721;border-left:3px solid #b39a55;border-radius:12px;text-align:left;padding:0;}"
+                          "QPushButton:hover{border:1px solid #b39a55;border-left:3px solid #b39a55;}")
             hl = QHBoxLayout(b)
             hl.setContentsMargins(14, 10, 14, 10)
             th = QLabel()
@@ -533,7 +533,7 @@ class MainWindow(QMainWindow):
             b.setToolTip(tip)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setProperty("tool", key)
-            self.sheet(b, "QPushButton:checked{background:#86c9a0;border:1px solid #86c9a0;color:#17261e;}")
+            self.sheet(b, "QPushButton:checked{background:#b39a55;border:1px solid #b39a55;color:#1a1608;}")
             self.tool_group.addButton(b)
             tv.addWidget(b)
             if key == "brush":
@@ -810,7 +810,7 @@ class MainWindow(QMainWindow):
             it = QListWidgetItem(QIcon(QPixmap(p)), "")
             it.setData(Qt.ItemDataRole.UserRole, p)
             self.results.insertItem(0, it)
-        self.status.setText("Done. Saved in Pictures > MCP Render Studio.")
+        self.status.setText("Done. Saved in Pictures > MOT Studio Render.")
         self.refresh_gallery()
 
     # ---------- models page
@@ -1088,7 +1088,7 @@ class MainWindow(QMainWindow):
             col = "#c9a227" if low else "#8fd0a8"
             self.bal.setText("%.0f cr  \u00b7  $%.2f left" % (b["credits"], b["usd"]))
             self.bal.setToolTip("Credits left on your Comfy account: $%.2f in total (top-ups $%.2f, plan $%.2f). Click to refresh." % (b["usd"], b["prepaid_usd"], b["plan_usd"]))
-            self.bal.setStyleSheet("QPushButton{background:transparent;border:1px solid #34383e;border-radius:14px;color:%s;font-weight:600;padding:5px 14px;}QPushButton:hover{border-color:%s;}" % (col, col))
+            self.bal.setStyleSheet("QPushButton{background:transparent;border:1px solid #2a2721;border-radius:14px;color:%s;font-weight:600;padding:5px 14px;}QPushButton:hover{border-color:%s;}" % (col, col))
             self.bal.show()
         th.got.connect(done)
         th.finished.connect(th.deleteLater)
@@ -1289,7 +1289,7 @@ class MainWindow(QMainWindow):
             shutil.rmtree(tmp, ignore_errors=True)
             with zipfile.ZipFile(zip_path) as z:
                 names = z.namelist()
-                if "meta.json" not in names or "mcp_render_studio.py" not in names:
+                if "meta.json" not in names or "mot_studio_render.py" not in names:
                     raise RuntimeError("The update file is not complete.")
                 z.extractall(tmp)
             UC._precompile(tmp)

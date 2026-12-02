@@ -58,7 +58,7 @@ def _explain(code, body, err_type):
 
 def _post(key, model_id, body, progress=None, msg=""):
     req = urllib.request.Request(BASE + model_id, data=json.dumps(body).encode("utf-8"), method="POST",
-                                 headers={"X-API-Key": key, "Content-Type": "application/json", "Idempotency-Key": uuid.uuid4().hex, "User-Agent": "MCP-Render-Studio"})
+                                 headers={"X-API-Key": key, "Content-Type": "application/json", "Idempotency-Key": uuid.uuid4().hex, "User-Agent": "MOT-Studio-Render"})
     if progress and msg:
         progress(msg)
     try:
@@ -76,7 +76,7 @@ def _post(key, model_id, body, progress=None, msg=""):
 
 
 def _download(url):
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "MCP-Render-Studio"}), timeout=120) as r:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "MOT-Studio-Render"}), timeout=120) as r:
         return r.read()
 
 
@@ -204,7 +204,7 @@ def _find(d, names):
 
 def _call(key, url, method="GET", body=None):
     req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode("utf-8"), method=method,
-                                 headers={"X-API-Key": key, "Content-Type": "application/json", "Idempotency-Key": uuid.uuid4().hex, "User-Agent": "MCP-Render-Studio"})
+                                 headers={"X-API-Key": key, "Content-Type": "application/json", "Idempotency-Key": uuid.uuid4().hex, "User-Agent": "MOT-Studio-Render"})
     try:
         with urllib.request.urlopen(req, timeout=120) as r:
             raw = r.read().decode("utf-8") or "{}"
@@ -300,7 +300,7 @@ def remove_background(key, png, progress=None):
 
 def balance(key):
     """What is left on the account: {'usd', 'credits', 'prepaid_usd', 'plan_usd'} from the Comfy cloud billing report (amounts there are in cents)."""
-    req = urllib.request.Request("https://cloud.comfy.org/api/billing/usage/timeseries?months=1&granularity=month", headers={"X-API-Key": key, "User-Agent": "MCP-Render-Studio"})
+    req = urllib.request.Request("https://cloud.comfy.org/api/billing/usage/timeseries?months=1&granularity=month", headers={"X-API-Key": key, "User-Agent": "MOT-Studio-Render"})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             d = json.loads(r.read().decode("utf-8") or "{}")

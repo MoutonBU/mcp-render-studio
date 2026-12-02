@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: true     # a newer push replaces a build that is still running
 env:
   # Releases go to a separate PUBLIC repository when the RELEASES_TOKEN secret exists, so the source stays private
-  REL_REPO: ${{ secrets.RELEASES_TOKEN != '' && 'MoutonBU/mcp-render-studio-releases' || github.repository }}
+  REL_REPO: ${{ secrets.RELEASES_TOKEN != '' && 'MoutonBU/mot-studio-render-releases' || github.repository }}
 jobs:
   build:
     runs-on: windows-latest
@@ -64,10 +64,10 @@ jobs:
           path: |
             build
             ~\AppData\Local\pyinstaller
-          key: pyi-${{ runner.os }}-${{ hashFiles('requirements.txt', 'mcp_render_studio.spec') }}
+          key: pyi-${{ runner.os }}-${{ hashFiles('requirements.txt', 'mot_studio_render.spec') }}
           restore-keys: pyi-${{ runner.os }}-
       - if: env.KIND == 'full'
-        run: pyinstaller --noconfirm mcp_render_studio.spec
+        run: pyinstaller --noconfirm mot_studio_render.spec
       - if: env.KIND == 'full'
         run: choco install innosetup -y --no-progress
       - if: env.KIND == 'full'
@@ -78,7 +78,7 @@ jobs:
         with:
           name: installer
           retention-days: 1
-          path: installer_out/MCP_Render_Studio_Setup_*.exe
+          path: installer_out/MOT_Studio_Render_Setup_*.exe
       - name: Release
         if: github.ref_type == 'branch' && env.KIND == 'full'
         shell: bash
@@ -88,17 +88,17 @@ jobs:
         run: |
           EXTRA=""
           [ "$REL_REPO" = "$GITHUB_REPOSITORY" ] && EXTRA="--target $GITHUB_SHA"
-          cp "installer_out/MCP_Render_Studio_Setup_${APP_VER}.exe" installer_out/MCP_Render_Studio_Setup.exe
+          cp "installer_out/MOT_Studio_Render_Setup_${APP_VER}.exe" installer_out/MOT_Studio_Render_Setup.exe
           QUICK=""
           NOTE=""
           if [ -n "$BASE" ] && [ "$BASE" != "$APP_VER" ]; then
             # a quick variant for people on the previous installer: the program code only (the new parts come with the full one)
-            QUICK="MCP_Render_Studio_Code_${APP_VER}.zip"
+            QUICK="MOT_Studio_Render_Code_${APP_VER}.zip"
             echo "{\"ver\": \"${APP_VER}\", \"base\": \"${BASE}\"}" > meta.json
             python -c "import subprocess,zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED); [z.write(f) for f in subprocess.check_output(['git','ls-files','*.py'],text=True).split() if f not in ('launcher.py','release_kind.py')]; z.write('RELEASE_NOTES.md'); z.write('meta.json')" "$QUICK"
             NOTE=" Quick variant (code only) for installer ${BASE}. base=${BASE}"
           fi
-          gh release create "v${APP_VER}" "installer_out/MCP_Render_Studio_Setup_${APP_VER}.exe" installer_out/MCP_Render_Studio_Setup.exe $QUICK --repo "$REL_REPO" $EXTRA --title "Version ${APP_VER}" --notes "MCP Render Studio ${APP_VER}.${NOTE}"
+          gh release create "v${APP_VER}" "installer_out/MOT_Studio_Render_Setup_${APP_VER}.exe" installer_out/MOT_Studio_Render_Setup.exe $QUICK --repo "$REL_REPO" $EXTRA --title "Version ${APP_VER}" --notes "MOT Studio Render ${APP_VER}.${NOTE}"
       - name: Code-only update
         if: github.ref_type == 'branch' && env.KIND == 'code'
         shell: bash
@@ -116,11 +116,11 @@ jobs:
           echo "Quick update fits the installers: $BASES"
           FILES=""
           for B in $BASES; do
-            ZIP="MCP_Render_Studio_Code_${APP_VER}_b${B}.zip"
+            ZIP="MOT_Studio_Render_Code_${APP_VER}_b${B}.zip"
             echo "{\"ver\": \"${APP_VER}\", \"base\": \"${B}\"}" > meta.json
             python -c "import subprocess,zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED); [z.write(f) for f in subprocess.check_output(['git','ls-files','*.py'],text=True).split() if f not in ('launcher.py','release_kind.py')]; z.write('RELEASE_NOTES.md'); z.write('meta.json')" "$ZIP"
             FILES="$FILES $ZIP"
           done
           EXTRA=""
           [ "$REL_REPO" = "$GITHUB_REPOSITORY" ] && EXTRA="--target $GITHUB_SHA"
-          gh release create "v${APP_VER}" $FILES --repo "$REL_REPO" $EXTRA --prerelease --title "Version ${APP_VER} (code update)" --notes "MCP Render Studio ${APP_VER}, code update for installer ${BASE}. base=${BASE}"
+          gh release create "v${APP_VER}" $FILES --repo "$REL_REPO" $EXTRA --prerelease --title "Version ${APP_VER} (code update)" --notes "MOT Studio Render ${APP_VER}, code update for installer ${BASE}. base=${BASE}"

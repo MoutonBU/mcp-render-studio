@@ -75,7 +75,7 @@ class MarkView(QGraphicsView):
         self.item = QGraphicsPixmapItem()
         self.scene().addItem(self.item)
         self.setRenderHints(QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.Antialiasing)
-        self.setStyleSheet("background:#121316;border:1px solid #34383e;")
+        self.setStyleSheet("background:#0a0a09;border:1px solid #2a2721;")
         self._start = None
         self._cur = None
         self.setCursor(Qt.CursorShape.CrossCursor)
@@ -130,9 +130,9 @@ class MarkDialog(QDialog):
         self.img, self.region = img, region
         self.marks = [dict(m) for m in marks]
         self.tool = "box" if region else "pin"
-        self.setStyleSheet("QDialog{background:#16171a;} QLabel{color:#eceef0;} QLineEdit,QPlainTextEdit{background:#121316;color:#eceef0;border:1px solid #34383e;border-radius:8px;padding:4px;}"
-                           "QPushButton,QToolButton{background:#262a2f;color:#eceef0;border:1px solid #3a3f46;border-radius:8px;padding:5px 12px;}"
-                           "QPushButton:hover,QToolButton:hover{border-color:#86c9a0;} QToolButton:checked{background:#86c9a0;color:#17261e;border-color:#86c9a0;}")
+        self.setStyleSheet("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QLineEdit,QPlainTextEdit{background:#0a0a09;color:#eceef0;border:1px solid #2a2721;border-radius:8px;padding:4px;}"
+                           "QPushButton,QToolButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;}"
+                           "QPushButton:hover,QToolButton:hover{border-color:#b39a55;} QToolButton:checked{background:#b39a55;color:#1a1608;border-color:#b39a55;}")
         lay = QHBoxLayout(self)
         left = QVBoxLayout()
         bar = QHBoxLayout()
@@ -159,7 +159,7 @@ class MarkDialog(QDialog):
         right = QVBoxLayout()
         self.rows_host = QWidget()
         self.rows_host.setObjectName("hostbg")
-        self.rows_host.setStyleSheet("QWidget#hostbg{background:#16171a;}")
+        self.rows_host.setStyleSheet("QWidget#hostbg{background:#0d0d0c;}")
         self.rows = QVBoxLayout(self.rows_host)
         self.rows.setContentsMargins(0, 0, 0, 0)
         self.rows.setSpacing(8)
@@ -167,8 +167,8 @@ class MarkDialog(QDialog):
         sc = QScrollArea()
         sc.setWidgetResizable(True)
         sc.setWidget(self.rows_host)
-        sc.setStyleSheet("QScrollArea{border:none;background:#16171a;}")
-        sc.viewport().setStyleSheet("background:#16171a;")
+        sc.setStyleSheet("QScrollArea{border:none;background:#0d0d0c;}")
+        sc.viewport().setStyleSheet("background:#0d0d0c;")
         if not region:
             right.addWidget(QLabel("Instructions"))
             right.addWidget(sc, 1)
@@ -181,7 +181,7 @@ class MarkDialog(QDialog):
         clear = QPushButton("Clear")
         clear.clicked.connect(self.clear_all)
         ok = QPushButton("Done")
-        ok.setStyleSheet("background:#86c9a0;color:#17261e;border-color:#86c9a0;font-weight:700;")
+        ok.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
         ok.clicked.connect(self.accept)
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(self.reject)
@@ -277,7 +277,7 @@ class MarkRow(QWidget):
         super().__init__()
         self.dlg, self.i, self.m = dlg, i, m
         self.setObjectName("rh")
-        self.setStyleSheet("QWidget#rh{background:#1f2125;border:1px solid #34383e;border-radius:10px;}")
+        self.setStyleSheet("QWidget#rh{background:#151412;border:1px solid #2a2721;border-radius:10px;}")
         v = QVBoxLayout(self)
         v.setContentsMargins(8, 6, 8, 6)
         v.setSpacing(4)
@@ -469,7 +469,7 @@ class AreaUpscaleNode(SourceOverlay, UpscaleNode):
     def overlay(self, p, r):
         if self.region:
             x, y, x2, y2 = self.region
-            col = QColor("#86c9a0")
+            col = QColor("#b39a55")
             p.setPen(QPen(col, 2))
             p.setBrush(QColor(134, 201, 160, 40))
             p.drawRect(QRectF(x * r.width(), y * r.height(), (x2 - x) * r.width(), (y2 - y) * r.height()))
@@ -515,7 +515,7 @@ def run_aup(c, g):
     png = _png(crop)
     scale, flavor = int(g.scale.currentText()[:-1]), g.flavor.currentData()
     return c._cloud_call(g, lambda key, prog: cloud_client.upscale(key, png, scale, flavor, prog),
-                         lambda data: [g.add_result(p) for p in c.win.save_results([data], "Area upscale")], "Done. Saved in Pictures > MCP Render Studio.")
+                         lambda data: [g.add_result(p) for p in c.win.save_results([data], "Area upscale")], "Done. Saved in Pictures > MOT Studio Render.")
 
 
 # ------------------------------------------------------------------ Last frame: the first step of extending a clip
@@ -613,9 +613,9 @@ class PromptDialog(QDialog):
         self.kind = kind
         self.setWindowTitle("Prompt builder")
         self.resize(780, 620)
-        self.setStyleSheet("QDialog{background:#16171a;} QLabel{color:#eceef0;} QLineEdit,QPlainTextEdit,QListWidget,QComboBox{background:#121316;color:#eceef0;border:1px solid #34383e;border-radius:8px;padding:4px;}"
-                           "QPushButton{background:#262a2f;color:#eceef0;border:1px solid #3a3f46;border-radius:8px;padding:5px 12px;} QPushButton:hover{border-color:#86c9a0;}"
-                           "QTabWidget::pane{border:1px solid #34383e;} QTabBar::tab{background:#1f2125;color:#eceef0;padding:6px 14px;} QTabBar::tab:selected{background:#2a2e34;}")
+        self.setStyleSheet("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QLineEdit,QPlainTextEdit,QListWidget,QComboBox{background:#0a0a09;color:#eceef0;border:1px solid #2a2721;border-radius:8px;padding:4px;}"
+                           "QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;} QPushButton:hover{border-color:#b39a55;}"
+                           "QTabWidget::pane{border:1px solid #2a2721;} QTabBar::tab{background:#151412;color:#eceef0;padding:6px 14px;} QTabBar::tab:selected{background:#211f1a;}")
         v = QVBoxLayout(self)
         ar = QHBoxLayout()
         self.ask = QLineEdit()
@@ -695,7 +695,7 @@ class PromptDialog(QDialog):
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(self.reject)
         ok = QPushButton("Use this prompt")
-        ok.setStyleSheet("background:#86c9a0;color:#17261e;border-color:#86c9a0;font-weight:700;")
+        ok.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
         ok.clicked.connect(self.accept)
         bt.addWidget(cancel)
         bt.addWidget(ok)

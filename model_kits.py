@@ -50,7 +50,7 @@ def total_gb(kit):
 
 
 def models_root():
-    import mcp_render_studio as M
+    import mot_studio_render as M
     d = os.path.join(M.DATA_DIR, "comfy_models")
     for sub in ("checkpoints", "diffusion_models", "text_encoders", "vae", "clip_vision", "loras", "unet", "upscale_models"):
         os.makedirs(os.path.join(d, sub), exist_ok=True)
@@ -85,7 +85,7 @@ def install(kit, roots, dest, progress=None, cancel=None):
         done += gb
     if progress:
         progress(1.0, "Making the video model...")
-    import mcp_render_studio as M
+    import mot_studio_render as M
     os.makedirs(M.USER_WF_DIR, exist_ok=True)
     out = []
     for i2v in kit["modes"]:

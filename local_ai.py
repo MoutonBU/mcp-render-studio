@@ -31,7 +31,7 @@ PORT = 8765
 def ai_dir():
     base = os.environ.get("RS_AI_DIR")
     if not base:
-        import mcp_render_studio as M
+        import mot_studio_render as M
         base = os.path.join(M.DATA_DIR, "ai")
     d = base
     os.makedirs(d, exist_ok=True)
@@ -76,7 +76,7 @@ def download(url, dest, progress=None, cancel=None, label=""):
     """Downloads with resume. progress(fraction, text)."""
     part = dest + ".part"
     have = os.path.getsize(part) if os.path.exists(part) else 0
-    req = urllib.request.Request(url, headers={"User-Agent": "MCP-Render-Studio", **({"Range": "bytes=%d-" % have} if have else {})})
+    req = urllib.request.Request(url, headers={"User-Agent": "MOT-Studio-Render", **({"Range": "bytes=%d-" % have} if have else {})})
     try:
         r = urllib.request.urlopen(req, timeout=60)
     except urllib.error.HTTPError as ex:
@@ -136,7 +136,7 @@ def llama_exe():
 
 
 def _github_json(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "MCP-Render-Studio", "Accept": "application/vnd.github+json"})
+    req = urllib.request.Request(url, headers={"User-Agent": "MOT-Studio-Render", "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.loads(r.read().decode("utf-8"))
 

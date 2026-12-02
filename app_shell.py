@@ -11,7 +11,7 @@ SUBJECTS = [(0, "Project", "home"), (6, "Drawing register", "clipboard"), (10, "
             (3, "Coverage && FAR", "building"), (4, "Detail notes", "ruler"), (5, "Costing", "calc"),
             (8, "Building lines", "compass"), (12, "House placing", "land"), (15, "SDP Creator", "plan"), (9, "Guidelines review", "check_circle")]
 CTX = {13: "sans", 11: "invoicing", 10: "orders", 1: "sans", 2: "sans", 3: "sans", 4: "detail", 5: "costing", 6: "register", 7: "site", 8: "site", 9: "rules", 12: "site", 15: "site"}      # which tool a main tab belongs to
-TOOL_COL = {"sans": "#86c9a0", "invoicing": "#55b57a", "orders": "#e2a93f", "detail": "#5b9be6", "costing": "#a587e0", "register": "#36b3a6", "site": "#c08e5c", "rules": "#93a0b4",
+TOOL_COL = {"sans": "#b39a55", "invoicing": "#55b57a", "orders": "#e2a93f", "detail": "#5b9be6", "costing": "#a587e0", "register": "#36b3a6", "site": "#c08e5c", "rules": "#93a0b4",
             "lv": "#e8b84a", "xa": "#f0795a", "cov": "#d9628f", "mail": "#4aa3df", "board": "#9bc53d"}      # each tool has its own colour: the same as its card on the home screen
 TAB_KEY = {"Light && Ventilation": "lv", "Light & Ventilation": "lv", "Energy (XA)": "xa", "Coverage && FAR": "cov", "Coverage & FAR": "cov", "Mail": "mail", "Projects": "board"}
 PSUB_ICONS = {"Drawings": "clipboard", "Orders": "tag", "Client changes": "edit", "Sent and revisions": "export",
@@ -43,11 +43,11 @@ def _palette(is_light):
 
 def _palette0(is_light):
     if is_light:
-        p = dict(rail="#eceef1", ribbon="#f3f4f6", line="#d4d7dc", text="#1f2125", muted="#4a5058", hover="#e1e4e8",
-                 sel="#e3f3e9", accent="#72b78d", hot="#e3f3e9", hotline="#e8a7af", card="#ffffff")
+        p = dict(rail="#eceef1", ribbon="#f3f4f6", line="#d4d7dc", text="#151412", muted="#524b3a", hover="#e1e4e8",
+                 sel="#f3ecd5", accent="#8f7a3e", hot="#f3ecd5", hotline="#e8a7af", card="#ffffff")
     else:
-        p = dict(rail="#121316", ribbon="#121316", line="#262a2f", text="#eceef0", muted="#b0b6be", hover="#1b1d21",
-                 sel="#34383e", accent="#98d5b0", hot="#3a161d", hotline="#7a1c29", card="#1b1d21")
+        p = dict(rail="#0a0a09", ribbon="#0a0a09", line="#1e1c18", text="#eceef0", muted="#b0b6be", hover="#121110",
+                 sel="#2a2721", accent="#c9b36e", hot="#3a161d", hotline="#7a1c29", card="#121110")
     return CUSTOM[0](p, is_light) if CUSTOM[0] else p
 
 
@@ -186,7 +186,7 @@ class Rail(QFrame):
     def icons(self):
         if not self.make_icon:
             return
-        col = "#1f2125" if self.light_fn() else "#eceef0"
+        col = "#151412" if self.light_fn() else "#eceef0"
         own = {b: TOOL_COL.get(TAB_KEY.get(self.win.main_tabs.tabText(i_), CTX.get(i_))) for i_, b in self.nav.items()}          # each tool's own colour on its icon
         if ACC[0]:
             col = _palette(bool(self.light_fn()))["accent"]
@@ -207,7 +207,7 @@ class Rail(QFrame):
                         n_ = obj.property("iconName") if isinstance(obj, QPushButton) else None
                         if n_ and t in (QEvent.Type.Enter, QEvent.Type.Leave):
                             if t == QEvent.Type.Enter:
-                                obj.setIcon(rail.make_icon(n_, "#b4e5c7", 28))
+                                obj.setIcon(rail.make_icon(n_, "#e0cf94", 28))
                             else:
                                 rail.icons()                       # back to the tool's own colour
                     except Exception:
@@ -226,7 +226,7 @@ class Rail(QFrame):
         from PySide6.QtWidgets import QMenu
         m = QMenu(self)
         w = self.win
-        col = "#1f2125" if self.light_fn() else "#eceef0"
+        col = "#151412" if self.light_fn() else "#eceef0"
         for label, idx, ico in (("Drawing register", 6, "clipboard"), ("Orders", 10, "tag"), ("Detail tool", 4, "ruler"), ("Costing", 5, "calc"), (None, None, None),
                                 ("Light && Ventilation", 1, "lightvent"), ("Energy (XA)", 2, "bolt"), ("Coverage && FAR", 3, "building"), (None, None, None),
                                 ("Building lines", 8, "land"), ("House placing", 12, "land"), ("SDP Creator", 15, "plan"), ("Guidelines review", 9, "clipboard"), (None, None, None),
@@ -278,7 +278,7 @@ class Rail(QFrame):
         key_ = TAB_KEY.get(self.win.main_tabs.tabText(cur), ctx)
         if hasattr(w_, "set_accent"):
             w_.set_accent(key_)
-        col_ = TOOL_COL.get(key_, "#86c9a0")
+        col_ = TOOL_COL.get(key_, "#b39a55")
         if hasattr(self, "stripe") and self.__dict__.get("_stripe_col") != col_:
             self._stripe_col = col_
             self.stripe.setStyleSheet("background:%s;border-radius:1px;" % col_)
@@ -597,7 +597,7 @@ class Ribbon(QFrame):
         self.icon_names()
 
     def icon_names(self):
-        col = "#1f2125" if self.light_fn() else "#eceef0"
+        col = "#151412" if self.light_fn() else "#eceef0"
         if ACC[0]:                                                    # the open tool's card colour on its ribbon icons
             col = _palette(bool(self.light_fn()))["accent"]
         for b in self.findChildren(QToolButton):

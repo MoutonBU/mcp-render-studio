@@ -10,13 +10,13 @@ from PySide6.QtWidgets import (QColorDialog, QComboBox, QDialog, QTabWidget, QFr
 
 import app_shell as SH
 
-ORIG_ACCENT = "#86c9a0"
-RED_FAMILY = (("#86c9a0", 1.0), ("#9bd8b3", 1.18), ("#b4e5c7", 1.35), ("#6fb48a", 0.9), ("#98d5b0", 1.15), ("#72b78d", 0.92))        # the program's reds: the brightness each has relative to the accent
-DARK_SURFACES = ("#16171a", "#1f2125", "#1b1d21", "#121316", "#262a2f", "#34383e", "#3a3f46", "#1b1d21", "#3a3f46", "#3a3f46", "#121316", "#1b1d21", "#1b1d21", "#262a2f", "#34383e")
+ORIG_ACCENT = "#b39a55"
+RED_FAMILY = (("#b39a55", 1.0), ("#cdb675", 1.18), ("#e0cf94", 1.35), ("#8f7a3e", 0.9), ("#c9b36e", 1.15), ("#8f7a3e", 0.92))        # the program's reds: the brightness each has relative to the accent
+DARK_SURFACES = ("#0d0d0c", "#151412", "#121110", "#0a0a09", "#1e1c18", "#2a2721", "#3a352b", "#121110", "#3a352b", "#3a352b", "#0a0a09", "#121110", "#121110", "#1e1c18", "#2a2721")
 
 # a locked original and a few cosy ones. tint: the colour the dark greys lean towards (strength 0..0.35)
 PRESETS = {
-    "mcp": {"name": "MCP original  (black, white, red)", "accent": ORIG_ACCENT, "tint": "", "strength": 0.0, "locked": True},
+    "mcp": {"name": "MOT original  (black and gold)", "accent": ORIG_ACCENT, "tint": "", "strength": 0.0, "locked": True},
     "cocoa": {"name": "Cocoa", "accent": "#d9822b", "tint": "#6a4226", "strength": 0.22},
     "espresso": {"name": "Espresso", "accent": "#c8a27a", "tint": "#4a3326", "strength": 0.3},
     "copper": {"name": "Copper", "accent": "#d2693a", "tint": "#6b3a26", "strength": 0.2},
@@ -227,7 +227,7 @@ class _Swatch(QPushButton):
 
 
 class ThemeDialog(QDialog):
-    """Make it yours: a ready-made look, your own colours, and how the icons look. The original MCP look is locked and always one click away."""
+    """Make it yours: a ready-made look, your own colours, and how the icons look. The original MOT look is locked and always one click away."""
 
     def __init__(self, parent, S, apply_fn):
         super().__init__(parent)
@@ -239,7 +239,7 @@ class ThemeDialog(QDialog):
                     "strength": cur["strength"], "tools": dict(cur["tools"]), "icon_mode": cur["icon_mode"], "icon_weight": cur["icon_weight"], "icons": dict(cur["icons"])}
         v = QVBoxLayout(self)
         t = QLabel("The original black, white and red of MCP Architecture &amp; Interiors is always kept: it is locked and cannot be changed. "
-                   "<b>Back to MCP original</b> brings it back at any time.")
+                   "<b>Back to MOT original</b> brings it back at any time.")
         t.setWordWrap(True)
         v.addWidget(t)
         self.preview = QFrame()
@@ -359,7 +359,7 @@ class ThemeDialog(QDialog):
         tabs.addTab(w3, "Icons")
 
         row = QHBoxLayout()
-        self.reset_b = QPushButton("Back to MCP original")
+        self.reset_b = QPushButton("Back to MOT original")
         self.reset_b.clicked.connect(lambda: self.pick_preset("mcp", clear_tools=True))
         no, ok = QPushButton("Cancel"), QPushButton("Apply  (the window restarts at once)")
         ok.setDefault(True)
@@ -483,8 +483,8 @@ class ThemeDialog(QDialog):
                     lab.setPixmap(self._pix(tgt))
             locked = self.cfg["preset"] == "mcp" and not self.cfg["tools"] and self.cfg["icon_mode"] == "own" and self.cfg["icon_weight"] == "normal" and not self.cfg["icons"]
             self.reset_b.setEnabled(not locked)
-            bg = mix("#16171a", self.cfg["tint"], self.cfg["strength"]) if self.cfg["tint"] else "#16171a"
-            panel = mix("#1f2125", self.cfg["tint"], self.cfg["strength"]) if self.cfg["tint"] else "#1f2125"
+            bg = mix("#0d0d0c", self.cfg["tint"], self.cfg["strength"]) if self.cfg["tint"] else "#0d0d0c"
+            panel = mix("#151412", self.cfg["tint"], self.cfg["strength"]) if self.cfg["tint"] else "#151412"
             self.preview.setStyleSheet("QFrame{background:%s;border-radius:10px;}" % _rgb(bg))
             self.pv_rail.setStyleSheet("background:%s;color:rgb(236,238,240);border-left:3px solid %s;padding:8px;border-radius:6px;" % (_rgb(panel), _rgb(self.cfg["accent"])))
             self.pv_btn.setStyleSheet("background:%s;color:rgb(255,255,255);font-weight:700;padding:8px 18px;border-radius:8px;" % _rgb(self.cfg["accent"]))

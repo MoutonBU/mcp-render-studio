@@ -1,7 +1,7 @@
 """Start-up file of the installed program.
 
 When a code-only update has been installed (Menu > Check for updates), the newer .py files live in
-~/MCP_Render_Studio/code_update and are used in place of the ones inside the installer. They are used only while they belong to the
+~/MOT_Studio_Render/code_update and are used in place of the ones inside the installer. They are used only while they belong to the
 installed program (meta.json "base" equals the installed version) and are newer than it. If they fail to load, they are put aside
 (code_update.bad) and the program starts from the installer's own files."""
 import importlib.abc
@@ -39,7 +39,7 @@ class _Overlay(importlib.abc.MetaPathFinder):
 
 
 def overlay_folder():
-    return os.path.join(os.path.expanduser("~"), "MCP_Render_Studio", "code_update")
+    return os.path.join(os.path.expanduser("~"), "MOT_Studio_Render", "code_update")
 
 
 def _start_overlay():
@@ -125,8 +125,8 @@ def _early_splash():
                 p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
                 W, H = self.width(), self.height()
                 ms = self.t.elapsed()
-                p.fillRect(0, 0, W, H, QColor("#16171a"))
-                p.setPen(QPen(QColor("#2a2e34"), 1))
+                p.fillRect(0, 0, W, H, QColor("#0d0d0c"))
+                p.setPen(QPen(QColor("#211f1a"), 1))
                 p.drawRect(0, 0, W - 1, H - 1)
                 cx, cy = W / 2.0, H / 2.0 - 22
                 k = self._back(ms / 520.0, 1.5)
@@ -136,11 +136,11 @@ def _early_splash():
                     p.scale(k, k)
                     p.setOpacity(min(1.0, ms / 160.0))
                     card = QRectF(-110, -80, 220, 160)
-                    p.setBrush(QColor("#1f2125"))
-                    p.setPen(QPen(QColor("#86c9a0"), 1.5))
+                    p.setBrush(QColor("#151412"))
+                    p.setPen(QPen(QColor("#b39a55"), 1.5))
                     p.drawRoundedRect(card, 14, 14)
                     for sx in (-110, 110):                                           # the two ports of a node
-                        p.setBrush(QColor("#16171a"))
+                        p.setBrush(QColor("#0d0d0c"))
                         p.drawEllipse(QPointF(sx, -52), 6, 6)
                     if self.logo is not None:
                         lk = self._back((ms - 330) / 560.0, 2.2)
@@ -153,13 +153,13 @@ def _early_splash():
                             p.restore()
                     else:
                         p.setPen(QColor("#eceef0"))
-                        p.drawText(card, Qt.AlignmentFlag.AlignCenter, "MCP Architecture & Interiors")
+                        p.drawText(card, Qt.AlignmentFlag.AlignCenter, "MOT Studio")
                     ly = 56
-                    p.setPen(QPen(QColor("#3a3f46"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                    p.setPen(QPen(QColor("#3a352b"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
                     p.drawLine(-70, ly, 70, ly)
                     fill = ((ms - 500) % 1800) / 1800.0 if ms > 500 else 0.0
                     if fill > 0:
-                        p.setPen(QPen(QColor("#86c9a0"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                        p.setPen(QPen(QColor("#b39a55"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
                         p.drawLine(-70, ly, int(-70 + 140 * fill), ly)
                     p.restore()
                 if ms > 700:
@@ -169,7 +169,7 @@ def _early_splash():
                     f = QFont(self.font())
                     f.setPointSize(11)
                     p.setFont(f)
-                    p.drawText(QRectF(0, cy + 92 + (1 - a) * 8, W, 24), Qt.AlignmentFlag.AlignCenter, "MCP Render Studio")
+                    p.drawText(QRectF(0, cy + 92 + (1 - a) * 8, W, 24), Qt.AlignmentFlag.AlignCenter, "MOT Studio Render")
                 p.end()
         w = _Splash(pm)
         scr = app.primaryScreen().availableGeometry()
@@ -187,12 +187,12 @@ def run():
     _early_splash()
     finder = _start_overlay()
     try:
-        import mcp_render_studio as M
+        import mot_studio_render as M
     except Exception:
         if finder is None:
             raise
         _drop_overlay(finder)
-        import mcp_render_studio as M
+        import mot_studio_render as M
     M.main()
 
 
