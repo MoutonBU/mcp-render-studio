@@ -669,7 +669,7 @@ ENTRY_STYLE = {                       # title -> (icon, category)
     "Image generator": ("image", "Image"), "Image upscaler": ("search", "Image"), "Camera angles": ("eye", "Image"), "Assistant": ("star", "Text"),
     "Video generator": ("play", "Video"), "Video combiner": ("layers", "Video"), "Video upscaler": ("search", "Video"), "Variations": ("layers", "Image"),
     "Crop": ("ruler", "Image"), "Adjust": ("settings", "Image"), "Expand image": ("plan", "Image"), "Remove background": ("glass", "Image"),
-    "Text": ("edit", "Text"), "List": ("clipboard", "Utilities"), "Sticky note": ("board", "Utilities"), "Upload picture": ("import", "Image"),
+    "Text": ("edit", "Text"), "List": ("clipboard", "Utilities"), "Sticky note": ("board", "Utilities"), "Upload picture": ("import", "Image"), "Capture screen": ("eye", "Image"),
     "Upload video": ("import", "Video"), "Upload audio": ("import", "Audio"), "Media (my renders)": ("folder", "Image"), "Paste picture": ("copy", "Image"),
 }
 
@@ -785,6 +785,8 @@ class NodeCanvas(QGraphicsView):
         self._save_t = QTimer(self)
         self._save_t.setSingleShot(True)
         self._save_t.timeout.connect(self.save)
+        self._save_t.timeout.connect(self._push_undo)
+        self._undo, self._redo, self._last_snap, self._last_key = [], [], None, ""
         self._cost_t = QTimer(self)                 # price quotes: a moment after the last change
         self._cost_t.setSingleShot(True)
         self._cost_t.timeout.connect(self.refresh_costs)
@@ -801,6 +803,9 @@ class NodeCanvas(QGraphicsView):
         self.credit_lab = QLabel("", self)
         self.credit_lab.setStyleSheet("color:#86c9a0;font-size:12px;background:transparent;")
         self.credit_lab.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.total_lab = QLabel("", self)
+        self.total_lab.setStyleSheet("color:#c7cbd1;font-size:12px;background:transparent;")
+        self.total_lab.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
     # ---------- floating toolbar (left, like the reference)
     def _build_bar(self):
@@ -825,6 +830,7 @@ class NodeCanvas(QGraphicsView):
         self.hand_btn = btn("compass", "Move the canvas (or use the middle mouse button)", self._toggle_hand, True)
         btn("bolt", "Run workflow (every generator, in order). Click Stop on a node to stop.", self.run_workflow)
         btn("export", "Save the selected picture as...", self.save_selected)
+        btn("eye", "Capture the screen into a picture node (e.g. the ArchiCAD view)", self.capture_screen)
         btn("results", "Fit everything on screen", self.fit_all)
         btn("building", "Delete the selected (Delete key)", self.delete_selected)
         self.restyle()
@@ -848,6 +854,7 @@ class NodeCanvas(QGraphicsView):
         self.hint.setGeometry(0, 0, self.width(), self.height())
         self.credit_lab.adjustSize()
         self.credit_lab.move(self.width() - self.credit_lab.width() - 16, 12)
+        self._update_total()
 
     def _add_menu(self):
         m = QMenu(self)
@@ -917,6 +924,7 @@ class NodeCanvas(QGraphicsView):
                 ("List", "One prompt per line: one picture per line", (), lambda: self.add_text(pos, "list")),
                 ("Sticky note", "A note on the canvas", (), lambda: self.add_text(pos, "note")),
                 ("Upload picture", "Add pictures from your computer", (), lambda: self.add_images_dialog(pos)),
+                ("Capture screen", "Grab the screen (e.g. the ArchiCAD view) as a picture", (), lambda: self.capture_screen()),
                 ("Upload video", "A video file as a reference for the video generator", (), lambda: self.add_media_dialog("vfile", pos)),
                 ("Upload audio", "A sound or music file as a reference for the video generator", (), lambda: self.add_media_dialog("afile", pos)),
                 ("Media (my renders)", "Pick from the pictures you already made", (), lambda: self.add_images_dialog(pos, self.win.outputs_dir())),
@@ -1278,6 +1286,31 @@ class NodeCanvas(QGraphicsView):
         fi = self.scene().focusItem()
         return isinstance(fi, QGraphicsProxyWidget) or isinstance(QApplication.focusWidget(), QPlainTextEdit)
 
+    def capture_screen(self):
+        """Grab the screen (for example the ArchiCAD view) into a picture node: this window steps aside for a moment."""
+        w = self.window()
+        w.showMinimized()
+
+        def grab():
+            try:
+                scr = QApplication.primaryScreen()
+                pm = scr.grabWindow(0)
+                folder = self.win.outputs_dir()
+                os.makedirs(folder, exist_ok=True)
+                path = os.path.join(folder, "screen_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
+                pm.save(path, "PNG")
+            except Exception:
+                path = ""
+            w.showNormal()
+            w.raise_()
+            w.activateWindow()
+            if path:
+                n = self.add_image(path, self._view_center())
+                self.scene().clearSelection()
+                n.setSelected(True)
+                self.touch()
+        QTimer.singleShot(1100, grab)
+
     def knife_on(self, on=True):
         """Y: the knife. Drag across connections to cut them. Y or Esc puts it away."""
         self._knife = on
@@ -1321,6 +1354,12 @@ class NodeCanvas(QGraphicsView):
             return
         if e.key() == Qt.Key.Key_Space and not e.isAutoRepeat():
             self.spotlight()
+            return
+        if e.key() == Qt.Key.Key_Z and e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            (self.redo if e.modifiers() & Qt.KeyboardModifier.ShiftModifier else self.undo)()
+            return
+        if e.key() == Qt.Key.Key_Y and e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self.redo()
             return
         if e.key() == Qt.Key.Key_D and e.modifiers() & Qt.KeyboardModifier.ControlModifier:
             self.duplicate_selected()
@@ -1430,6 +1469,14 @@ class NodeCanvas(QGraphicsView):
         return sorted(nodes, key=lambda n: len(self._upstream(n)))
 
     def run_workflow(self):
+        tot, unk = self.workflow_cost()
+        if tot > 0 or unk:
+            from PySide6.QtWidgets import QMessageBox
+            msg = "Run every generator in order?\n\nEstimated cost: %s" % self.money(tot)
+            if unk:
+                msg += "\n(%d generator%s without a price yet: shown after its first run)" % (unk, "s" if unk > 1 else "")
+            if QMessageBox.question(self, "Run workflow", msg) != QMessageBox.StandardButton.Yes:
+                return
         self._stopped = False
         self._chain = self._order([n for n in self.nodes if isinstance(n, GenNode) and not n.busy])
         self._chain_next()
@@ -1609,6 +1656,7 @@ class NodeCanvas(QGraphicsView):
                 req = None
             if isinstance(req, str):
                 n.est = req                                # "Free" (runs on this computer) or a note
+                n._cr = 0.0 if req.startswith("Free") else None
                 self._show_cost(n)
                 continue
             if not req or not key:
@@ -1625,6 +1673,15 @@ class NodeCanvas(QGraphicsView):
                 self._cost_busy.discard(n)
                 self._threads = [t for t in self._threads if t.isRunning()]
                 learned = self.learned_rate(n)
+                n._cr = None
+                if not err and res and res["source"] in ("exact", "free"):
+                    n._cr = 0.0 if res["source"] == "free" else res["credits"] * mult
+                elif not err and res and res["source"] == "estimated":
+                    n._cr = (res["lo"] + res["hi"]) / 2 * cloud_client.CREDITS_PER_USD * mult
+                elif self.table_price(n):
+                    n._cr = self.table_price(n)
+                elif learned:
+                    n._cr = learned
                 if err or not res or res["source"] == "unknown":
                     why = "" if not res else res.get("reason", "")
                     table = self.table_price(n)
@@ -1650,8 +1707,30 @@ class NodeCanvas(QGraphicsView):
             self._threads.append(th)
             th.start()
 
+    def workflow_cost(self):
+        """(credits, number of generators without a price) for everything that Run workflow would start."""
+        tot, unk = 0.0, 0
+        for n in self.nodes:
+            if isinstance(n, GenNode) and not n.busy:
+                cr = getattr(n, "_cr", None)
+                if cr is None:
+                    unk += 1 if getattr(n, "est", "") not in ("",) or n.kind in ("gen", "video") else 0
+                else:
+                    tot += cr
+        return tot, unk
+
+    def _update_total(self):
+        tot, unk = self.workflow_cost()
+        txt = ""
+        if tot > 0 or unk:
+            txt = "Whole workflow: %s%s" % (self.money(tot), ("  (+%d without a price yet)" % unk) if unk else "")
+        self.total_lab.setText(txt)
+        self.total_lab.adjustSize()
+        self.total_lab.move(self.width() - self.total_lab.width() - 16, 32)
+
     def _show_cost(self, n):
         used = getattr(n, "used", None)
+        self._update_total()
         n.cost_text = "  |  ".join(x for x in (("est. " + n.est) if getattr(n, "est", "") else "", ("used " + self.money(used)) if used else "") if x)
         n.update()
 
@@ -1709,6 +1788,75 @@ class NodeCanvas(QGraphicsView):
         self._show_cost(n)
 
     # ---------- saving the workspace
+    # ---------- undo / redo (snapshots of the whole board, taken a moment after each change)
+    def _snap(self):
+        return {"next": self._next, "nodes": [dict(n.to_json(), kind=n.kind) for n in self.nodes], "wires": [[w.src.nid, w.dst.nid] for w in self.wires]}
+
+    @staticmethod
+    def _snap_key(d):
+        return json.dumps({"n": [{k: v for k, v in x.items() if k not in ("history", "hi", "used")} for x in d["nodes"]], "w": d["wires"]}, sort_keys=True, default=str)
+
+    def _push_undo(self):
+        if self._loading or any(getattr(n, "busy", False) for n in self.nodes):
+            return
+        try:
+            cur = self._snap()
+            key = self._snap_key(cur)
+        except Exception:
+            return
+        last = getattr(self, "_last_snap", None)
+        if last is None:
+            self._last_snap, self._last_key = cur, key
+            return
+        if key != self._last_key:
+            self._undo.append(last)
+            del self._undo[:-60]
+            self._redo.clear()
+        self._last_snap, self._last_key = cur, key
+
+    def _restore(self, data):
+        keep = {n.nid: (list(getattr(n, "history", []) or []), getattr(n, "hi", -1)) for n in self.nodes}
+        self._loading = True
+        for w in list(self.wires):
+            w.detach()
+            self.wires.remove(w)
+            self.scene().removeItem(w)
+        for n in list(self.nodes):
+            self.scene().removeItem(n)
+        self.nodes.clear()
+        by = {}
+        self._next = int(data.get("next", self._next))
+        for d in data.get("nodes", []):
+            d = dict(d)
+            if d.get("id") in keep and keep[d["id"]][0]:
+                d["history"], d["hi"] = keep[d["id"]]          # results made since then stay on the node
+            n = self._make(d, QPointF(d.get("x", 0), d.get("y", 0)), d["id"])
+            if n:
+                by[d["id"]] = n
+        for a, b in data.get("wires", []):
+            if a in by and b in by:
+                self.connect_nodes(by[a], by[b])
+        self._loading = False
+        self.hint.setVisible(not self.nodes)
+        self._cost_t.start(300)
+        self._last_snap, self._last_key = self._snap(), self._snap_key(self._snap())
+        self.save()
+
+    def undo(self):
+        self._push_undo()                                      # a change made a moment ago counts too
+        if any(getattr(n, "busy", False) for n in self.nodes):
+            return
+        if self._undo:
+            self._redo.append(self._snap())
+            self._restore(self._undo.pop())
+
+    def redo(self):
+        if any(getattr(n, "busy", False) for n in self.nodes):
+            return
+        if self._redo:
+            self._undo.append(self._snap())
+            self._restore(self._redo.pop())
+
     def touch(self):
         if not self._loading:
             self._save_t.start(700)
@@ -1743,6 +1891,7 @@ class NodeCanvas(QGraphicsView):
         self._loading = False
         self._cost_t.start(1500)
         self.hint.setVisible(not self.nodes)
+        self._last_snap, self._last_key = self._snap(), self._snap_key(self._snap())
         QTimer.singleShot(0, self.fit_all)
 
     def _make(self, d, pos, nid=None):

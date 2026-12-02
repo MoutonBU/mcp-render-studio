@@ -1,6 +1,11 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.22
+Current version: 1.0.23
+
+## 1.0.23
+- Undo / redo in the Workspace: Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z). Covers adding, deleting, moving, connecting and cutting nodes and text edits. Pictures already made stay on their node.
+- Whole-workflow price: the top right shows the total credits of everything the Run button will start (and how many generators have no price yet). Run workflow asks for a yes with that total first.
+- Capture screen: a new button (eye) on the left bar, also in the node list. This window steps aside for a second, the screen is grabbed (put ArchiCAD on screen first) and it lands on the canvas as a picture node. Use a Crop node to trim it.
 
 ## 1.0.22
 - Colours now match the MCP Practice Suite exactly (its dark grey for windows, cards, buttons, inputs and borders), in the program, the workspace, the splash and the icon. The black of 1.0.21 was too dark.
