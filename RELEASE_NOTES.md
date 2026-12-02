@@ -1,6 +1,10 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.17
+Current version: 1.0.18
+
+## 1.0.18
+- Add-node list like Magnific: right-click an empty spot on the canvas (or press Space) and a list opens with a coloured icon tile, the node name and its kind (Image, Video, Text, Audio, Utilities). The + menu has the same icons.
+- Knife: press Y, drag across connections to cut them, press Y or Esc to put it away.
 
 ## 1.0.17
 - Prices now follow ComfyUI's own published price list whenever Comfy's quote service cannot price a model: Magi 2 (24.14 credits per second, so 724.2 credits for 30 s, same as ComfyUI shows), Kling 4.0 / 3, Veo 3.1 / Fast / Lite by resolution and sound. The node shows "(ComfyUI price list)"; real credits used are still shown after each run.

@@ -10,7 +10,7 @@ import time
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap, QPolygonF
-from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QLineEdit, QListWidget, QListWidgetItem, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene,
+from PySide6.QtWidgets import (QStyledItemDelegate, QStyle, QApplication, QComboBox, QDialog, QFileDialog, QLineEdit, QListWidget, QListWidgetItem, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene,
                                QGraphicsView, QLabel, QMenu, QPlainTextEdit, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget, QHBoxLayout)
 
 import cloud_client
@@ -593,6 +593,72 @@ class TextNode(Node):
         return d
 
 
+# ---------------------------------------------------------------- add-node list: coloured icon tiles like Magnific
+CAT_COL = {"Image": "#7f9cff", "Video": "#3fcf8e", "Text": "#a58bff", "Audio": "#2fc4b2", "Utilities": "#f0b429"}
+ENTRY_STYLE = {                       # title -> (icon, category)
+    "Image generator": ("image", "Image"), "Image upscaler": ("search", "Image"), "Camera angles": ("eye", "Image"), "Assistant": ("star", "Text"),
+    "Video generator": ("play", "Video"), "Video combiner": ("layers", "Video"), "Video upscaler": ("search", "Video"), "Variations": ("layers", "Image"),
+    "Crop": ("ruler", "Image"), "Adjust": ("settings", "Image"), "Expand image": ("plan", "Image"), "Remove background": ("glass", "Image"),
+    "Text": ("edit", "Text"), "List": ("clipboard", "Utilities"), "Sticky note": ("board", "Utilities"), "Upload picture": ("import", "Image"),
+    "Upload video": ("import", "Video"), "Upload audio": ("import", "Audio"), "Media (my renders)": ("folder", "Image"), "Paste picture": ("copy", "Image"),
+}
+
+
+def entry_style(title):
+    return ENTRY_STYLE.get(title) or ("cube", "Utilities")
+
+
+def entry_tile(title, size=40):
+    """A rounded tile tinted with the node's category colour and a line icon on it."""
+    icon, cat = entry_style(title)
+    col = QColor(CAT_COL.get(cat, "#9aa0a6"))
+    pm = QPixmap(size * 2, size * 2)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    bg = QColor(col)
+    bg.setAlpha(60)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(bg)
+    p.drawRoundedRect(QRectF(0, 0, size * 2, size * 2), size * 0.5, size * 0.5)
+    g = look.icon_pixmap(icon, col.name(), int(size * 0.7), 2)
+    p.drawPixmap(int(size - g.width() / 2), int(size - g.height() / 2), g)
+    p.end()
+    pm.setDevicePixelRatio(2)
+    return pm
+
+
+class EntryDelegate(QStyledItemDelegate):
+    """Draws a row of the add-node list: icon tile, title, category underneath."""
+    def sizeHint(self, opt, idx):
+        from PySide6.QtCore import QSize
+        return QSize(300, 56)
+
+    def paint(self, p, opt, idx):
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(opt.rect)
+        sel = bool(opt.state & QStyle.StateFlag.State_Selected)
+        if sel or (opt.state & QStyle.StateFlag.State_MouseOver):
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(255, 255, 255, 22 if not sel else 34) if not look.light() else QColor(0, 0, 0, 18))
+            p.drawRoundedRect(r.adjusted(4, 2, -4, -2), 10, 10)
+        title = idx.data(Qt.ItemDataRole.UserRole + 1) or ""
+        cat = entry_style(title)[1]
+        p.drawPixmap(int(r.left() + 12), int(r.top() + 8), entry_tile(title))
+        fg = QColor("#eceef0") if not look.light() else QColor("#24262b")
+        f = QFont(p.font())
+        f.setPointSizeF(10.5)
+        p.setFont(f)
+        p.setPen(fg)
+        p.drawText(QRectF(r.left() + 62, r.top() + 8, r.width() - 70, 22), Qt.AlignmentFlag.AlignVCenter, title)
+        f.setPointSizeF(8.5)
+        p.setFont(f)
+        p.setPen(QColor("#8b9097"))
+        p.drawText(QRectF(r.left() + 62, r.top() + 29, r.width() - 70, 18), Qt.AlignmentFlag.AlignVCenter, cat)
+        p.restore()
+
+
 class Wire(QGraphicsPathItem):
     def __init__(self, src, dst):
         super().__init__()
@@ -658,7 +724,7 @@ class NodeCanvas(QGraphicsView):
         self._threads = []
         self._chain, self._stopped = [], False
         self._build_bar()
-        self.hint = QLabel("Press Space to add a node, or right-click the canvas.\nDrag in pictures, or paste with Ctrl+V.", self)
+        self.hint = QLabel("Press Space or right-click to add a node, Y for the knife (cuts connections).\nDrag in pictures, or paste with Ctrl+V.", self)
         self.hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.hint.setStyleSheet("color:#6c7078;font-size:15px;background:transparent;")
         self.hint.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -723,11 +789,14 @@ class NodeCanvas(QGraphicsView):
         for lab, fn in tuple((t, lambda k=k: self.add_tool(k, c)) for k, t, _s, _i in EXTRA_ENTRIES) + (("Image generator", lambda: self.add_tool("gen", c)), ("Image upscaler", lambda: self.add_tool("upscale", c)),
                         ("Camera angles", lambda: self.add_tool("camera", c)), ("Assistant", lambda: self.add_tool("assistant", c)),
                         ("Text", lambda: self.add_text(c)), ("List (one prompt per line)", lambda: self.add_text(c, "list")), ("Sticky note", lambda: self.add_text(c, "note"))):
-            m.addAction(lab, fn)
+            m.addAction(QIcon(entry_tile(lab.split(" (")[0], 28)), lab, fn)
         b = self.add_btn
         m.exec(b.mapToGlobal(b.rect().topRight()))
 
     def contextMenuEvent(self, e):
+        if getattr(self, "_knife", False):
+            self.knife_on(False)
+            return
         pos = self.mapToScene(e.pos())
         m = QMenu(self)
         it = self.itemAt(e.pos())
@@ -759,9 +828,8 @@ class NodeCanvas(QGraphicsView):
             if isinstance(it, GenNode) and it.history:
                 m.addAction("Reset (clear its results)", lambda n=it: self.reset_node(n))
         else:
-            m.addAction("Add node...  (Space)", lambda: self.spotlight(pos))
-            m.addAction("Run workflow", self.run_workflow)
-            m.addAction("Paste picture", lambda: self.paste(pos))
+            self.spotlight(pos)                               # right-click on empty canvas: the node list, like Magnific
+            return
         m.exec(e.globalPos())
 
     def reset_node(self, n):
@@ -797,13 +865,17 @@ class NodeCanvas(QGraphicsView):
         ed = QLineEdit()
         ed.setPlaceholderText("Search nodes...")
         lst = QListWidget()
+        lst.setItemDelegate(EntryDelegate(lst))
+        lst.setMouseTracking(True)
         v.addWidget(ed)
         v.addWidget(lst)
         for t, sub, ins, fn in self._entries(pos):
             if src is not None and src.out_type not in ins:
                 continue
-            it = QListWidgetItem("%s   -   %s" % (t, sub))
+            it = QListWidgetItem("%s   -   %s   -   %s" % (t, entry_style(t)[1], sub))
             it.setData(Qt.ItemDataRole.UserRole, fn)
+            it.setData(Qt.ItemDataRole.UserRole + 1, t)
+            it.setToolTip(sub)
             lst.addItem(it)
         lst.setCurrentRow(0)
 
@@ -828,8 +900,8 @@ class NodeCanvas(QGraphicsView):
         ed.textChanged.connect(flt)
         ed.returnPressed.connect(go)
         lst.itemActivated.connect(lambda _it: go())
-        d.resize(480, 280)
-        d.move(self.mapToGlobal(self.rect().center()) - QPointF(240, 170).toPoint())
+        d.resize(340, 420)
+        d.move(self.mapToGlobal(self.mapFromScene(pos)) - QPointF(20, 20).toPoint() if pos is not None and src is None else self.mapToGlobal(self.rect().center()) - QPointF(170, 210).toPoint())
         ed.setFocus()
         d.exec()
 
@@ -1058,6 +1130,14 @@ class NodeCanvas(QGraphicsView):
 
     def mousePressEvent(self, e):
         sp = self.mapToScene(e.position().toPoint())
+        if getattr(self, "_knife", False):
+            if e.button() == Qt.MouseButton.LeftButton:
+                self._knife_path = QPainterPath(sp)
+                self._knife_item = QGraphicsPathItem()
+                self._knife_item.setPen(QPen(QColor("#ff6b6b"), 2, Qt.PenStyle.DashLine))
+                self._knife_item.setZValue(9)
+                self.scene().addItem(self._knife_item)
+            return
         if e.button() == Qt.MouseButton.MiddleButton or (e.button() == Qt.MouseButton.LeftButton and self._space):
             self._pan = e.position().toPoint()
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
@@ -1074,6 +1154,10 @@ class NodeCanvas(QGraphicsView):
         super().mousePressEvent(e)
 
     def mouseMoveEvent(self, e):
+        if getattr(self, "_knife_path", None) is not None:
+            self._knife_path.lineTo(self.mapToScene(e.position().toPoint()))
+            self._knife_item.setPath(self._knife_path)
+            return
         if self._pan is not None:
             d = e.position().toPoint() - self._pan
             self._pan = e.position().toPoint()
@@ -1091,6 +1175,9 @@ class NodeCanvas(QGraphicsView):
         super().mouseMoveEvent(e)
 
     def mouseReleaseEvent(self, e):
+        if getattr(self, "_knife_path", None) is not None:
+            self._knife_cut()
+            return
         if self._pan is not None:
             self._pan = None
             self.setCursor(Qt.CursorShape.ArrowCursor)
@@ -1121,9 +1208,47 @@ class NodeCanvas(QGraphicsView):
         fi = self.scene().focusItem()
         return isinstance(fi, QGraphicsProxyWidget) or isinstance(QApplication.focusWidget(), QPlainTextEdit)
 
+    def knife_on(self, on=True):
+        """Y: the knife. Drag across connections to cut them. Y or Esc puts it away."""
+        self._knife = on
+        self._knife_path = None
+        if getattr(self, "_knife_item", None) is not None:
+            self.scene().removeItem(self._knife_item)
+            self._knife_item = None
+        self.viewport().setCursor(Qt.CursorShape.CrossCursor if on else Qt.CursorShape.ArrowCursor)
+        self.hint.setText("Knife: drag across the connections to cut them.   Y or Esc to put it away." if on else
+                          "Press Space or right-click to add a node, Y for the knife (cuts connections).\nDrag in pictures, or paste with Ctrl+V.")
+        if on:
+            self.hint.show()
+        else:
+            self.hint.setVisible(not self.nodes)
+
+    def _knife_cut(self):
+        line = self._knife_path
+        self._knife_path = None
+        if getattr(self, "_knife_item", None) is not None:
+            self.scene().removeItem(self._knife_item)
+            self._knife_item = None
+        if line is None:
+            return
+        st = QPainterPathStroker()
+        st.setWidth(4)
+        cut = st.createStroke(line)
+        hit = [w for w in list(self.wires) if w.path().intersects(cut)]
+        for w in hit:
+            self._drop_wire(w)
+        if hit:
+            self.touch()
+
     def keyPressEvent(self, e):
         if self._typing():
             return super().keyPressEvent(e)                     # the keys belong to the prompt box
+        if e.key() == Qt.Key.Key_Y and not e.isAutoRepeat() and not e.modifiers():
+            self.knife_on(not getattr(self, "_knife", False))
+            return
+        if e.key() == Qt.Key.Key_Escape and getattr(self, "_knife", False):
+            self.knife_on(False)
+            return
         if e.key() == Qt.Key.Key_Space and not e.isAutoRepeat():
             self.spotlight()
             return
