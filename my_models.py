@@ -10,9 +10,10 @@ import os
 import re
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QFormLayout, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
+import video_workflows as VW
 import workflow_templates as WT
 
 EXTS = (".safetensors", ".ckpt", ".pt", ".pth", ".gguf", ".bin", ".sft")
@@ -153,6 +154,81 @@ def find_saved_workflows(comfy_dir):
     return api, ui
 
 
+PICK_HINT = {"clip": r"umt5|t5", "vae": r"wan|vae", "clip_vision": r"vision", "high": r"high", "low": r"low", "ckpt": r"ltx", "unet": r"wan"}
+SLOT_FOLDERS = {"diffusion_models": ("diffusion_models", "unet"), "text_encoders": ("text_encoders", "clip")}
+
+
+class VideoBuilder(QDialog):
+    """Pick the files of a video model you already have and get a ready-made local workflow for the Video Generator."""
+
+    def __init__(self, parent, rows):
+        super().__init__(parent)
+        self.setWindowTitle("Build a video model from my files")
+        self.resize(640, 460)
+        self.rows = rows
+        self.combos = {}
+        self.setStyleSheet("QDialog{background:#16171a;} QLabel,QCheckBox{color:#eceef0;} QComboBox{background:#262a2f;color:#eceef0;border:1px solid #3a3f46;border-radius:8px;padding:4px 8px;}"
+                           "QPushButton{background:#262a2f;color:#eceef0;border:1px solid #3a3f46;border-radius:8px;padding:5px 12px;} QPushButton:hover{border-color:#86c9a0;}")
+        v = QVBoxLayout(self)
+        self.fam = QComboBox()
+        for k, (lab, _s, _f, _i) in VW.FAMILIES.items():
+            self.fam.addItem(lab, k)
+        self.fam.currentIndexChanged.connect(self.fill)
+        v.addWidget(QLabel("Which kind of video model is it?"))
+        v.addWidget(self.fam)
+        self.form_host = QWidget()
+        self.form = QFormLayout(self.form_host)
+        v.addWidget(self.form_host)
+        self.both = QCheckBox("Make both: picture to video and text to video")
+        self.both.setChecked(True)
+        v.addWidget(self.both)
+        self.note = QLabel("")
+        self.note.setWordWrap(True)
+        self.note.setStyleSheet("color:#9aa0a8;")
+        v.addWidget(self.note)
+        v.addStretch(1)
+        bt = QHBoxLayout()
+        bt.addStretch(1)
+        c = QPushButton("Cancel")
+        c.clicked.connect(self.reject)
+        ok = QPushButton("Add to the Video Generator")
+        ok.setStyleSheet("background:#86c9a0;color:#17261e;border-color:#86c9a0;font-weight:700;")
+        ok.clicked.connect(self.accept)
+        bt.addWidget(c)
+        bt.addWidget(ok)
+        v.addLayout(bt)
+        self.fill()
+
+    def files(self, folder):
+        fs = SLOT_FOLDERS.get(folder, (folder,))
+        return sorted({r["file"] for r in self.rows if r["folder"] in fs}, key=str.lower)
+
+    def fill(self):
+        while self.form.rowCount():
+            self.form.removeRow(0)
+        self.combos = {}
+        key = self.fam.currentData()
+        _lab, slots, _fn, _i = VW.FAMILIES[key]
+        missing = []
+        for slot, folder, label in slots:
+            cb = QComboBox()
+            items = self.files(folder)
+            cb.addItems(items)
+            for i, f in enumerate(items):
+                if re.search(PICK_HINT.get(slot, "$^"), f, re.I):
+                    cb.setCurrentIndex(i)
+                    break
+            if not items:
+                missing.append(label)
+            self.form.addRow(label, cb)
+            self.combos[slot] = cb
+        self.note.setText(("Not found in your folders: %s. Add the folder that has them first." % ", ".join(missing)) if missing else
+                          "Settings follow the model (Wan: 16 or 24 frames per second, LTX: 24). You can still change shape, length and quality in the Video Generator.")
+
+    def picks(self):
+        return {s: cb.currentText() for s, cb in self.combos.items()}
+
+
 class MyModelsWidget(QWidget):
     """The 'My models' block of the Models page."""
 
@@ -200,15 +276,15 @@ class MyModelsWidget(QWidget):
         self.msg.setWordWrap(True)
         v.addWidget(self.msg)
         ar = QHBoxLayout()
-        for txt, fn in (("Add my checkpoints as picture models", self.add_ckpts), ("Import my saved ComfyUI workflows", self.import_saved)):
+        for txt, fn in (("Add my checkpoints as picture models", self.add_ckpts), ("Build a video model...", self.build_video), ("Import my saved ComfyUI workflows", self.import_saved)):
             b = QPushButton(txt)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _=False, f=fn: f())
             ar.addWidget(b)
         ar.addStretch(1)
         v.addLayout(ar)
-        tip = QLabel("Video models (Wan, LTX, HunyuanVideo...) and other diffusion models are listed and made visible to ComfyUI, but each one needs its own workflow. "
-                     "Save that workflow in ComfyUI with Save (API format) and import it above or under Your workflows.")
+        tip = QLabel("Video models: \"Build a video model\" makes the workflow for Wan 2.1, Wan 2.2 (5B and 14B) and LTX-Video from your files. Other video models (HunyuanVideo, Mochi...) work too: "
+                     "save their workflow in ComfyUI with Save (API format) and import it. Video workflows show up in the Video Generator, under the cloud models.")
         tip.setWordWrap(True)
         tip.setStyleSheet("color:#9aa0a8;")
         v.addWidget(tip)
@@ -319,3 +395,22 @@ class MyModelsWidget(QWidget):
         if ui:
             txt += "\n\n%d saved workflow(s) are in the normal editor format, which cannot be run from outside ComfyUI. Open each in ComfyUI and use Save (API format), then import it with Import ComfyUI workflow." % len(ui)
         QMessageBox.information(self, "My models", txt)
+
+    def build_video(self):
+        import mcp_render_studio as M
+        if not self.rows:
+            QMessageBox.information(self, "My models", "Add your models folder first.")
+            return
+        d = VideoBuilder(self, self.rows)
+        if not d.exec():
+            return
+        key = d.fam.currentData()
+        label = VW.FAMILIES[key][0]
+        os.makedirs(M.USER_WF_DIR, exist_ok=True)
+        modes = (True, False) if d.both.isChecked() else (True,)
+        for i2v in modes:
+            with open(os.path.join(M.USER_WF_DIR, VW.file_name(label, i2v)), "w", encoding="utf-8") as f:
+                json.dump(VW.build(key, d.picks(), i2v), f, indent=1)
+        self.win.refresh_workflows()
+        QMessageBox.information(self, "My models", "Added %d video model(s). Open the Workspace, add a Video Generator and pick it from the model list (below the cloud models). "
+                                "ComfyUI is started by this program the first time you generate." % len(modes))

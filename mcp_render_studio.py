@@ -20,6 +20,7 @@ import look
 import secrets_store
 import update_core as UC
 import workflow_templates as WT
+import video_workflows as VW
 import cloud_catalog
 import cloud_client
 from comfy_client import ComfyClient, ComfyError, fill_workflow, is_cloud_workflow, needs_image
@@ -119,6 +120,7 @@ def list_workflows():
     for w in out:
         if not w.get("router"):
             w["cloud"], w["needs_image"] = is_cloud_workflow(w["wf"]), needs_image(w["wf"])
+            w["video"] = VW.is_video_wf(w["wf"])
     return out
 
 
@@ -227,7 +229,7 @@ class MainWindow(QMainWindow):
         self._gh_busy = False
         self._thread = None
         self._nodes_loaded = False
-        self.workflows = list_workflows()
+        self._set_workflows()
         self.base_path = ""
 
         self.sheet(self, "QMainWindow#rsMain{background:#16171a;}")
@@ -614,9 +616,14 @@ class MainWindow(QMainWindow):
         i = self.wf_cb.currentIndex()
         return self.workflows[i] if 0 <= i < len(self.workflows) else None
 
+    def _set_workflows(self):
+        allw = list_workflows()
+        self.workflows = [w for w in allw if not w.get("video")]
+        self.vworkflows = [w for w in allw if w.get("video")]
+
     def refresh_workflows(self):
         keep = self.wf_cb.currentText()
-        self.workflows = list_workflows()
+        self._set_workflows()
         self.wf_cb.blockSignals(True)
         self.wf_cb.clear()
         for w in self.workflows:
@@ -740,8 +747,11 @@ class MainWindow(QMainWindow):
     def model_names(self):
         return [w["name"] for w in self.workflows]
 
+    def local_video_names(self):
+        return [w["name"] for w in self.vworkflows]
+
     def workflow_by_name(self, name):
-        return next((w for w in self.workflows if w["name"] == name), None)
+        return next((w for w in self.workflows + self.vworkflows if w["name"] == name), None)
 
     def start_job(self, w, job, progress, done):
         th = RenderThread(w, job, self)
@@ -870,8 +880,9 @@ class MainWindow(QMainWindow):
 
     def _fill_workflow_table(self):
         t = self.wf_table
-        t.setRowCount(len(self.workflows))
-        for r, w in enumerate(self.workflows):
+        allw = self.workflows + self.vworkflows
+        t.setRowCount(len(allw))
+        for r, w in enumerate(allw):
             for c, val in enumerate((w["name"], "In the cloud (needs key)" if w["cloud"] else "On your graphics card", "Built in" if w["builtin"] else "Imported")):
                 t.setItem(r, c, QTableWidgetItem(val))
 

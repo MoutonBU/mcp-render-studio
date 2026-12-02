@@ -1,7 +1,9 @@
 """More workspace nodes, modelled on Magnific Spaces: the video nodes (Video Generator, Video Combiner, Video Upscaler) and the picture-editing
 nodes (Crop, Adjust, Expand, Remove Background, Variations). node_canvas imports this file at its very end and it registers everything there."""
+import json
 import math
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -216,6 +218,8 @@ class VideoNode(GenNode):
     def sync_opts(self, want=None):
         """Ratio, length and quality choices of the chosen model (every model offers different ones)."""
         sp = cloud_client.VIDEO_MODELS.get(self.model.currentText())
+        if not sp and self.is_local():
+            sp = dict(ratios=["16:9", "9:16", "1:1", "4:3", "3:4"], durs=[3, 5, 8], ress=["480p", "720p"], text_only=False, local=True)
         if not sp:
             return
         want = want or {}
@@ -230,13 +234,17 @@ class VideoNode(GenNode):
                 i = cb.findText("5 s")
             cb.setCurrentIndex(i if i >= 0 else 0)
             cb.blockSignals(False)
-        mi, mv, ma = cloud_client.ref_caps(sp)
+        mi, mv, ma = (1, 0, 0) if sp.get("local") else cloud_client.ref_caps(sp)
         self.caps = (mi, mv, ma)
         self.update()
         self.use.setEnabled(not sp.get("text_only"))
         self.sound.setVisible(bool(sp.get("audio") or sp.get("sound") or sp.get("fam") in ("kling", "veo", "ltx", "pixverse")))
         tip = "This model works from the prompt only." if sp.get("text_only") else "How the connected media are used. References: up to %d pictures, %d videos, %d audio files." % (mi, mv, ma)
         self.use.setToolTip(tip)
+
+    def is_local(self):
+        w = self.canvas.win.workflow_by_name(self.model.currentText()) if self.model.count() else None
+        return bool(w and w.get("video"))
 
     def empty_text(self):
         return "Write a prompt (and connect a start picture),\nthen press Generate video"
@@ -248,7 +256,7 @@ class VideoNode(GenNode):
         cur = keep or self.model.currentText()
         self.model.blockSignals(True)
         self.model.clear()
-        self.model.addItems(list(cloud_client.VIDEO_MODELS))
+        self.model.addItems(list(cloud_client.VIDEO_MODELS) + list(getattr(self.canvas.win, "local_video_names", lambda: [])()))
         i = self.model.findText(cur)
         self.model.setCurrentIndex(i if i >= 0 else 0)
         self.model.blockSignals(False)
@@ -281,7 +289,73 @@ def save_clip(canvas, vid, lastb):
     return p
 
 
+def run_local_video(c, g, w):
+    """A video model on this computer, through ComfyUI (a workflow in Models > My models)."""
+    import mcp_render_studio as M
+    import video_workflows as VW
+    from comfy_client import ComfyClient, ComfyError, fill_workflow
+    texts, lists, pics = c._gather(g)
+    own = g.prompt.toPlainText().strip()
+    base = "\n".join(texts + ([own] if own else []))
+    wf_text = json.dumps(w["wf"])
+    needs_pic = "{{image}}" in wf_text
+    ordered = c._mentioned_first(pics, own)
+    if needs_pic and not ordered:
+        g.status.setText("This model starts from a picture: connect one.")
+        return False
+    if not base and not lists:
+        g.status.setText("Write a prompt first (or connect a Text node).")
+        return False
+    st = VW.video_settings(w["wf"])
+    wd, ht = VW.sizes(g.ratio.currentText(), g.res.currentText(), st["grid"])
+    frames = VW.frames_for(int(g.dur.currentText().split()[0]), st["fps"], st["step"])
+    png = c._png_of(ordered[0].path)[0] if (needs_pic and ordered) else None
+    items = [it for it in (lists[0] if lists else [""]) for _ in range(g.count.value())]
+    url, folder = M.SETTINGS.get("comfy_url", "http://127.0.0.1:8188"), M.SETTINGS.get("comfy_dir", "")
+
+    def work(prog):
+        prog("Starting ComfyUI...")
+        msg = M.ensure_comfy(url, folder)
+        if msg:
+            raise RuntimeError(msg)
+        cl = ComfyClient(url)
+        done = []
+        for i, it in enumerate(items):
+            if c._stopped:
+                break
+            tag = "" if len(items) == 1 else "Clip %d of %d: " % (i + 1, len(items))
+            name = cl.upload("rs_vid_%d.png" % int(time.time()), png) if png else ""
+            wfx = json.loads(json.dumps(fill_workflow(w["wf"], dict(prompt=(base + ("\n" if base and it else "") + it).strip(), seed=random.randint(0, 2 ** 31 - 1), width=wd, height=ht,
+                                                                    frames=frames, fps=st["fps"], image=name))))
+            prog(tag + "Queued in ComfyUI...")
+            pid = cl.queue(wfx)
+
+            def tick(s, tag=tag):
+                if c._stopped:
+                    cl.interrupt()
+                    raise ComfyError("Stopped.")
+                prog("%sMaking the clip... %d s" % (tag, s))
+            info = cl.wait(pid, tick, timeout=3600, want="video")[0]
+            data = cl.fetch_image(info)
+            if not info["filename"].lower().endswith((".mp4", ".mov", ".webm")):     # an animated picture: turn it into a video
+                tmp = tempfile.mkdtemp()
+                src, dst = os.path.join(tmp, "in" + os.path.splitext(info["filename"])[1]), os.path.join(tmp, "out.mp4")
+                open(src, "wb").write(data)
+                run_ffmpeg(["-i", src, "-pix_fmt", "yuv420p", dst], 600)
+                data = open(dst, "rb").read()
+            done.append((data, None))
+        return done, ""
+
+    def got(res):
+        for vid, lastb in res[0]:
+            g.add_result(save_clip(c, vid, lastb))
+    return local_call(c, g, work, got, lambda res: "Stopped." if c._stopped else "Done. Saved in Pictures > MCP Render Studio. Double-click to play.")
+
+
 def run_video(c, g):
+    lw = c.win.workflow_by_name(g.model.currentText())
+    if lw and lw.get("video"):
+        return run_local_video(c, g, lw)
     key = c.win.cloud_key()
     if not key:
         g.status.setText("Add your Comfy API key under Cloud account first.")
@@ -1053,7 +1127,7 @@ def _img_cost(c, g, ordered_cnt=None, runs=None):
 def cost_video(c, g):
     sp = cloud_client.VIDEO_MODELS.get(g.model.currentText())
     if not sp:
-        return None
+        return "Free (this computer)" if g.is_local() else None
     pics = pics_in(c, g)
     use = g.use.currentIndex()
     t = tiny_png()

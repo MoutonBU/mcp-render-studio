@@ -1,6 +1,13 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.28
+Current version: 1.0.29
+
+## 1.0.29
+Local video models (the ones you keep in ComfyUI) in the Video Generator:
+- Models > My models > "Build a video model...": pick the files you already have (diffusion model, text encoder, VAE, CLIP vision or checkpoint) for Wan 2.1, Wan 2.2 (5B, or 14B with high and low noise models) or LTX-Video, and the program makes the workflow for picture to video and text to video. The workflows were checked against a real ComfyUI.
+- Those models appear in the Video Generator's model list, under the cloud models. Shape, length and quality (480p / 720p) work as usual, the price shows as free (this computer), and ComfyUI is started for you.
+- Any other video workflow you saved from ComfyUI with Save (API format) (HunyuanVideo, Mochi, your own) works the same way when imported: it needs a Save Video node, and can use {{prompt}}, {{image}}, {{seed}}, {{width}}, {{height}}, {{frames}} and {{fps}} in its values.
+- Animated pictures (webp, gif) from a workflow are turned into mp4 clips.
 
 ## 1.0.28
 - Models page: new block "My models". Add the folder where your models already are (your ComfyUI portable folder, or a shared models folder) and the program lists every checkpoint, video and diffusion model, LoRA, VAE and text encoder in it, with sizes and what family it looks like (Wan, LTX, HunyuanVideo, FLUX, SDXL...). Nothing is copied.

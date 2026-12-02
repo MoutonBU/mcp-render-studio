@@ -15,7 +15,7 @@ CLOUD_NODE = re.compile(r"ByteDance|Seedream|OpenAIDalle|OpenAIGPTImage|GeminiIm
 
 
 def fill_workflow(template, vars_):
-    numeric = {"seed": vars_["seed"], "width": vars_["width"], "height": vars_["height"]}
+    numeric = {"seed": vars_["seed"], "width": vars_["width"], "height": vars_["height"], "frames": vars_.get("frames", 0), "fps": vars_.get("fps", 0)}
     text = {"prompt": vars_["prompt"], "image": vars_.get("image", ""), "markup": vars_.get("markup", ""), "mask": vars_.get("mask", "")}
 
     def walk(v):
@@ -85,7 +85,15 @@ class ComfyClient:
         except urllib.error.HTTPError as ex:
             raise ComfyError(_explain(ex.read().decode("utf-8", "replace"), ex.code))
 
-    def wait(self, pid, tick=None, timeout=900):
+    VIDEO_EXT = (".mp4", ".webm", ".mov", ".mkv", ".webp", ".gif")
+
+    def interrupt(self):
+        try:
+            self._req("/interrupt", data=b"", timeout=5).close()
+        except Exception:
+            pass
+
+    def wait(self, pid, tick=None, timeout=900, want=None):
         t0 = time.time()
         while time.time() - t0 < timeout:
             time.sleep(1.0)
@@ -104,6 +112,14 @@ class ComfyClient:
                     if m and m[0] == "execution_error":
                         raise ComfyError(str(m[1].get("exception_message") or "ComfyUI execution error").strip())
                 raise ComfyError("ComfyUI execution error")
+            if want == "video":
+                vids = [im for node in (h.get("outputs") or {}).values() for k in ("images", "gifs", "videos") for im in node.get(k, [])
+                        if im.get("type") != "temp" and str(im.get("filename", "")).lower().endswith(self.VIDEO_EXT)]
+                if vids:
+                    return vids
+                if st.get("completed"):
+                    raise ComfyError("The workflow finished but made no video. It needs a Save Video node.")
+                continue
             imgs = [im for node in (h.get("outputs") or {}).values() for im in node.get("images", []) if im.get("type") != "temp"]
             if imgs:
                 return imgs

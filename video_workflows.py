@@ -1,0 +1,176 @@
+"""Ready-made local video workflows (ComfyUI API format, core nodes only) for the video models people keep in ComfyUI.
+Placeholders: {{prompt}} {{image}} (start picture) {{seed}} {{width}} {{height}} {{frames}} {{fps}}. Files are written as "Video - <name>.json" and show up in the Video Generator."""
+import copy
+import json
+import os
+import re
+
+NEG = "blurry, distorted, warped geometry, flicker, jitter, text, watermark, low quality, static"
+WAN_NEG = "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走"
+
+
+def wan21(unet, clip, vae, clip_vision="", i2v=True):
+    """Wan 2.1 (one model). With a start picture it also needs the CLIP vision file."""
+    wf = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": unet, "weight_dtype": "default"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": clip, "type": "wan", "device": "default"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": vae}},
+        "4": {"class_type": "CLIPTextEncode", "inputs": {"text": "{{prompt}}", "clip": ["2", 0]}},
+        "5": {"class_type": "CLIPTextEncode", "inputs": {"text": WAN_NEG, "clip": ["2", 0]}},
+        "10": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["1", 0], "shift": 8.0}},
+    }
+    if i2v:
+        wf["6"] = {"class_type": "LoadImage", "inputs": {"image": "{{image}}"}}
+        wf["7"] = {"class_type": "CLIPVisionLoader", "inputs": {"clip_name": clip_vision}}
+        wf["8"] = {"class_type": "CLIPVisionEncode", "inputs": {"clip_vision": ["7", 0], "image": ["6", 0], "crop": "none"}}
+        wf["9"] = {"class_type": "WanImageToVideo", "inputs": {"positive": ["4", 0], "negative": ["5", 0], "vae": ["3", 0], "width": "{{width}}", "height": "{{height}}",
+                                                              "length": "{{frames}}", "batch_size": 1, "start_image": ["6", 0], "clip_vision_output": ["8", 0]}}
+        pos, neg, lat = ["9", 0], ["9", 1], ["9", 2]
+    else:
+        wf["9"] = {"class_type": "EmptyHunyuanLatentVideo", "inputs": {"width": "{{width}}", "height": "{{height}}", "length": "{{frames}}", "batch_size": 1}}
+        pos, neg, lat = ["4", 0], ["5", 0], ["9", 0]
+    wf["11"] = {"class_type": "KSampler", "inputs": {"model": ["10", 0], "positive": pos, "negative": neg, "latent_image": lat, "seed": "{{seed}}", "steps": 20, "cfg": 6.0,
+                                                    "sampler_name": "uni_pc", "scheduler": "simple", "denoise": 1.0}}
+    wf["12"] = {"class_type": "VAEDecode", "inputs": {"samples": ["11", 0], "vae": ["3", 0]}}
+    wf["13"] = {"class_type": "CreateVideo", "inputs": {"images": ["12", 0], "fps": "{{fps}}"}}
+    wf["14"] = {"class_type": "SaveVideo", "inputs": {"video": ["13", 0], "filename_prefix": "RenderStudio/wan", "format": "auto", "codec": "auto"}}
+    return wf
+
+
+def wan22_5b(unet, clip, vae, i2v=True):
+    """Wan 2.2 TI2V 5B: one model, text or picture to video."""
+    wf = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": unet, "weight_dtype": "default"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": clip, "type": "wan", "device": "default"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": vae}},
+        "4": {"class_type": "CLIPTextEncode", "inputs": {"text": "{{prompt}}", "clip": ["2", 0]}},
+        "5": {"class_type": "CLIPTextEncode", "inputs": {"text": WAN_NEG, "clip": ["2", 0]}},
+        "10": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["1", 0], "shift": 8.0}},
+    }
+    lat = {"vae": ["3", 0], "width": "{{width}}", "height": "{{height}}", "length": "{{frames}}", "batch_size": 1}
+    if i2v:
+        wf["6"] = {"class_type": "LoadImage", "inputs": {"image": "{{image}}"}}
+        lat["start_image"] = ["6", 0]
+    wf["9"] = {"class_type": "Wan22ImageToVideoLatent", "inputs": lat}
+    wf["11"] = {"class_type": "KSampler", "inputs": {"model": ["10", 0], "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["9", 0], "seed": "{{seed}}", "steps": 20, "cfg": 5.0,
+                                                    "sampler_name": "uni_pc", "scheduler": "simple", "denoise": 1.0}}
+    wf["12"] = {"class_type": "VAEDecode", "inputs": {"samples": ["11", 0], "vae": ["3", 0]}}
+    wf["13"] = {"class_type": "CreateVideo", "inputs": {"images": ["12", 0], "fps": "{{fps}}"}}
+    wf["14"] = {"class_type": "SaveVideo", "inputs": {"video": ["13", 0], "filename_prefix": "RenderStudio/wan22", "format": "auto", "codec": "auto"}}
+    return wf
+
+
+def wan22_14b(high, low, clip, vae, i2v=True):
+    """Wan 2.2 14B: a high-noise and a low-noise model that take turns."""
+    wf = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": high, "weight_dtype": "default"}},
+        "2": {"class_type": "UNETLoader", "inputs": {"unet_name": low, "weight_dtype": "default"}},
+        "3": {"class_type": "CLIPLoader", "inputs": {"clip_name": clip, "type": "wan", "device": "default"}},
+        "4": {"class_type": "VAELoader", "inputs": {"vae_name": vae}},
+        "5": {"class_type": "CLIPTextEncode", "inputs": {"text": "{{prompt}}", "clip": ["3", 0]}},
+        "6": {"class_type": "CLIPTextEncode", "inputs": {"text": WAN_NEG, "clip": ["3", 0]}},
+        "7": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["1", 0], "shift": 5.0}},
+        "8": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["2", 0], "shift": 5.0}},
+    }
+    if i2v:
+        wf["9"] = {"class_type": "LoadImage", "inputs": {"image": "{{image}}"}}
+        wf["10"] = {"class_type": "WanImageToVideo", "inputs": {"positive": ["5", 0], "negative": ["6", 0], "vae": ["4", 0], "width": "{{width}}", "height": "{{height}}",
+                                                               "length": "{{frames}}", "batch_size": 1, "start_image": ["9", 0]}}
+        pos, neg, lat = ["10", 0], ["10", 1], ["10", 2]
+    else:
+        wf["10"] = {"class_type": "EmptyHunyuanLatentVideo", "inputs": {"width": "{{width}}", "height": "{{height}}", "length": "{{frames}}", "batch_size": 1}}
+        pos, neg, lat = ["5", 0], ["6", 0], ["10", 0]
+    wf["11"] = {"class_type": "KSamplerAdvanced", "inputs": {"model": ["7", 0], "add_noise": "enable", "noise_seed": "{{seed}}", "steps": 20, "cfg": 3.5, "sampler_name": "euler",
+                                                            "scheduler": "simple", "positive": pos, "negative": neg, "latent_image": lat, "start_at_step": 0, "end_at_step": 10,
+                                                            "return_with_leftover_noise": "enable"}}
+    wf["12"] = {"class_type": "KSamplerAdvanced", "inputs": {"model": ["8", 0], "add_noise": "disable", "noise_seed": 0, "steps": 20, "cfg": 3.5, "sampler_name": "euler",
+                                                            "scheduler": "simple", "positive": pos, "negative": neg, "latent_image": ["11", 0], "start_at_step": 10, "end_at_step": 10000,
+                                                            "return_with_leftover_noise": "disable"}}
+    wf["13"] = {"class_type": "VAEDecode", "inputs": {"samples": ["12", 0], "vae": ["4", 0]}}
+    wf["14"] = {"class_type": "CreateVideo", "inputs": {"images": ["13", 0], "fps": "{{fps}}"}}
+    wf["15"] = {"class_type": "SaveVideo", "inputs": {"video": ["14", 0], "filename_prefix": "RenderStudio/wan22", "format": "auto", "codec": "auto"}}
+    return wf
+
+
+def ltxv(ckpt, clip, i2v=True):
+    """LTX-Video 0.9.x (checkpoint + T5 text encoder)."""
+    wf = {
+        "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": ckpt}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": clip, "type": "ltxv", "device": "default"}},
+        "4": {"class_type": "CLIPTextEncode", "inputs": {"text": "{{prompt}}", "clip": ["2", 0]}},
+        "5": {"class_type": "CLIPTextEncode", "inputs": {"text": NEG, "clip": ["2", 0]}},
+    }
+    if i2v:
+        wf["6"] = {"class_type": "LoadImage", "inputs": {"image": "{{image}}"}}
+        wf["9"] = {"class_type": "LTXVImgToVideo", "inputs": {"positive": ["4", 0], "negative": ["5", 0], "vae": ["1", 2], "image": ["6", 0], "width": "{{width}}", "height": "{{height}}",
+                                                             "length": "{{frames}}", "batch_size": 1, "strength": 1.0}}
+        pos, neg, lat = ["9", 0], ["9", 1], ["9", 2]
+        cond_in = (["9", 0], ["9", 1])
+    else:
+        wf["9"] = {"class_type": "EmptyLTXVLatentVideo", "inputs": {"width": "{{width}}", "height": "{{height}}", "length": "{{frames}}", "batch_size": 1}}
+        cond_in = (["4", 0], ["5", 0])
+        lat = ["9", 0]
+    wf["10"] = {"class_type": "LTXVConditioning", "inputs": {"positive": cond_in[0], "negative": cond_in[1], "frame_rate": "{{fps}}"}}
+    wf["11"] = {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": ["10", 0], "negative": ["10", 1], "latent_image": lat, "seed": "{{seed}}", "steps": 30, "cfg": 3.0,
+                                                    "sampler_name": "euler", "scheduler": "normal", "denoise": 1.0}}
+    wf["12"] = {"class_type": "VAEDecode", "inputs": {"samples": ["11", 0], "vae": ["1", 2]}}
+    wf["13"] = {"class_type": "CreateVideo", "inputs": {"images": ["12", 0], "fps": "{{fps}}"}}
+    wf["14"] = {"class_type": "SaveVideo", "inputs": {"video": ["13", 0], "filename_prefix": "RenderStudio/ltx", "format": "auto", "codec": "auto"}}
+    return wf
+
+
+# what the builder offers: key -> (label, [(slot, folder, label)], function, takes_i2v)
+FAMILIES = {
+    "wan21": ("Wan 2.1 (one model)", [("unet", "diffusion_models", "Diffusion model"), ("clip", "text_encoders", "Text encoder (umt5)"), ("vae", "vae", "VAE"),
+                                      ("clip_vision", "clip_vision", "CLIP vision (needed for picture to video)")], wan21, True),
+    "wan22_5b": ("Wan 2.2 5B (one model)", [("unet", "diffusion_models", "Diffusion model"), ("clip", "text_encoders", "Text encoder (umt5)"), ("vae", "vae", "VAE (wan2.2)")], wan22_5b, True),
+    "wan22_14b": ("Wan 2.2 14B (high + low noise)", [("high", "diffusion_models", "High-noise model"), ("low", "diffusion_models", "Low-noise model"),
+                                                    ("clip", "text_encoders", "Text encoder (umt5)"), ("vae", "vae", "VAE")], wan22_14b, True),
+    "ltxv": ("LTX-Video (checkpoint)", [("ckpt", "checkpoints", "LTX checkpoint"), ("clip", "text_encoders", "Text encoder (t5xxl)")], ltxv, True),
+}
+
+
+def build(key, picks, i2v):
+    label, slots, fn, _i2v = FAMILIES[key]
+    args = [picks.get(s[0], "") for s in slots]
+    if key == "wan21":
+        return fn(args[0], args[1], args[2], args[3], i2v)
+    return fn(*args, i2v)
+
+
+def file_name(label, i2v):
+    return "Video - %s %s.json" % (re.sub(r"[\\/:*?\"<>|]", "_", label), "picture to video" if i2v else "text to video")
+
+
+def is_video_wf(wf):
+    return any(isinstance(n, dict) and re.search(r"SaveVideo|SaveAnimated|SaveWEBM|VHS_VideoCombine|CreateVideo", str(n.get("class_type", ""))) for n in wf.values())
+
+
+def video_settings(wf):
+    """Frames per second, the step of the frame count (4n+1 or 8n+1) and the size grid for a local video workflow."""
+    s = json.dumps(wf)
+    if "LTXV" in s:
+        return dict(fps=24, step=8, grid=32)
+    if "Wan22ImageToVideoLatent" in s:
+        return dict(fps=24, step=4, grid=32)
+    return dict(fps=16, step=4, grid=16)
+
+
+def sizes(ratio, res, grid):
+    """Width and height for a ratio like 16:9 and a quality like 720p (short side), on the model's grid."""
+    short = {"480p": 480, "720p": 720, "1080p": 1080}.get(res, 480)
+    try:
+        a, b = [float(x) for x in ratio.split(":")]
+    except Exception:
+        a, b = 16.0, 9.0
+    if a >= b:
+        h, w = short, short * a / b
+    else:
+        w, h = short, short * b / a
+    r = lambda v: max(grid, int(round(v / grid)) * grid)       # noqa: E731
+    return r(w), r(h)
+
+
+def frames_for(seconds, fps, step):
+    n = max(1, int(round(seconds * fps / float(step))))
+    return n * step + 1
