@@ -2,6 +2,7 @@
 POST https://api.comfy.org/v2/models/<model id>  with header X-API-Key. Reference pictures go in as data URIs (up to 10)."""
 import base64
 import json
+import re
 import threading
 import time
 import urllib.error
@@ -324,7 +325,18 @@ def video_from(data):
 def video(key, model_name, prompt, first=None, last=None, refs=None, duration=5, ratio="16:9", resolution="720p", progress=None, stopped=None, vids=None, auds=None, sound=False):
     """Makes one video clip. first/last/refs are picture bytes. Returns (video bytes, last frame bytes or None)."""
     mid, body = video_body(model_name, prompt, first, last, refs, duration, ratio, resolution, vids, auds, sound)
-    data = _queue(key, mid, body, progress, stopped)
+    try:
+        data = _queue(key, mid, body, progress, stopped)
+    except CloudError as ex:
+        m = re.search(r"maximum string length is (\d+)", str(ex))
+        mp = (VIDEO_MODELS.get(model_name) or {}).get("map")
+        if not (m and mp):
+            raise
+        for role in ("first", "last", "refs_img"):            # the cloud told us the text limit of the picture fields: shrink the pictures to fit it and try again
+            if mp.get(role):
+                mp[role]["cap"] = int(m.group(1))
+        mid, body = video_body(model_name, prompt, first, last, refs, duration, ratio, resolution, vids, auds, sound)
+        data = _queue(key, mid, body, progress, stopped)
     if progress:
         progress("Downloading the video...")
     vid, lf = video_from(data)

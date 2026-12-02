@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.39
+Current version: 1.0.40
+
+## 1.0.40
+- Magi 2 reference to video: when the cloud says a picture field has a text limit ("maximum string length is 8192"), the program now shrinks the pictures to fit and tries again by itself. This works even when the model list was saved before the limit was known.
 
 ## 1.0.39
 - Picture-to-video models that only have a start-picture slot (Magi 2 image to video) now get the connected picture as the start picture, even when the mode says References. This fixes "property image is missing".
