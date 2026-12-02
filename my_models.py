@@ -158,67 +158,269 @@ PICK_HINT = {"clip": r"umt5|t5", "vae": r"wan|vae", "clip_vision": r"vision", "h
 SLOT_FOLDERS = {"diffusion_models": ("diffusion_models", "unet"), "text_encoders": ("text_encoders", "clip")}
 
 
+def presets_dir():
+    import mot_studio_render as M
+    d = os.path.join(M.DATA_DIR, "video_presets")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
 class VideoBuilder(QDialog):
-    """Pick one video model file. The program works out the text encoder, VAE, vision encoder and speed LoRAs, takes them from your folders when you
-    have them, and downloads the rest."""
+    """Your own video model: pick the base model file, the kind is recognised (or chosen by you), the text encoder, VAE, vision encoder and speed LoRAs
+    are filled in from your folders (missing ones download by themselves), and you can change every file, add your own LoRAs and set steps, guidance and
+    frames per second. Saved under your own name, and you can open it again to change it."""
+
+    BIG = ("diffusion_models", "unet", "checkpoints")
 
     def __init__(self, parent, rows):
         super().__init__(parent)
         import model_kits as K
+        from PySide6.QtWidgets import QDoubleSpinBox, QScrollArea, QSpinBox
         self.K = K
-        self.setWindowTitle("Add a video model from my files")
-        self.resize(680, 440)
+        self.setWindowTitle("My own video model")
+        self.resize(760, 720)
         self.rows = rows
-        self.setStyleSheet("QDialog{background:#0d0d0c;} QLabel,QCheckBox{color:#eceef0;} QComboBox{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 8px;}"
+        self.setStyleSheet("QDialog,QScrollArea,QWidget#host{background:#0d0d0c;} QLabel,QCheckBox{color:#eceef0;} "
+                           "QComboBox,QLineEdit,QSpinBox,QDoubleSpinBox{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:4px 8px;}"
                            "QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;} QPushButton:hover{border-color:#b39a55;}")
-        v = QVBoxLayout(self)
-        v.addWidget(QLabel("Pick your video model. Everything else it needs is found or fetched by itself."))
+        outer = QVBoxLayout(self)
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        host = QWidget()
+        host.setObjectName("host")
+        v = QVBoxLayout(host)
+        sc.setWidget(host)
+        outer.addWidget(sc, 1)
+
+        top = QHBoxLayout()
+        top.addWidget(QLabel("Start from"))
+        self.preset = QComboBox()
+        self.preset.addItem("A new video model")
+        for f in sorted(glob.glob(os.path.join(presets_dir(), "*.json"))):
+            self.preset.addItem(os.path.splitext(os.path.basename(f))[0])
+        top.addWidget(self.preset, 1)
+        self.del_btn = QPushButton("Delete")
+        self.del_btn.clicked.connect(self.delete_preset)
+        top.addWidget(self.del_btn)
+        v.addLayout(top)
+
+        f = QFormLayout()
+        self.name = QLineEdit()
+        self.name.setPlaceholderText("Your name for it, for example: Wan 14B archviz")
+        f.addRow("Name", self.name)
         self.model = QComboBox()
-        self.cands = []
-        for r in rows:
-            if r["folder"] in ("diffusion_models", "unet", "checkpoints") and K.detect(r["file"]):
-                if K.detect(r["file"])[0] == "wan22_14b" and re.search("low", r["file"], re.I):
-                    continue                                         # the 14B pair is listed once (by its high-noise half)
-                self.cands.append(r)
-                self.model.addItem("%s   -   %s" % (r["file"], K.detect(r["file"])[1]))
-        v.addWidget(self.model)
+        self.cands = [r for r in rows if r["folder"] in self.BIG and not r["file"].lower().endswith(".gguf")]
+        for r in self.cands:
+            d = K.detect(r["file"])
+            self.model.addItem("%s   -   %s" % (r["file"], d[1] if d else "kind not recognised: choose below"))
+        f.addRow("Base model", self.model)
+        self.fam = QComboBox()
+        for k_, lab in K.LABELS.items():
+            self.fam.addItem(lab, k_)
+        f.addRow("Kind of model", self.fam)
+        mrow = QHBoxLayout()
+        self.m_i2v = QCheckBox("Picture to video")
+        self.m_t2v = QCheckBox("Text to video")
+        mrow.addWidget(self.m_i2v)
+        mrow.addWidget(self.m_t2v)
+        mrow.addStretch(1)
+        f.addRow("Makes", mrow)
+        v.addLayout(f)
+
+        v.addWidget(self._head("Files it needs (filled in by itself; change any of them)"))
+        self.slot_host = QWidget()
+        self.slot_form = QFormLayout(self.slot_host)
+        v.addWidget(self.slot_host)
+        self.slots = {}
+
+        v.addWidget(self._head("My own LoRAs (optional)"))
+        lr = [r["file"] for r in rows if r["folder"] == "loras"]
+        self.my_loras = []
+        for i in range(3):
+            h = QHBoxLayout()
+            cb = QComboBox()
+            cb.addItem("(none)")
+            cb.addItems(sorted(lr, key=str.lower))
+            st = QDoubleSpinBox()
+            st.setRange(-2.0, 3.0)
+            st.setSingleStep(0.05)
+            st.setValue(1.0)
+            h.addWidget(cb, 1)
+            h.addWidget(QLabel("strength"))
+            h.addWidget(st)
+            v.addLayout(h)
+            self.my_loras.append((cb, st))
+
+        v.addWidget(self._head("Settings (0 = the model's normal setting)"))
+        g = QFormLayout()
+        self.steps = QSpinBox()
+        self.steps.setRange(0, 100)
+        self.cfg = QDoubleSpinBox()
+        self.cfg.setRange(0.0, 20.0)
+        self.cfg.setSingleStep(0.5)
+        self.fps = QSpinBox()
+        self.fps.setRange(0, 60)
+        g.addRow("Steps", self.steps)
+        g.addRow("Guidance (cfg)", self.cfg)
+        g.addRow("Frames per second", self.fps)
+        v.addLayout(g)
         self.info = QLabel("")
         self.info.setWordWrap(True)
-        self.info.setTextFormat(Qt.TextFormat.RichText)
-        self.info.setStyleSheet("color:#c7cbd1;")
+        self.info.setStyleSheet("color:#9aa0a8;")
         v.addWidget(self.info)
         v.addStretch(1)
+
         bt = QHBoxLayout()
         bt.addStretch(1)
         c = QPushButton("Cancel")
         c.clicked.connect(self.reject)
-        self.ok = QPushButton("Add to the Video Generator")
+        self.ok = QPushButton("Save my video model")
         self.ok.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
         self.ok.clicked.connect(self.accept)
         bt.addWidget(c)
         bt.addWidget(self.ok)
-        v.addLayout(bt)
-        self.model.currentIndexChanged.connect(self.show_plan)
-        self.show_plan()
+        outer.addLayout(bt)
 
-    def plan(self):
-        i = self.model.currentIndex()
-        return self.K.plan(self.cands[i], self.rows) if 0 <= i < len(self.cands) else None
-
-    def show_plan(self):
-        p = self.plan()
-        if not p:
+        self.model.currentIndexChanged.connect(self.model_changed)
+        self.fam.currentIndexChanged.connect(lambda _i: self.fill_slots())
+        self.preset.currentIndexChanged.connect(self.load_preset)
+        if not self.cands:
             self.ok.setEnabled(False)
-            self.info.setText("No Wan or LTX video model files found in your folders. Other kinds (HunyuanVideo, Mochi...): save their workflow in ComfyUI "
-                              "with Save (API format) and use Import my saved ComfyUI workflows.")
+            self.info.setText("No model files found in your folders. Add your models folder first.")
+        self.model_changed()
+
+    def _head(self, t):
+        lb = QLabel(t)
+        lb.setStyleSheet("color:#cdb675;font-weight:700;margin-top:10px;")
+        return lb
+
+    def row(self):
+        i = self.model.currentIndex()
+        return self.cands[i] if 0 <= i < len(self.cands) else None
+
+    def model_changed(self, *_a):
+        r = self.row()
+        if not r:
             return
-        self.ok.setEnabled(True)
-        key, label, modes, picks, lines = p
-        rows = "".join("<tr><td style='padding-right:14px;color:#9aa0a8'>%s</td><td>%s</td><td style='padding-left:14px;color:%s'>%s</td></tr>" %
-                       (w, f, "#cdb675" if have else "#d4a373", "in your folder" if have else "downloads by itself")
-                       for w, f, have in lines)
-        what = " and ".join({True: "picture to video", False: "text to video"}[m] for m in modes)
-        self.info.setText("<p><b>%s</b> - makes %s.</p><table>%s</table>" % (label, what, rows))
+        d = self.K.detect(r["file"])
+        if d:
+            self.fam.blockSignals(True)
+            self.fam.setCurrentIndex(self.fam.findData(d[0]))
+            self.fam.blockSignals(False)
+        self.name.setPlaceholderText("%s - %s" % ((d[1] if d else self.fam.currentText()), os.path.splitext(os.path.basename(r["file"]))[0]))
+        self.fill_slots()
+
+    def slot_list(self, key):
+        sl = [s for s in VW.FAMILIES[key][1] if s[0] not in ("unet", "high", "ckpt")]
+        if key == "wan22_14b":
+            sl = [("low", "diffusion_models", "Second model (low noise)")] + [s for s in sl if s[0] != "low"] + \
+                 [("lora_high", "loras", "Speed LoRA (high)"), ("lora_low", "loras", "Speed LoRA (low)")]
+        return sl
+
+    def fill_slots(self, keep=None):
+        r = self.row()
+        if not r:
+            return
+        key = self.fam.currentData()
+        p = self.K.plan(r, self.rows, key)
+        _k, _l, modes, picks, _lines = p
+        if keep is None:
+            self.m_i2v.setChecked(True in modes)
+            self.m_t2v.setChecked(False in modes)
+        while self.slot_form.rowCount():
+            self.slot_form.removeRow(0)
+        self.slots = {}
+        mine = {x["file"] for x in self.rows}
+        for slot, folder, label in self.slot_list(key):
+            fs = SLOT_FOLDERS.get(folder, (folder,)) if folder != "diffusion_models" else ("diffusion_models", "unet")
+            items = sorted({x["file"] for x in self.rows if x["folder"] in fs}, key=str.lower)
+            cb = QComboBox()
+            cb.setEditable(True)
+            if slot.startswith("lora_"):
+                cb.addItem("(none - no speed LoRA)")
+            cb.addItems(items)
+            want = (keep or {}).get(slot, picks.get(slot, ""))
+            if want and cb.findText(want) < 0:
+                cb.addItem(want)
+            if want:
+                cb.setCurrentText(want)
+            st = QLabel("")
+            st.setMinimumWidth(130)
+            h = QHBoxLayout()
+            h.addWidget(cb, 1)
+            h.addWidget(st)
+            cb.currentTextChanged.connect(lambda t, st=st: st.setText("in your folder" if t in mine else ("" if t.startswith("(none") else "downloads by itself")))
+            st.setText("in your folder" if cb.currentText() in mine else ("" if cb.currentText().startswith("(none") else "downloads by itself"))
+            self.slot_form.addRow(label, h)
+            self.slots[slot] = cb
+        self.info.setText("Files marked \"downloads by itself\" are fetched when you save (only the standard ones; a file name you typed yourself must be in your folders).")
+
+    def picks(self):
+        r = self.row()
+        key = self.fam.currentData()
+        p = {s: ("" if cb.currentText().startswith("(none") else cb.currentText().strip()) for s, cb in self.slots.items()}
+        p["high" if key == "wan22_14b" else "ckpt" if key == "ltxv" else "unet"] = r["file"]
+        return p
+
+    def modes(self):
+        return tuple(m for m, cb in ((True, self.m_i2v), (False, self.m_t2v)) if cb.isChecked())
+
+    def loras(self):
+        return [(cb.currentText(), st.value()) for cb, st in self.my_loras if not cb.currentText().startswith("(none")]
+
+    def state(self):
+        return dict(name=self.final_name(), model=self.row()["file"], family=self.fam.currentData(), picks=self.picks(), modes=list(self.modes()),
+                    loras=self.loras(), steps=self.steps.value(), cfg=self.cfg.value(), fps=self.fps.value())
+
+    def final_name(self):
+        return re.sub(r"[\\/:*?\"<>|]", "_", (self.name.text().strip() or self.name.placeholderText())).strip()
+
+    def load_preset(self, i):
+        if i <= 0:
+            return
+        try:
+            with open(os.path.join(presets_dir(), self.preset.currentText() + ".json"), encoding="utf-8") as fh:
+                s = json.load(fh)
+        except Exception:
+            return
+        j = next((k for k, r in enumerate(self.cands) if r["file"] == s.get("model")), -1)
+        if j < 0:
+            self.info.setText("The base model of this one (%s) is not in your folders any more." % s.get("model"))
+            return
+        self.model.blockSignals(True)
+        self.model.setCurrentIndex(j)
+        self.model.blockSignals(False)
+        self.fam.blockSignals(True)
+        self.fam.setCurrentIndex(self.fam.findData(s.get("family")))
+        self.fam.blockSignals(False)
+        self.fill_slots(keep=s.get("picks") or {})
+        self.m_i2v.setChecked(True in s.get("modes", []))
+        self.m_t2v.setChecked(False in s.get("modes", []))
+        self.name.setText(s.get("name", ""))
+        for (cb, st), (n, v) in zip(self.my_loras, (s.get("loras") or []) + [("(none)", 1.0)] * 3):
+            k = cb.findText(n)
+            cb.setCurrentIndex(k if k >= 0 else 0)
+            st.setValue(float(v))
+        self.steps.setValue(int(s.get("steps") or 0))
+        self.cfg.setValue(float(s.get("cfg") or 0))
+        self.fps.setValue(int(s.get("fps") or 0))
+
+    def delete_preset(self):
+        i = self.preset.currentIndex()
+        if i <= 0:
+            return
+        nm = self.preset.currentText()
+        if QMessageBox.question(self, "Delete", "Delete your video model \"%s\"?" % nm) != QMessageBox.StandardButton.Yes:
+            return
+        import mot_studio_render as M
+        for p in [os.path.join(presets_dir(), nm + ".json")] + [os.path.join(M.USER_WF_DIR, VW.file_name(nm, m)) for m in (True, False)]:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+        self.preset.removeItem(i)
+        self.preset.setCurrentIndex(0)
+        self.parent().win.refresh_workflows()
 
 
 class MyModelsWidget(QWidget):
@@ -268,7 +470,7 @@ class MyModelsWidget(QWidget):
         self.msg.setWordWrap(True)
         v.addWidget(self.msg)
         ar = QHBoxLayout()
-        for txt, fn in (("Get a video model (one click)", self.get_kit), ("Add my checkpoints as picture models", self.add_ckpts), ("Add my video model...", self.build_video), ("Import my saved ComfyUI workflows", self.import_saved)):
+        for txt, fn in (("Get a video model (one click)", self.get_kit), ("Add my checkpoints as picture models", self.add_ckpts), ("My own video model...", self.build_video), ("Import my saved ComfyUI workflows", self.import_saved)):
             b = QPushButton(txt)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _=False, f=fn: f())
@@ -454,22 +656,22 @@ class MyModelsWidget(QWidget):
         d = VideoBuilder(self, self.rows)
         if not d.exec():
             return
-        p = d.plan()
-        if not p:
+        s = d.state()
+        if not s["modes"]:
+            QMessageBox.information(self, "My models", "Tick picture to video, text to video, or both.")
             return
-        key, label, modes, picks, lines = p
-        name = label + " - " + os.path.splitext(os.path.basename(picks.get("unet") or picks.get("high") or picks.get("ckpt")))[0]
         os.makedirs(M.USER_WF_DIR, exist_ok=True)
         wfs = []
-        for i2v in modes:
-            wf = VW.build(key, picks, i2v)
-            with open(os.path.join(M.USER_WF_DIR, VW.file_name(name, i2v)), "w", encoding="utf-8") as f:
+        for i2v in s["modes"]:
+            wf = VW.customize(VW.build(s["family"], s["picks"], i2v), s["steps"], s["cfg"], s["fps"], s["loras"])
+            with open(os.path.join(M.USER_WF_DIR, VW.file_name(s["name"], i2v)), "w", encoding="utf-8") as f:
                 json.dump(wf, f, indent=1)
             wfs.append(wf)
-        if any(not have for _w, _f, have in lines):
-            res, err = ai_ui.run_with_progress(self, "Getting the missing files", lambda pr, c: [K.ensure_files(w, lambda t: pr(0.5, t), c) for w in wfs])
-            if err:
-                QMessageBox.warning(self, "My models", err + "\n\nThe model is added anyway: the missing files are fetched when you first generate.")
+        with open(os.path.join(presets_dir(), s["name"] + ".json"), "w", encoding="utf-8") as f:
+            json.dump(s, f, indent=1)
+        _r, err = ai_ui.run_with_progress(self, "Getting the missing files", lambda pr, c: [K.ensure_files(w, lambda t: pr(0.5, t), c) for w in wfs])
+        if err:
+            QMessageBox.warning(self, "My models", err + "\n\nYour video model is saved anyway: missing files are fetched when you first generate.")
         self.rescan()
         self.win.refresh_workflows()
-        QMessageBox.information(self, "My models", "Added. Open the Workspace, add a Video Generator and pick \"%s\" from the model list." % VW.file_name(name, modes[0])[:-5])
+        QMessageBox.information(self, "My models", "Saved \"%s\". It is in the Video Generator's model list. Open \"My own video model\" again to change it." % s["name"])

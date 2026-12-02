@@ -190,9 +190,17 @@ def _known_all():
 known_files_all = _known_all
 
 
-def detect(name):
-    """(family key, label, modes) for a model file name, or None when it is not a video model we can set up by itself."""
+LABELS = {"wan21": "Wan 2.1", "wan22_5b": "Wan 2.2 5B", "wan22_14b": "Wan 2.2 14B", "ltxv": "LTX-Video"}
+
+
+def detect(name, force=""):
+    """(family key, label, modes) for a model file name, or None when it is not a video model we can set up by itself. force: the kind you chose yourself."""
     n = name.lower().replace("\\", "/").rsplit("/", 1)[-1]
+    if force:
+        modes = (False,) if "t2v" in n else (True,) if ("i2v" in n and force in ("wan21", "wan22_14b")) else (True, False)
+        if force == "wan22_14b" and modes == (True, False):
+            modes = (True,)
+        return force, LABELS[force], modes
     if n.endswith(".gguf"):
         return None
     if "ltx" in n:
@@ -203,6 +211,8 @@ def detect(name):
         if re.search(r"high|low", n):
             return "wan22_14b", "Wan 2.2 14B", ((False,) if "t2v" in n else (True,))
         return None
+    if re.search(r"wan", n) and re.search(r"5b|ti2v", n):
+        return "wan22_5b", "Wan 2.2 5B", (True, False)
     if re.search(r"wan", n):
         return "wan21", "Wan 2.1", ((False,) if "t2v" in n else (True,) if "i2v" in n else (True, False))
     return None
@@ -216,9 +226,9 @@ def _pick(rows, folders, rx, default):
     return default, False
 
 
-def plan(model_row, rows):
+def plan(model_row, rows, force=""):
     """What a model file needs. Returns (family key, label, modes, picks, lines describing each file and where it comes from) or None."""
-    d = detect(model_row["file"])
+    d = detect(model_row["file"], force)
     if not d:
         return None
     key, label, modes = d

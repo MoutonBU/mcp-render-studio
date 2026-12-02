@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.47
+Current version: 1.0.48
+
+## 1.0.48
+- Models > My models > "My own video model...": pick any base model file (also ones with your own names). The kind is recognised, or you choose it (Wan 2.1, Wan 2.2 5B, Wan 2.2 14B, LTX-Video). Text encoder, VAE, vision encoder, the second 14B model and speed LoRAs are filled in by themselves, and you can change any of them. Add up to three of your own LoRAs with strength, and set steps, guidance and frames per second. Save it under your own name; it appears in the Video Generator. Open it again from "Start from" to change it, or delete it. Missing standard files download by themselves.
 
 ## 1.0.47
 - Models > My models > "Add my video model...": pick just your video model file (Wan 2.1, Wan 2.2 5B or 14B, LTX-Video). The program recognises which kind it is, finds the text encoder, VAE, vision encoder, the other half of a Wan 2.2 14B pair and the speed LoRAs in your folders, and downloads whatever is missing. It shows per file whether it is in your folder or downloads by itself.

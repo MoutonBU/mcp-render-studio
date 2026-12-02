@@ -159,10 +159,57 @@ def video_settings(wf):
     """Frames per second, the step of the frame count (4n+1 or 8n+1) and the size grid for a local video workflow."""
     s = json.dumps(wf)
     if "LTXV" in s:
-        return dict(fps=24, step=8, grid=32)
-    if "Wan22ImageToVideoLatent" in s:
-        return dict(fps=24, step=4, grid=32)
-    return dict(fps=16, step=4, grid=16)
+        out = dict(fps=24, step=8, grid=32)
+    elif "Wan22ImageToVideoLatent" in s:
+        out = dict(fps=24, step=4, grid=32)
+    else:
+        out = dict(fps=16, step=4, grid=16)
+    for n in wf.values():                                   # your own frames per second, saved with your own video model
+        if isinstance(n, dict) and (n.get("_meta") or {}).get("rs_fps"):
+            out["fps"] = int(n["_meta"]["rs_fps"])
+    return out
+
+
+MODEL_LOADERS = ("UNETLoader", "CheckpointLoaderSimple")
+
+
+def customize(wf, steps=0, cfg=0.0, fps=0, loras=()):
+    """Your own changes on top of a ready-made workflow: steps, guidance (cfg), frames per second and extra LoRAs (name, strength) on the model."""
+    wf = json.loads(json.dumps(wf))
+    loras = [(n, s) for n, s in loras if n]
+    if loras:
+        nxt = max(int(k) for k in wf if k.isdigit()) + 1
+        for mid in [k for k, n in list(wf.items()) if isinstance(n, dict) and n.get("class_type") in MODEL_LOADERS]:
+            prev, chain = [mid, 0], []
+            for name, strength in loras:
+                k = str(nxt)
+                nxt += 1
+                wf[k] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": prev, "lora_name": name, "strength_model": float(strength)}}
+                chain.append(k)
+                prev = [k, 0]
+            for k, n in wf.items():
+                if k in chain or not isinstance(n, dict):
+                    continue
+                for ik, iv in (n.get("inputs") or {}).items():
+                    if iv == [mid, 0]:
+                        n["inputs"][ik] = prev
+    ks = [n for n in wf.values() if isinstance(n, dict) and n.get("class_type") in ("KSampler", "KSamplerAdvanced")]
+    for n in ks:
+        i = n["inputs"]
+        if steps:
+            i["steps"] = int(steps)
+        if cfg:
+            i["cfg"] = float(cfg)
+    adv = [n for n in ks if n["class_type"] == "KSamplerAdvanced"]
+    if steps and len(adv) == 2:                              # the two halves of Wan 2.2 14B share the steps
+        cut = max(1, int(steps) // 2)
+        a, b = sorted(adv, key=lambda n: n["inputs"].get("start_at_step", 0))
+        a["inputs"]["end_at_step"] = cut
+        b["inputs"]["start_at_step"] = cut
+    if fps:
+        first = next(n for n in wf.values() if isinstance(n, dict))
+        first.setdefault("_meta", {})["rs_fps"] = int(fps)
+    return wf
 
 
 def sizes(ratio, res, grid):
