@@ -56,7 +56,7 @@ class _Work(QThread):
             self.done.emit(None, str(ex))
 
 
-TYPE_COL = {"image": "#a587e0", "text": "#5ba3e0", "video": "#4fbf8a"}          # port colours by data type, as in Magnific (image purple, text blue)
+TYPE_COL = {"image": "#a587e0", "text": "#5ba3e0", "video": "#4fbf8a", "audio": "#e0a458"}          # port colours by data type, as in Magnific (image purple, text blue)
 
 
 class Node(QGraphicsItem):
@@ -719,6 +719,8 @@ class NodeCanvas(QGraphicsView):
                 ("List", "One prompt per line: one picture per line", (), lambda: self.add_text(pos, "list")),
                 ("Sticky note", "A note on the canvas", (), lambda: self.add_text(pos, "note")),
                 ("Upload picture", "Add pictures from your computer", (), lambda: self.add_images_dialog(pos)),
+                ("Upload video", "A video file as a reference for the video generator", (), lambda: self.add_media_dialog("vfile", pos)),
+                ("Upload audio", "A sound or music file as a reference for the video generator", (), lambda: self.add_media_dialog("afile", pos)),
                 ("Media (my renders)", "Pick from the pictures you already made", (), lambda: self.add_images_dialog(pos, self.win.outputs_dir())),
                 ("Paste picture", "Paste the picture on the clipboard", (), lambda: self.paste(pos))]
 
@@ -1083,7 +1085,14 @@ class NodeCanvas(QGraphicsView):
         if md.hasUrls():
             for i, u in enumerate(md.urls()):
                 if u.isLocalFile():
-                    self.add_image(u.toLocalFile(), pos + QPointF(40 * i, 40 * i))
+                    f = u.toLocalFile()
+                    ext = os.path.splitext(f)[1].lower()
+                    if ext in (".mp4", ".mov", ".webm", ".m4v"):
+                        self.add_media("vfile", f, pos + QPointF(40 * i, 40 * i))
+                    elif ext in (".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"):
+                        self.add_media("afile", f, pos + QPointF(40 * i, 40 * i))
+                    else:
+                        self.add_image(f, pos + QPointF(40 * i, 40 * i))
         elif md.hasImage():
             self.add_image(self._store_image(QImage(md.imageData())), pos)
         e.acceptProposedAction()
@@ -1417,6 +1426,8 @@ class NodeCanvas(QGraphicsView):
     def _make(self, d, pos, nid=None):
         """Build a node from its saved data (used when loading and when duplicating)."""
         k = d.get("kind")
+        if k in MAKERS:
+            return MAKERS[k](self, d, pos, nid)
         if k in self.TOOLS:
             n = self.add_tool(k, pos, nid, d.get("title"))
             n.load_extra(d)
@@ -1451,6 +1462,7 @@ class NodeCanvas(QGraphicsView):
                 n.fill_models(names)
 
 
+MAKERS = {}                  # kind -> function(canvas, saved data, pos, id) that rebuilds a node when a workspace is loaded (filled by node_media)
 COSTERS = {}                 # kind -> function(canvas, node) giving (router model id, request body, number of runs), a note text, or None
 RUNNERS = {}                 # kind -> function(canvas, node) that starts the node (filled by node_media)
 EXTRA_ENTRIES = []           # (kind, title, description, input types) for the add menu and Spotlight (filled by node_media)

@@ -9,7 +9,7 @@ import urllib.request
 import uuid
 
 BASE = "https://api.comfy.org/v2/models/"
-from cloud_models import (MAX_IMAGES, MODELS, VIDEO_MODELS, CloudError, find_b64, first_url, image_body, size_for, video_body)  # noqa: E402,F401
+from cloud_models import (MAX_IMAGES, MODELS, VIDEO_MODELS, CloudError, find_b64, first_url, image_body, ref_caps, size_for, video_body)  # noqa: E402,F401
 
 REMOVE_BG = "bria/image-edit-remove-background"
 CREDITS_PER_USD = 211.0
@@ -217,7 +217,7 @@ def _call(key, url, method="GET", body=None):
         raise CloudError("Could not reach the Comfy cloud: %s" % ex)
 
 
-def _queue(key, model_id, body, progress=None, stopped=None, wait_max=1500):
+def _queue(key, model_id, body, progress=None, stopped=None, wait_max=2400):
     """Queue mode: submit, then poll the response address (200 = finished, 202 = still running) and honour Retry-After. Long jobs like video use it."""
     from urllib.parse import urljoin
     code, sub, _h = _call(key, BASE + model_id + "/requests", "POST", body)
@@ -271,9 +271,9 @@ def video_from(data):
     return (b if b is not None else _download(url)), _find(data, ("last_frame_url",))
 
 
-def video(key, model_name, prompt, first=None, last=None, refs=None, duration=5, ratio="16:9", resolution="720p", progress=None, stopped=None):
+def video(key, model_name, prompt, first=None, last=None, refs=None, duration=5, ratio="16:9", resolution="720p", progress=None, stopped=None, vids=None, auds=None, sound=False):
     """Makes one video clip. first/last/refs are picture bytes. Returns (video bytes, last frame bytes or None)."""
-    mid, body = video_body(model_name, prompt, first, last, refs, duration, ratio, resolution)
+    mid, body = video_body(model_name, prompt, first, last, refs, duration, ratio, resolution, vids, auds, sound)
     data = _queue(key, mid, body, progress, stopped)
     if progress:
         progress("Downloading the video...")

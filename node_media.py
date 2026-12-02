@@ -8,13 +8,14 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 
-from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPixmap, QPolygonF, QTransform
-from PySide6.QtWidgets import QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QListWidget, QPushButton, QSlider, QSpinBox
+from PySide6.QtWidgets import QFileDialog, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QListWidget, QPushButton, QSlider, QSpinBox
 
 import cloud_client
-from node_canvas import COSTERS, EXTRA_ENTRIES, RUNNERS, GenNode, NodeCanvas, _png, _Work
+from node_canvas import COSTERS, EXTRA_ENTRIES, MAKERS, RUNNERS, GenNode, Node, NodeCanvas, _png, _Work
 
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".m4v")
 
@@ -116,6 +117,10 @@ def pics_in(canvas, n):
     return [x for x in canvas.inputs_of(n) if x.out_type == "image" and x.path and os.path.exists(x.path)]
 
 
+def audios_in(canvas, n):
+    return [x for x in canvas.inputs_of(n) if x.out_type == "audio" and x.path and os.path.exists(x.path)]
+
+
 def videos_in(canvas, n):
     return [x for x in canvas.inputs_of(n) if x.out_type == "video" and x.path and os.path.exists(x.path)]
 
@@ -150,10 +155,10 @@ class VideoNode(GenNode):
     """Video Generator: prompt (+ @pictures) and optional start / end frame or reference pictures in, a clip out."""
     kind = "video"
     out_type = "video"
-    in_types = ("image", "text")
+    in_types = ("image", "text", "video", "audio")
     is_video = True
     PANEL_H = 172
-    USES = ("Start frame", "Start + end frame", "Reference pictures")
+    USES = ("Start frame", "Start + end frame", "References")
     RATIOS = ("16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "9:21", "adaptive")
     DURS = ("4", "5", "8", "10")
     RESS = ("720p", "1080p", "480p")
@@ -178,8 +183,14 @@ class VideoNode(GenNode):
         self.dur = combo([x + " s" for x in self.DURS], t)
         self.res = combo(self.RESS, t)
         self.dur.setCurrentIndex(1)
-        row2(self, [self.use, self.ratio, self.dur, self.res])
+        self.sound = QCheckBox("Sound")
+        self.sound.setToolTip("Let the model make sound too (costs more on some models)")
+        self.sound.toggled.connect(lambda _=False: t())
+        row2(self, [self.use, self.ratio, self.dur, self.res, self.sound])
         self.model.currentTextChanged.connect(lambda _=None: self.sync_opts())
+        self.w = 500                                      # wider than a picture node: the options of a video model need room
+        self.gw.resize(self.w, self.PANEL_H)
+        self.prepareGeometryChange()
 
     def sync_opts(self, want=None):
         """Ratio, length and quality choices of the chosen model (every model offers different ones)."""
@@ -191,14 +202,18 @@ class VideoNode(GenNode):
             cur = want.get(key) or cb.currentText()
             cb.blockSignals(True)
             cb.clear()
-            cb.addItems(items)
+            cb.addItems(items or ["auto"])
+            cb.setEnabled(bool(items))
             i = cb.findText(cur)
             if i < 0 and key == "dur":
                 i = cb.findText("5 s")
             cb.setCurrentIndex(i if i >= 0 else 0)
             cb.blockSignals(False)
+        mi, mv, ma = cloud_client.ref_caps(sp)
         self.use.setEnabled(not sp.get("text_only"))
-        self.use.setToolTip("This model works from the prompt only." if sp.get("text_only") else "How the connected pictures are used")
+        self.sound.setVisible(bool(sp.get("audio") or sp.get("sound") or sp.get("fam") in ("kling", "veo", "ltx", "pixverse")))
+        tip = "This model works from the prompt only." if sp.get("text_only") else "How the connected media are used. References: up to %d pictures, %d videos, %d audio files." % (mi, mv, ma)
+        self.use.setToolTip(tip)
 
     def empty_text(self):
         return "Write a prompt (and connect a start picture),\nthen press Generate video"
@@ -221,12 +236,13 @@ class VideoNode(GenNode):
 
     def extra_json(self):
         return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), n=self.count.value(), use=self.use.currentIndex(),
-                    ratio_t=self.ratio.currentText(), dur_t=self.dur.currentText(), res_t=self.res.currentText())
+                    ratio_t=self.ratio.currentText(), dur_t=self.dur.currentText(), res_t=self.res.currentText(), sound=self.sound.isChecked())
 
     def load_extra(self, d):
         super().load_extra(d)
         self.use.setCurrentIndex(int(d.get("use", 0)))
         self.sync_opts(dict(ratio=d.get("ratio_t"), dur=d.get("dur_t"), res=d.get("res_t")))
+        self.sound.setChecked(bool(d.get("sound", False)))
 
 
 def save_clip(canvas, vid, lastb):
@@ -257,10 +273,18 @@ def run_video(c, g):
         g.status.setText("Write a prompt first (or connect a start picture or a Text node).")
         return False
     use = g.use.currentIndex()
-    pngs = [c._png_of(n.path)[0] for n in ordered[:5]]
+    sp = cloud_client.VIDEO_MODELS.get(g.model.currentText()) or {}
+    mi, mv, ma = cloud_client.ref_caps(sp)
+    pngs = [c._png_of(n.path)[0] for n in ordered[:10]]
     first = pngs[0] if pngs and use in (0, 1) else None
     last = pngs[1] if len(pngs) > 1 and use == 1 else None
-    refs = pngs if use == 2 else []
+    refs = pngs[:mi] if use == 2 else []
+    vids = [open(n.path, "rb").read() for n in videos_in(c, g)[:mv]] if use == 2 else []
+    auds = [open(n.path, "rb").read() for n in audios_in(c, g)[:ma]] if use == 2 else []
+    sound = g.sound.isChecked()
+    if not base and not lists and not ordered and not vids and not auds:
+        g.status.setText("Write a prompt first (or connect a start picture or a Text node).")
+        return False
     items = [it for it in (lists[0] if lists else [""]) for _ in range(g.count.value())]
     model, ratio, res, dur = g.model.currentText(), g.ratio.currentText(), g.res.currentText(), int(g.dur.currentText().split()[0])
 
@@ -272,7 +296,7 @@ def run_video(c, g):
             tag = "" if len(items) == 1 else "Clip %d of %d: " % (i + 1, len(items))
             try:
                 vid, lastb = cloud_client.video(key, model, (base + ("\n" if base and it else "") + it).strip(), first, last, refs, dur, ratio, res,
-                                                lambda s, tag=tag: prog(tag + s), lambda: c._stopped)
+                                                lambda s, tag=tag: prog(tag + s), lambda: c._stopped, vids, auds, sound)
             except Exception as ex:
                 err = str(ex)
                 break
@@ -880,6 +904,100 @@ def run_variations(c, g):
     return c._start_batch(g, w, pics[:1], prompt, [""])
 
 
+# ------------------------------------------------------------------ files as inputs: a video or a sound from the computer
+class MediaFileNode(Node):
+    """A video file or a sound file from this computer, as a reference for the Video Generator."""
+    kind = "afile"
+    out_type = "audio"
+    W = 220
+
+    def __init__(self, canvas, nid, title):
+        super().__init__(canvas, nid, title)
+        self.w, self.h = 220, 120
+        self.poster = ""
+
+    def set_media(self, path):
+        self.path = path
+        self.pix = None
+        if self.kind == "vfile":
+            self.is_video = True
+            p = os.path.join(self.canvas.win.outputs_dir(), "ref_%x.png" % (zlib.crc32(path.encode("utf-8"))))
+            try:
+                if not os.path.exists(p):
+                    run_ffmpeg(["-i", path, "-frames:v", "1", "-update", "1", p], 120)
+                img = QImage(p)
+                if not img.isNull():
+                    self.pix = QPixmap.fromImage(img.scaled(480, 480, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                    self.h = max(100, min(300, int(self.w * img.height() / max(1, img.width()))))
+                    self.prepareGeometryChange()
+            except Exception:
+                pass
+        self.update()
+        return True
+
+    def paint_body(self, p, ir, c):
+        Node.paint_body(self, p, ir, c)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        cx, cy = ir.center().x(), ir.center().y()
+        if self.kind == "vfile":
+            if self.pix is None:
+                p.setPen(QColor(c["sub"]))
+                p.drawText(ir, Qt.AlignmentFlag.AlignCenter, os.path.basename(self.path))
+                return
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 140))
+            p.drawEllipse(QPointF(cx, cy), 20, 20)
+            p.setBrush(QColor("#eceef0"))
+            p.drawPolygon(QPolygonF([QPointF(cx - 6, cy - 10), QPointF(cx - 6, cy + 10), QPointF(cx + 11, cy)]))
+        else:
+            f = p.font()
+            f.setPixelSize(34)
+            p.setFont(f)
+            p.setPen(QColor(TYPE_AUDIO))
+            p.drawText(QRectF(ir.x(), ir.y() + 8, ir.width(), 50), Qt.AlignmentFlag.AlignCenter, "\u266a")
+            f.setPixelSize(12)
+            p.setFont(f)
+            p.setPen(QColor(c["sub"]))
+            p.drawText(QRectF(ir.x() + 8, ir.y() + 62, ir.width() - 16, 40), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, os.path.basename(self.path))
+
+    def mouseDoubleClickEvent(self, e):
+        if self.path:
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl.fromLocalFile(self.path))
+
+
+class VideoFileNode(MediaFileNode):
+    kind = "vfile"
+    out_type = "video"
+    is_video = True
+
+
+TYPE_AUDIO = "#e0a458"
+MEDIA_CLS = {"afile": MediaFileNode, "vfile": VideoFileNode}
+MEDIA_TITLE = {"afile": "Audio", "vfile": "Video"}
+
+
+def add_media(self, kind, path, pos, nid=None, title=None):
+    n = MEDIA_CLS[kind](self, nid or self._new_id(), title or os.path.splitext(os.path.basename(path))[0])
+    n.set_media(path)
+    return self._register(n, pos)
+
+
+def add_media_dialog(self, kind, pos=None):
+    flt = "Videos (*.mp4 *.mov *.webm *.m4v)" if kind == "vfile" else "Audio (*.mp3 *.wav *.m4a *.aac *.ogg *.flac)"
+    fs, _ = QFileDialog.getOpenFileNames(self, "Add " + MEDIA_TITLE[kind].lower(), os.path.expanduser("~"), flt)
+    p = pos or self._view_center()
+    for i, f in enumerate(fs):
+        self.add_media(kind, f, p + QPointF(40 * i, 40 * i))
+
+
+NodeCanvas.add_media = add_media
+NodeCanvas.add_media_dialog = add_media_dialog
+for _k in MEDIA_CLS:
+    MAKERS[_k] = lambda cv, d, pos, nid, k=_k: (cv.add_media(k, d["path"], pos, nid, d.get("title")) if d.get("path") and os.path.exists(d["path"]) else None)
+
+
 # ------------------------------------------------------------------ price quotes (what a run will cost, asked from the Router before running)
 _TINY = []
 
@@ -918,9 +1036,13 @@ def cost_video(c, g):
     t = tiny_png()
     first = t if pics and use in (0, 1) else None
     last = t if len(pics) > 1 and use == 1 else None
-    refs = [t] * min(len(pics), 4) if use == 2 else []
+    mi, mv, ma = cloud_client.ref_caps(sp)
+    refs = [t] * min(len(pics), mi) if use == 2 else []
+    vids = [b"0" * 64] * min(len(videos_in(c, g)), mv) if use == 2 else []
+    auds = [b"0" * 64] * min(len(audios_in(c, g)), ma) if use == 2 else []
     try:
-        mid, body = cloud_client.video_body(g.model.currentText(), "x", first, last, refs, int(g.dur.currentText().split()[0]), g.ratio.currentText(), g.res.currentText())
+        mid, body = cloud_client.video_body(g.model.currentText(), "x", first, last, refs, int(g.dur.currentText().split()[0]), g.ratio.currentText(), g.res.currentText(),
+                                            vids, auds, g.sound.isChecked())
     except cloud_client.CloudError as ex:
         return str(ex)[:40]
     _t, lists, _pp = c._gather(g)

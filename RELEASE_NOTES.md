@@ -1,7 +1,14 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.12
+Current version: 1.0.13
 
+## 1.0.13
+- The program now asks the Comfy Router which picture and video models your key can use and adds all of them (Models > Refresh cloud models; it also refreshes by itself in the background after start-up and after you save a key). The request format of each model is read from its own published schema, so new models such as Magi 2 (text, image and reference to video), Kling 4.0, Wan 3.0, HappyHorse, Krea, Luma Uni, Stability and many more appear without a program update. Models whose format cannot be read are left out. Models marked "prompt only" take no pictures here.
+- Video lengths now follow the model (up to 30 s for Seedance 2.5, Magi 2 and Kling 4.0; lists show the model's real choices, also 4K where offered).
+- Video Generator: a "Sound" switch, and a References mode that sends every connected picture (up to the model's limit, 10 for Magi 2), video and audio file. New nodes "Upload video" and "Upload audio" (or drop a video / sound file on the canvas) feed those references; a Video Generator's own clip can also be a reference.
+- Not built: the round per-type input ports of Magnific (all inputs still join at the one port on the left, the type decides how they are used), reference inputs for models whose request is a list of mixed items (for example Kling 4.0 pictures: those models run from the prompt only).
+
+## 1.0.12
 ## 1.0.12
 - Every cloud node now shows its price in the title bar before you run it ("est. 105.50 cr | $0.50", asked from the Comfy Router for exactly the settings on the node, x N for several clips or pictures), and what the run really used afterwards ("used ..."). A running total for the session sits top right of the Workspace. Local steps (combine, upscale video, crop, adjust) say Free. Prices of image generations made from the main window are counted too.
 - Many more cloud models. Pictures: Seedream 5.5 / 5.0 Pro / 4.5, FLUX.2 Pro and Max, GPT Image 2, Nano Banana Pro and Gemini 3.1 Flash Image, Grok Imagine Image, Ideogram v3, Recraft v3. Video: Seedance 2.5 / 2.5 Flash / 2.0 / 2.0 Fast / 2.0 Mini / 1.0 Pro / Pro Fast / Lite, Kling 3.0 and 2.6, Veo 3.1 / Fast / Lite, Wan 2.7 and 2.6, Grok Imagine Video (1.0 and 1.5), LTX 2.5 Fast and Pro, PixVerse V6, Pika 2.5, Runway Gen-4 Turbo. The Video Generator shows only the ratios, lengths and qualities the chosen model really offers.

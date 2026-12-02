@@ -70,6 +70,9 @@ IMAGE_MODELS = {                                    # name shown -> (Router mode
     "Ideogram v3, text only (cloud)": ("ideogram/ideogram-v3", "ideogram"),
     "Recraft v3, text only (cloud)": ("recraft/recraftv3", "recraft"),
 }
+_STATIC_IMAGE = dict(IMAGE_MODELS)
+IMAGE_STATIC_IDS = {v[0] for v in IMAGE_MODELS.values()}
+IMAGE_AUTO = {}                                     # Router model id -> profile of a model found in the catalog (see cloud_catalog)
 MODELS = {n: v[0] for n, v in IMAGE_MODELS.items()}
 FAMILY = {v[0]: v[1] for v in IMAGE_MODELS.values()}
 MAX_IMAGES = 10
@@ -86,6 +89,8 @@ def image_body(model_id, prompt, pngs, seed, size):
     w, h = _wh(size)
     ratio = w / float(h)
     pngs = list(pngs or [])[:MAX_IMAGES]
+    if fam == "auto":
+        return auto_image_body(IMAGE_AUTO[model_id], prompt, pngs, seed, w, h)
     if fam == "seedream":
         body = {"prompt": prompt, "response_format": "b64_json", "watermark": False, "size": size}
         if seed is not None and seed >= 0:
@@ -175,12 +180,17 @@ def find_b64(d, keys=("b64_json", "bytesBase64Encoded", "data")):
 
 # ------------------------------------------------------------------ video
 RATIOS_ALL = ("16:9", "9:16", "1:1", "4:3", "3:4", "21:9")
+
+
+def rng(a, b):
+    return tuple(range(a, b + 1))
+
 VIDEO_MODELS = {                                    # name shown -> spec (id / id_t2v: the Router model; fam: which request shape)
-    "Seedance 2.5": dict(id="byteplus/dreamina-seedance-2-5-260628", fam="seedance", durs=(4, 5, 8, 10), ress=("720p", "1080p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True),
-    "Seedance 2.5 Flash": dict(id="byteplus/dreamina-seedance-2-5-flash-261115", fam="seedance", durs=(4, 5, 8, 10), ress=("720p", "1080p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True),
-    "Seedance 2.0": dict(id="byteplus/dreamina-seedance-2-0-260128", fam="seedance", durs=(4, 5, 8, 10), ress=("720p", "1080p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True),
-    "Seedance 2.0 Fast": dict(id="byteplus/dreamina-seedance-2-0-fast-260128", fam="seedance", durs=(4, 5, 8, 10), ress=("720p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True),
-    "Seedance 2.0 Mini": dict(id="byteplus/dreamina-seedance-2-0-mini", fam="seedance", durs=(4, 5, 8, 10), ress=("720p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True),
+    "Seedance 2.5": dict(id="byteplus/dreamina-seedance-2-5-260628", fam="seedance", durs=rng(4, 30), ress=("720p", "1080p", "480p", "4k"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True, mi=9, mv=3, ma=3, audio=True),
+    "Seedance 2.5 Flash": dict(id="byteplus/dreamina-seedance-2-5-flash-261115", fam="seedance", durs=rng(4, 30), ress=("720p", "1080p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True, mi=9, mv=3, ma=3, audio=True),
+    "Seedance 2.0": dict(id="byteplus/dreamina-seedance-2-0-260128", fam="seedance", durs=rng(4, 15), ress=("720p", "1080p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True, mi=9, mv=3, ma=3, audio=True),
+    "Seedance 2.0 Fast": dict(id="byteplus/dreamina-seedance-2-0-fast-260128", fam="seedance", durs=rng(4, 15), ress=("720p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True, mi=9, mv=3, ma=3, audio=True),
+    "Seedance 2.0 Mini": dict(id="byteplus/dreamina-seedance-2-0-mini", fam="seedance", durs=rng(4, 15), ress=("720p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True, mi=9, mv=3, ma=3, audio=True),
     "Seedance 1.0 Pro": dict(id="byteplus/seedance-1-0-pro-250528", fam="seedance", durs=(5, 8, 10), ress=("720p", "1080p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=False),
     "Seedance 1.0 Pro Fast": dict(id="byteplus/seedance-1-0-pro-fast-251015", fam="seedance", durs=(5, 8, 10), ress=("720p", "1080p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=False, refs=False),
     "Seedance 1.0 Lite": dict(id="byteplus/seedance-1-0-lite-i2v-250428", id_t2v="byteplus/seedance-1-0-lite-t2v-250428", fam="seedance", durs=(5, 8, 10), ress=("720p", "480p", "1080p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=False),
@@ -199,29 +209,42 @@ VIDEO_MODELS = {                                    # name shown -> spec (id / i
     "Pika 2.5": dict(id="pika/pika-2.5-image-to-video", id_t2v="pika/pika-2.5-text-to-video", fam="pika", durs=(5, 10), ress=("720p", "1080p"), ratios=("same as picture",), frames=False, refs=False),
     "Runway Gen-4 Turbo, needs a start picture": dict(id="runway/gen4_turbo", fam="runway", durs=(5, 10), ress=("720p",), ratios=("16:9", "9:16", "4:3", "3:4", "1:1"), frames=False, refs=False, needs_image=True),
 }
+_STATIC_VIDEO = dict(VIDEO_MODELS)
+VIDEO_STATIC_IDS = {v[k] for v in VIDEO_MODELS.values() for k in ("id", "id_t2v") if v.get(k)}
+
+
+def ref_caps(sp):
+    """How many reference pictures, videos and audio files a video model takes."""
+    if sp.get("text_only"):
+        return 0, 0, 0
+    return sp.get("mi", 4 if sp.get("refs") else 0), sp.get("mv", 0), sp.get("ma", 0)
+
+
 RUNWAY_RATIO = {"16:9": "1280:720", "9:16": "720:1280", "4:3": "1104:832", "3:4": "832:1104", "1:1": "960:960"}
 WAN_SIZE = {"720P": {"16:9": "1280*720", "9:16": "720*1280", "1:1": "960*960", "4:3": "1088*832", "3:4": "832*1088"},
             "1080P": {"16:9": "1920*1080", "9:16": "1080*1920", "1:1": "1440*1440", "4:3": "1632*1248", "3:4": "1248*1632"}}
 
 
-def video_body(name, prompt, first=None, last=None, refs=None, dur=5, ratio="16:9", res="720p"):
+def video_body(name, prompt, first=None, last=None, refs=None, dur=5, ratio="16:9", res="720p", vids=None, auds=None, sound=False):
     """(Router model id, request body) for one clip. first / last: start and end frame, refs: reference pictures (bytes)."""
     sp = VIDEO_MODELS[name]
     fam = sp["fam"]
     prompt = (prompt or "").strip()
-    refs = list(refs or [])
+    refs = list(refs or [])[:ref_caps(sp)[0]]
+    vids = list(vids or [])[:ref_caps(sp)[1]]
+    auds = list(auds or [])[:ref_caps(sp)[2]]
     if sp.get("text_only"):
         first = last = None
-        refs = []
+        refs, vids, auds = [], [], []
     if not sp.get("frames"):
         last = None
-    if not sp.get("refs"):
-        refs = []
-    if first is None and not prompt and not refs:
+    if fam == "auto":
+        return auto_video_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res, sound)
+    if first is None and not prompt and not refs and not vids:
         raise CloudError("Write a prompt first (or connect a start picture).")
     if sp.get("needs_image") and first is None:
         raise CloudError("This model needs a start picture: connect a picture and use \"Start frame\".")
-    mid = sp["id"] if (first is not None or refs or not sp.get("id_t2v")) else sp["id_t2v"]
+    mid = sp["id"] if (first is not None or refs or vids or not sp.get("id_t2v")) else sp["id_t2v"]
     if fam == "seedance":
         content = [{"type": "text", "text": prompt or "Gently animate this picture."}]
         if first is not None:
@@ -229,11 +252,18 @@ def video_body(name, prompt, first=None, last=None, refs=None, dur=5, ratio="16:
             if last is not None:
                 content.append({"type": "image_url", "role": "last_frame", "image_url": {"url": uri(last)}})
         else:
-            for r in refs[:4]:
+            for r in refs:
                 content.append({"type": "image_url", "role": "reference_image", "image_url": {"url": uri(r)}})
-        return mid, {"content": content, "duration": int(dur), "ratio": ratio, "resolution": res, "return_last_frame": True}
+            for v in vids:
+                content.append({"type": "video_url", "role": "reference_video", "video_url": {"url": "data:video/mp4;base64," + b64(v)}})
+            for a in auds:
+                content.append({"type": "audio_url", "role": "reference_audio", "audio_url": {"url": "data:audio/mpeg;base64," + b64(a)}})
+        body = {"content": content, "duration": int(dur), "ratio": ratio, "resolution": res, "return_last_frame": True}
+        if sp.get("audio"):
+            body["generate_audio"] = bool(sound)
+        return mid, body
     if fam == "kling":
-        body = {"prompt": prompt, "duration": str(int(dur)), "aspect_ratio": ratio if ratio in ("16:9", "9:16", "1:1") else "16:9", "mode": res, "sound": "off"}
+        body = {"prompt": prompt, "duration": str(int(dur)), "aspect_ratio": ratio if ratio in ("16:9", "9:16", "1:1") else "16:9", "mode": res, "sound": "on" if sound else "off"}
         if first is not None:
             body["image"] = b64(first)
             if last is not None:
@@ -248,7 +278,7 @@ def video_body(name, prompt, first=None, last=None, refs=None, dur=5, ratio="16:
         elif refs:
             inst["referenceImages"] = [{"image": {"bytesBase64Encoded": b64(r), "mimeType": "image/png"}, "referenceType": "asset"} for r in refs[:3]]
         return mid, {"instances": [inst], "parameters": {"aspectRatio": ratio if ratio in ("16:9", "9:16") else "16:9", "durationSeconds": int(dur), "resolution": res,
-                                                         "sampleCount": 1, "generateAudio": False}}
+                                                         "sampleCount": 1, "generateAudio": bool(sound)}}
     if fam == "wan":
         inp = {"prompt": prompt}
         par = {"resolution": res, "duration": int(dur), "prompt_extend": True, "watermark": False}
@@ -268,9 +298,9 @@ def video_body(name, prompt, first=None, last=None, refs=None, dur=5, ratio="16:
         w, h = (1280, 720) if res == "720p" else (1920, 1080)
         if ratio == "9:16":
             w, h = h, w
-        return mid, {"prompt": prompt, "duration": int(dur), "resolution": "%dx%d" % (w, h), "fps": 24, "generate_audio": False}
+        return mid, {"prompt": prompt, "duration": int(dur), "resolution": "%dx%d" % (w, h), "fps": 24, "generate_audio": bool(sound)}
     if fam == "pixverse":
-        return mid, {"prompt": prompt, "aspect_ratio": ratio, "duration": int(dur), "quality": res, "generate_audio_switch": False}
+        return mid, {"prompt": prompt, "aspect_ratio": ratio, "duration": int(dur), "quality": res, "generate_audio_switch": bool(sound)}
     if fam == "pika":
         body = {"duration_s": int(dur), "resolution": res}
         if prompt:
@@ -283,3 +313,90 @@ def video_body(name, prompt, first=None, last=None, refs=None, dur=5, ratio="16:
     if fam == "runway":
         return mid, {"promptImage": uri(first), "promptText": prompt, "ratio": RUNWAY_RATIO.get(ratio, "1280:720"), "duration": int(dur), "seed": random.randint(0, 2 ** 31 - 1)}
     raise CloudError("Unknown model family %s" % fam)
+
+
+# ------------------------------------------------------------------ models found in the catalog (request shape read from the model's own schema)
+def _enc(f, data, mime="image/png"):
+    return b64(data) if f.get("raw") else "data:%s;base64,%s" % (mime, b64(data))
+
+
+def _put(body, f, value):
+    d = body
+    if f.get("c"):
+        d = body.setdefault(f["c"], {})
+    d[f["n"]] = value
+
+
+def _num(f, v):
+    return str(v) if f.get("t") == "string" else v
+
+
+def auto_video_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res, sound):
+    m = sp["map"]
+    body = {}
+    if not prompt and first is None and not refs and not vids:
+        raise CloudError("Write a prompt first (or connect a start picture).")
+    if not m.get("prompt"):
+        raise CloudError("This model has no prompt field.")
+    _put(body, m["prompt"], prompt or "Gently animate this picture.")
+    imgs = list(refs)
+    if first is not None:
+        if m.get("first"):
+            _put(body, m["first"], _enc(m["first"], first))
+        elif m.get("refs_img"):
+            imgs = [first] + imgs
+    elif sp.get("needs_image") and not imgs:
+        raise CloudError("This model needs a picture: connect one.")
+    if last is not None and m.get("last"):
+        _put(body, m["last"], _enc(m["last"], last))
+    if imgs and m.get("refs_img"):
+        _put(body, m["refs_img"], [_enc(m["refs_img"], x) for x in imgs])
+    if vids and m.get("refs_vid"):
+        _put(body, m["refs_vid"], [_enc(m["refs_vid"], x, "video/mp4") for x in vids])
+    if auds and m.get("refs_aud"):
+        _put(body, m["refs_aud"], [_enc(m["refs_aud"], x, "audio/mpeg") for x in auds])
+    if m.get("dur"):
+        _put(body, m["dur"], _num(m["dur"], int(dur)))
+    if m.get("ratio") and ratio in (sp.get("ratios") or ()):
+        _put(body, m["ratio"], ratio)
+    if m.get("res") and res in (sp.get("ress") or ()):
+        _put(body, m["res"], res)
+    if m.get("sound"):
+        _put(body, m["sound"], bool(sound))
+    return sp["id"], body
+
+
+def auto_image_body(pf, prompt, pngs, seed, w, h):
+    m = pf["map"]
+    body = {}
+    if not m.get("prompt"):
+        raise CloudError("This model has no prompt field.")
+    _put(body, m["prompt"], prompt)
+    if pngs:
+        if m.get("refs_img"):
+            _put(body, m["refs_img"], [_enc(m["refs_img"], x) for x in pngs[:pf.get("mi", 4)]])
+        elif m.get("first"):
+            _put(body, m["first"], _enc(m["first"], pngs[0]))
+    elif pf.get("needs_image"):
+        raise CloudError("This model needs a picture: connect one.")
+    ratio = w / float(h)
+    if m.get("ratio") and pf.get("ratios"):
+        sep = "x" if "x" in pf["ratios"][0] and ":" not in pf["ratios"][0] else ":"
+        _put(body, m["ratio"], nearest(ratio, pf["ratios"], sep))
+    if m.get("size"):
+        if pf.get("sizes"):
+            _put(body, m["size"], min(pf["sizes"], key=lambda s: abs(math.log((_wh(s)[0] / float(_wh(s)[1])) / ratio))))
+    if m.get("width") and m.get("height"):
+        ww, hh = wh_for("%dx%d" % (w, h), 1.5, 64)
+        for k, v in (("width", ww), ("height", hh)):
+            f = m[k]
+            if f.get("min"):
+                v = max(v, int(f["min"]))
+            if f.get("max"):
+                v = min(v, int(f["max"]))
+            _put(body, f, v)
+    if m.get("seed") and seed is not None and seed >= 0:
+        _put(body, m["seed"], int(seed))
+    if m.get("n"):
+        _put(body, m["n"], 1)
+    return body

@@ -20,6 +20,7 @@ import look
 import secrets_store
 import update_core as UC
 import workflow_templates as WT
+import cloud_catalog
 import cloud_client
 from comfy_client import ComfyClient, ComfyError, fill_workflow, is_cloud_workflow, needs_image
 from markup_canvas import MarkupCanvas
@@ -28,6 +29,11 @@ from node_canvas import NodeCanvas
 APP_NAME = "MCP Render Studio"
 FROZEN = UC.FROZEN
 DATA_DIR = UC._user_data_dir()
+CATALOG_FILE = os.path.join(DATA_DIR, "cloud_models.json")
+try:
+    cloud_catalog.apply(cloud_catalog.load(CATALOG_FILE))        # the models found the last time, ready at start-up
+except Exception:
+    pass
 SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
 USER_WF_DIR = os.path.join(DATA_DIR, "workflows")
 OUT_DIR = os.path.join(os.path.expanduser("~"), "Pictures", "MCP Render Studio")
@@ -249,6 +255,7 @@ class MainWindow(QMainWindow):
         self._build_menu()
         self.refresh_workflows()
         self.refresh_recent()
+        QTimer.singleShot(2500, lambda: self.catalog_refresh(False))
         self.show_page(self.home_page)
         self.refresh_status()
 
@@ -357,7 +364,7 @@ class MainWindow(QMainWindow):
             fm.addAction(a)
         mm = mb.addMenu("Models")
         for txt, fn in (("Models and workflows...", lambda: self.show_page(self.models_page)), ("Import ComfyUI workflow...", self.import_workflow),
-                        ("Cloud account...", lambda: self.show_page(self.account_page))):
+                        ("Cloud account...", lambda: self.show_page(self.account_page)), ("Refresh cloud models", lambda: self.catalog_refresh(True))):
             a = QAction(txt, self)
             a.triggered.connect(lambda _=False, f=fn: f())
             mm.addAction(a)
@@ -695,6 +702,39 @@ class MainWindow(QMainWindow):
         os.makedirs(OUT_DIR, exist_ok=True)
         return OUT_DIR
 
+    def catalog_refresh(self, manual=False):
+        """Asks the Comfy Router which picture and video models this key can use and adds them everywhere (in the background)."""
+        key = self.cloud_key()
+        if not key:
+            if manual:
+                QMessageBox.information(self, APP_NAME, "Add your Comfy API key under Cloud account first.")
+            return
+        if getattr(self, "_cat_busy", False):
+            return
+        self._cat_busy = True
+
+        def work():
+            try:
+                return cloud_catalog.refresh(key, CATALOG_FILE)
+            except Exception as ex:
+                return {"error": str(ex)}
+        th = _Bg(work, self)
+
+        def done(data):
+            self._cat_busy = False
+            if not data or data.get("error"):
+                if manual:
+                    QMessageBox.warning(self, APP_NAME, "Could not read the model list:\n%s" % ((data or {}).get("error") or "no answer"))
+                return
+            cloud_catalog.apply(data)
+            self.refresh_workflows()
+            if manual:
+                QMessageBox.information(self, APP_NAME, "Found %d picture models and %d video models for your key." % (len(cloud_client.MODELS), len(cloud_client.VIDEO_MODELS)))
+        th.got.connect(done)
+        th.finished.connect(th.deleteLater)
+        self._cat_th = th
+        th.start()
+
     def model_names(self):
         return [w["name"] for w in self.workflows]
 
@@ -939,6 +979,7 @@ class MainWindow(QMainWindow):
         self.key_ed.clear()
         self._refresh_key_msg()
         self.refresh_status()
+        self.catalog_refresh(False)
 
     def remove_key(self):
         SETTINGS.pop("key_enc", None)
