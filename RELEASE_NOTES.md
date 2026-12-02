@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.61
+Current version: 1.0.62
+
+## 1.0.62
+- MiniMax H3: sparse attention is back on Fast and Balanced (with the steadier 8 / 12 steps, euler and beta from 1.0.61). Best stays without it. It can still be switched off per model under "My own video model" > Speed-ups.
 
 ## 1.0.61
 - Less flicker with MiniMax H3: Fast now uses 8 steps (was 4) with the euler sampler and the beta scheduler, the setting the H3 community uses with the turbo LoRA for clean motion; sparse attention is no longer used on H3 (it costs steadiness between frames). Balanced 12 steps, Best 30 steps without the turbo LoRA.

@@ -330,7 +330,7 @@ def quality(wf, level, sparse=True):
     wf = json.loads(json.dumps(wf))
     lvl = {"low": 0, "fast": 0, "medium": 1, "balanced": 1, "high": 2, "best": 2}.get(str(level).split()[0].lower(), 0)
     if "MiniMaxH3" in json.dumps(wf):
-        return _quality_h3(wf, lvl)
+        return _quality_h3(wf, lvl, sparse)
     if lvl == 0:
         return speedup(wf) if sparse else wf
     for n in wf.values():
@@ -530,7 +530,7 @@ def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h):
     return wf
 
 
-def _quality_h3(wf, lvl):
+def _quality_h3(wf, lvl, sparse=True):
     """MiniMax H3 against flicker: the community-tested turbo setting is 8 steps with the euler sampler and the beta scheduler (4 steps and
     res_multistep flicker), and no sparse attention (it costs steadiness from frame to frame). Balanced 12 steps, Best 30 without the turbo LoRA."""
     speed = [k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "LoraLoaderModelOnly" and SPEED_LORA.search(str(n["inputs"].get("lora_name", "")))]
@@ -555,4 +555,6 @@ def _quality_h3(wf, lvl):
             n["inputs"]["sampler_name"] = "euler"
         elif n.get("class_type") == "MiniMaxH3ReferenceToVideo" and lvl >= 1:
             n["inputs"]["ref_image_size"] = "max"
+    if lvl < 2 and sparse:
+        wf = speedup(wf)                   # sparse attention on Fast and Balanced (you asked for it); Best stays dense
     return wf
