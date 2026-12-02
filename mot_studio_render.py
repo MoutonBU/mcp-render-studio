@@ -153,7 +153,7 @@ def ensure_comfy(url, folder):
     extra = ["--extra-model-paths-config", EXTRA_PATHS_FILE] if os.path.exists(EXTRA_PATHS_FILE) else []
     import engine
     own = engine.installed() and os.path.normpath(folder) == os.path.normpath(engine.folder())
-    base = [py] + (["-s"] if own else []) + ["main.py", "--listen", "127.0.0.1", "--port", port.group(1) if port else "8188"] + extra + (engine.extra_args() if own else [])
+    base = [py] + (["-s"] if own else []) + ["main.py", "--listen", "127.0.0.1", "--port", port.group(1) if port else "8188", "--disable-auto-launch"] + extra + (engine.extra_args() if own else [])
     # speed: NVIDIA cards get ComfyUI's fp16 accumulation; if ComfyUI refuses to start with it, it is started again without
     fast = [["--fast", "fp16_accumulation"]] if shutil.which("nvidia-smi") else []
     for opts in fast + [[]]:

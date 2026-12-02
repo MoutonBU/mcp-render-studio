@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.45
+Current version: 1.0.46
+
+## 1.0.46
+- The engine (and your own ComfyUI, when the program starts it) no longer opens a web browser. It runs hidden; everything happens inside the program.
 
 ## 1.0.45
 - When a local video model runs, the program checks the files its workflow needs (text encoder, VAE, vision encoder, LoRAs) and downloads any that are missing by itself, into your own models folder (for example ComfyUI-Shared\models) or the engine's own folder. Nothing to download by hand.

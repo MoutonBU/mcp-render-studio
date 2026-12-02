@@ -64,7 +64,7 @@ def package():
 
 def extra_args():
     """Start-up flags for the engine: the processor when there is no graphics card it can use."""
-    a = ["--windows-standalone-build"]
+    a = ["--windows-standalone-build", "--disable-auto-launch"]      # never opens a web browser
     if package() == "nvidia" and not has_nvidia():
         a.append("--cpu")
     return a
