@@ -91,7 +91,7 @@ def _early_splash():
     try:
         import base64
         from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, QTimer, Qt
-        from PySide6.QtGui import QBrush, QColor, QFont, QGuiApplication, QImage, QLinearGradient, QPainter, QPen, QPixmap, QRadialGradient
+        from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPen, QPixmap
         from PySide6.QtWidgets import QApplication, QWidget
         try:
             QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
@@ -101,45 +101,13 @@ def _early_splash():
         pm = QPixmap()
         pm.loadFromData(base64.b64decode(_LOGO))
         class _Splash(QWidget):
-            """Start-up card. The logo is built from its own pieces: each one spins in from a different side and snaps into place with a small
-            squash, then a light sweeps across the finished logo while a thin red line moves underneath."""
+            """Start-up card. A card pops up (a little overshoot), the logo pops inside it, a thin line fills under the logo and the name
+            fades up beneath the card."""
 
             def __init__(self, logo):
                 super().__init__(None, Qt.WindowType.SplashScreen | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
-                self.setFixedSize(440, 260)
-                self.logo = None
-                self.pieces = []                      # (pixmap, x, y) for every separate shape of the logo, left to right
-                if logo is not None and not logo.isNull():
-                    self.logo = logo.scaledToHeight(104, Qt.TransformationMode.SmoothTransformation)
-                    img = self.logo.toImage().convertToFormat(QImage.Format.Format_ARGB32)
-                    w, h = img.width(), img.height()
-                    lab = [[0] * w for _ in range(h)]
-                    n = 0
-                    for y0 in range(h):
-                        for x0 in range(w):
-                            if lab[y0][x0] or img.pixelColor(x0, y0).alpha() <= 40:
-                                continue
-                            n += 1
-                            st = [(x0, y0)]
-                            lab[y0][x0] = n
-                            while st:
-                                x, y = st.pop()
-                                for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
-                                    if 0 <= nx < w and 0 <= ny < h and not lab[ny][nx] and img.pixelColor(nx, ny).alpha() > 40:
-                                        lab[ny][nx] = n
-                                        st.append((nx, ny))
-                    for k in range(1, n + 1):
-                        pts = [(x, y) for y in range(h) for x in range(w) if lab[y][x] == k]
-                        if len(pts) < 30:
-                            continue
-                        x1, x2 = min(p[0] for p in pts), max(p[0] for p in pts)
-                        y1, y2 = min(p[1] for p in pts), max(p[1] for p in pts)
-                        pi = QImage(x2 - x1 + 1, y2 - y1 + 1, QImage.Format.Format_ARGB32)
-                        pi.fill(0)
-                        for x, y in pts:
-                            pi.setPixelColor(x - x1, y - y1, img.pixelColor(x, y))
-                        self.pieces.append((QPixmap.fromImage(pi), x1, y1))
-                    self.pieces.sort(key=lambda p: p[1])
+                self.setFixedSize(440, 280)
+                self.logo = logo.scaledToHeight(96, Qt.TransformationMode.SmoothTransformation) if logo is not None and not logo.isNull() else None
                 self.t = QElapsedTimer()
                 self.t.start()
                 self.tm = QTimer(self)
@@ -147,12 +115,11 @@ def _early_splash():
                 self.tm.start(16)
 
             @staticmethod
-            def _back(t):
-                c = 1.9
+            def _back(t, c=1.9):
+                t = max(0.0, min(1.0, t))
                 return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2
 
             def paintEvent(self, e):
-                import math
                 p = QPainter(self)
                 p.setRenderHint(QPainter.RenderHint.Antialiasing)
                 p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
@@ -161,71 +128,48 @@ def _early_splash():
                 p.fillRect(0, 0, W, H, QColor("#2b2d31"))
                 p.setPen(QPen(QColor("#44474d"), 1))
                 p.drawRect(0, 0, W - 1, H - 1)
-                cx, cy = W / 2, H / 2 - 18
-                pulse = 0.5 + 0.5 * math.sin(ms / 380.0)
-                g = QRadialGradient(cx, cy, 125)
-                g.setColorAt(0, QColor(134, 201, 160, int(30 + 38 * pulse)))
-                g.setColorAt(1, QColor(134, 201, 160, 0))
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(g)
-                p.drawEllipse(QPointF(cx, cy), 125, 125)
-                if self.logo is not None and self.pieces:
-                    lw, lh = self.logo.width(), self.logo.height()
-                    ox, oy = cx - lw / 2.0, cy - lh / 2.0
-                    dirs = ((-1, 0), (0, 1), (1, 0), (0, -1))
-                    for i, (pm, px, py) in enumerate(self.pieces):
-                        st = 120 + i * 230
-                        k = max(0.0, min(1.0, (ms - st) / 700.0))
-                        if k <= 0:
-                            continue
-                        e_ = self._back(k)
-                        dx, dy = dirs[i % 4][0] * W * 0.7 * (1 - e_), dirs[i % 4][1] * H * 0.7 * (1 - e_)
-                        rot = (1 - (1 - (1 - k) ** 3)) * (1 if i % 2 else -1) * 2.2 * 57.2958
-                        land = max(0.0, min(1.0, (ms - st - 640) / 260.0))
-                        sq = 1 + 0.06 * math.sin(land * math.pi) * (1 - land)
-                        p.save()
-                        p.setOpacity(min(1.0, k * 3))
-                        p.translate(ox + px + pm.width() / 2.0 + dx, oy + py + pm.height() / 2.0 + dy)
-                        p.rotate(rot)
-                        p.scale(1 / sq, sq)
-                        p.drawPixmap(QPointF(-pm.width() / 2.0, -pm.height() / 2.0), pm)
-                        p.restore()
-                    if ms > 1900:                                                   # a light sweeps over the finished logo
-                        ph = ((ms - 1900) % 2200) / 2200.0
-                        x = ox - 30 + ph * (lw + 90)
-                        sweep = QImage(lw, lh, QImage.Format.Format_ARGB32_Premultiplied)
-                        sweep.fill(0)
-                        q = QPainter(sweep)
-                        q.drawPixmap(0, 0, self.logo)
-                        q.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceAtop)
-                        lg = QLinearGradient(x - ox - 24, 0, x - ox + 24, lh * 0.35)
-                        lg.setColorAt(0, QColor(255, 255, 255, 0))
-                        lg.setColorAt(0.5, QColor(255, 255, 255, 200))
-                        lg.setColorAt(1, QColor(255, 255, 255, 0))
-                        q.fillRect(0, 0, lw, lh, lg)
-                        q.end()
-                        p.drawImage(QPointF(ox, oy), sweep)
-                elif self.logo is None:
-                    p.setPen(QColor("#eceef0"))
+                cx, cy = W / 2.0, H / 2.0 - 22
+                k = self._back(ms / 520.0, 1.5)
+                if ms > 0:
+                    p.save()
+                    p.translate(cx, cy)
+                    p.scale(k, k)
+                    p.setOpacity(min(1.0, ms / 160.0))
+                    card = QRectF(-110, -80, 220, 160)
+                    p.setBrush(QColor("#34383b"))
+                    p.setPen(QPen(QColor("#86c9a0"), 1.5))
+                    p.drawRoundedRect(card, 14, 14)
+                    for sx in (-110, 110):                                           # the two ports of a node
+                        p.setBrush(QColor("#2b2d31"))
+                        p.drawEllipse(QPointF(sx, -52), 6, 6)
+                    if self.logo is not None:
+                        lk = self._back((ms - 330) / 560.0, 2.2)
+                        if ms > 330:
+                            p.save()
+                            p.translate(0, -12)
+                            p.scale(lk, lk)
+                            p.setOpacity(min(1.0, (ms - 330) / 140.0))
+                            p.drawPixmap(QPointF(-self.logo.width() / 2.0, -self.logo.height() / 2.0), self.logo)
+                            p.restore()
+                    else:
+                        p.setPen(QColor("#eceef0"))
+                        p.drawText(card, Qt.AlignmentFlag.AlignCenter, "MCP Architecture & Interiors")
+                    ly = 56
+                    p.setPen(QPen(QColor("#4a4e55"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                    p.drawLine(-70, ly, 70, ly)
+                    fill = ((ms - 500) % 1800) / 1800.0 if ms > 500 else 0.0
+                    if fill > 0:
+                        p.setPen(QPen(QColor("#86c9a0"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                        p.drawLine(-70, ly, int(-70 + 140 * fill), ly)
+                    p.restore()
+                if ms > 700:
+                    a = min(1.0, (ms - 700) / 400.0)
+                    p.setOpacity(a)
+                    p.setPen(QColor("#c9d1cc"))
                     f = QFont(self.font())
-                    f.setPointSize(16)
-                    f.setBold(True)
+                    f.setPointSize(11)
                     p.setFont(f)
-                    p.drawText(QRectF(0, cy - 20, W, 40), Qt.AlignmentFlag.AlignCenter, "MCP Architecture & Interiors")
-                ly = H - 38
-                p.setPen(QPen(QColor("#44474d"), 2))
-                p.drawLine(70, ly, W - 70, ly)
-                ph = (ms % 1300) / 1300.0
-                seg = 90
-                x0 = 70 + (W - 140 + seg) * ph - seg
-                a0, a1 = max(70, x0), min(W - 70, x0 + seg)
-                if a1 > a0:
-                    lg = QLinearGradient(x0, 0, x0 + seg, 0)
-                    lg.setColorAt(0, QColor(134, 201, 160, 0))
-                    lg.setColorAt(0.5, QColor(134, 201, 160, 255))
-                    lg.setColorAt(1, QColor(134, 201, 160, 0))
-                    p.setPen(QPen(QBrush(lg), 2))
-                    p.drawLine(QPointF(a0, ly), QPointF(a1, ly))
+                    p.drawText(QRectF(0, cy + 92 + (1 - a) * 8, W, 24), Qt.AlignmentFlag.AlignCenter, "MCP Render Studio")
                 p.end()
         w = _Splash(pm)
         scr = app.primaryScreen().availableGeometry()
