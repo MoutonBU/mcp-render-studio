@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.7
+Current version: 1.0.8
+
+## 1.0.8
+- Fixed: Space (and Backspace, Delete, paste) now work when typing in a generator prompt. Rounded corners on the generator panel.
 
 ## 1.0.7
 - Clear message when the prompt is empty, and the full cloud error text is shown (hover or select it).

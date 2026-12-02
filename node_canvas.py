@@ -143,6 +143,8 @@ class GenNode(Node):
         self.busy = False
         gw = QWidget()
         gw.setObjectName("gw")
+        gw.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        gw.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)     # lets the rounded bottom corners show (safe now the view repaints fully)
         self.gw = gw
         self.apply_theme()
         v = QVBoxLayout(gw)
@@ -578,20 +580,28 @@ class NodeCanvas(QGraphicsView):
             return
         super().mouseReleaseEvent(e)
 
+    def _typing(self):
+        fi = self.scene().focusItem()
+        return isinstance(fi, QGraphicsProxyWidget) or isinstance(QApplication.focusWidget(), QPlainTextEdit)
+
     def keyPressEvent(self, e):
-        if e.key() == Qt.Key.Key_Space and not e.isAutoRepeat() and not isinstance(QApplication.focusWidget(), QPlainTextEdit):
+        if self._typing():
+            return super().keyPressEvent(e)                     # the keys belong to the prompt box
+        if e.key() == Qt.Key.Key_Space and not e.isAutoRepeat():
             self._space = True
             self.setCursor(Qt.CursorShape.OpenHandCursor)
             return
-        if e.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and not isinstance(QApplication.focusWidget(), QPlainTextEdit):
+        if e.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             self.delete_selected()
             return
-        if e.matches(QKeySequence.StandardKey.Paste) and not isinstance(QApplication.focusWidget(), QPlainTextEdit):
+        if e.matches(QKeySequence.StandardKey.Paste):
             self.paste()
             return
         super().keyPressEvent(e)
 
     def keyReleaseEvent(self, e):
+        if self._typing():
+            return super().keyReleaseEvent(e)
         if e.key() == Qt.Key.Key_Space and not e.isAutoRepeat():
             self._space = False
             self.setCursor(Qt.CursorShape.ArrowCursor)
