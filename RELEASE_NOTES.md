@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.43
+Current version: 1.0.44
+
+## 1.0.44
+- Built-in engine: Models > Built-in engine > Install the engine (one-time download of about 2 GB). Local image and video models now run on the program's own private engine, with no ComfyUI of your own to install, open or set up. It starts by itself when a local model runs and stops when you close the program. "Get a video model" installs the engine first when it is missing. If you already set a ComfyUI folder yourself, that is still used until you install the engine.
 
 ## 1.0.43
 - After a video is made with Sound ticked, the program checks the file. If it has no sound track, the status says so and whether the program asked the cloud for sound or the model has no sound setting, so it is clear where it went wrong.

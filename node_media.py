@@ -325,10 +325,10 @@ def run_local_video(c, g, w):
     frames = VW.frames_for(int(g.dur.currentText().split()[0]), st["fps"], st["step"])
     png = c._png_of(ordered[0].path)[0] if (needs_pic and ordered) else None
     items = [it for it in (lists[0] if lists else [""]) for _ in range(g.count.value())]
-    url, folder = M.SETTINGS.get("comfy_url", "http://127.0.0.1:8188"), M.SETTINGS.get("comfy_dir", "")
+    url, folder = M.comfy_target()
 
     def work(prog):
-        prog("Starting ComfyUI...")
+        prog("Starting the engine...")
         msg = M.ensure_comfy(url, folder)
         if msg:
             raise RuntimeError(msg)

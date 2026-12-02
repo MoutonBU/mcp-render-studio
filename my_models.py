@@ -432,6 +432,10 @@ class MyModelsWidget(QWidget):
         if not d.exec():
             return
         kit = K.KITS[lw.currentRow()]
+        import engine
+        if not engine.installed() and not (M.SETTINGS.get("comfy_dir") or "").strip():          # no engine yet and no ComfyUI folder of your own: install the built-in engine first
+            if not self.win.install_engine():
+                return
         dest = K.models_root()
         s = self.win_settings()
         lst = s.setdefault("model_folders", [])

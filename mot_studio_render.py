@@ -131,6 +131,14 @@ def list_workflows():
 _COMFY = {"proc": None}
 
 
+def comfy_target():
+    """(url, folder) of the ComfyUI engine to use: the built-in one when it is installed, otherwise the folder set under Cloud account."""
+    import engine
+    if engine.installed() and not SETTINGS.get("use_own_comfy"):
+        return engine.URL, engine.folder()
+    return SETTINGS.get("comfy_url", "http://127.0.0.1:8188"), SETTINGS.get("comfy_dir", "")
+
+
 def ensure_comfy(url, folder):
     """Make sure ComfyUI answers. Starts it from the chosen folder when it is not running. Returns '' or a plain message."""
     c = ComfyClient(url)
@@ -143,7 +151,9 @@ def ensure_comfy(url, folder):
                            os.path.join(folder, ".venv", "Scripts", "python.exe"), os.path.join(folder, "standalone-env", "python.exe")) if os.path.exists(p)), "python")
     port = re.search(r":(\d+)", url)
     extra = ["--extra-model-paths-config", EXTRA_PATHS_FILE] if os.path.exists(EXTRA_PATHS_FILE) else []
-    base = [py, "main.py", "--listen", "127.0.0.1", "--port", port.group(1) if port else "8188"] + extra
+    import engine
+    own = engine.installed() and os.path.normpath(folder) == os.path.normpath(engine.folder())
+    base = [py] + (["-s"] if own else []) + ["main.py", "--listen", "127.0.0.1", "--port", port.group(1) if port else "8188"] + extra + (engine.extra_args() if own else [])
     # speed: NVIDIA cards get ComfyUI's fp16 accumulation; if ComfyUI refuses to start with it, it is started again without
     fast = [["--fast", "fp16_accumulation"]] if shutil.which("nvidia-smi") else []
     for opts in fast + [[]]:
@@ -200,8 +210,8 @@ class RenderThread(QThread):
                 self.credits = cloud_client.pop_credits()
                 self.done.emit(res, "")
                 return
-            url, folder = SETTINGS.get("comfy_url", "http://127.0.0.1:8188"), SETTINGS.get("comfy_dir", "")
-            self.progress.emit("Starting ComfyUI...")
+            url, folder = comfy_target()
+            self.progress.emit("Starting the engine...")
             msg = ensure_comfy(url, folder)
             if msg:
                 raise ComfyError(msg)
@@ -849,6 +859,16 @@ class MainWindow(QMainWindow):
         gl.addLayout(br)
         gl.addWidget(self._note("To add a model: in ComfyUI open its workflow, choose Save (API format), then Import it here. Put {{prompt}} where the text goes and {{markup}} where the screenshot goes (see the built-in ones)."))
         iv.addWidget(g)
+        ge, gel = self.group("Built-in engine (runs local image and video models inside this program)")
+        import engine
+        self.engine_msg = QLabel("")
+        self.engine_msg.setWordWrap(True)
+        gel.addWidget(self.engine_msg)
+        self.engine_btn = QPushButton("")
+        self.engine_btn.clicked.connect(self.install_engine)
+        gel.addWidget(self.engine_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        iv.addWidget(ge)
+        self.refresh_engine_state()
         gm, gml = self.group("My models (the models you already have in ComfyUI)")
         import my_models
         self.my_models = my_models.MyModelsWidget(self)
@@ -890,7 +910,7 @@ class MainWindow(QMainWindow):
         th.start()
 
     def comfy_models_dir(self):
-        d = (SETTINGS.get("comfy_dir") or "").strip()
+        d = (comfy_target()[1] or "").strip()
         for cand in (os.path.join(d, "models"), os.path.join(d, "ComfyUI", "models")):
             if d and os.path.isdir(cand):
                 return cand
@@ -1023,6 +1043,26 @@ class MainWindow(QMainWindow):
         self.comfy_msg.setText("Saved.")
         self.refresh_comfy_state()
 
+    def refresh_engine_state(self):
+        import engine
+        if engine.installed():
+            self.engine_msg.setText("The engine is installed. It starts by itself when a local model runs and stops when you close the program. Nothing to set up.")
+            self.engine_btn.setText("Reinstall the engine")
+        else:
+            self.engine_msg.setText("Not installed yet. Local models need it. It is a one-time download of about 2 GB (about 6 GB on disk) into this program's own folder.")
+            self.engine_btn.setText("Install the engine")
+
+    def install_engine(self):
+        """One click: downloads and unpacks the engine with a progress window. Returns True when it is ready."""
+        import ai_ui
+        import engine
+        _res, err = ai_ui.run_with_progress(self, "Installing the engine", lambda p, c: engine.install(p, c))
+        self.refresh_engine_state()
+        if err or not engine.installed():
+            QMessageBox.warning(self, "Engine", (err or "The engine could not be installed.") + "\n\nPress the button again to carry on where it stopped.")
+            return False
+        return True
+
     def start_comfy(self):
         self.save_comfy()
         self.comfy_msg.setText("Starting ComfyUI... this can take a minute.")
@@ -1111,7 +1151,7 @@ class MainWindow(QMainWindow):
         if getattr(self, "_st_busy", False):
             return
         self._st_busy = True
-        url = SETTINGS.get("comfy_url", "http://127.0.0.1:8188")
+        url = comfy_target()[0]
         th = _Bg(lambda: ComfyClient(url).alive(), self)
         th.got.connect(self._comfy_state_done)
         th.finished.connect(th.deleteLater)
