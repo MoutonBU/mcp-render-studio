@@ -201,7 +201,7 @@ class VideoNode(GenNode):
         self.sound.toggled.connect(lambda _=False: t())
         import video_workflows as _VW
         self.qual = combo(list(_VW.QUALITIES), t)
-        self.qual.setToolTip("Quality (models on this computer). Fast: speed LoRA and sparse attention. Balanced: twice the steps, full attention, sharper references. Best: full steps without the speed LoRA, best detail (Wan and LTX skip near-identical steps with EasyCache to save time).")
+        self.qual.setToolTip("Quality (models on this computer). Fast: speed LoRA (MiniMax H3: 8 steps, steady motion; others with sparse attention). Balanced: twice the steps, full attention, sharper references. Best: full steps without the speed LoRA, best detail (Wan and LTX skip near-identical steps with EasyCache to save time).")
         self.qual.setVisible(False)
         row2(self, [self.use, self.ratio, self.dur, self.res, self.qual, self.sound])
         # models on this computer: an extra LoRA and the number of steps

@@ -329,6 +329,8 @@ def quality(wf, level, sparse=True):
     High: no speed LoRA, full steps and guidance, full attention, references at full size (best detail, several times slower)."""
     wf = json.loads(json.dumps(wf))
     lvl = {"low": 0, "fast": 0, "medium": 1, "balanced": 1, "high": 2, "best": 2}.get(str(level).split()[0].lower(), 0)
+    if "MiniMaxH3" in json.dumps(wf):
+        return _quality_h3(wf, lvl)
     if lvl == 0:
         return speedup(wf) if sparse else wf
     for n in wf.values():
@@ -525,4 +527,32 @@ def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h):
     for k, n in wf.items():
         if isinstance(n, dict) and n.get("class_type") in ("VAEDecode", "VAEDecodeAudio") and n["inputs"].get("samples") == [samp, 0]:
             n["inputs"]["samples"] = [ref, 0]
+    return wf
+
+
+def _quality_h3(wf, lvl):
+    """MiniMax H3 against flicker: the community-tested turbo setting is 8 steps with the euler sampler and the beta scheduler (4 steps and
+    res_multistep flicker), and no sparse attention (it costs steadiness from frame to frame). Balanced 12 steps, Best 30 without the turbo LoRA."""
+    speed = [k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "LoraLoaderModelOnly" and SPEED_LORA.search(str(n["inputs"].get("lora_name", "")))]
+    if lvl == 2:
+        for k in speed:
+            src = wf[k]["inputs"]["model"]
+            del wf[k]
+            for n in wf.values():
+                if isinstance(n, dict):
+                    for ik, iv in (n.get("inputs") or {}).items():
+                        if iv == [k, 0]:
+                            n["inputs"][ik] = src
+        speed = []
+    steps = (8, 12, 30)[lvl] if speed or lvl == 2 else (20, 24, 30)[lvl]
+    for n in wf.values():
+        if not isinstance(n, dict):
+            continue
+        if n.get("class_type") == "BasicScheduler":
+            n["inputs"]["steps"] = steps
+            n["inputs"]["scheduler"] = "beta"
+        elif n.get("class_type") == "KSamplerSelect" and n["inputs"].get("sampler_name") == "res_multistep":
+            n["inputs"]["sampler_name"] = "euler"
+        elif n.get("class_type") == "MiniMaxH3ReferenceToVideo" and lvl >= 1:
+            n["inputs"]["ref_image_size"] = "max"
     return wf

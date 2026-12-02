@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.60
+Current version: 1.0.61
+
+## 1.0.61
+- Less flicker with MiniMax H3: Fast now uses 8 steps (was 4) with the euler sampler and the beta scheduler, the setting the H3 community uses with the turbo LoRA for clean motion; sparse attention is no longer used on H3 (it costs steadiness between frames). Balanced 12 steps, Best 30 steps without the turbo LoRA.
 
 ## 1.0.60
 - Downloads use up to 32 connections at once (each fetches its own 16 MB pieces), like a download manager: models, text encoders, VAEs, LoRAs, the engine and the voice / writing models. In a test, a 242 MB file took 2.2 s instead of 13.7 s. A stopped or cancelled download carries on where it stopped, also across restarts.
