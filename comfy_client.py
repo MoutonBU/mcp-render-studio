@@ -75,7 +75,53 @@ class ComfyClient:
             raise ComfyError("Upload failed (%s)." % ex.code)
         return (j["subfolder"] + "/" + j["name"]) if j.get("subfolder") else j["name"]
 
+    FILE_INPUTS = ("unet_name", "clip_name", "clip_name1", "clip_name2", "clip_name3", "vae_name", "lora_name", "ckpt_name", "control_net_name", "model_name")
+
+    def _options(self, cls, key):
+        """The file names ComfyUI itself lists for one loader setting (exact spelling, with its own slashes)."""
+        cache = self.__dict__.setdefault("_opt_cache", {})
+        if cls not in cache:
+            try:
+                with self._req("/object_info/" + urllib.parse.quote(cls), timeout=30) as r:
+                    cache[cls] = json.loads(r.read().decode("utf-8")).get(cls, {})
+            except Exception:
+                cache[cls] = {}
+        spec = ((cache[cls].get("input") or {}).get("required") or {}).get(key) or ((cache[cls].get("input") or {}).get("optional") or {}).get(key)
+        if not spec:
+            return []
+        if isinstance(spec[0], list):
+            return spec[0]
+        if len(spec) > 1 and isinstance(spec[1], dict):
+            return spec[1].get("options") or []
+        return []
+
+    def match_files(self, workflow):
+        """Writes each model file name the way ComfyUI lists it: Windows uses \\ in sub folders (H3\\x.safetensors), and a file may sit in a
+        sub folder the workflow does not name. Matched by the full path first, then by the file name alone."""
+        wf = json.loads(json.dumps(workflow))
+        norm = lambda s: s.replace("\\", "/").lower()       # noqa: E731
+        for n in wf.values():
+            if not isinstance(n, dict):
+                continue
+            ins = n.get("inputs") or {}
+            for k in self.FILE_INPUTS:
+                v = ins.get(k)
+                if not isinstance(v, str) or not v or "{{" in v:
+                    continue
+                opts = [o for o in self._options(n.get("class_type", ""), k) if isinstance(o, str)]
+                if not opts or v in opts:
+                    continue
+                hit = next((o for o in opts if norm(o) == norm(v)), None) or \
+                    next((o for o in opts if norm(o).rsplit("/", 1)[-1] == norm(v).rsplit("/", 1)[-1]), None)
+                if hit:
+                    ins[k] = hit
+        return wf
+
     def queue(self, workflow, api_key=""):
+        try:
+            workflow = self.match_files(workflow)
+        except Exception:
+            pass
         body = {"prompt": workflow, "client_id": self.client_id, "extra_data": {}}
         if api_key:
             body["extra_data"]["api_key_comfy_org"] = api_key     # how ComfyUI learns the Comfy account key for paid Partner Nodes
