@@ -1084,7 +1084,7 @@ class VideoFileNode(MediaFileNode):
     is_video = True
 
 
-TYPE_AUDIO = "#9a8446"
+TYPE_AUDIO = "#8aa5c4"
 MEDIA_CLS = {"afile": MediaFileNode, "vfile": VideoFileNode}
 MEDIA_TITLE = {"afile": "Audio", "vfile": "Video"}
 

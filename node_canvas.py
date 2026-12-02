@@ -59,7 +59,7 @@ class _Work(QThread):
             self.done.emit(None, str(ex))
 
 
-TYPE_COL = {"image": "#e0cf94", "text": "#b39a55", "video": "#cdb675", "audio": "#9a8446"}          # port colours by data type, as in Magnific (image purple, text blue)
+TYPE_COL = {"image": "#d4a373", "text": "#a99fc4", "video": "#8fb3a6", "audio": "#8aa5c4"}          # port colours by data type, as in Magnific (image purple, text blue)
 
 
 def draw_port(p, pos, t, c, enabled, n):
@@ -770,7 +770,7 @@ class TextNode(Node):
 
 
 # ---------------------------------------------------------------- add-node list: coloured icon tiles like Magnific
-CAT_COL = {"Image": "#e0cf94", "Video": "#cdb675", "Text": "#b39a55", "Audio": "#a38c4a", "Utilities": "#c9b36e"}
+CAT_COL = {"Image": "#d4a373", "Video": "#8fb3a6", "Text": "#a99fc4", "Audio": "#8aa5c4", "Utilities": "#c9b36e"}
 ENTRY_STYLE = {                       # title -> (icon, category)
     "Image generator": ("image", "Image"), "Image upscaler": ("search", "Image"), "Camera angles": ("eye", "Image"), "Assistant": ("star", "Text"),
     "Video generator": ("play", "Video"), "Video combiner": ("layers", "Video"), "Video upscaler": ("search", "Video"), "Variations": ("layers", "Image"),

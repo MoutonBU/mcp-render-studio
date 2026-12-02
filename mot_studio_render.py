@@ -1086,7 +1086,7 @@ class MainWindow(QMainWindow):
                 return
             self._bal_last = b
             low = b["usd"] < 1.0
-            col = "#c9a227" if low else "#8fd0a8"
+            col = "#d9822b" if low else "#cdb675"
             self.bal.setText("%.0f cr  \u00b7  $%.2f left" % (b["credits"], b["usd"]))
             self.bal.setToolTip("Credits left on your Comfy account: $%.2f in total (top-ups $%.2f, plan $%.2f). Click to refresh." % (b["usd"], b["prepaid_usd"], b["plan_usd"]))
             self.bal.setStyleSheet("QPushButton{background:transparent;border:1px solid #2a2721;border-radius:14px;color:%s;font-weight:600;padding:5px 14px;}QPushButton:hover{border-color:%s;}" % (col, col))
@@ -1104,8 +1104,8 @@ class MainWindow(QMainWindow):
             self.refresh_balance(1500)
         else:
             self.bal.hide()
-        col = "#2f9e5b" if ok else "#c9a227"
-        self.pill.setStyleSheet("QPushButton{background:%s;border:1px solid %s;border-radius:14px;color:#ffffff;font-weight:600;padding:5px 16px;}" % (col, col))
+        col, tx = ("#b39a55", "#1a1608") if ok else ("#8a4b3a", "#ffffff")
+        self.pill.setStyleSheet("QPushButton{background:%s;border:1px solid %s;border-radius:14px;color:%s;font-weight:600;padding:5px 16px;}" % (col, col, tx))
 
     def refresh_comfy_state(self):
         if getattr(self, "_st_busy", False):

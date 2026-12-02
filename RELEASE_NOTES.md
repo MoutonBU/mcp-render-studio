@@ -1,6 +1,10 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.35
+Current version: 1.0.36
+
+## 1.0.36
+- Node colours are back, in soft earthy tones that sit with the gold: Image sand, Video sage, Text lavender-grey, Audio dusty blue, Utilities gold. They show in the right-click add-node menu and on the wires and ports.
+- The Cloud "ready" button and the balance are gold instead of green.
 
 ## 1.0.35
 - Full installer for the MOT Studio Render rename (includes everything from 1.0.32 to 1.0.34).
