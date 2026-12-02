@@ -159,74 +159,66 @@ SLOT_FOLDERS = {"diffusion_models": ("diffusion_models", "unet"), "text_encoders
 
 
 class VideoBuilder(QDialog):
-    """Pick the files of a video model you already have and get a ready-made local workflow for the Video Generator."""
+    """Pick one video model file. The program works out the text encoder, VAE, vision encoder and speed LoRAs, takes them from your folders when you
+    have them, and downloads the rest."""
 
     def __init__(self, parent, rows):
         super().__init__(parent)
-        self.setWindowTitle("Build a video model from my files")
-        self.resize(640, 460)
+        import model_kits as K
+        self.K = K
+        self.setWindowTitle("Add a video model from my files")
+        self.resize(680, 440)
         self.rows = rows
-        self.combos = {}
-        self.setStyleSheet("QDialog{background:#0d0d0c;} QLabel,QCheckBox{color:#eceef0;} QComboBox{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:4px 8px;}"
+        self.setStyleSheet("QDialog{background:#0d0d0c;} QLabel,QCheckBox{color:#eceef0;} QComboBox{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 8px;}"
                            "QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;} QPushButton:hover{border-color:#b39a55;}")
         v = QVBoxLayout(self)
-        self.fam = QComboBox()
-        for k, (lab, _s, _f, _i) in VW.FAMILIES.items():
-            self.fam.addItem(lab, k)
-        self.fam.currentIndexChanged.connect(self.fill)
-        v.addWidget(QLabel("Which kind of video model is it?"))
-        v.addWidget(self.fam)
-        self.form_host = QWidget()
-        self.form = QFormLayout(self.form_host)
-        v.addWidget(self.form_host)
-        self.both = QCheckBox("Make both: picture to video and text to video")
-        self.both.setChecked(True)
-        v.addWidget(self.both)
-        self.note = QLabel("")
-        self.note.setWordWrap(True)
-        self.note.setStyleSheet("color:#9aa0a8;")
-        v.addWidget(self.note)
+        v.addWidget(QLabel("Pick your video model. Everything else it needs is found or fetched by itself."))
+        self.model = QComboBox()
+        self.cands = []
+        for r in rows:
+            if r["folder"] in ("diffusion_models", "unet", "checkpoints") and K.detect(r["file"]):
+                if K.detect(r["file"])[0] == "wan22_14b" and re.search("low", r["file"], re.I):
+                    continue                                         # the 14B pair is listed once (by its high-noise half)
+                self.cands.append(r)
+                self.model.addItem("%s   -   %s" % (r["file"], K.detect(r["file"])[1]))
+        v.addWidget(self.model)
+        self.info = QLabel("")
+        self.info.setWordWrap(True)
+        self.info.setTextFormat(Qt.TextFormat.RichText)
+        self.info.setStyleSheet("color:#c7cbd1;")
+        v.addWidget(self.info)
         v.addStretch(1)
         bt = QHBoxLayout()
         bt.addStretch(1)
         c = QPushButton("Cancel")
         c.clicked.connect(self.reject)
-        ok = QPushButton("Add to the Video Generator")
-        ok.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
-        ok.clicked.connect(self.accept)
+        self.ok = QPushButton("Add to the Video Generator")
+        self.ok.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
+        self.ok.clicked.connect(self.accept)
         bt.addWidget(c)
-        bt.addWidget(ok)
+        bt.addWidget(self.ok)
         v.addLayout(bt)
-        self.fill()
+        self.model.currentIndexChanged.connect(self.show_plan)
+        self.show_plan()
 
-    def files(self, folder):
-        fs = SLOT_FOLDERS.get(folder, (folder,))
-        return sorted({r["file"] for r in self.rows if r["folder"] in fs}, key=str.lower)
+    def plan(self):
+        i = self.model.currentIndex()
+        return self.K.plan(self.cands[i], self.rows) if 0 <= i < len(self.cands) else None
 
-    def fill(self):
-        while self.form.rowCount():
-            self.form.removeRow(0)
-        self.combos = {}
-        key = self.fam.currentData()
-        _lab, slots, _fn, _i = VW.FAMILIES[key]
-        missing = []
-        for slot, folder, label in slots:
-            cb = QComboBox()
-            items = self.files(folder)
-            cb.addItems(items)
-            for i, f in enumerate(items):
-                if re.search(PICK_HINT.get(slot, "$^"), f, re.I):
-                    cb.setCurrentIndex(i)
-                    break
-            if not items:
-                missing.append(label)
-            self.form.addRow(label, cb)
-            self.combos[slot] = cb
-        self.note.setText(("Not found in your folders: %s. Add the folder that has them first." % ", ".join(missing)) if missing else
-                          "Settings follow the model (Wan: 16 or 24 frames per second, LTX: 24). You can still change shape, length and quality in the Video Generator.")
-
-    def picks(self):
-        return {s: cb.currentText() for s, cb in self.combos.items()}
+    def show_plan(self):
+        p = self.plan()
+        if not p:
+            self.ok.setEnabled(False)
+            self.info.setText("No Wan or LTX video model files found in your folders. Other kinds (HunyuanVideo, Mochi...): save their workflow in ComfyUI "
+                              "with Save (API format) and use Import my saved ComfyUI workflows.")
+            return
+        self.ok.setEnabled(True)
+        key, label, modes, picks, lines = p
+        rows = "".join("<tr><td style='padding-right:14px;color:#9aa0a8'>%s</td><td>%s</td><td style='padding-left:14px;color:%s'>%s</td></tr>" %
+                       (w, f, "#cdb675" if have else "#d4a373", "in your folder" if have else "downloads by itself")
+                       for w, f, have in lines)
+        what = " and ".join({True: "picture to video", False: "text to video"}[m] for m in modes)
+        self.info.setText("<p><b>%s</b> - makes %s.</p><table>%s</table>" % (label, what, rows))
 
 
 class MyModelsWidget(QWidget):
@@ -276,14 +268,14 @@ class MyModelsWidget(QWidget):
         self.msg.setWordWrap(True)
         v.addWidget(self.msg)
         ar = QHBoxLayout()
-        for txt, fn in (("Get a video model (one click)", self.get_kit), ("Add my checkpoints as picture models", self.add_ckpts), ("Build a video model...", self.build_video), ("Import my saved ComfyUI workflows", self.import_saved)):
+        for txt, fn in (("Get a video model (one click)", self.get_kit), ("Add my checkpoints as picture models", self.add_ckpts), ("Add my video model...", self.build_video), ("Import my saved ComfyUI workflows", self.import_saved)):
             b = QPushButton(txt)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _=False, f=fn: f())
             ar.addWidget(b)
         ar.addStretch(1)
         v.addLayout(ar)
-        tip = QLabel("Video models: \"Build a video model\" makes the workflow for Wan 2.1, Wan 2.2 (5B and 14B) and LTX-Video from your files. Other video models (HunyuanVideo, Mochi...) work too: "
+        tip = QLabel("Video models: \"Add my video model\" - pick your Wan 2.1, Wan 2.2 or LTX file and the text encoder, VAE and speed files are found or downloaded by themselves. Other video models (HunyuanVideo, Mochi...) work too: "
                      "save their workflow in ComfyUI with Save (API format) and import it. Video workflows show up in the Video Generator, under the cloud models.")
         tip.setWordWrap(True)
         tip.setStyleSheet("color:#9aa0a8;")
@@ -453,6 +445,8 @@ class MyModelsWidget(QWidget):
         QMessageBox.information(self, "Get a video model", "%s is ready. Open the Workspace, add a Video Generator and pick \"%s\" from the model list." % (kit["label"], VW.file_name(kit["label"], kit["modes"][0])[:-5]))
 
     def build_video(self):
+        import ai_ui
+        import model_kits as K
         import mot_studio_render as M
         if not self.rows:
             QMessageBox.information(self, "My models", "Add your models folder first.")
@@ -460,13 +454,22 @@ class MyModelsWidget(QWidget):
         d = VideoBuilder(self, self.rows)
         if not d.exec():
             return
-        key = d.fam.currentData()
-        label = VW.FAMILIES[key][0]
+        p = d.plan()
+        if not p:
+            return
+        key, label, modes, picks, lines = p
+        name = label + " - " + os.path.splitext(os.path.basename(picks.get("unet") or picks.get("high") or picks.get("ckpt")))[0]
         os.makedirs(M.USER_WF_DIR, exist_ok=True)
-        modes = (True, False) if d.both.isChecked() else (True,)
+        wfs = []
         for i2v in modes:
-            with open(os.path.join(M.USER_WF_DIR, VW.file_name(label, i2v)), "w", encoding="utf-8") as f:
-                json.dump(VW.build(key, d.picks(), i2v), f, indent=1)
+            wf = VW.build(key, picks, i2v)
+            with open(os.path.join(M.USER_WF_DIR, VW.file_name(name, i2v)), "w", encoding="utf-8") as f:
+                json.dump(wf, f, indent=1)
+            wfs.append(wf)
+        if any(not have for _w, _f, have in lines):
+            res, err = ai_ui.run_with_progress(self, "Getting the missing files", lambda pr, c: [K.ensure_files(w, lambda t: pr(0.5, t), c) for w in wfs])
+            if err:
+                QMessageBox.warning(self, "My models", err + "\n\nThe model is added anyway: the missing files are fetched when you first generate.")
+        self.rescan()
         self.win.refresh_workflows()
-        QMessageBox.information(self, "My models", "Added %d video model(s). Open the Workspace, add a Video Generator and pick it from the model list (below the cloud models). "
-                                "ComfyUI is started by this program the first time you generate." % len(modes))
+        QMessageBox.information(self, "My models", "Added. Open the Workspace, add a Video Generator and pick \"%s\" from the model list." % VW.file_name(name, modes[0])[:-5])

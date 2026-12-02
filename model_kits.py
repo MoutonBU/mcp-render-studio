@@ -1,6 +1,7 @@
 """One-click model kits: the main model plus every companion file it needs (text encoder, VAE, vision encoder, fast LoRAs),
 downloaded to the program's own models folder, with the workflow written automatically. The user picks a name, nothing else."""
 import json
+import re
 import os
 
 import local_ai
@@ -155,7 +156,7 @@ def ensure_files(wf, progress=None, cancel=None):
     """Downloads the text encoder, VAE, vision encoder and LoRA files a workflow needs that are missing. Returns a list of files it could not find a source for."""
     roots = model_roots()
     dest = download_folder()
-    known = known_files()
+    known = _known_all()
     todo, unknown = [], []
     for folder, name in needed_files(wf):
         if where(folder, name, roots):
@@ -171,3 +172,85 @@ def ensure_files(wf, progress=None, cancel=None):
                           (lambda fr, t, b=b, s=s: progress("Getting missing model files (%d%%)  %s" % (int((b + fr * s) * 100), t))) if progress else None, cancel, name[:30])
         done += f[3]
     return [n for _f, n, _x in unknown]
+
+
+# ---------------------------------------------------------------- pick one model file: everything else is worked out
+EXTRA_KNOWN = [CLIPV, T5, UMT5, VAE21, VAE22,
+               f22("wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors", "loras", 1.23), f22("wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors", "loras", 1.23),
+               f22("wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors", "loras", 1.23), f22("wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise.safetensors", "loras", 1.23)]
+
+
+def _known_all():
+    out = known_files()
+    for f in EXTRA_KNOWN:
+        out.setdefault(f[1].rsplit("/", 1)[-1], f)
+    return out
+
+
+known_files_all = _known_all
+
+
+def detect(name):
+    """(family key, label, modes) for a model file name, or None when it is not a video model we can set up by itself."""
+    n = name.lower().replace("\\", "/").rsplit("/", 1)[-1]
+    if n.endswith(".gguf"):
+        return None
+    if "ltx" in n:
+        return "ltxv", "LTX-Video", (True, False)
+    if re.search(r"wan.?2[._]?2", n):
+        if re.search(r"5b|ti2v", n):
+            return "wan22_5b", "Wan 2.2 5B", (True, False)
+        if re.search(r"high|low", n):
+            return "wan22_14b", "Wan 2.2 14B", ((False,) if "t2v" in n else (True,))
+        return None
+    if re.search(r"wan", n):
+        return "wan21", "Wan 2.1", ((False,) if "t2v" in n else (True,) if "i2v" in n else (True, False))
+    return None
+
+
+def _pick(rows, folders, rx, default):
+    """A file of that kind from your folders that matches, else the standard file name (downloaded the first time it runs)."""
+    for r in rows:
+        if r["folder"] in folders and re.search(rx, r["file"], re.I):
+            return r["file"], True
+    return default, False
+
+
+def plan(model_row, rows):
+    """What a model file needs. Returns (family key, label, modes, picks, lines describing each file and where it comes from) or None."""
+    d = detect(model_row["file"])
+    if not d:
+        return None
+    key, label, modes = d
+    te, vae, cv = ("text_encoders", "clip"), ("vae",), ("clip_vision",)
+    picks, lines = {}, []
+
+    def add(slot, folders, rx, default, what):
+        f, have = _pick(rows, folders, rx, default)
+        picks[slot] = f
+        lines.append((what, f, have))
+    f = model_row["file"]
+    if key == "ltxv":
+        picks["ckpt"] = f
+        add("clip", te, r"t5xxl", "t5xxl_fp8_e4m3fn.safetensors", "Text encoder")
+    elif key == "wan22_14b":
+        other = re.sub("high", "low", f, flags=re.I) if re.search("high", f, re.I) else re.sub("low", "high", f, flags=re.I)
+        hi, lo = (f, other) if re.search("high", f, re.I) else (other, f)
+        picks["high"], picks["low"] = hi, lo
+        mine = {r["file"] for r in rows}
+        lines.append(("Second model (the other half)", other, other in mine))
+        add("clip", te, r"umt5", "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "Text encoder")
+        add("vae", vae, r"wan_?2[._]1_vae|wan2\.1", "wan_2.1_vae.safetensors", "VAE")
+        t = "t2v" if modes == (False,) else "i2v"
+        add("lora_high", ("loras",), t + r".*lightx2v.*high|lightx2v.*" + t + r".*high", "wan2.2_%s_lightx2v_4steps_lora_v1%s_high_noise.safetensors" % (t, ".1" if t == "t2v" else ""), "Speed LoRA (high)")
+        add("lora_low", ("loras",), t + r".*lightx2v.*low|lightx2v.*" + t + r".*low", "wan2.2_%s_lightx2v_4steps_lora_v1%s_low_noise.safetensors" % (t, ".1" if t == "t2v" else ""), "Speed LoRA (low)")
+    else:
+        picks["unet"] = f
+        add("clip", te, r"umt5", "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "Text encoder")
+        if key == "wan22_5b":
+            add("vae", vae, r"wan2\.?2_vae|wan_2\.2", "wan2.2_vae.safetensors", "VAE (Wan 2.2)")
+        else:
+            add("vae", vae, r"wan_?2[._]1_vae|wan2\.1", "wan_2.1_vae.safetensors", "VAE")
+            if True in modes:
+                add("clip_vision", cv, r"clip_vision_h|vision", "clip_vision_h.safetensors", "Vision encoder")
+    return key, label, modes, picks, lines

@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.46
+Current version: 1.0.47
+
+## 1.0.47
+- Models > My models > "Add my video model...": pick just your video model file (Wan 2.1, Wan 2.2 5B or 14B, LTX-Video). The program recognises which kind it is, finds the text encoder, VAE, vision encoder, the other half of a Wan 2.2 14B pair and the speed LoRAs in your folders, and downloads whatever is missing. It shows per file whether it is in your folder or downloads by itself.
 
 ## 1.0.46
 - The engine (and your own ComfyUI, when the program starts it) no longer opens a web browser. It runs hidden; everything happens inside the program.
