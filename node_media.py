@@ -15,7 +15,7 @@ import brands
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPixmap, QPolygonF, QTransform
-from PySide6.QtWidgets import QFileDialog, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QListWidget, QPushButton, QSlider, QSpinBox
+from PySide6.QtWidgets import QDoubleSpinBox, QFileDialog, QWidget, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QListWidget, QPushButton, QSlider, QSpinBox
 
 import cloud_client
 from node_canvas import COSTERS, EXTRA_ENTRIES, MAKERS, RUNNERS, GenNode, Node, NodeCanvas, _png, _Work
@@ -204,6 +204,33 @@ class VideoNode(GenNode):
         self.qual.setToolTip("Quality (models on this computer). Fast: speed LoRA and sparse attention. Balanced: twice the steps, full attention, sharper references. Best: full steps without the speed LoRA, best detail, several times slower.")
         self.qual.setVisible(False)
         row2(self, [self.use, self.ratio, self.dur, self.res, self.qual, self.sound])
+        # models on this computer: an extra LoRA and the number of steps
+        self.lrow = QWidget()
+        lr = QHBoxLayout(self.lrow)
+        lr.setContentsMargins(0, 0, 0, 0)
+        self.lora = QComboBox()
+        self.lora.setToolTip("An extra LoRA of your own on top of the model (style, camera, look). Only for models on this computer.")
+        self.lora.addItem("No extra LoRA")
+        self.lora.currentIndexChanged.connect(lambda _=0: t())
+        self.lora_w = QDoubleSpinBox()
+        self.lora_w.setRange(-2.0, 3.0)
+        self.lora_w.setSingleStep(0.05)
+        self.lora_w.setValue(1.0)
+        self.lora_w.setFixedWidth(70)
+        self.lora_w.setToolTip("Strength of the LoRA")
+        self.lora_w.valueChanged.connect(lambda _=0: t())
+        self.steps = QSpinBox()
+        self.steps.setRange(0, 100)
+        self.steps.setPrefix("Steps ")
+        self.steps.setSpecialValueText("Steps auto")
+        self.steps.setFixedWidth(96)
+        self.steps.setToolTip("Number of steps. Auto follows the quality choice; more steps give more detail and take longer.")
+        self.steps.valueChanged.connect(lambda _=0: t())
+        lr.addWidget(self.lora, 1)
+        lr.addWidget(self.lora_w)
+        lr.addWidget(self.steps)
+        self.vbox.insertWidget(2, self.lrow)
+        self.lrow.setVisible(False)
         self.model.currentTextChanged.connect(lambda _=None: self.sync_opts())
         self.use.currentIndexChanged.connect(lambda _=0: self.update())
         self.w = 540                                      # wider than a picture node: the options of a video model need room
@@ -257,8 +284,36 @@ class VideoNode(GenNode):
         self.use.setEnabled(not sp.get("text_only"))
         self.sound.setVisible(not sp.get("local") and bool(sp.get("audio") or sp.get("sound") or sp.get("fam") in ("kling", "veo", "ltx", "pixverse")))
         self.qual.setVisible(bool(sp.get("local")))
+        self.set_local_row(bool(sp.get("local")))
         tip = "This model works from the prompt only." if sp.get("text_only") else "How the connected media are used. References: up to %d pictures, %d videos, %d audio files." % (mi, mv, ma)
         self.use.setToolTip(tip)
+
+    def set_local_row(self, on):
+        """Shows the LoRA / steps row for models on this computer, and makes the card taller or shorter to fit it."""
+        if on:
+            import my_models
+            keep = self.lora.currentText()
+            self.lora.blockSignals(True)
+            self.lora.clear()
+            self.lora.addItem("No extra LoRA")
+            self.lora.addItems(my_models.lora_files())
+            i = self.lora.findText(keep)
+            self.lora.setCurrentIndex(i if i >= 0 else 0)
+            self.lora.blockSignals(False)
+        if self.lrow.isVisible() == on and self.PANEL_H == (172 + (40 if on else 0)):
+            return
+        self.lrow.setVisible(on)
+        self.PANEL_H = 172 + (40 if on else 0)
+        self.MIN_H = self.PANEL_H + 120
+        self.prepareGeometryChange()
+        self.h = max(self.h, self.MIN_H)
+        self.on_resize()
+        self.update()
+
+    def local_extras(self):
+        """(steps, [(lora, strength)]) chosen on the card for a model on this computer."""
+        lo = [] if self.lora.currentIndex() <= 0 else [(self.lora.currentText(), self.lora_w.value())]
+        return self.steps.value(), lo
 
     def is_local(self):
         w = self.canvas.win.workflow_by_name(self.model.currentText()) if self.model.count() else None
@@ -286,7 +341,8 @@ class VideoNode(GenNode):
 
     def extra_json(self):
         return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), n=self.count.value(), use=self.use.currentIndex(),
-                    ratio_t=self.ratio.currentText(), dur_t=self.dur.currentText(), res_t=self.res.currentText(), sound=self.sound.isChecked(), qual=self.qual.currentIndex())
+                    ratio_t=self.ratio.currentText(), dur_t=self.dur.currentText(), res_t=self.res.currentText(), sound=self.sound.isChecked(), qual=self.qual.currentIndex(),
+                    lora=self.lora.currentText() if self.lora.currentIndex() > 0 else "", lora_w=self.lora_w.value(), steps=self.steps.value())
 
     def load_extra(self, d):
         super().load_extra(d)
@@ -294,6 +350,12 @@ class VideoNode(GenNode):
         self.sync_opts(dict(ratio=d.get("ratio_t"), dur=d.get("dur_t"), res=d.get("res_t")))
         self.sound.setChecked(bool(d.get("sound", False)))
         self.qual.setCurrentIndex(int(d.get("qual", 0)))
+        if d.get("lora"):
+            if self.lora.findText(d["lora"]) < 0:
+                self.lora.addItem(d["lora"])
+            self.lora.setCurrentText(d["lora"])
+        self.lora_w.setValue(float(d.get("lora_w", 1.0)))
+        self.steps.setValue(int(d.get("steps", 0)))
 
 
 def save_clip(canvas, vid, lastb):
@@ -343,6 +405,9 @@ def run_local_video(c, g, w):
         wf_run = w["wf"]
         if "RenderStudio/" in wf_text:            # the program's own video models: the quality choice (Low = speed LoRA + sparse attention ... High = full steps)
             wf_run = VW.quality(wf_run, qual, "rs_nospeed" not in wf_text)
+        st_, lo_ = g.local_extras() if hasattr(g, "local_extras") else (0, [])
+        if st_ or lo_:
+            wf_run = VW.customize(wf_run, steps=st_, loras=lo_)
         missing = model_kits.ensure_files(wf_run, prog, lambda: c._stopped)        # text encoder, VAE, LoRAs... come by themselves
         if missing:
             raise RuntimeError("These files are missing and I do not know where to get them: %s. Put them in your models folder." % ", ".join(missing[:4]))

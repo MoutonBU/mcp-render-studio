@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.53
+Current version: 1.0.54
+
+## 1.0.54
+- Video Generator, models on this computer: a new row to pick an extra LoRA of your own (any LoRA in your model folders) with its strength, and the number of steps (Auto follows the quality choice). Both are saved with the card.
 
 ## 1.0.53
 - Quality choice on the Video Generator for models on this computer: Fast (speed LoRA, sparse attention), Balanced (twice the steps, full attention, references at full size), Best (no speed LoRA, full steps and guidance, best detail, several times slower). For MiniMax H3 reference to video, Best also uses the beta scheduler that ComfyUI's H3 template recommends.

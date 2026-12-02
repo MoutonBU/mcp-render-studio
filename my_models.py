@@ -158,6 +158,18 @@ PICK_HINT = {"clip": r"umt5|t5", "vae": r"wan|vae", "clip_vision": r"vision", "h
 SLOT_FOLDERS = {"diffusion_models": ("diffusion_models", "unet"), "text_encoders": ("text_encoders", "clip")}
 
 
+def lora_files():
+    """Every LoRA in your model folders and in the engine's own folder (names as they are inside the loras folder)."""
+    import model_kits as K
+    import mot_studio_render as M
+    seen = []
+    for d in [x for x in M.SETTINGS.get("model_folders", []) if os.path.isdir(x)] + [K.models_root()]:
+        for r in scan(d):
+            if r["folder"] == "loras" and r["file"] not in seen:
+                seen.append(r["file"])
+    return sorted(seen, key=str.lower)
+
+
 def presets_dir():
     import mot_studio_render as M
     d = os.path.join(M.DATA_DIR, "video_presets")

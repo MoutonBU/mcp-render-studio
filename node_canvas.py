@@ -552,7 +552,7 @@ class GenNode(Node):
         self.gw.setStyleSheet("QWidget#gw{background:%(bg)s;border-bottom-left-radius:12px;border-bottom-right-radius:12px;} QWidget{color:%(tx)s;}"
                               "QLabel{background:transparent;} QPlainTextEdit{background:%(ed)s;border:1px solid %(bd)s;border-radius:8px;padding:4px;}"
                               "QListWidget{background:%(ed)s;border:1px solid %(bd)s;border-radius:8px;} QListWidget::item:selected{background:#b39a55;color:#1a1608;}"
-                              "QComboBox,QSpinBox{background:%(bt)s;border:1px solid %(bd)s;border-radius:8px;padding:3px 8px;}"
+                              "QComboBox,QSpinBox,QDoubleSpinBox{background:%(bt)s;border:1px solid %(bd)s;border-radius:8px;padding:3px 8px;}"
                               "QPushButton{background:%(bt)s;border:1px solid %(bd)s;border-radius:8px;padding:4px 10px;}"
                               "QPushButton:hover{border-color:#b39a55;} QPushButton#run{background:#b39a55;border-color:#b39a55;font-weight:700;color:#1a1608;}" % c)
 
