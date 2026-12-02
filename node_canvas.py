@@ -312,16 +312,16 @@ class GenNode(Node):
 
     def build_image_opts(self):
         r = QHBoxLayout()
-        self.shape = QComboBox()
-        self.shape.setToolTip("Shape of the picture (Auto follows the first connected picture)")
+        self.ratio_cb = QComboBox()
+        self.ratio_cb.setToolTip("Shape of the picture (Auto follows the first connected picture)")
         self.tier = QComboBox()
         self.tier.setToolTip("Size of the picture: 1K is about 1 megapixel, 2K about 4, 4K about 16")
         self.transp = QCheckBox("Transparent")
         self.transp.setToolTip("See-through background (only models that can do it)")
-        for wdg in (self.shape, self.tier):
+        for wdg in (self.ratio_cb, self.tier):
             wdg.currentIndexChanged.connect(lambda _=0: self.canvas.touch())
         self.transp.toggled.connect(lambda _=False: self.canvas.touch())
-        r.addWidget(self.shape, 1)
+        r.addWidget(self.ratio_cb, 1)
         r.addWidget(self.tier, 1)
         r.addWidget(self.transp)
         self.opts_row = r
@@ -331,35 +331,35 @@ class GenNode(Node):
 
     def sync_image_opts(self, keep=None):
         """Offer the sizes and shapes the chosen cloud model really supports; a local model just follows the picture."""
-        if not hasattr(self, "shape"):
+        if not hasattr(self, "ratio_cb"):
             return
         w = self.canvas.win.workflow_by_name(self.model.currentText()) if self.model.count() else None
         rid = (w or {}).get("router")
-        keep = keep or dict(ratio=self.shape.currentText(), tier=self.tier.currentText(), transparent=self.transp.isChecked())
+        keep = keep or dict(ratio=self.ratio_cb.currentText(), tier=self.tier.currentText(), transparent=self.transp.isChecked())
         caps = cloud_models.image_caps(rid) if rid else None
-        for wdg in (self.shape, self.tier, self.transp):
+        for wdg in (self.ratio_cb, self.tier, self.transp):
             wdg.setVisible(bool(caps))
         if not caps:
             return
-        self.shape.blockSignals(True)
+        self.ratio_cb.blockSignals(True)
         self.tier.blockSignals(True)
-        self.shape.clear()
-        self.shape.addItems(caps["ratios"])
+        self.ratio_cb.clear()
+        self.ratio_cb.addItems(caps["ratios"])
         self.tier.clear()
         self.tier.addItems(caps["tiers"])
-        i = self.shape.findText(keep.get("ratio") or "Auto")
-        self.shape.setCurrentIndex(max(0, i))
+        i = self.ratio_cb.findText(keep.get("ratio") or "Auto")
+        self.ratio_cb.setCurrentIndex(max(0, i))
         j = self.tier.findText(keep.get("tier") or "")
         self.tier.setCurrentIndex(j if j >= 0 else max(0, self.tier.findText("2K") if "2K" in caps["tiers"] else 0))
-        self.shape.blockSignals(False)
+        self.ratio_cb.blockSignals(False)
         self.tier.blockSignals(False)
         self.transp.setVisible(caps["transparent"])
         self.transp.setChecked(bool(keep.get("transparent")) and caps["transparent"])
 
     def image_opts(self):
-        if not hasattr(self, "shape") or not self.shape.isVisible() and not self.tier.isVisible():
+        if not hasattr(self, "ratio_cb") or not self.ratio_cb.isVisible() and not self.tier.isVisible():
             return None
-        return dict(ratio=self.shape.currentText(), tier=self.tier.currentText(), transparent=self.transp.isChecked() and self.transp.isVisible())
+        return dict(ratio=self.ratio_cb.currentText(), tier=self.tier.currentText(), transparent=self.transp.isChecked() and self.transp.isVisible())
 
     # --- the parts a subclass changes
     def build_panel(self):
