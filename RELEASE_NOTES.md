@@ -1,6 +1,10 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.56
+Current version: 1.0.57
+
+## 1.0.57
+- MiniMax H3 clips up to 15 seconds (5, 6, 8, 10, 12, 15 s), the length the model is trained for (362 frames at 15 s).
+- Best quality on Wan and LTX now uses EasyCache: steps whose result hardly changes are reused, about 1.5 to 2 times faster with hardly any visible difference. MiniMax H3 Best keeps every step for full quality.
 
 ## 1.0.56
 - The Video Generator reads what a model on this computer can take. MiniMax H3 reference to video takes up to 9 pictures, 3 videos (with their own sound) and 3 audio clips: connect them and all of them are sent. Videos are made 24 frames per second and at most 15 seconds, as the model wants. @names in the prompt become the model's own tags (<Picture 1>, <Video 1>, <Audio 1>). The References tooltip shows the numbers.

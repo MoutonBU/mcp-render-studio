@@ -201,7 +201,7 @@ class VideoNode(GenNode):
         self.sound.toggled.connect(lambda _=False: t())
         import video_workflows as _VW
         self.qual = combo(list(_VW.QUALITIES), t)
-        self.qual.setToolTip("Quality (models on this computer). Fast: speed LoRA and sparse attention. Balanced: twice the steps, full attention, sharper references. Best: full steps without the speed LoRA, best detail, several times slower.")
+        self.qual.setToolTip("Quality (models on this computer). Fast: speed LoRA and sparse attention. Balanced: twice the steps, full attention, sharper references. Best: full steps without the speed LoRA, best detail (Wan and LTX skip near-identical steps with EasyCache to save time).")
         self.qual.setVisible(False)
         row2(self, [self.use, self.ratio, self.dur, self.res, self.qual, self.sound])
         # models on this computer: an extra LoRA and the number of steps
@@ -263,7 +263,9 @@ class VideoNode(GenNode):
         """Ratio, length and quality choices of the chosen model (every model offers different ones)."""
         sp = cloud_client.VIDEO_MODELS.get(self.model.currentText())
         if not sp and self.is_local():
-            sp = dict(ratios=["16:9", "9:16", "1:1", "4:3", "3:4"], durs=[3, 5, 8, 10], ress=["480p", "720p", "1080p"], text_only=False, local=True)
+            import video_workflows as _VW
+            w0 = self.canvas.win.workflow_by_name(self.model.currentText()) or {}
+            sp = dict(ratios=["16:9", "9:16", "1:1", "4:3", "3:4"], durs=_VW.local_durations(w0.get("wf") or {}), ress=["480p", "720p", "1080p"], text_only=False, local=True)
         if not sp:
             return
         want = want or {}

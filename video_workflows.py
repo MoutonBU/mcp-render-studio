@@ -377,6 +377,36 @@ def quality(wf, level, sparse=True):
         cut = adv[0]["inputs"]["steps"] // 2
         adv[0]["inputs"]["end_at_step"] = cut
         adv[1]["inputs"]["start_at_step"] = cut
+    if not h3:
+        wf = easycache(wf)                 # the full steps of Best, about 1.5 to 2 times faster, with hardly any visible difference
+    return wf
+
+
+def local_durations(wf):
+    """Clip lengths (seconds) a local model is made for: MiniMax H3 is trained on about 5 to 15 seconds, Wan and LTX on short clips."""
+    s = json.dumps(wf)
+    if "MiniMaxH3" in s:
+        return [5, 6, 8, 10, 12, 15]
+    return [3, 5, 8, 10]
+
+
+def easycache(wf, threshold=0.15):
+    """EasyCache: skips steps whose result barely changes (ComfyUI's own, near lossless at a low threshold). Only worth it with many steps."""
+    wf = json.loads(json.dumps(wf))
+    nxt = max(int(k) for k in wf if k.isdigit()) + 1
+    made = {}
+    for k, n in list(wf.items()):
+        if not isinstance(n, dict) or n.get("class_type") not in ("KSampler", "KSamplerAdvanced", "BasicGuider", "CFGGuider"):
+            continue
+        src = n["inputs"].get("model")
+        if not isinstance(src, list):
+            continue
+        key = tuple(src)
+        if key not in made:
+            wf[str(nxt)] = {"class_type": "EasyCache", "inputs": {"model": list(src), "reuse_threshold": threshold, "start_percent": 0.2, "end_percent": 0.95, "verbose": False}}
+            made[key] = [str(nxt), 0]
+            nxt += 1
+        n["inputs"]["model"] = made[key]
     return wf
 
 
