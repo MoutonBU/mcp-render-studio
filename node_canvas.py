@@ -24,7 +24,7 @@ PORT_HIT = 18
 def pal():
     if look.light():
         return dict(bg="#e9ebee", dot="#c5c9d0", card="#ffffff", edge="#c9ccd2", sub="#4a4f57", wire="#5b6fb5", img="#dfe2e7")
-    return dict(bg="#000000", dot="#17181a", card="#0c0d0e", edge="#1f2124", sub="#c7cbd1", wire="#4a5a9a", img="#000000")
+    return dict(bg="#121316", dot="#2a2e34", card="#1f2125", edge="#34383e", sub="#c7cbd1", wire="#4a5a9a", img="#121316")
 
 
 def _png(img):
@@ -446,7 +446,7 @@ class GenNode(Node):
         if look.light():
             c = dict(bg="#ffffff", tx="#1d2024", ed="#f1f2f4", bd="#c9ccd2", bt="#e6e8eb")
         else:
-            c = dict(bg="#0c0d0e", tx="#eceef0", ed="#050505", bd="#1f2124", bt="#17181a")
+            c = dict(bg="#1f2125", tx="#eceef0", ed="#121316", bd="#34383e", bt="#262a2f")
         self.gw.setStyleSheet("QWidget#gw{background:%(bg)s;border-bottom-left-radius:12px;border-bottom-right-radius:12px;} QWidget{color:%(tx)s;}"
                               "QLabel{background:transparent;} QPlainTextEdit{background:%(ed)s;border:1px solid %(bd)s;border-radius:8px;padding:4px;}"
                               "QListWidget{background:%(ed)s;border:1px solid %(bd)s;border-radius:8px;} QListWidget::item:selected{background:#86c9a0;color:#17261e;}"
@@ -835,7 +835,7 @@ class NodeCanvas(QGraphicsView):
         self.bar.setStyleSheet("QFrame#nodeBar{background:%s;border:1px solid %s;border-radius:14px;} QToolButton{background:transparent;border:none;border-radius:10px;}"
                                "QToolButton:hover{background:%s;} QToolButton:checked{background:%s;}" % (c["card"], c["edge"], c["edge"], ACCENT))
         for b, ic in self._bar_btns:
-            b.setIcon(QIcon(look.icon_pixmap(ic, "#c7cbd1" if not look.light() else "#1d1f22", 20, 2)))
+            b.setIcon(QIcon(look.icon_pixmap(ic, "#c7cbd1" if not look.light() else "#2a2e34", 20, 2)))
         for n in self.nodes:
             if isinstance(n, (GenNode, TextNode)):
                 n.apply_theme()

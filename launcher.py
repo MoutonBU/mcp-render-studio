@@ -125,8 +125,8 @@ def _early_splash():
                 p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
                 W, H = self.width(), self.height()
                 ms = self.t.elapsed()
-                p.fillRect(0, 0, W, H, QColor("#08090a"))
-                p.setPen(QPen(QColor("#1d1f22"), 1))
+                p.fillRect(0, 0, W, H, QColor("#16171a"))
+                p.setPen(QPen(QColor("#2a2e34"), 1))
                 p.drawRect(0, 0, W - 1, H - 1)
                 cx, cy = W / 2.0, H / 2.0 - 22
                 k = self._back(ms / 520.0, 1.5)
@@ -136,11 +136,11 @@ def _early_splash():
                     p.scale(k, k)
                     p.setOpacity(min(1.0, ms / 160.0))
                     card = QRectF(-110, -80, 220, 160)
-                    p.setBrush(QColor("#0f1112"))
+                    p.setBrush(QColor("#1f2125"))
                     p.setPen(QPen(QColor("#86c9a0"), 1.5))
                     p.drawRoundedRect(card, 14, 14)
                     for sx in (-110, 110):                                           # the two ports of a node
-                        p.setBrush(QColor("#08090a"))
+                        p.setBrush(QColor("#16171a"))
                         p.drawEllipse(QPointF(sx, -52), 6, 6)
                     if self.logo is not None:
                         lk = self._back((ms - 330) / 560.0, 2.2)
@@ -155,7 +155,7 @@ def _early_splash():
                         p.setPen(QColor("#eceef0"))
                         p.drawText(card, Qt.AlignmentFlag.AlignCenter, "MCP Architecture & Interiors")
                     ly = 56
-                    p.setPen(QPen(QColor("#2c2e32"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                    p.setPen(QPen(QColor("#3a3f46"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
                     p.drawLine(-70, ly, 70, ly)
                     fill = ((ms - 500) % 1800) / 1800.0 if ms > 500 else 0.0
                     if fill > 0:

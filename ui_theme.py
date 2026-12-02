@@ -12,7 +12,7 @@ import app_shell as SH
 
 ORIG_ACCENT = "#86c9a0"
 RED_FAMILY = (("#86c9a0", 1.0), ("#9bd8b3", 1.18), ("#b4e5c7", 1.35), ("#6fb48a", 0.9), ("#98d5b0", 1.15), ("#72b78d", 0.92))        # the program's reds: the brightness each has relative to the accent
-DARK_SURFACES = ("#08090a", "#101113", "#0c0d0e", "#030303", "#17181a", "#26282b", "#2b2d31", "#0d0e0f", "#2c2e32", "#303338", "#050506", "#0b0c0d", "#0f1012", "#141517", "#1f2124")
+DARK_SURFACES = ("#16171a", "#1f2125", "#1b1d21", "#121316", "#262a2f", "#34383e", "#3a3f46", "#1b1d21", "#3a3f46", "#3a3f46", "#121316", "#1b1d21", "#1b1d21", "#262a2f", "#34383e")
 
 # a locked original and a few cosy ones. tint: the colour the dark greys lean towards (strength 0..0.35)
 PRESETS = {
@@ -483,8 +483,8 @@ class ThemeDialog(QDialog):
                     lab.setPixmap(self._pix(tgt))
             locked = self.cfg["preset"] == "mcp" and not self.cfg["tools"] and self.cfg["icon_mode"] == "own" and self.cfg["icon_weight"] == "normal" and not self.cfg["icons"]
             self.reset_b.setEnabled(not locked)
-            bg = mix("#08090a", self.cfg["tint"], self.cfg["strength"]) if self.cfg["tint"] else "#08090a"
-            panel = mix("#101113", self.cfg["tint"], self.cfg["strength"]) if self.cfg["tint"] else "#101113"
+            bg = mix("#16171a", self.cfg["tint"], self.cfg["strength"]) if self.cfg["tint"] else "#16171a"
+            panel = mix("#1f2125", self.cfg["tint"], self.cfg["strength"]) if self.cfg["tint"] else "#1f2125"
             self.preview.setStyleSheet("QFrame{background:%s;border-radius:10px;}" % _rgb(bg))
             self.pv_rail.setStyleSheet("background:%s;color:rgb(236,238,240);border-left:3px solid %s;padding:8px;border-radius:6px;" % (_rgb(panel), _rgb(self.cfg["accent"])))
             self.pv_btn.setStyleSheet("background:%s;color:rgb(255,255,255);font-weight:700;padding:8px 18px;border-radius:8px;" % _rgb(self.cfg["accent"]))
