@@ -30,23 +30,30 @@ def size_for(w, h):
 
 
 def _explain(code, body, err_type):
+    parts = []
     try:
         j = json.loads(body)
-        e = j.get("error") if isinstance(j, dict) else None
-        msg = (e.get("message") if isinstance(e, dict) else e) or j.get("message")
-        if msg:
-            return str(msg)
+        if isinstance(j, dict):
+            e = j.get("error")
+            for v in ((e.get("message") if isinstance(e, dict) else e), j.get("message"), j.get("detail"), j.get("upstream_detail")):
+                if v and str(v) not in parts:
+                    parts.append(str(v))
     except Exception:
         pass
+    if parts:
+        txt = " - ".join(parts)
+        return ("Rejected by the cloud (%s): %s" % (code, txt))[:700]
     if code in (401, 403):
         return "The Comfy API key was refused. Check it under Cloud account."
     if code == 402:
         return "Not enough credits on your Comfy account."
-    return "The cloud refused the job (%s%s): %s" % (code, " " + err_type if err_type else "", body[:300])
+    return "The cloud refused the job (%s%s): %s" % (code, " " + err_type if err_type else "", body[:500])
 
 
 def generate(key, model_id, prompt, images_png, seed, size, progress=None):
     """Returns a list of PNG/JPEG bytes. Raises CloudError with a plain message."""
+    if not (prompt or "").strip():
+        raise CloudError("Write a prompt first: this model needs a description of what to make.")
     body = {"prompt": prompt, "response_format": "b64_json", "watermark": False, "size": size}
     if seed is not None and seed >= 0:
         body["seed"] = int(seed)

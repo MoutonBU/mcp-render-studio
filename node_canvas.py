@@ -169,6 +169,7 @@ class GenNode(Node):
         self.status = QLabel("")
         self.status.setStyleSheet("color:#9aa0a8;font-size:11px;")
         self.status.setWordWrap(True)
+        self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         v.addWidget(self.status)
         gw.resize(self.w, self.PANEL_H)
         self.proxy = QGraphicsProxyWidget(self)
@@ -213,7 +214,8 @@ class GenNode(Node):
     def set_busy(self, b, text=""):
         self.busy = b
         self.run_btn.setEnabled(not b)
-        self.status.setText(text)
+        self.status.setText(text if len(text) < 170 else text[:167] + "...")
+        self.status.setToolTip(text)
 
     def to_json(self):
         d = super().to_json()
@@ -640,6 +642,9 @@ class NodeCanvas(QGraphicsView):
         for i, n in enumerate(ordered):                       # @name becomes "the first picture" etc. for the model
             text = re.sub(r"@" + re.escape(n.title.replace(" ", "_")) + r"\.?", "picture %d" % (i + 1), text, flags=re.I)
         job = {"width": 1024, "height": 1024, "prompt": text, "seed": random.randint(0, 2 ** 31 - 1)}
+        if not text:
+            g.status.setText("Write a prompt first.")
+            return
         if w["needs_image"] and not ordered:
             g.status.setText("Connect a picture into this generator first.")
             return

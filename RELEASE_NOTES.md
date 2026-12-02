@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.6
+Current version: 1.0.7
+
+## 1.0.7
+- Clear message when the prompt is empty, and the full cloud error text is shown (hover or select it).
 
 ## 1.0.6
 - Cloud models (Seedream 5.5) now run straight from your Comfy API key. No ComfyUI needed. Up to 10 reference pictures. The ComfyUI folder settings moved to Models, under local models.
