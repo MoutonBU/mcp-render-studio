@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.89
+Current version: 1.0.90
+
+## 1.0.90
+- New one-click local image models on the Models page: FLUX.2 klein 4B (4 steps), Z-Image-Turbo (bf16 and int8) and Qwen-Image 2512 (fp8). All Apache 2.0, commercial use allowed. They use the same ratio, size and seed controls as MOSS Image, and the writing assistant knows their prompt styles. FLUX.2 klein also comes as a "from your picture" version that uses your connected screenshot as the reference (MOSS Image, Z-Image-Turbo and Qwen-Image 2512 are text only: they cannot read a picture). Z-Image and FLUX.2 klein share one text encoder, so it is only downloaded once.
 
 ## 1.0.89
 - The prompt box can be made taller: drag the small handle under it (double-click resets). The card grows with it and remembers the height.

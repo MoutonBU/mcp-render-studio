@@ -168,6 +168,88 @@ KITS += [
 ]
 
 
+# ---------------------------------------------------------------- FLUX.2 klein 4B, Z-Image-Turbo, Qwen-Image 2512 (text to picture)
+def _t2i(picks, clip_type, latent, shift, steps, cfg, sampler, scheduler, neg, prefix, title, unet_dtype="default"):
+    """The usual ComfyUI text to image graph. neg = "zero" (zeroed positive, for models without a negative prompt) or "empty" (an empty text)."""
+    wf = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": picks["unet"], "weight_dtype": unet_dtype}, "_meta": {"title": title}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": picks["clip"], "type": clip_type, "device": "default"}, "_meta": {"title": "Text encoder"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": picks["vae"]}, "_meta": {"title": "VAE"}},
+        "5": {"class_type": "CLIPTextEncode", "inputs": {"text": "{{prompt}}", "clip": ["2", 0]}, "_meta": {"title": "Prompt"}},
+        "7": {"class_type": latent, "inputs": {"width": "{{width}}", "height": "{{height}}", "batch_size": 1}, "_meta": {"title": "Size"}},
+        "9": {"class_type": "VAEDecode", "inputs": {"samples": ["8", 0], "vae": ["3", 0]}, "_meta": {"title": "Decode"}},
+        "10": {"class_type": "SaveImage", "inputs": {"images": ["9", 0], "filename_prefix": prefix}, "_meta": {"title": "Save"}},
+    }
+    model = ["1", 0]
+    if shift:
+        wf["4"] = {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": ["1", 0], "shift": shift}, "_meta": {"title": "Shift"}}
+        model = ["4", 0]
+    if neg == "zero":
+        wf["6"] = {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["5", 0]}, "_meta": {"title": "Negative"}}
+    else:
+        wf["6"] = {"class_type": "CLIPTextEncode", "inputs": {"text": "", "clip": ["2", 0]}, "_meta": {"title": "Negative"}}
+    wf["8"] = {"class_type": "KSampler", "inputs": {"model": model, "positive": ["5", 0], "negative": ["6", 0], "latent_image": ["7", 0], "seed": "{{seed}}",
+                                                  "steps": steps, "cfg": cfg, "sampler_name": sampler, "scheduler": scheduler, "denoise": 1.0}, "_meta": {"title": "KSampler"}}
+    return wf
+
+
+def klein_wf(picks):
+    """FLUX.2 klein 4B (the distilled one): 4 steps, cfg 1, as in ComfyUI's own template."""
+    return _t2i(picks, "flux2", "EmptyFlux2LatentImage", 0, 4, 1.0, "euler", "simple", "zero", "RenderStudio/klein", "FLUX.2 klein 4B")
+
+
+def zimage_wf(picks):
+    """Z-Image-Turbo: 8 steps, cfg 1 (do not raise it), res_multistep, shift 3, no negative prompt."""
+    return _t2i(picks, "lumina2", "EmptySD3LatentImage", 3.0, 8, 1.0, "res_multistep", "simple", "zero", "RenderStudio/zimage", "Z-Image-Turbo")
+
+
+def qwen_wf(picks):
+    """Qwen-Image 2512: shift 3.1, euler/simple, cfg 4 with a real (empty) negative prompt."""
+    return _t2i(picks, "qwen_image", "EmptySD3LatentImage", 3.1, 30, 4.0, "euler", "simple", "empty", "RenderStudio/qwen", "Qwen-Image 2512", unet_dtype="default")
+
+
+def klein_edit_wf(picks):
+    """FLUX.2 klein 4B starting from your picture: the picture is scaled to the chosen size, encoded and given to the model as a reference (ReferenceLatent) on both sides."""
+    wf = klein_wf(picks)
+    wf["20"] = {"class_type": "LoadImage", "inputs": {"image": "{{image}}"}, "_meta": {"title": "Your picture"}}
+    wf["21"] = {"class_type": "ImageScale", "inputs": {"image": ["20", 0], "upscale_method": "lanczos", "width": "{{width}}", "height": "{{height}}", "crop": "center"}, "_meta": {"title": "Fit to size"}}
+    wf["22"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["21", 0], "vae": ["3", 0]}, "_meta": {"title": "Encode picture"}}
+    wf["23"] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": ["5", 0], "latent": ["22", 0]}, "_meta": {"title": "Picture for prompt"}}
+    wf["24"] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": ["6", 0], "latent": ["22", 0]}, "_meta": {"title": "Picture for negative"}}
+    wf["8"]["inputs"]["positive"] = ["23", 0]
+    wf["8"]["inputs"]["negative"] = ["24", 0]
+    return wf
+
+
+KL = "Comfy-Org/flux2-klein-4B"
+ZI = "Comfy-Org/z_image_turbo"
+QW = "Comfy-Org/Qwen-Image_ComfyUI"
+QWEN3_4B = (ZI, "split_files/text_encoders/qwen_3_4b.safetensors", "text_encoders", 8.04)          # the same file serves Z-Image and FLUX.2 klein 4B (downloaded once)
+KITS += [
+    dict(key="klein4b", name="FLUX.2 klein 4B  -  very fast, 4 steps, sharp (image)", info="Black Forest Labs' small FLUX, Apache 2.0 (commercial use allowed). Makes pictures from text in 4 steps (use the \"from your picture\" version to start from a screenshot). "
+         "About 12 to 16 GB of video memory. Needs a recent ComfyUI engine.", fam="image", image=True, modes=(False,),
+         files=[(KL, "split_files/diffusion_models/flux-2-klein-4b.safetensors", "diffusion_models", 7.75), QWEN3_4B, (KL, "split_files/vae/flux2-vae.safetensors", "vae", 0.34)],
+         picks=dict(unet="flux-2-klein-4b.safetensors", clip="qwen_3_4b.safetensors", vae="flux2-vae.safetensors"), build=klein_wf, label="FLUX.2 klein 4B"),
+    dict(key="klein4b_edit", name="FLUX.2 klein 4B  -  from your picture: edits a screenshot, keeps the layout (image)", info="Same model and files as the text version (nothing extra to download), "
+         "but it takes the connected picture as a reference, so your ArchiCAD screenshot is turned into the render. Connect a picture first.", fam="image", image=True, modes=(False,),
+         files=[(KL, "split_files/diffusion_models/flux-2-klein-4b.safetensors", "diffusion_models", 7.75), QWEN3_4B, (KL, "split_files/vae/flux2-vae.safetensors", "vae", 0.34)],
+         picks=dict(unet="flux-2-klein-4b.safetensors", clip="qwen_3_4b.safetensors", vae="flux2-vae.safetensors"), build=klein_edit_wf, label="FLUX.2 klein 4B from picture"),
+    dict(key="zimage_bf16", name="Z-Image-Turbo  -  fast and photographic, 8 steps (image)", info="Alibaba's 6B model, Apache 2.0 (commercial use allowed). Natural photographic look in 8 steps, English and Chinese text. "
+         "About 12 to 16 GB of video memory.", fam="image", image=True, modes=(False,),
+         files=[(ZI, "split_files/diffusion_models/z_image_turbo_bf16.safetensors", "diffusion_models", 12.31), QWEN3_4B, (ZI, "split_files/vae/ae.safetensors", "vae", 0.34)],
+         picks=dict(unet="z_image_turbo_bf16.safetensors", clip="qwen_3_4b.safetensors", vae="ae.safetensors"), build=zimage_wf, label="Z-Image-Turbo"),
+    dict(key="zimage_int8", name="Z-Image-Turbo (int8)  -  half the size, for smaller cards (image)", info="The same model squeezed to int8: about 6 GB file, around 8 GB of video memory. Needs a recent ComfyUI engine; "
+         "if it complains, install the engine again.", fam="image", image=True, modes=(False,),
+         files=[(ZI, "split_files/diffusion_models/z_image_turbo_int8_convrot.safetensors", "diffusion_models", 6.20), QWEN3_4B, (ZI, "split_files/vae/ae.safetensors", "vae", 0.34)],
+         picks=dict(unet="z_image_turbo_int8_convrot.safetensors", clip="qwen_3_4b.safetensors", vae="ae.safetensors"), build=zimage_wf, label="Z-Image-Turbo int8"),
+    dict(key="qwen2512_fp8", name="Qwen-Image 2512 (fp8)  -  strongest text and detail, heavy (image)", info="Alibaba's 20B model, Apache 2.0 (commercial use allowed). Best at readable text and fine detail, "
+         "but slow and big: 24 GB of video memory or more, and about 30 GB to download.", fam="image", image=True, modes=(False,),
+         files=[(QW, "split_files/diffusion_models/qwen_image_2512_fp8_e4m3fn.safetensors", "diffusion_models", 20.43),
+                (QW, "split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors", "text_encoders", 9.38), (QW, "split_files/vae/qwen_image_vae.safetensors", "vae", 0.25)],
+         picks=dict(unet="qwen_image_2512_fp8_e4m3fn.safetensors", clip="qwen_2.5_vl_7b_fp8_scaled.safetensors", vae="qwen_image_vae.safetensors"), build=qwen_wf, label="Qwen-Image 2512"),
+]
+
+
 def wf_name(kit, i2v=False):
     return "Image - %s.json" % kit["label"] if kit.get("image") else VW.file_name(kit["label"], i2v)
 
