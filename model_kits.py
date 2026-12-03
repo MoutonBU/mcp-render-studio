@@ -221,7 +221,7 @@ def klein_edit_wf(picks):
     return wf
 
 
-def flux3_wf(picks):
+def flux3_wf(picks, steps=16, cfg=1.0):
     """FLUX 3 Image Klein (distilled), edit mode, wired like ComfyUI's own template: your picture is scaled to the chosen size and given to the model as the reference
     (ReferenceMultiLatent). 16 steps, cfg 1, euler/simple. The prompt upsampler is left out: the 'Write prompt for model' tick does that job."""
     return {
@@ -234,7 +234,7 @@ def flux3_wf(picks):
         "7": {"class_type": "ImageScale", "inputs": {"image": ["6", 0], "upscale_method": "lanczos", "width": "{{width}}", "height": "{{height}}", "crop": "center"}, "_meta": {"title": "Fit to size"}},
         "8": {"class_type": "ReferenceMultiLatent", "inputs": {"positive": ["4", 0], "negative": ["5", 0], "vae": ["3", 0], "resolution": "keep resolution", "images.image0": ["7", 0]},
               "_meta": {"title": "Picture as reference"}},
-        "9": {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": ["8", 0], "negative": ["8", 1], "latent_image": ["8", 2], "seed": "{{seed}}", "steps": 16, "cfg": 1.0,
+        "9": {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": ["8", 0], "negative": ["8", 1], "latent_image": ["8", 2], "seed": "{{seed}}", "steps": steps, "cfg": cfg,
                                                   "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}, "_meta": {"title": "KSampler"}},
         "10": {"class_type": "VAEDecode", "inputs": {"samples": ["9", 0], "vae": ["3", 0]}, "_meta": {"title": "Decode"}},
         "11": {"class_type": "SaveImage", "inputs": {"images": ["10", 0], "filename_prefix": "RenderStudio/flux3"}, "_meta": {"title": "Save"}},
@@ -249,6 +249,23 @@ KITS.insert(0, dict(key="flux3_klein", name="FLUX 3 Image Klein (INT8)  -  turns
          files=[(F3, "diffusion_models/flux3-image-klein-int8-convrot.safetensors", "diffusion_models", 5.8), (F3, "text_encoders/qwen3vl_4b_int8_convrot.safetensors", "text_encoders", 4.9),
                 (F3, "vae/flux2-vae.safetensors", "vae", 0.34)],
          picks=dict(unet="flux3-image-klein-int8-convrot.safetensors", clip="qwen3vl_4b_int8_convrot.safetensors", vae="flux2-vae.safetensors"), build=flux3_wf, label="FLUX 3 Image Klein from picture", gated=dict(repo=F3, name="FLUX 3 Image Klein")))
+
+F3_TE = (F3, "text_encoders/qwen3vl_4b_int8_convrot.safetensors", "text_encoders", 4.9)
+F3_VAE = (F3, "vae/flux2-vae.safetensors", "vae", 0.34)
+KITS.insert(1, dict(key="flux3_klein_bf16", name="FLUX 3 Image Klein (bf16)  -  full precision, a bit cleaner, 16 GB card or more (image)",
+         info="The same fast FLUX 3 Image Klein as the INT8 one, at full precision: a little cleaner detail, same speed (16 steps). Takes your picture as the reference. About 16 GB to download "
+              "(less if you already have the INT8 kit, the text encoder is shared). 16 GB of video memory or more. Gated model: the program walks you through a one-time free sign-in. "
+              "FLUX Kommunity License: commercial output only for businesses under US$5M a year.", fam="image", image=True, modes=(False,),
+         files=[(F3, "diffusion_models/flux3-image-klein-bf16.safetensors", "diffusion_models", 11.1), F3_TE, F3_VAE],
+         picks=dict(unet="flux3-image-klein-bf16.safetensors", clip="qwen3vl_4b_int8_convrot.safetensors", vae="flux2-vae.safetensors"), build=flux3_wf,
+         label="FLUX 3 Image Klein bf16 from picture", gated=dict(repo=F3, name="FLUX 3 Image Klein")))
+KITS.insert(2, dict(key="flux3_klein_base", name="FLUX 3 Image Klein Base (bf16)  -  slowest, most controllable, 16 GB card or more (image)",
+         info="The undistilled Base model: 50 steps and real guidance (cfg 3.5), about three times slower than the other two. It is the model meant for fine-tuning, so try it against the "
+              "fast one on your own screenshots before choosing. Takes your picture as the reference. 16 GB of video memory or more. Gated model, one-time free sign-in. "
+              "FLUX Kommunity License: commercial output only for businesses under US$5M a year.", fam="image", image=True, modes=(False,),
+         files=[(F3, "diffusion_models/flux3-image-klein-base-bf16.safetensors", "diffusion_models", 11.1), F3_TE, F3_VAE],
+         picks=dict(unet="flux3-image-klein-base-bf16.safetensors", clip="qwen3vl_4b_int8_convrot.safetensors", vae="flux2-vae.safetensors"), build=lambda pk: flux3_wf(pk, 50, 3.5),
+         label="FLUX 3 Image Klein Base from picture", gated=dict(repo=F3, name="FLUX 3 Image Klein")))
 
 
 KL = "Comfy-Org/flux2-klein-4B"
