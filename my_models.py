@@ -767,6 +767,22 @@ class MyModelsWidget(QWidget):
         if not engine.installed() and not (M.SETTINGS.get("comfy_dir") or "").strip():          # no engine yet and no ComfyUI folder of your own: install the built-in engine first
             if not self.win.install_engine():
                 return
+        try:                                  # look on every drive first: a text encoder or VAE you already have is used, not downloaded again
+            import account
+            from PySide6.QtWidgets import QApplication
+            self.win.statusBar().showMessage("Looking on your drives for files this model needs...")
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                hit, _roots = account._wait(self, K.find_existing, [(os.path.basename(f[1]), f[2], f[3]) for f in kit["files"]] + [(os.path.basename(p), "loras", g) for _r, p, g in extra], K.model_roots())
+            finally:
+                QApplication.restoreOverrideCursor()
+                self.win.statusBar().clearMessage()
+            if hit and K.adopt(hit):
+                self.reload()
+                QMessageBox.information(self, "Get a model", "Found on your computer, so not downloaded again:\n\n" + "\n".join(
+                    "%s\n   in %s" % (n, r) for n, r in hit.items()))
+        except Exception:
+            pass                              # the search is a bonus: if it fails, the normal download carries on
         dest = K.models_root()
         s = self.win_settings()
         lst = s.setdefault("model_folders", [])

@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.86
+Current version: 1.0.87
+
+## 1.0.87
+- Before a model is downloaded, the program looks on all your drives for ComfyUI models folders and for the files the model needs (text encoder, VAE, LoRAs). Anything it finds, for example in ComfyUI on your second drive, is used from there and not downloaded again. New users with nothing on disk get everything downloaded as before.
 
 ## 1.0.86
 - New in Get a model: MOSS Image (int8 and bf16), a text-to-picture model that is best at text and layout. Apache 2.0, commercial use allowed. The text encoder and VAE come along and the workflow is written for you. Needs a ComfyUI newer than v0.41.3. It cannot start from a screenshot.

@@ -281,6 +281,72 @@ def model_roots():
     return roots
 
 
+_SKIP = {"windows", "program files", "program files (x86)", "programdata", "$recycle.bin", "system volume information", "appdata", "node_modules", ".git", "recovery",
+         "proc", "sys", "dev", "usr", "bin", "lib", "etc", "var", "snap", "__pycache__", "site-packages"}
+_SUBS = ("text_encoders", "clip", "vae", "diffusion_models", "unet", "loras", "checkpoints")
+
+
+def _drives():
+    if os.name == "nt":
+        return [c + ":\\" for c in "CDEFGHIJKLMNOPQRSTUVWXYZ" if os.path.isdir(c + ":\\")]
+    out = [os.path.expanduser("~")]
+    for b in ("/mnt", "/media", "/Volumes"):
+        if os.path.isdir(b):
+            out += [os.path.join(b, x) for x in sorted(os.listdir(b))]
+    return out
+
+
+def scan_model_roots(seconds=40, depth=7):
+    """Looks on every drive for ComfyUI models folders (a folder that holds text_encoders, vae, diffusion_models...). Returns their paths."""
+    import time
+    end, found = time.time() + seconds, []
+    stack = [(d, 0) for d in _drives()]
+    while stack and time.time() < end:
+        d, lvl = stack.pop()
+        try:
+            with os.scandir(d) as it:
+                names = [e for e in it if e.is_dir(follow_symlinks=False)]
+        except OSError:
+            continue
+        low = {e.name.lower() for e in names}
+        if len(low & {"text_encoders", "vae", "diffusion_models", "clip", "unet", "checkpoints", "loras"}) >= 2:
+            found.append(d)                                  # a models folder: do not look inside it any further
+            continue
+        if lvl >= depth:
+            continue
+        for e in names:
+            if e.name.lower() not in _SKIP and not e.name.startswith("."):
+                stack.append((e.path, lvl + 1))
+    return found
+
+
+def find_existing(files, roots_known=()):
+    """Which of a kit's files are already somewhere on this computer. files = [(name, folder, gb)]. Returns ({name: models folder}, [folders searched])."""
+    roots = scan_model_roots()
+    hit = {}
+    for name, folder, gb in files:
+        for r in list(roots_known) + roots:
+            if where(folder, name, [r]):
+                p = where(folder, name, [r])
+                if os.path.getsize(p) >= gb * 0.9e9:           # a cut-off or partial download does not count
+                    hit[name] = r
+                    break
+    return hit, roots
+
+
+def adopt(hit):
+    """Makes the engine see the folders where files were found (so nothing is downloaded twice). Returns how many folders were added."""
+    import my_models
+    import mot_studio_render as M
+    lst = M.SETTINGS.setdefault("model_folders", [])
+    new = [r for r in dict.fromkeys(hit.values()) if os.path.normpath(r) not in [os.path.normpath(x) for x in lst]]
+    if new:
+        lst.extend(os.path.normpath(r) for r in new)
+        M.save_settings()
+        my_models.write_paths(M.EXTRA_PATHS_FILE, [d for d in lst if os.path.isdir(d)])
+    return len(new)
+
+
 def download_folder():
     """Where missing files go: your own models folder when you have one (for example ComfyUI-Shared\\models), else the program's own."""
     import mot_studio_render as M
