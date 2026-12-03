@@ -2,6 +2,13 @@
 
 Current version: 1.0.94
 
+## 1.0.118
+
+- Finish at 4K: the Video Editor card has a new "Finish" setting (as made, 1080p, 4K, smooth or RTX). Make the clip small and fast (480p or 720p), then enlarge it at the end in seconds instead of making the clip itself at high resolution. The Video Upscaler card gets the same RTX choice.
+- RTX Super Resolution uses Visual Enhancer (github.com/Merserk/dlss5-visual-enhancer), which you download yourself; it is not bundled. Press "Find Visual Enhancer..." on the Video Upscaler card once to point at VE_CLI.exe (the app also looks in Desktop, Downloads and Documents). It needs an NVIDIA RTX card.
+- If Visual Enhancer is missing, fails, or your driver is too old, the clip is still finished with the built-in smooth upscaler and the card says so.
+- The final size is always exact (even width and height), and your original sound is kept.
+
 ## 1.0.117
 
 - Long clips (10 to 15 s) in Restyle: the clip is now made in pieces of about 6.6 s. Each piece starts from the last picture of the one before (so the new season carries on without drifting back), follows its own part of your clip's edges, and the pieces are joined into one clip with your original sound. Before, a 10 s clip at 720p was one huge job that did not finish in 19 minutes (too much for the graphics card's memory). The card shows "Part 2 of 3" while it works, and the time estimate counts the parts.

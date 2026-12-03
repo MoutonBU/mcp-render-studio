@@ -907,13 +907,19 @@ class VideoUpscaleNode(GenNode):
         self.prompt.hide()
         self.model.hide()
         self.target = combo(["1080p", "1440p", "2160p (4K)", "720p"], t)
-        self.mode = combo(["Smooth (Lanczos)", "Sharpen"], t)
+        import video_enhance as VE
+        self.mode = combo(VE.ENGINES, t)
+        self.mode.setToolTip("Smooth and Sharpen are built in. RTX Super Resolution uses your own copy of Visual Enhancer (VE_CLI.exe) and an NVIDIA RTX card; if it is missing or fails, the built-in upscaler runs instead.")
+        self.ve_btn = QPushButton("Find Visual Enhancer...")
+        self.ve_btn.setToolTip("Pick VE_CLI.exe from your Visual Enhancer folder (once). Not bundled: download it yourself from github.com/Merserk/dlss5-visual-enhancer.")
+        self.ve_btn.clicked.connect(lambda: pick_ve_cli(self))
         self.fps = QCheckBox("60 fps")
         self.fps.setToolTip("FPS boost: adds in-between frames (slower)")
         self.fps.toggled.connect(lambda _=False: t())
         self.row.insertWidget(0, self.target)
         self.row.insertWidget(1, self.mode, 1)
-        self.row.insertWidget(2, self.fps)
+        self.row.insertWidget(2, self.ve_btn)
+        self.row.insertWidget(3, self.fps)
 
     def empty_text(self):
         return "Connect a video, choose the size,\nthen press Upscale"
@@ -942,17 +948,33 @@ def run_vupscale(c, g):
         return False
     src, out = vs[0].path, new_video_path(c, "upscaled")
     hgt = int(re.match(r"\d+", g.target.currentText()).group())
-    vf = "scale=-2:%d:flags=lanczos" % hgt + (",unsharp=5:5:0.9:5:5:0.0" if g.mode.currentIndex() == 1 else "") + (",minterpolate=fps=60:mi_mode=mci" if g.fps.isChecked() else "")
+    eng = g.mode.currentIndex()
+    fps60 = g.fps.isChecked()
 
     def work(prog):
+        import video_enhance as VE
         prog("Upscaling to %dp on this computer... this can take a few minutes." % hgt)
-        try:
-            run_ffmpeg(["-i", src, "-vf", vf, "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "copy", out])
-        except RuntimeError:
-            run_ffmpeg(["-i", src, "-vf", vf, "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-pix_fmt", "yuv420p", "-an", out])
+        mid = out if not fps60 else os.path.splitext(out)[0] + "_pre.mp4"
+        note = VE.enhance(src, mid, hgt, eng, prog, lambda: c._stopped, run_ffmpeg)
+        if fps60:
+            prog("Adding in-between frames (60 fps)...")
+            try:
+                run_ffmpeg(["-i", mid, "-vf", "minterpolate=fps=60:mi_mode=mci", "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "copy", out])
+            except RuntimeError:
+                run_ffmpeg(["-i", mid, "-vf", "minterpolate=fps=60:mi_mode=mci", "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-pix_fmt", "yuv420p", "-an", out])
         make_poster(out)
+        if note:
+            prog(note)
         return out
     return local_call(c, g, work, g.add_result, "Done. Double-click to play.")
+
+
+def pick_ve_cli(g):
+    import video_enhance as VE
+    p, _ = QFileDialog.getOpenFileName(g.canvas.win if hasattr(g.canvas, "win") else None, "Find VE_CLI.exe (in your Visual Enhancer folder)", os.path.expanduser("~"), "VE_CLI.exe (VE_CLI.exe);;All files (*)")
+    if p:
+        VE.remember_cli(p)
+        g.status.setText("Visual Enhancer found. Choose 'RTX Super Resolution' and press Upscale.")
 
 
 # ------------------------------------------------------------------ picture nodes

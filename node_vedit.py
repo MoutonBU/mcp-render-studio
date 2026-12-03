@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButt
 import cloud_client
 from markup_canvas import MarkupCanvas
 from node_canvas import COSTERS, EXTRA_ENTRIES, RUNNERS, GenNode, NodeCanvas, _png
-from node_media import SoundMixin, VideoNode, combo, local_call, pics_in, row2, run_ffmpeg, save_clip, video_paint, video_show, videos_in
+from node_media import SoundMixin, VideoNode, combo, make_poster, new_video_path, local_call, pics_in, row2, run_ffmpeg, save_clip, video_paint, video_show, videos_in
 
 ENGINES = ("MiniMax H3 (this computer, free)", "Beeble SwitchX (cloud, credits)")
 SEASONS = (
@@ -234,6 +234,10 @@ class VideoEditNode(SoundMixin, GenNode):
         self.amount.setToolTip("Restyle mode: how much of your clip MiniMax redraws. Light keeps almost everything but changes the weather less; strong changes the scene a lot but may drift from your layout.")
         self.vbox.insertWidget(4, self.amount)
         self.ref_frame = ""
+        import video_enhance as VE
+        self.finish = combo(["Finish: as made", "Finish: 1080p (smooth)", "Finish: 4K (smooth)", "Finish: 1080p (RTX, Visual Enhancer)", "Finish: 4K (RTX, Visual Enhancer)"], t)
+        self.finish.setToolTip("Make the clip small and fast, then enlarge it at the end. RTX needs your own copy of Visual Enhancer (VE_CLI.exe) and an NVIDIA RTX card; set its location on the Video Upscaler card ('Find Visual Enhancer...'). If it is missing, the built-in smooth upscaler is used.")
+        self.vbox.insertWidget(5, self.finish)
         self.season = combo([x[0] for x in SEASONS], lambda *_a: self._season_pick())
         self.season.setToolTip("Restyle mode: fills the prompt with a tested description of that season. You can still edit the text afterwards.")
         self.vbox.insertWidget(5, self.season)
@@ -440,6 +444,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.prev_btn.setVisible(rs)
         self.season.setVisible(rs)
         self.prev_model.setVisible(rs)
+        self.finish.setVisible(self.engine.currentIndex() == 0)
         self.prev_lab.setVisible(rs)
         okf = bool(self.ref_frame and os.path.exists(self.ref_frame))
         self.prev_lab.setText("1 Preview  >  2 Approved  >  3 Press Edit video to make the clip" if okf else "1 Preview  >  2 Approve  >  3 Make the clip")
@@ -484,7 +489,7 @@ class VideoEditNode(SoundMixin, GenNode):
             self.status.setText("Nothing was painted.")
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, amount=self.amount.currentIndex(), ref_frame=self.ref_frame, prev_model=self.prev_model.currentIndex(),
+        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, amount=self.amount.currentIndex(), ref_frame=self.ref_frame, prev_model=self.prev_model.currentIndex(), finish=self.finish.currentIndex(),
                     prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked(), befores=self.befores, cmp_on=self.cmp_btn.isChecked())
 
     def load_extra(self, d):
@@ -498,6 +503,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.amount.setCurrentIndex(int(d.get("amount", 1)))
         self.ref_frame = d.get("ref_frame", "") or ""
         self.prev_model.setCurrentIndex(int(d.get("prev_model", 0)))
+        self.finish.setCurrentIndex(int(d.get("finish", 0)))
         self._h3_pref = d.get("h3", "") or ""
         self.befores = dict(d.get("befores") or {})
         self.fill_models([])
@@ -755,6 +761,20 @@ def _run_anchored(c, g, prog, cl, wf_run, base, sv, n, wd, ht, tmp, stamp):
     return open(final, "rb").read()
 
 
+def _finish(c, g, path, prog):
+    """Optional last step: enlarge the finished clip (1080p or 4K, smooth or RTX through Visual Enhancer). Returns the path to show."""
+    k = g.finish.currentIndex()
+    if k == 0:
+        return path
+    import video_enhance as VE
+    out = new_video_path(c, "finished")
+    note = VE.enhance(path, out, 1080 if k in (1, 3) else 2160, 2 if k >= 3 else 0, prog, lambda: c._stopped, run_ffmpeg)
+    make_poster(out)
+    if note:
+        prog(note)
+    return out
+
+
 def run_vedit_local(c, g):
     """MiniMax H3 on this computer: ComfyUI's own mask-edit nodes (Fun ControlNet). The painted mask (or a connected matte video) says what to keep, the prompt rebuilds the rest."""
     import json
@@ -851,7 +871,7 @@ def run_vedit_local(c, g):
             if missing:
                 raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
             data = _run_anchored(c, g, prog, cl, wf_run, base, sv, n, wd, ht, tmp, stamp)
-            return save_clip(c, data, None)
+            return _finish(c, g, save_clip(c, data, None), prog)
         elif restyle:                                  # start from the clip (partial redraw) AND hold the kept subject: SAM 3 finds it, the engine is told to keep it, and it is pasted back pixel for pixel
             wf_run = VW.h3_vid2vid(wf_run, sname, (0.35, 0.5, 0.65)[g.amount.currentIndex()])
             wf_run = VW.h3_mask_edit(wf_run, sname, "", invert=True, subject=(typed or "building, wall, person, child, table, chair, pool"), edges=True) if wf_run else None
@@ -881,7 +901,7 @@ def run_vedit_local(c, g):
             open(src2, "wb").write(data)
             run_ffmpeg(["-i", src2, "-pix_fmt", "yuv420p", dst2], 600)
             data = open(dst2, "rb").read()
-        return save_clip(c, data, None)
+        return _finish(c, g, save_clip(c, data, None), prog)
     return local_call(c, g, work, lambda res, b=src: _show_result(g, res, b), "Done. Drag the divider to compare with your original.")
 
 
