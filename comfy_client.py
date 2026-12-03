@@ -320,7 +320,7 @@ class ComfyClient:
                 raise ComfyError("ComfyUI execution error")
             if want == "video":
                 vids = [im for node in (h.get("outputs") or {}).values() for k in ("images", "gifs", "videos") for im in node.get(k, [])
-                        if im.get("type") != "temp" and str(im.get("filename", "")).lower().endswith(self.VIDEO_EXT)]
+                        if im.get("type") not in ("temp", "input") and str(im.get("filename", "")).lower().endswith(self.VIDEO_EXT)]       # not the clip we sent in: a Load Video node lists it in the history too
                 if vids:
                     return vids
                 if st.get("completed"):

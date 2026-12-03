@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.104
+
+- Fixed: the Video Editor showed and saved your original clip as the result, so the edit looked like it did nothing. ComfyUI lists the clip you send in alongside the finished video, and the program picked the wrong one. It now takes only the finished video. This also affects the LTX matte, which would have returned the original clip too.
+
 ## 1.0.103
 
 - Video Editor: every result opens in a before / after view on the card. Your original is on the left, the edit on the right, with a divider you drag across the picture and a thin bar at the bottom to scrub through the clip. Both play together. The Before / after button turns it on or off, and the play button pauses it.
