@@ -413,6 +413,37 @@ def local_size(ratio, tier, picture=None, grid=16):
     return r(w), r(h)
 
 
+class PromptGrip(QLabel):
+    """A thin handle under the prompt box: drag it down to make the box taller."""
+
+    def __init__(self, g):
+        super().__init__("\u22ef")
+        self.g, self._y, self._h = g, None, 0
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setFixedHeight(12)
+        self.setCursor(Qt.CursorShape.SizeVerCursor)
+        self.setToolTip("Drag to make the prompt box taller (or shorter). Double-click to reset.")
+        self.setStyleSheet("color:#8a7a4a;font-size:12px;background:transparent;")
+
+    def mousePressEvent(self, e):
+        self._y, self._h = e.globalPosition().y(), self.g.prompt_h
+        e.accept()
+
+    def mouseMoveEvent(self, e):
+        if self._y is not None:
+            sc = self.g.canvas.transform().m11() or 1.0                      # the canvas may be zoomed
+            self.g.set_prompt_h(self._h + (e.globalPosition().y() - self._y) / sc)
+        e.accept()
+
+    def mouseReleaseEvent(self, e):
+        self._y = None
+        e.accept()
+
+    def mouseDoubleClickEvent(self, e):
+        self.g.set_prompt_h(54)
+        e.accept()
+
+
 class GenNode(Node):
     """A node that makes a result (picture or text) and keeps every result in a history. Generator, Upscaler, Camera Angles, Assistant all build on it."""
     kind = "gen"
@@ -424,7 +455,7 @@ class GenNode(Node):
         super().__init__(canvas, nid, title)
         self.w = 420
         if self.kind == "gen":
-            self.PANEL_H = 172                              # room for the size / shape / transparent row
+            self.PANEL_H = 222                              # room for the size / shape / seed row, the prompt handle and the write-prompt tick
         self.MIN_W = 380
         self.MIN_H = self.PANEL_H + 120
         self.h = self.IMG_H + self.PANEL_H
@@ -441,9 +472,12 @@ class GenNode(Node):
         v.setContentsMargins(10, 8, 10, 8)
         v.setSpacing(6)
         self.prompt = QPlainTextEdit()
-        self.prompt.setFixedHeight(54)
+        self.prompt_h = 54
+        self.prompt.setFixedHeight(self.prompt_h)
         self.prompt.textChanged.connect(canvas.touch)
         v.addWidget(self.prompt)
+        self.pgrip = PromptGrip(self)
+        v.addWidget(self.pgrip)
         self.row = QHBoxLayout()
         self.model = QComboBox()
         self.model.currentIndexChanged.connect(lambda _=0: canvas.touch())
@@ -471,6 +505,24 @@ class GenNode(Node):
 
     def min_h_(self):
         return self.PANEL_H + 120
+
+    def set_prompt_h(self, h, keep_card=False):
+        """Makes the prompt box taller or shorter; the card grows with it so the picture area stays the same."""
+        h = max(54, min(600, int(h)))
+        d = h - self.prompt_h
+        if not d:
+            return
+        self.prompt_h = h
+        self.prompt.setFixedHeight(h)
+        self.PANEL_H += d
+        self.MIN_H = self.PANEL_H + 120
+        self.gw.layout().activate()
+        if keep_card:
+            self.on_resize()
+        else:
+            self.apply_size(self.w, self.h + d)
+            self.on_resize()
+        self.canvas.touch()
 
     def on_resize(self):
         self.h = max(self.h, self.min_h_())
@@ -507,6 +559,12 @@ class GenNode(Node):
         r.addWidget(self.tier, 1)
         r.addWidget(self.seed_ed)
         r.addWidget(self.transp)
+        self.auto_cb = QCheckBox("Write prompt for model")
+        self.auto_cb.setChecked(True)
+        self.auto_cb.setToolTip("Rewrites your short description into the form the chosen local model understands best (needs the writing assistant: Models > Voice and assistant). "
+                                "Your own text stays in the box.")
+        self.auto_cb.toggled.connect(lambda _=False: self.canvas.touch())
+        self.vbox.addWidget(self.auto_cb)
         self.opts_row = r
         self.vbox.addLayout(r)
         self.model.currentIndexChanged.connect(lambda _=0: self.sync_image_opts())
@@ -529,6 +587,7 @@ class GenNode(Node):
         for wdg in (self.ratio_cb, self.tier, self.transp):
             wdg.setVisible(bool(caps))
         self.seed_ed.setVisible(self._local)
+        self.auto_cb.setVisible(bool(w) and not rid and "{{prompt}}" in json.dumps(w.get("wf") or {}))
         if not caps:
             return
         if self._local and "{{width}}" not in json.dumps(w.get("wf") or {}):
@@ -593,6 +652,9 @@ class GenNode(Node):
             d["iopts"] = self.image_opts()
         if self.local_opts():
             d["lopts"] = self.local_opts()
+        d["prompt_h"] = self.prompt_h
+        if hasattr(self, "auto_cb"):
+            d["autowrite"] = self.auto_cb.isChecked()
         return d
 
     def load_extra(self, d):
@@ -603,6 +665,10 @@ class GenNode(Node):
         elif d.get("lopts"):
             self.sync_image_opts(d["lopts"])
         self.count.setValue(int(d.get("n", 1) or 1))
+        if d.get("prompt_h"):
+            self.set_prompt_h(d["prompt_h"], keep_card=True)         # the saved card height already includes it
+        if hasattr(self, "auto_cb") and "autowrite" in d:
+            self.auto_cb.setChecked(bool(d["autowrite"]))
 
     def img_rect(self):
         return QRectF(0, 0, self.w, self.IMG_H)
@@ -1882,7 +1948,40 @@ class NodeCanvas(QGraphicsView):
             g.status.setText("Connect a picture into this generator first.")
             return False
         items = [it for it in (lists[0] if lists else [""]) for _ in range(g.count.value())]   # a List node: one picture per line; x2... repeats each
+        if base and not lists and hasattr(g, "auto_cb") and g.auto_cb.isVisible() and g.auto_cb.isChecked():
+            return self._write_then_start(g, w, ordered, base, items)
         return self._start_batch(g, w, ordered, base, items)
+
+    def _write_then_start(self, g, w, ordered, base, items):
+        """The writing assistant rewrites the brief the way this model likes it; then the picture is made from that."""
+        import ai_ui
+        import local_ai
+        k = ai_ui.llm_key()
+        if not local_ai.llm_ready(k) and not ai_ui.ensure_llm(self.window(), self.win):
+            g.status.setText("Writing assistant not installed: using your text as it is.")
+            return self._start_batch(g, w, ordered, base, items)
+        lo = g.local_opts() or {}
+        shape = lo.get("ratio", "")
+        g.set_busy(True, "Writing the prompt for %s..." % g.model.currentText())
+        th = _Work(lambda prog: local_ai.write_prompt_for(k, base, w["name"], shape, prog), self)
+        th.progress.connect(g.status.setText)
+
+        def fin(res, err, g=g):
+            self._threads = [t for t in self._threads if t.isRunning()]
+            text = local_ai.clean_reply(res) if not err else ""
+            if err or not text:
+                g.status.setText("Could not write the prompt (%s): using your text as it is." % (err or "empty reply")[:80])
+                text = base
+            g.last_prompt = text
+            g.prompt.setToolTip("Prompt used for the last picture:\n\n" + text)
+            self._start_batch(g, w, ordered, text, items)
+            if text != base:
+                g.status.setToolTip("Prompt used:\n\n" + text)
+        th.done.connect(fin)
+        th.finished.connect(th.deleteLater)
+        self._threads.append(th)
+        th.start()
+        return True
 
     def _run_camera(self, g):
         w = self.win.workflow_by_name(g.model.currentText())

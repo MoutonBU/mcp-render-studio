@@ -429,6 +429,41 @@ class Llm:
 atexit.register(Llm.stop)
 
 
+# How each local image model likes its prompt. Matched by words in the model's name (first match wins).
+STYLES = [
+    (("moss",), "MOSS-Image. Write flowing natural-language description of 70 to 120 words: say what is in the foreground, middle and background and where things sit "
+                "(left, right, centre). Put any text that must appear in the picture in double quotes. No keyword lists, no weights, no negative wording."),
+    (("flux",), "FLUX. Write natural sentences of 50 to 90 words: the main subject first, then setting, materials, light, camera and lens, mood. No keyword lists, no quality tags, "
+                "no weights, and nothing about what should NOT appear (it has no negative prompt)."),
+    (("qwen",), "Qwen-Image. Write a rich, detailed description of 80 to 140 words in clear sentences: subject, layout, materials, colours, light, style. Put any text that must "
+                "appear in the picture in double quotes. No keyword lists and no negative wording."),
+    (("z-image", "z image", "zimage"), "Z-Image. Write a compact, concrete description of 40 to 80 words in plain sentences: subject, setting, light, camera. Photographic detail works well. "
+                                       "No keyword lists, no negative wording."),
+    (("sdxl", "sd 3", "sd3", "stable diffusion", "checkpoint"), "Stable Diffusion style. Write comma-separated phrases, not sentences, 35 to 70 words: subject, setting, materials, "
+                                                                "lighting, lens, then quality words such as highly detailed, sharp focus, professional photograph."),
+]
+STYLE_DEFAULT = "Write clear natural sentences of 50 to 100 words: subject, setting, materials, light, camera, mood."
+
+
+def style_for(model_name):
+    n = (model_name or "").lower()
+    for words, text in STYLES:
+        if any(w in n for w in words):
+            return text, words[0]
+    return STYLE_DEFAULT, ""
+
+
+def write_prompt_for(key, text, model_name, shape="", progress=None):
+    """Rewrites a short description into the form one image model understands best."""
+    style, _w = style_for(model_name)
+    system = ("You write prompts for AI image generators for an architecture and interior design studio in South Africa. The user gives a brief idea; it may be spoken, "
+              "misspelled or in Afrikaans, or may already be detailed. Fix the wording and write ONE English prompt for this model: " + style +
+              " Keep every fact the user gave (and any style they named, such as a film or artist look, expressed in visual terms) and do not invent room sizes. "
+              "Photorealistic unless the user asks for another style." + (" The picture shape is %s, so compose for it." % shape if shape and shape != "Auto" else "") +
+              " Output only the prompt, with no quotes and no explanation.")
+    return Llm.chat(key, system, text, max_tokens=400, progress=progress)
+
+
 def write_prompt(key, text, kind="image", progress=None):
     return Llm.chat(key, SYSTEMS.get(kind, SYSTEMS["image"]), text, progress=progress)
 

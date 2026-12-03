@@ -1,6 +1,10 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.88
+Current version: 1.0.89
+
+## 1.0.89
+- The prompt box can be made taller: drag the small handle under it (double-click resets). The card grows with it and remembers the height.
+- "Write prompt for model": with a local image model, your short idea (typed, spoken or from a connected text or LLM node) is rewritten by the writing assistant into the form that model understands best (MOSS, FLUX, Qwen-Image, Z-Image, SDXL/SD 3.5 each have their own style). Your own text stays in the box; the prompt used is shown when you hover the prompt box. Untick to send your text as it is.
 
 ## 1.0.88
 - Image Generator cards with a local (offline) model now have a shape list (Auto, 1:1, 4:3, 3:4, 3:2, 2:3, 16:9, 9:16, 21:9), a size list (0.5K, 1K, 2K, 4K) and a Seed box. Empty seed = random, and the seed used is shown as a hint after a run so you can repeat a picture. With a set seed, a batch counts up by one for each picture. Models that take their size from your screenshot (like the SDXL one) show only the seed.
