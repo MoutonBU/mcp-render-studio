@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.108
+
+- Video Editor: up to four reference pictures (as in SwitchX). In Restyle mode, connect pictures that show the look you want (a winter garden, dead leaves) and they are used as the reference for the new season; the program tells MiniMax to keep the layout, camera and objects and take only the season, weather and light from the pictures. Your own words are added after that.
+
 ## 1.0.107
 
 - New Video Editor mode on this computer: "Restyle: change the environment, keep the layout (snow, rain, night)". MiniMax H3 now starts from your own footage and redraws only part of it, instead of starting from blank noise, so the layout, plants, colours and motion carry over and the prompt (snow on the garden and trees, rain, night) is painted into them. No mask needed. Choose how much changes with the Change light / medium / strong menu. The clip's sound is kept.

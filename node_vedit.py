@@ -666,13 +666,16 @@ def run_vedit_local(c, g):
         return False
     texts, _l, _p = c._gather(g)
     own = g.prompt.toPlainText().strip()
-    pics = pics_in(c, g)[:3]
+    pics = pics_in(c, g)[:4]                           # SwitchX takes up to four reference pictures; so does this
     base = "\n".join(texts + ([own] if own else [])).strip()
     if not base and not pics:
         g.status.setText("Say what the changed part should become, or connect a picture with the look you want.")
         return False
     if pics:
         base = VW.tag_prompt(base, pics, [], [])
+        if mi == 4 and "<Picture" not in base:          # restyle: say what the pictures are for, the way SwitchX reads its reference images
+            tags = ", ".join("<Picture %d>" % (i + 1) for i in range(len(pics)))
+            base = ("Restyle this video so its season, weather, light and surfaces look like %s. Keep the same layout, the same camera and the same objects. " % tags + base).strip()
     src, res = vs[0].path, g.res.currentText()
     keep_painted = (mi == 2)
     url, folder = M.comfy_target()
