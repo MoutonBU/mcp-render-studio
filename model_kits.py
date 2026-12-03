@@ -143,7 +143,7 @@ def models_root():
     """Where downloaded models go: the folder you chose under "Get a video model" (Save to), else MOT_Studio_Render\\comfy_models in your user folder."""
     import mot_studio_render as M
     d = M.SETTINGS.get("download_dir") or os.path.join(M.DATA_DIR, "comfy_models")
-    for sub in ("checkpoints", "diffusion_models", "text_encoders", "vae", "clip_vision", "loras", "unet", "upscale_models", "latent_upscale_models"):
+    for sub in ("checkpoints", "diffusion_models", "text_encoders", "vae", "clip_vision", "loras", "unet", "upscale_models", "latent_upscale_models", "vae_approx"):
         os.makedirs(os.path.join(d, sub), exist_ok=True)
     return d
 
@@ -393,3 +393,25 @@ def plan(model_row, rows, force=""):
             if True in modes:
                 add("clip_vision", cv, r"clip_vision_h|vision", "clip_vision_h.safetensors", "Vision encoder")
     return key, label, modes, picks, lines
+
+
+TAEH3 = ("t8star/Taeh3-Comfy", "models/vae_approx/taeh3.safetensors")
+
+
+def ensure_preview_decoder(progress=None):
+    """The tiny MiniMax H3 preview decoder (taeh3) for the live preview while a clip is made. True when it was just downloaded."""
+    roots = model_roots()
+    for r in roots:
+        if os.path.exists(os.path.join(r, "vae_approx", "taeh3.safetensors")):
+            return False
+    dest = os.path.join(models_root(), "vae_approx", "taeh3.safetensors")
+    try:
+        if progress:
+            progress("Getting the live preview decoder (small, once)...")
+        local_ai.download(local_ai.HF % TAEH3, dest, None, None, "Preview decoder")
+        import my_models
+        import mot_studio_render as M
+        my_models.write_paths(M.EXTRA_PATHS_FILE, [d for d in M.SETTINGS.get("model_folders", []) if os.path.isdir(d)])
+        return True
+    except Exception:
+        return False                                  # no preview decoder: the preview uses rough colours instead

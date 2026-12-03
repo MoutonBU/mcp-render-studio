@@ -1,6 +1,11 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.69
+Current version: 1.0.70
+
+## 1.0.70
+- Videos play inside the card, with sound: click the picture of a finished clip (cloud models such as Magi 2 or models on this computer) to play it right there; click again to pause, click the gold line at the bottom to jump. Reference video cards play the same way. Right-click > "Open in my video player" still opens the computer's own player.
+- Live preview for models on this computer: while a clip is being made the card shows it forming, step by step ("Live preview - step 3 of 8"), up to 720 pixels. MiniMax H3 uses its own small preview decoder (taeh3, 23 MB, downloaded once); other models show a rougher colour preview.
+- Full installer (adds the media and live-preview parts).
 
 ## 1.0.69
 - LightX2V Turbo Fusion is now the speed LoRA for every MiniMax H3 reference model, Singularity included: new downloads get it, and models you already saved (with the older 4-step turbo) now put Turbo Fusion 8-step on the card instead when you choose them. It is downloaded by itself on the first video if it is not there yet (lite build, 0.8 GB; the pruned build for pruned models).

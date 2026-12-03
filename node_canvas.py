@@ -1003,7 +1003,12 @@ class NodeCanvas(QGraphicsView):
                 m.addAction("Run this node", lambda n=it: self.run_or_stop(n))
                 m.addAction("Run from this node (and everything after it)", lambda n=it: self.run_from(n))
             if it.path:
-                m.addAction("Play / open preview" if it.is_video else "Open preview", lambda n=it: self.preview(n.path))
+                if it.is_video:
+                    import inline_player
+                    m.addAction("Play here", lambda n=it: inline_player.toggle(n, n.path))
+                    m.addAction("Open in my video player", lambda n=it: QDesktopServices.openUrl(QUrl.fromLocalFile(n.path)))
+                else:
+                    m.addAction("Open preview", lambda n=it: self.preview(n.path))
                 m.addAction("Download...", self.save_selected)
                 if it.is_video:
                     if getattr(it, "poster", ""):

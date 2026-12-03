@@ -164,7 +164,7 @@ def ensure_comfy(url, folder):
     extra = ["--extra-model-paths-config", EXTRA_PATHS_FILE] if os.path.exists(EXTRA_PATHS_FILE) else []
     import engine
     own = engine.installed() and os.path.normpath(folder) == os.path.normpath(engine.folder())
-    base = [py] + (["-s"] if own else []) + ["main.py", "--listen", "127.0.0.1", "--port", port.group(1) if port else "8188", "--disable-auto-launch"] + extra + (engine.extra_args() if own else [])
+    base = [py] + (["-s"] if own else []) + ["main.py", "--listen", "127.0.0.1", "--port", port.group(1) if port else "8188", "--disable-auto-launch", "--preview-method", "taesd", "--preview-size", "720"] + extra + (engine.extra_args() if own else [])
     # speed: NVIDIA cards get ComfyUI's fp16 accumulation; if ComfyUI refuses to start with it, it is started again without
     # speed-ups, best first; when the engine will not start with them it is started again with fewer:
     #   fp16 accumulation, Comfy Kitchen INT8 attention (NVIDIA and AMD), Comfy Kitchen Triton kernels (used when Triton is there)

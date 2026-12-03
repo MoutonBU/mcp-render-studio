@@ -1,7 +1,9 @@
 PySide6-Essentials
+PySide6-Addons
 pyinstaller
 Pillow
 imageio-ffmpeg
 numpy
 sounddevice
 pywhispercpp
+websocket-client

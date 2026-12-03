@@ -117,6 +117,58 @@ class ComfyClient:
                     ins[k] = hit
         return wf
 
+    def watch_previews(self, on_image, on_step=None):
+        """Listens to ComfyUI's live previews (a small picture of the clip as it forms, every step) and calls on_image(jpeg/png bytes).
+        on_step(value, max) gets the step progress. Returns a stop() function. Does nothing when the websocket package is missing."""
+        try:
+            import websocket
+        except Exception:
+            return lambda: None
+        import struct
+        import threading
+        url = self.base.replace("http://", "ws://").replace("https://", "wss://") + "/ws?clientId=" + self.client_id
+        state = {"stop": False, "ws": None}
+
+        def run():
+            while not state["stop"]:
+                try:
+                    ws = websocket.create_connection(url, timeout=10)
+                    state["ws"] = ws
+                    ws.settimeout(1.0)
+                    while not state["stop"]:
+                        try:
+                            op, data = ws.recv_data()
+                        except websocket.WebSocketTimeoutException:
+                            continue
+                        if op == 2 and len(data) > 8:                       # binary: 4 bytes event, 4 bytes picture type, picture
+                            ev = struct.unpack(">I", data[:4])[0]
+                            if ev == 1:
+                                on_image(bytes(data[8:]))
+                            elif ev == 4:                                   # newer ComfyUI: 4 bytes length, metadata json, picture
+                                ln = struct.unpack(">I", data[4:8])[0]
+                                on_image(bytes(data[8 + ln:]))
+                        elif op == 1 and on_step:
+                            try:
+                                j = json.loads(data.decode("utf-8"))
+                                if j.get("type") == "progress":
+                                    on_step(j["data"].get("value", 0), j["data"].get("max", 0))
+                            except Exception:
+                                pass
+                except Exception:
+                    if state["stop"]:
+                        break
+                    import time as _t
+                    _t.sleep(1.0)
+            try:
+                state["ws"] and state["ws"].close()
+            except Exception:
+                pass
+        threading.Thread(target=run, daemon=True).start()
+
+        def stop():
+            state["stop"] = True
+        return stop
+
     def queue(self, workflow, api_key=""):
         try:
             workflow = self.match_files(workflow)

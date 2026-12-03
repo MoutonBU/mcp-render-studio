@@ -14,7 +14,7 @@ import zlib
 import brands
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QImage, QPainter, QPixmap, QPolygonF, QTransform
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPixmap, QPolygonF, QTransform
 from PySide6.QtWidgets import QDoubleSpinBox, QFileDialog, QWidget, QVBoxLayout, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QListWidget, QPushButton, QSlider, QSpinBox
 
 import cloud_client
@@ -139,7 +139,40 @@ def videos_in(canvas, n):
 
 
 # ------------------------------------------------------------------ video nodes
+def live_paint(self, p, ir, c):
+    """While a local model works: the live preview the engine sends (a small picture of the clip forming), with the step."""
+    b = getattr(self, "_live", None)
+    if not (self.busy and b):
+        return False
+    if getattr(self, "_live_key", None) is not b:
+        img = QImage()
+        img.loadFromData(b)
+        self._live_img, self._live_key = (img if not img.isNull() else None), b
+    img = getattr(self, "_live_img", None)
+    if img is None:
+        return False
+    s = img.size().scaled(ir.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio)
+    p.fillRect(ir, QColor(0, 0, 0))
+    p.drawImage(QRectF(ir.x() + (ir.width() - s.width()) / 2, ir.y() + (ir.height() - s.height()) / 2, s.width(), s.height()), img)
+    st, mx = getattr(self, "_live_step", (0, 0))
+    tag = "Live preview" + ("  -  step %d of %d" % (st, mx) if mx else "")
+    f = QFont(p.font())
+    f.setPixelSize(12)
+    f.setBold(True)
+    p.setFont(f)
+    w = p.fontMetrics().horizontalAdvance(tag) + 18
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(0, 0, 0, 160))
+    p.drawRoundedRect(QRectF(ir.x() + 10, ir.y() + 10, w, 22), 11, 11)
+    p.setPen(QColor("#e0cf94"))
+    p.drawText(QRectF(ir.x() + 10, ir.y() + 10, w, 22), Qt.AlignmentFlag.AlignCenter, tag)
+    return True
+
+
 def video_paint(self, p, ir, c):
+    import inline_player
+    if live_paint(self, p, ir, c) or inline_player.paint_frame(self, p, ir):
+        return
     GenNode.paint_body(self, p, ir, c)
     if self.path:                                               # a play button over the still
         cx, cy = ir.center().x(), ir.center().y()
@@ -175,6 +208,40 @@ class VideoNode(GenNode):
     RATIOS = ("16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "9:21", "adaptive")
     DURS = ("4", "5", "8", "10")
     RESS = ("720p", "1080p", "480p")
+
+    def __init__(self, canvas, nid, title):
+        super().__init__(canvas, nid, title)
+        self._live_timer = QTimer()                     # repaints the live preview while a local model works
+        self._live_timer.timeout.connect(lambda: self.update() if self.busy and getattr(self, "_live", None) else None)
+        self._live_timer.start(350)
+
+    def mousePressEvent(self, e):
+        """Click the picture to play the clip here (with sound); click again to pause. Click the line at the bottom to jump."""
+        import inline_player
+        if e.button() == Qt.MouseButton.LeftButton and self.path and not self.busy and self.path.lower().endswith((".mp4", ".mov", ".webm", ".m4v")):
+            ir = self.img_rect()
+            pt = e.pos()
+            playing = getattr(self, "_frame", None) is not None
+            if playing and QRectF(ir.x(), ir.bottom() - 14, ir.width(), 14).contains(pt):
+                inline_player.player().seek(self, (pt.x() - ir.x()) / max(1.0, ir.width()))
+                e.accept()
+                return
+            near = (pt - ir.center()).manhattanLength() < 60
+            if len(self.history) > 1:
+                a, b = self._arrow_rects()
+                if a.contains(pt) or b.contains(pt):
+                    inline_player.stop_node(self)
+                    return super().mousePressEvent(e)
+            if near or (playing and ir.contains(pt)):
+                inline_player.toggle(self, self.path)
+                e.accept()
+                return
+        super().mousePressEvent(e)
+
+    def mouseDoubleClickEvent(self, e):
+        if self.path:
+            return                                       # single click plays here; the right-click menu can open the computer's player
+        super().mouseDoubleClickEvent(e)
 
     def build_panel(self):
         t = self.canvas.touch
@@ -491,6 +558,10 @@ def run_local_video(c, g, w):
     url, folder = M.comfy_target()
 
     def work(prog):
+        if "MiniMaxH3" in wf_text:
+            import model_kits
+            if model_kits.ensure_preview_decoder(prog):     # the small H3 preview decoder (taeh3), downloaded once; the engine restarts to see it
+                M.restart_engine_later()
         prog("Starting the engine...")
         msg = M.ensure_comfy(url, folder)
         if msg:
@@ -541,14 +612,22 @@ def run_local_video(c, g, w):
             wfx = json.loads(json.dumps(fill_workflow(wf_run, dict(prompt=(base + ("\n" if base and it else "") + it).strip(), seed=random.randint(0, 2 ** 31 - 1), width=wd, height=ht,
                                                                     frames=frames, fps=st["fps"], image=name))))
             prog(tag + "Queued in ComfyUI...")
+            g._live = None
+            g._live_step = (0, 0)
+            stop_watch = cl.watch_previews(lambda b: setattr(g, "_live", b), lambda v, mx: setattr(g, "_live_step", (v, mx)))
             pid = cl.queue(wfx)
 
             def tick(s, tag=tag):
                 if c._stopped:
                     cl.interrupt()
                     raise ComfyError("Stopped.")
-                prog("%sMaking the clip... %d s" % (tag, s))
-            info = cl.wait(pid, tick, timeout=3600, want="video")[0]
+                st_, mx_ = getattr(g, "_live_step", (0, 0))
+                prog("%sMaking the clip... %d s%s" % (tag, s, ("   step %d of %d" % (st_, mx_)) if mx_ else ""))
+            try:
+                info = cl.wait(pid, tick, timeout=3600, want="video")[0]
+            finally:
+                stop_watch()
+                g._live = None
             data = cl.fetch_image(info)
             if not info["filename"].lower().endswith((".mp4", ".mov", ".webm")):     # an animated picture: turn it into a video
                 tmp = tempfile.mkdtemp()
@@ -1262,6 +1341,9 @@ class MediaFileNode(Node):
         return True
 
     def paint_body(self, p, ir, c):
+        import inline_player
+        if self.kind == "vfile" and inline_player.paint_frame(self, p, ir):
+            return
         Node.paint_body(self, p, ir, c)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         cx, cy = ir.center().x(), ir.center().y()
@@ -1288,9 +1370,13 @@ class MediaFileNode(Node):
 
     def mouseDoubleClickEvent(self, e):
         if self.path:
-            from PySide6.QtCore import QUrl
-            from PySide6.QtGui import QDesktopServices
-            QDesktopServices.openUrl(QUrl.fromLocalFile(self.path))
+            import inline_player
+            if self.kind == "vfile":
+                inline_player.toggle(self, self.path)         # plays inside the card
+            else:
+                from PySide6.QtCore import QUrl
+                from PySide6.QtGui import QDesktopServices
+                QDesktopServices.openUrl(QUrl.fromLocalFile(self.path))
 
 
 class VideoFileNode(MediaFileNode):
