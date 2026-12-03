@@ -678,6 +678,83 @@ def alpha_matte(c, sv, n, wd, ht, tmp, prog, url, folder):
     return out
 
 
+CHUNK = 158                      # 17 x 9 + 5 frames: about 6.6 s at 24 fps, the length that runs well on a 24 GB card at 720p
+
+
+def _chunks(n):
+    """Pieces of at most CHUNK frames covering n frames. Every piece after the first starts on the last frame of the one before it (that frame is its anchor)."""
+    out, pos = [], 0
+    while True:
+        rest = n - pos
+        ln = CHUNK if rest >= CHUNK else max(5, ((rest - 5 + 16) // 17) * 17 + 5)
+        out.append((pos, ln))
+        if pos + ln >= n:
+            return out
+        pos += ln - 1
+
+
+def _run_anchored(c, g, prog, cl, wf_run, base, sv, n, wd, ht, tmp, stamp):
+    """Restyle from the approved frame. A clip longer than one piece is made piece by piece: each piece starts from the last picture of the one before
+    (so the new season carries on), follows its own part of your clip's edges, and the pieces are joined with your original sound."""
+    import random
+    import json
+    import video_workflows as VW
+    from comfy_client import ComfyError, fill_workflow
+    parts = _chunks(n)
+    seed = random.randint(0, 2 ** 31 - 1)
+    anchor = g.ref_frame
+    outs = []
+    for i, (pos, ln) in enumerate(parts):
+        if c._stopped:
+            raise ComfyError("Stopped.")
+        head = ("Part %d of %d: " % (i + 1, len(parts))) if len(parts) > 1 else ""
+        if len(parts) > 1:
+            seg = os.path.join(tmp, "seg%d.mp4" % i)
+            run_ffmpeg(["-i", sv, "-vf", "trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS" % (pos, pos + ln), "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-an", seg], 900)
+        else:
+            seg = sv
+        sname = cl.upload("rs_ve_%d_seg%d.mp4" % (stamp, i), open(seg, "rb").read())
+        ff = cl.upload("rs_ve_%d_ff%d.png" % (stamp, i), open(anchor, "rb").read())
+        wf = VW.h3_firstframe(wf_run, ff)
+        wf = VW.h3_mask_edit(wf, sname, "", invert=False, whole=True) if wf else None
+        if wf is None:
+            raise RuntimeError("This MiniMax H3 workflow cannot be used for editing.")
+        wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=base, seed=seed, width=wd, height=ht, frames=ln, fps=24, image=""))))
+        prog(head + "queued in ComfyUI...")
+        t_run = time.time()
+        pid = cl.queue(wfx)
+
+        def tick(sec, head=head):
+            if c._stopped:
+                cl.interrupt()
+                raise ComfyError("Stopped.")
+            mm, ss = divmod(int(sec), 60)
+            prog("%sediting the clip on this computer...  %d:%02d%s" % (head, mm, ss, ("   " + cl.step_text()) if cl.step_text() else ""))
+        info = cl.wait(pid, tick, timeout=3600, want="video")[0]
+        _note_speed("anchor", ln, wd, ht, time.time() - t_run)
+        out = os.path.join(tmp, "out%d.mp4" % i)
+        open(out, "wb").write(cl.fetch_image(info))
+        outs.append(out)
+        if i + 1 < len(parts):                                   # the last picture of this piece starts the next one
+            anchor = os.path.join(tmp, "last%d.png" % i)
+            run_ffmpeg(["-i", out, "-vf", "select=eq(n\\,%d)" % (ln - 1), "-frames:v", "1", "-update", "1", anchor], 300)
+    if len(outs) == 1:
+        return open(outs[0], "rb").read()
+    prog("Joining the parts...")
+    args = []
+    for o in outs:
+        args += ["-i", o]
+    args += ["-i", sv]
+    flt = ";".join("[%d:v]trim=start_frame=%d,setpts=PTS-STARTPTS[v%d]" % (k, 0 if k == 0 else 1, k) for k in range(len(outs)))
+    flt += ";" + "".join("[v%d]" % k for k in range(len(outs))) + "concat=n=%d:v=1:a=0[v]" % len(outs)
+    final = os.path.join(tmp, "final.mp4")
+    try:
+        run_ffmpeg(args + ["-filter_complex", flt, "-map", "[v]", "-map", "%d:a?" % len(outs), "-frames:v", str(n), "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", final], 900)
+    except RuntimeError:
+        run_ffmpeg(args + ["-filter_complex", flt, "-map", "[v]", "-frames:v", str(n), "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", final], 900)
+    return open(final, "rb").read()
+
+
 def run_vedit_local(c, g):
     """MiniMax H3 on this computer: ComfyUI's own mask-edit nodes (Fun ControlNet). The painted mask (or a connected matte video) says what to keep, the prompt rebuilds the rest."""
     import json
@@ -770,8 +847,11 @@ def run_vedit_local(c, g):
         sname = cl.upload("rs_ve_%d_src.mp4" % stamp, open(sv, "rb").read())
         mname = "" if (subject or whole or restyle) else cl.upload("rs_ve_%d_mask.mp4" % stamp, open(mv, "rb").read())
         if restyle and g.ref_frame and os.path.exists(g.ref_frame):     # the approved season frame is the first frame; the clip's own edges carry its layout and motion through the rest
-            wf_run = VW.h3_firstframe(wf_run, cl.upload("rs_ve_%d_ff.png" % stamp, open(g.ref_frame, "rb").read()))
-            wf_run = VW.h3_mask_edit(wf_run, sname, "", invert=False, whole=True) if wf_run else None
+            missing = model_kits.ensure_files(VW.h3_mask_edit(VW.h3_firstframe(wf_run, "x.png"), "x.mp4", "", invert=False, whole=True) or wf_run, prog, lambda: c._stopped)
+            if missing:
+                raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
+            data = _run_anchored(c, g, prog, cl, wf_run, base, sv, n, wd, ht, tmp, stamp)
+            return save_clip(c, data, None)
         elif restyle:                                  # start from the clip (partial redraw) AND hold the kept subject: SAM 3 finds it, the engine is told to keep it, and it is pasted back pixel for pixel
             wf_run = VW.h3_vid2vid(wf_run, sname, (0.35, 0.5, 0.65)[g.amount.currentIndex()])
             wf_run = VW.h3_mask_edit(wf_run, sname, "", invert=True, subject=(typed or "building, wall, person, child, table, chair, pool"), edges=True) if wf_run else None
@@ -997,7 +1077,10 @@ def _vedit_cost(c, g):
                 secs0 = _CLIP_SECS[key0]
                 wd0, ht0 = node_media_video_size(vs0[0].path)
                 n0, w0, h0 = h3_grid(secs0, wd0, ht0, g.res.currentText())
-                e = _est_seconds(_speed_key(g), n0, w0, h0)
+                key1 = _speed_key(g)
+                e = _est_seconds(key1, min(n0, CHUNK), w0, h0)
+                if e and key1 == "anchor" and n0 > CHUNK:
+                    e = e * len(_chunks(n0))
                 if e:
                     return "Free (this computer), %s for %.0f s at %s, from your last run%s" % (_est_text(e), n0 / 24.0, g.res.currentText().split()[0], ("  -  try 480p first" if e > 600 and not g.res.currentText().startswith("480") else ""))
         except Exception:

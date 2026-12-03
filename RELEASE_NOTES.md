@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.117
+
+- Long clips (10 to 15 s) in Restyle: the clip is now made in pieces of about 6.6 s. Each piece starts from the last picture of the one before (so the new season carries on without drifting back), follows its own part of your clip's edges, and the pieces are joined into one clip with your original sound. Before, a 10 s clip at 720p was one huge job that did not finish in 19 minutes (too much for the graphics card's memory). The card shows "Part 2 of 3" while it works, and the time estimate counts the parts.
+
 ## 1.0.116
 
 - Restyle clip made from an approved frame: the frame is now used only as the anchored first frame, no longer ALSO as a large reference picture (a 2656x1472 Seedream frame was being fed to the model as an extra reference, which made that run about 4 times slower than the others: 397 s against 105 s for the same 6.6 s clip at 720p).
