@@ -228,7 +228,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.matter.setToolTip("How Auto finds the subject on this computer. SAM 3: type what to keep. LTX Alpha Gen: Lightricks' matte model, soft edges on hair, glass and motion blur; it works in pieces of 5 s at reduced size.")
         self.vbox.insertWidget(4, self.matter)
         self.subject = QLineEdit()
-        self.subject.setPlaceholderText("Empty = only the sky and light change. Or name what to keep, e.g. building, trees")
+        self.subject.setPlaceholderText("Empty = the sky and light change (Restyle: the building stays). Or name what to keep, e.g. building, trees")
         self.subject.setToolTip("Auto on this computer: empty = only the sky and the light change, everything on the ground stays as filmed. Or type what must stay as filmed, and the rest is redrawn. Several: separate with commas, e.g. person, dog. Up to 4 objects.")
         self.subject.setStyleSheet("QLineEdit{background:#0d0d0c;color:#eceef0;border:1px solid #2a2a26;border-radius:6px;padding:5px 8px;}")
         self.subject.textChanged.connect(lambda _=None: self.canvas.touch())
@@ -408,7 +408,7 @@ class VideoEditNode(SoundMixin, GenNode):
         auto = self.mode.currentIndex() == 0 and self.engine.currentIndex() == 0
         self.matter.setVisible(auto)
         self.amount.setVisible(self.mode.currentIndex() == 4 and self.engine.currentIndex() == 0)
-        self.subject.setVisible(auto and self.matter.currentIndex() == 0)
+        self.subject.setVisible((auto and self.matter.currentIndex() == 0) or (self.mode.currentIndex() == 4 and self.engine.currentIndex() == 0))
         self._mask_text()
         self.canvas.touch()
 
@@ -719,8 +719,9 @@ def run_vedit_local(c, g):
         wf_run = VW.set_references(wf_run, names_i)
         sname = cl.upload("rs_ve_%d_src.mp4" % stamp, open(sv, "rb").read())
         mname = "" if (subject or whole or restyle) else cl.upload("rs_ve_%d_mask.mp4" % stamp, open(mv, "rb").read())
-        if restyle:
-            wf_run = VW.h3_vid2vid(wf_run, sname, (0.45, 0.6, 0.75)[g.amount.currentIndex()])
+        if restyle:                                  # start from the clip (partial redraw) AND hold the kept subject: SAM 3 finds it, the engine is told to keep it, and it is pasted back pixel for pixel
+            wf_run = VW.h3_vid2vid(wf_run, sname, (0.35, 0.5, 0.65)[g.amount.currentIndex()])
+            wf_run = VW.h3_mask_edit(wf_run, sname, "", invert=True, subject=(typed or "building")) if wf_run else None
         else:
             wf_run = VW.h3_mask_edit(wf_run, sname, mname, invert=(keep_painted or bool(matte) or (bool(subject) and not sky) or use_ltx), subject=subject, whole=whole)
         if wf_run is None:

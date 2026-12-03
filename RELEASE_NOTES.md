@@ -4,6 +4,7 @@ Current version: 1.0.94
 
 ## 1.0.108
 
+- Restyle mode now holds the building: SAM 3 finds it (or whatever you type in the box), MiniMax is told to keep it, and the original building is pasted back pixel for pixel over the restyled scene. The garden, trees, sky and distance get the new season. The Change menu is gentler (light 0.35, medium 0.5, strong 0.65). Before, the whole house could be redrawn (new roof, windows, chimneys).
 - Video Editor: up to four reference pictures (as in SwitchX). In Restyle mode, connect pictures that show the look you want (a winter garden, dead leaves) and they are used as the reference for the new season; the program tells MiniMax to keep the layout, camera and objects and take only the season, weather and light from the pictures. Your own words are added after that.
 
 ## 1.0.107
