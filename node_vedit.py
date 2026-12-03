@@ -89,8 +89,9 @@ class VideoEditNode(SoundMixin, GenNode):
         self.engine.setToolTip("MiniMax H3: runs on this computer with ComfyUI's own mask-edit nodes (the model SwitchX 3 is built on). Beeble SwitchX: the cloud service, with automatic subject tracking.")
         self.mode = combo(list(MODES), self._mode_changed)
         self.mode.setToolTip("What SwitchX keeps and what it changes. It keeps the subject's pixels and motion and rebuilds the world around it, with matching light.")
-        self.res = combo(["720p", "1080p"], t)
-        self.res.setFixedWidth(92)
+        self.res = combo(["720p", "1080p", "540p (faster)", "480p (draft, fastest)"], self._mode_changed)
+        self.res.setFixedWidth(132)
+        self.res.setToolTip("Size of the edited clip. Time grows fast with size: 480p is about 2.5x quicker than 720p. Try a draft first, then the full size. SwitchX (cloud) only does 720p and 1080p.")
         self.mask_btn = QPushButton("Paint mask...")
         self.mask_btn.setToolTip("Paint on the first frame of the connected video which part to keep (or to change)")
         self.mask_btn.clicked.connect(self.paint_mask)
@@ -260,7 +261,7 @@ def run_vedit(c, g):
         return False
     ref = c._png_of(pics[0].path)[0] if pics else None
     src = vs[0].path
-    res = int(g.res.currentText()[:-1])
+    res = 1080 if g.res.currentText().startswith("1080") else 720
     mpath = g.mask_path
 
     def work(prog):
@@ -293,7 +294,7 @@ def _clip_info(path):
 
 def h3_grid(secs, wd, ht, res):
     """Frame count on H3's 17k+5 grid (at most 15 s) and a size on its grid of 32, from the clip's own shape."""
-    short = {"720p": 720, "1080p": 1080}.get(res, 720)
+    short = {"720p": 720, "1080p": 1080, "540p": 544, "480p": 480}.get(res[:4], 720)
     if wd >= ht:
         h, w = short, short * wd / float(ht)
     else:
@@ -506,9 +507,9 @@ def _vedit_cost(c, g):
     except Exception:
         return None
     frames = min(MAX_FRAMES, max(1, int(math.ceil(secs * 24))))
-    rate = 90.52 if g.res.currentText() == "1080p" else 30.17
+    rate = 90.52 if g.res.currentText().startswith("1080") else 30.17
     credits = math.ceil(frames / 30.0) * rate
-    return "about %s (%d frames at %s, %.2f credits per 30 frames)" % (c.money(credits), frames, g.res.currentText(), rate)
+    return "about %s (%d frames at %s, %.2f credits per 30 frames)" % (c.money(credits), frames, "1080p" if g.res.currentText().startswith("1080") else "720p", rate)
 
 
 COSTERS["vedit"] = _vedit_cost

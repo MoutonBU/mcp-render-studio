@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.98
+
+- Video Editor (this computer) is much faster. SAM 3 now tracks on a small copy of the clip and checks for the subject every 6 frames instead of every frame, then scales the mask back up. New size choices 540p and 480p (draft): about 2.5x quicker than 720p at 480p, so try a draft first and then the full size.
+
 ## 1.0.97
 
 - Video Editor: choose which MiniMax H3 model edits the clip on this computer (the list shows the reference models you have installed; Automatic uses the first one).
