@@ -689,11 +689,12 @@ def alpha_matte(c, sv, n, wd, ht, tmp, prog, url, folder):
     return out
 
 
+OVERLAP = 12                     # frames two neighbouring pieces share; they are dissolved into each other there
 CHUNK = 158                      # 17 x 9 + 5 frames: about 6.6 s at 24 fps, the length that runs well on a 24 GB card at 720p
 
 
 def _chunks(n):
-    """Pieces of at most CHUNK frames covering n frames. Every piece after the first starts on the last frame of the one before it (that frame is its anchor)."""
+    """Pieces of at most CHUNK frames covering n frames. Every piece after the first starts OVERLAP frames before the end of the one before it (that frame is its anchor), so the two can be dissolved into each other."""
     out, pos = [], 0
     while True:
         rest = n - pos
@@ -701,7 +702,7 @@ def _chunks(n):
         out.append((pos, ln))
         if pos + ln >= n:
             return out
-        pos += ln - 1
+        pos += ln - OVERLAP
 
 
 def _fast_sizes(wd, ht):
@@ -713,7 +714,7 @@ def _is_fast(g):
     return g.fast.currentIndex() == 1 and g.mode.currentIndex() == 4 and bool(g.ref_frame)
 
 
-def _match_join(prev, cur, out, wd, ht, keep=24):
+def _match_join(prev, cur, out, wd, ht, keep=24, ref=-1):
     """The next piece starts from the last picture of the one before but is drawn again, so its light and colour can step at the join (a wobble in the middle).
     The first picture of `cur` is matched to the last picture of `prev` (per colour channel: average and spread), and the correction fades to nothing over `keep` pictures."""
     import subprocess
@@ -732,7 +733,8 @@ def _match_join(prev, cur, out, wd, ht, keep=24):
     nb = len(r.stdout) // size
     if nb < 1:
         return False
-    last = np.frombuffer(r.stdout[(nb - 1) * size:nb * size], np.uint8).reshape(ht, wd, 3).astype(np.float32)
+    ri = nb - 1 if ref < 0 or ref >= nb else ref
+    last = np.frombuffer(r.stdout[ri * size:(ri + 1) * size], np.uint8).reshape(ht, wd, 3).astype(np.float32)
     first = grab(cur, [])
     if first is None:
         return False
@@ -808,14 +810,14 @@ def _run_anchored(c, g, prog, cl, wf_run, base, sv, n, wd, ht, tmp, stamp):
         if i > 0:
             try:                                                   # no step in light or colour where the pieces meet
                 fixed = os.path.join(tmp, "fix%d.mp4" % i)
-                if _match_join(outs[-1], out, fixed, wd, ht):
+                if _match_join(outs[-1], out, fixed, wd, ht, ref=parts[i - 1][1] - OVERLAP):
                     out = fixed
             except Exception:
                 pass
         outs.append(out)
         if i + 1 < len(parts):                                   # the last picture of this piece starts the next one
             anchor = os.path.join(tmp, "last%d.png" % i)
-            run_ffmpeg(["-i", out, "-vf", "select=eq(n\\,%d)" % (ln - 1), "-frames:v", "1", "-update", "1", anchor], 300)
+            run_ffmpeg(["-i", out, "-vf", "select=eq(n\\,%d)" % (ln - OVERLAP), "-frames:v", "1", "-update", "1", anchor], 300)
     if len(outs) == 1:
         return open(outs[0], "rb").read()
     prog("Joining the parts...")
@@ -823,13 +825,17 @@ def _run_anchored(c, g, prog, cl, wf_run, base, sv, n, wd, ht, tmp, stamp):
     for o in outs:
         args += ["-i", o]
     args += ["-i", sv]
-    flt = ";".join("[%d:v]trim=start_frame=%d,setpts=PTS-STARTPTS[v%d]" % (k, 0 if k == 0 else 1, k) for k in range(len(outs)))
-    flt += ";" + "".join("[v%d]" % k for k in range(len(outs))) + "concat=n=%d:v=1:a=0[v]" % len(outs)
+    flt = ";".join("[%d:v]settb=AVTB,fps=24,format=yuv420p,setpts=PTS-STARTPTS[v%d]" % (k, k) for k in range(len(outs)))
+    cur, total = "[v0]", parts[0][1]
+    for k in range(1, len(outs)):                             # the shared OVERLAP frames dissolve from the earlier piece into the later one
+        flt += ";%s[v%d]xfade=transition=fade:duration=%.6f:offset=%.6f[x%d]" % (cur, k, OVERLAP / 24.0, (total - OVERLAP) / 24.0, k)
+        cur = "[x%d]" % k
+        total += parts[k][1] - OVERLAP
     final = os.path.join(tmp, "final.mp4")
     try:
-        run_ffmpeg(args + ["-filter_complex", flt, "-map", "[v]", "-map", "%d:a?" % len(outs), "-frames:v", str(n), "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", final], 900)
+        run_ffmpeg(args + ["-filter_complex", flt, "-map", cur, "-map", "%d:a?" % len(outs), "-frames:v", str(n), "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", final], 900)
     except RuntimeError:
-        run_ffmpeg(args + ["-filter_complex", flt, "-map", "[v]", "-frames:v", str(n), "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", final], 900)
+        run_ffmpeg(args + ["-filter_complex", flt, "-map", cur, "-frames:v", str(n), "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", final], 900)
     return open(final, "rb").read()
 
 

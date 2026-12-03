@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.123
+
+- Long clips (10 to 15 s) now dissolve from one part into the next instead of cutting. The parts share 12 frames (half a second): the next part starts 12 frames before the earlier one ends, from the picture at that point, and the two are cross-dissolved over those frames. This hides the small shift in vines and detail as well as the light step that 1.0.122 fixes. Tested the join on stand-ins: 243 frames in, 243 out, a smooth ramp over the 12 frames. Each later part is made 12 frames longer, a few seconds more per part.
+
 ## 1.0.122
 
 - Fixed the jump in the middle of long clips. Where the parts of a 10 to 15 s clip meet, the new part was drawn again and came out a little darker and shifted in colour (on your 10 s clip: a step of about 6.5 brightness levels in one frame, twice the normal frame-to-frame change). The first picture of each later part is now matched to the last picture of the part before it (light and colour per channel), and the correction fades out over one second. On your clip the step drops from 7.2 to 4.2, which is about normal movement between two frames.
