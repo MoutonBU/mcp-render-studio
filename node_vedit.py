@@ -14,7 +14,7 @@ from node_canvas import COSTERS, EXTRA_ENTRIES, RUNNERS, GenNode, NodeCanvas, _p
 from node_media import SoundMixin, VideoNode, combo, local_call, pics_in, row2, run_ffmpeg, save_clip, video_paint, video_show, videos_in
 
 ENGINES = ("MiniMax H3 (this computer, free)", "Beeble SwitchX (cloud, credits)")
-MODES = ("Auto: keep the main subject, change the rest", "Whole frame: redraw everything (relight, restyle)", "Keep what I paint, change the rest", "Change only what I paint")
+MODES = ("No mask: keep the subject exactly, change the environment", "Whole frame: redraw everything (relight, restyle)", "Keep what I paint, change the rest", "Change only what I paint")
 MODE_KEY = ("auto", "fill", "select", "select")
 MAX_FRAMES = 240                          # the SwitchX limit
 MAX_BYTES = 36 * 1024 * 1024              # a 50 MB limit on the encoded request
@@ -69,9 +69,89 @@ class MaskDialog(QDialog):
         self.accept()
 
 
+CMP_FPS = 12
+
+
+def _cmp_frames(node, before, after):
+    """Background step: both clips as small JPEG frames (12 per second) so the before / after view can be dragged and scrubbed smoothly. Sets node._cmp when done."""
+    import tempfile
+    import node_media
+    try:
+        wd, ht = node_media.video_size(after)
+        W = min(wd, 720) // 2 * 2
+        H = int(round(ht * W / float(wd) / 2.0)) * 2
+        d = tempfile.mkdtemp(prefix="rs_cmp_")
+        for tag, path in (("a", before), ("b", after)):
+            run_ffmpeg(["-i", path, "-vf", "fps=%d,scale=%d:%d" % (CMP_FPS, W, H), "-q:v", "5", os.path.join(d, tag + "_%04d.jpg")], 600)
+        a = sorted(f for f in os.listdir(d) if f.startswith("a_"))
+        b = sorted(f for f in os.listdir(d) if f.startswith("b_"))
+        n = min(len(a), len(b))
+        if n:
+            node._cmp = dict(dir=d, n=n, idx=0, div=0.5, play=True, key=(before, after), cache={})
+            node._cmp_for = (before, after)
+    except Exception as ex:
+        node._cmp_err = str(ex)[:80]
+
+
+def _cmp_img(cm, tag, i):
+    from PySide6.QtGui import QImage
+    k = (tag, i)
+    if k not in cm["cache"]:
+        if len(cm["cache"]) > 12:
+            cm["cache"].clear()
+        cm["cache"][k] = QImage(os.path.join(cm["dir"], "%s_%04d.jpg" % (tag, i + 1)))
+    return cm["cache"][k]
+
+
+def cmp_paint(self, p, ir):
+    """Before on the left, after on the right, a draggable divider between them; a thin bar at the bottom scrubs the time."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QFont, QPen
+    cm = self._cmp
+    a, b = _cmp_img(cm, "a", cm["idx"]), _cmp_img(cm, "b", cm["idx"])
+    p.fillRect(ir, QColor(0, 0, 0))
+    if a.isNull() or b.isNull():
+        return
+    from PySide6.QtCore import Qt
+    sz = a.size().scaled(ir.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio)
+    r = QRectF(ir.x() + (ir.width() - sz.width()) / 2, ir.y() + (ir.height() - sz.height()) / 2, sz.width(), sz.height())
+    p.drawImage(r, a)
+    x = r.x() + r.width() * cm["div"]
+    p.save()
+    p.setClipRect(QRectF(x, r.y(), r.right() - x, r.height()))
+    p.drawImage(r, b)
+    p.restore()
+    p.setPen(QPen(QColor("#eceef0"), 2))
+    p.drawLine(int(x), int(r.y()), int(x), int(r.bottom()))
+    p.setBrush(QColor(12, 12, 11, 220))
+    p.drawEllipse(QRectF(x - 14, r.center().y() - 14, 28, 28))
+    p.setPen(QColor("#eceef0"))
+    f = QFont(p.font())
+    f.setPixelSize(13)
+    f.setBold(True)
+    p.setFont(f)
+    p.drawText(QRectF(x - 14, r.center().y() - 14, 28, 28), int(Qt.AlignmentFlag.AlignCenter), "\u25c0\u25b6")
+    f.setPixelSize(11)
+    p.setFont(f)
+    for txt, left in (("BEFORE", True), ("AFTER", False)):
+        tw = 62
+        bx = r.x() + 8 if left else r.right() - tw - 8
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(12, 12, 11, 200))
+        p.drawRoundedRect(QRectF(bx, r.y() + 8, tw, 20), 5, 5)
+        p.setPen(QColor("#b8a45a") if not left else QColor("#eceef0"))
+        p.drawText(QRectF(bx, r.y() + 8, tw, 20), int(Qt.AlignmentFlag.AlignCenter), txt)
+    p.fillRect(QRectF(r.x(), r.bottom() - 5, r.width(), 5), QColor(0, 0, 0, 170))
+    p.fillRect(QRectF(r.x(), r.bottom() - 5, r.width() * (cm["idx"] + 1) / float(cm["n"]), 5), QColor("#b39a55"))
+    cm["rect"] = r
+
+
 def vedit_paint(self, p, ir, c):
     """The clip (or the empty card), and while a run is going a big readable box on top: what it is doing now, a bar when a download has a percentage, the time so far."""
     import re
+    if self.cmp_btn.isChecked() and getattr(self, "_cmp", None) and not self.busy:
+        cmp_paint(self, p, ir)
+        return
     video_paint(self, p, ir, c)
     if not self.busy:
         return
@@ -109,10 +189,8 @@ class VideoEditNode(SoundMixin, GenNode):
     out_type = "video"
     in_types = ("video", "image", "text")
     is_video = True
-    PANEL_H = 296
-    show_value = video_show
+    PANEL_H = 330
     paint_body = vedit_paint
-    mousePressEvent = VideoNode.mousePressEvent
     mouseDoubleClickEvent = VideoNode.mouseDoubleClickEvent
 
     def build_panel(self):
@@ -151,11 +229,140 @@ class VideoEditNode(SoundMixin, GenNode):
         self.subject.setStyleSheet("QLineEdit{background:#0d0d0c;color:#eceef0;border:1px solid #2a2a26;border-radius:6px;padding:5px 8px;}")
         self.subject.textChanged.connect(lambda _=None: self.canvas.touch())
         self.vbox.insertWidget(5, self.subject)
+        cr = QHBoxLayout()
+        self.cmp_btn = QPushButton("Before / after")
+        self.cmp_btn.setCheckable(True)
+        self.cmp_btn.setToolTip("Show your original and the edited clip on top of each other with a slider: drag the divider to compare, click the thin bar at the bottom to scrub")
+        self.cmp_btn.toggled.connect(self._cmp_toggled)
+        self.cmp_play = QPushButton("\u23ef")
+        self.cmp_play.setFixedWidth(34)
+        self.cmp_play.setToolTip("Play or pause the comparison")
+        self.cmp_play.clicked.connect(self._cmp_playpause)
+        cr.addWidget(self.cmp_btn, 1)
+        cr.addWidget(self.cmp_play)
+        self.vbox.addLayout(cr)
+        self.befores = {}
+        self._cmp = None
+        self._cdrag = False
         self.add_sound_row()
         self._mode_changed()
 
     def port_enabled(self, t):
         return True
+
+    # ---- before / after
+    def set_before(self, result_path, before_path):
+        """Remember which clip a result came from, and open the comparison for it."""
+        self.befores[str(result_path)] = before_path
+        self.cmp_btn.blockSignals(True)
+        self.cmp_btn.setChecked(True)
+        self.cmp_btn.blockSignals(False)
+        self._cmp_prepare()
+
+    def _cmp_toggled(self, on):
+        if on:
+            self._cmp_prepare()
+        self._cmp_timer_sync()
+        self.update()
+
+    def _cmp_prepare(self):
+        import threading
+        after = self.path
+        before = self.befores.get(str(after)) if after else None
+        if not (before and after and os.path.exists(before) and os.path.exists(after)):
+            self._cmp = None
+            self.status.setText("Nothing to compare yet: make an edit first." if not before else "The original clip is not there any more.")
+            return
+        if self._cmp and self._cmp.get("key") == (before, after):
+            self._cmp_timer_sync()
+            return
+        self._cmp = None
+        self.status.setText("Getting the comparison ready...")
+        th = threading.Thread(target=_cmp_frames, args=(self, before, after), daemon=True)
+        th.start()
+        self._cmp_wait(th)
+
+    def _cmp_wait(self, th):
+        from PySide6.QtCore import QTimer
+        if th.is_alive():
+            QTimer.singleShot(300, lambda: self._cmp_wait(th))
+            return
+        if self._cmp:
+            self.status.setText("Drag the divider to compare. Click the thin bar at the bottom to scrub.")
+        else:
+            self.status.setText("Could not make the comparison (%s)." % getattr(self, "_cmp_err", "no frames"))
+        self._cmp_timer_sync()
+        self.update()
+
+    def _cmp_timer_sync(self):
+        from PySide6.QtCore import QTimer
+        t = getattr(self, "_cmp_clock", None)
+        if t is None:
+            t = self._cmp_clock = QTimer()
+            t.timeout.connect(self._cmp_tick)
+        if self.cmp_btn.isChecked() and self._cmp and self._cmp.get("play"):
+            t.start(int(1000 / CMP_FPS))
+        else:
+            t.stop()
+
+    def _cmp_tick(self):
+        cm = self._cmp
+        if not cm or not cm.get("play") or not self.cmp_btn.isChecked():
+            return
+        cm["idx"] = (cm["idx"] + 1) % cm["n"]
+        self.update()
+
+    def _cmp_playpause(self):
+        if self._cmp:
+            self._cmp["play"] = not self._cmp["play"]
+            self._cmp_timer_sync()
+
+    def show_value(self, v):
+        video_show(self, v)
+        if self.cmp_btn.isChecked() and v:
+            self._cmp_prepare()
+
+    def _cmp_hit(self, e):
+        cm = self._cmp
+        r = cm.get("rect") if cm else None
+        return r if (r is not None and r.adjusted(-6, -6, 6, 6).contains(e.pos())) else None
+
+    def mousePressEvent(self, e):
+        r = self._cmp_hit(e) if (self.cmp_btn.isChecked() and self._cmp) else None
+        if r is not None and e.button() == Qt.MouseButton.LeftButton:
+            cm = self._cmp
+            if e.pos().y() > r.bottom() - 14:                                   # the thin bar: scrub, and pause there
+                cm["idx"] = max(0, min(cm["n"] - 1, int((e.pos().x() - r.x()) / max(1.0, r.width()) * cm["n"])))
+                cm["play"] = False
+                self._cmp_timer_sync()
+            else:
+                cm["div"] = max(0.0, min(1.0, (e.pos().x() - r.x()) / max(1.0, r.width())))
+            self._cdrag = e.pos().y() <= r.bottom() - 14
+            self._cscrub = not self._cdrag
+            e.accept()
+            self.update()
+            return
+        VideoNode.mousePressEvent(self, e)
+
+    def mouseMoveEvent(self, e):
+        if (self._cdrag or getattr(self, "_cscrub", False)) and self._cmp and self._cmp.get("rect") is not None:
+            r, cm = self._cmp["rect"], self._cmp
+            fx = max(0.0, min(1.0, (e.pos().x() - r.x()) / max(1.0, r.width())))
+            if self._cdrag:
+                cm["div"] = fx
+            else:
+                cm["idx"] = max(0, min(cm["n"] - 1, int(fx * cm["n"])))
+            e.accept()
+            self.update()
+            return
+        GenNode.mouseMoveEvent(self, e)
+
+    def mouseReleaseEvent(self, e):
+        if self._cdrag or getattr(self, "_cscrub", False):
+            self._cdrag = self._cscrub = False
+            e.accept()
+            return
+        GenNode.mouseReleaseEvent(self, e)
 
     def h3_names(self):
         """Installed MiniMax H3 reference models (the only kind that can edit under a mask)."""
@@ -225,7 +432,7 @@ class VideoEditNode(SoundMixin, GenNode):
 
     def extra_json(self):
         return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h,
-                    prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
+                    prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked(), befores=self.befores, cmp_on=self.cmp_btn.isChecked())
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
@@ -236,6 +443,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.subject.setText(d.get("subject", "") or "")
         self.matter.setCurrentIndex(int(d.get("matter", 0)))
         self._h3_pref = d.get("h3", "") or ""
+        self.befores = dict(d.get("befores") or {})
         self.fill_models([])
         self._mask_text()
         self.vol_sl.setValue(int(d.get("vol", 90)))
@@ -268,6 +476,14 @@ def mask_for(path, size, keep):
     if not keep:
         img.invertPixels()
     return _png(img)
+
+
+def _show_result(g, res, before):
+    g.add_result(res)
+    try:
+        g.set_before(res, before)                  # open the before / after view for this result
+    except Exception:
+        pass
 
 
 def run_vedit(c, g):
@@ -309,7 +525,7 @@ def run_vedit(c, g):
         alpha = mask_for(mpath, (wd, ht), mi == 2) if mode == "select" else None
         vid = cloud_client.switchx_video(key, data, prompt, mode, res, alpha, ref, prog, lambda: c._stopped)
         return save_clip(c, vid, None)
-    return local_call(c, g, work, g.add_result, "Done. Click the picture to play.")
+    return local_call(c, g, work, lambda res, b=vs[0].path: _show_result(g, res, b), "Done. Drag the divider to compare with your original.")
 
 
 def _clip_info(path):
@@ -515,7 +731,7 @@ def run_vedit_local(c, g):
             run_ffmpeg(["-i", src2, "-pix_fmt", "yuv420p", dst2], 600)
             data = open(dst2, "rb").read()
         return save_clip(c, data, None)
-    return local_call(c, g, work, g.add_result, "Done. Click the picture to play.")
+    return local_call(c, g, work, lambda res, b=src: _show_result(g, res, b), "Done. Drag the divider to compare with your original.")
 
 
 NodeCanvas.TOOLS["vedit"] = (VideoEditNode, "Video Editor")

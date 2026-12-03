@@ -2,6 +2,11 @@
 
 Current version: 1.0.94
 
+## 1.0.103
+
+- Video Editor: every result opens in a before / after view on the card. Your original is on the left, the edit on the right, with a divider you drag across the picture and a thin bar at the bottom to scrub through the clip. Both play together. The Before / after button turns it on or off, and the play button pauses it.
+- Video Editor: the first mode is now called "No mask: keep the subject exactly, change the environment". Type what to keep (default: building, person), say "winter" in the prompt, and everything else stays as filmed.
+
 ## 1.0.102
 
 - Video Editor: Whole frame keeps more of the clip's structure (denser edge guide), so facades, windows and roofs hold their shape better when the weather or light changes.
