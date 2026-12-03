@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.79
+Current version: 1.0.80
+
+## 1.0.80
+- Run two copies at the same time with different accounts: start the second one with `--profile test` (its own sign-in, settings and workspace; the window title shows [test]).
 
 ## 1.0.79
 - "Sign out" button in the header: signs out and reopens the program at the sign-in screen.

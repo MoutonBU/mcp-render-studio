@@ -38,7 +38,20 @@ try:
     cloud_catalog.apply(cloud_catalog.load(CATALOG_FILE))        # the models found the last time, ready at start-up
 except Exception:
     pass
-SETTINGS_PATH = os.path.join(DATA_DIR, "settings.json")
+def _profile():
+    """Start a second copy with its own sign-in and settings:  MOT_Studio_Render.exe --profile test"""
+    a = sys.argv
+    for i, x in enumerate(a):
+        if x == "--profile" and i + 1 < len(a):
+            return re.sub(r"[^A-Za-z0-9_-]", "", a[i + 1])[:20]
+        if x.startswith("--profile="):
+            return re.sub(r"[^A-Za-z0-9_-]", "", x.split("=", 1)[1])[:20]
+    return ""
+
+
+PROFILE = _profile()
+_SFX = ("_" + PROFILE) if PROFILE else ""
+SETTINGS_PATH = os.path.join(DATA_DIR, "settings%s.json" % _SFX)
 USER_WF_DIR = os.path.join(DATA_DIR, "workflows")
 EXTRA_PATHS_FILE = os.path.join(DATA_DIR, "extra_model_paths.yaml")
 OUT_DIR = os.path.join(os.path.expanduser("~"), "Pictures", "MOT Studio Render")
@@ -781,7 +794,7 @@ class MainWindow(QMainWindow):
         w, v = self.page("Workspace")
         v.setContentsMargins(0, 12, 0, 0)
         v.itemAt(0).layout().setContentsMargins(36, 0, 36, 0)
-        self.nodes = NodeCanvas(self, os.path.join(DATA_DIR, "workspace.json"))
+        self.nodes = NodeCanvas(self, os.path.join(DATA_DIR, "workspace%s.json" % _SFX))
         v.addWidget(self.nodes, 1)
         return w
 
@@ -1549,6 +1562,8 @@ def main():
     if spl0 is not None:
         spl0.show()
     win = MainWindow()
+    if PROFILE:
+        win.setWindowTitle(win.windowTitle() + "  [" + PROFILE + "]")
     app.aboutToQuit.connect(lambda: win._nodes_loaded and win.nodes.save())
     try:
         av = app.primaryScreen().availableGeometry()
