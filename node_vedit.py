@@ -1059,15 +1059,13 @@ def run_frame_preview(c, g):
     if not own:
         g.status.setText("Say what the new season should look like first (the prompt).")
         return False
-    instr = ("Edit this photograph. Change only the season, weather and ground cover as follows: %s. "
-             "This is a strict edit of the supplied picture, not a new picture: do NOT add, remove, move or resize anything. "
-             "Do NOT add any new trees, bushes, buildings, fences, people or objects, anywhere, including in the distance and at the horizon. "
-             "The number, position and shape of every tree, plant, building, wall, roof, window, pergola, piece of furniture and person stay exactly as in the photograph, "
-             "and so do the hills and the skyline, the camera angle and the framing. "
-             "Only recolour what is already there: the foliage, the grass, the ground, the surfaces, the sky and the light." % own.rstrip(". "))
+    instr = ("Edit this photograph so that it clearly shows the following: %s. "
+             "The change must be strong and visible everywhere it applies: the ground, the lawn, the roofs, the pergola, the walls, the plants, the trees, the sky and the light. "
+             "Keep the same camera angle and framing, and keep every building, tree, plant, person and piece of furniture in the same place with the same shape. "
+             "Do not add new buildings, people or objects; only the season, weather, ground cover, surfaces, colours and light change." % own.rstrip(". "))
     src = vs[0].path
     url, folder = M.comfy_target()
-    wfj = keep_layout(ew["wf"], (0.45, 0.6, 0.8)[g.amount.currentIndex()]) if ew else None
+    wfj = keep_layout(ew["wf"], (0.55, 0.72, 0.88)[g.amount.currentIndex()]) if ew else None
 
     def work(prog):
         prog("Reading the first frame...")

@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.134
+
+- Video Editor, restyle from a frame: a request like heavy snow gave pictures identical to the original, because the instruction told the picture model to change nothing but recolour. The instruction now asks for the change to be strong and visible on the ground, roofs, pergola, walls, plants, trees, sky and light, while the camera, framing and every building, tree and person stay in place. How much FLUX Klein repaints (Change setting): light 55%, medium 72%, strong 88%.
+
 ## 1.0.133
 
 - Video Editor, restyle from a frame: **FLUX Klein no longer redraws the whole picture.** It now starts from your own frame and repaints only part of it, so every tree, window and wall stays where it is and only the season, light and colours change. How much it repaints follows the **Change** setting: light 45%, medium 60% (default), strong 80%.
