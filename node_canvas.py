@@ -297,6 +297,17 @@ class Node(QGraphicsItem):
             p.setPen(QColor(ACCENT))
             p.drawText(QRectF(self.w - cw - 2, -24, cw, 18), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, self.cost_text)
             p.setPen(QColor(c["sub"]))
+        tt = self.time_text() if hasattr(self, "time_text") else ""
+        if tt:                                                  # how long this result took (or the time so far while it runs)
+            tw = fm.horizontalAdvance(tt) + 16
+            tr = QRectF(self.w - cw - tw - 6, -24, tw, 18)
+            p.setPen(QPen(QColor("#3a352b"), 1))
+            p.setBrush(QColor("#1e1c18"))
+            p.drawRoundedRect(tr, 9, 9)
+            p.setPen(QColor("#cdb675"))
+            p.drawText(tr, Qt.AlignmentFlag.AlignCenter, tt)
+            p.setPen(QColor(c["sub"]))
+            cw += tw + 6
         p.drawText(QRectF(4, -24, self.w - 8 - cw, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, fm.elidedText(self.title, Qt.TextElideMode.ElideRight, int(self.w - 8 - cw)))
         if self.has_out:
             draw_port(p, QPointF(self.w + 30, 26), self.out_type, c, True, 0)
@@ -350,6 +361,15 @@ def narrow_combo(cb):
         cb.view().setMinimumWidth(320)
     except Exception:
         pass
+
+
+def fmt_took(s):
+    s = int(round(s))
+    if s < 60:
+        return "%d s" % s
+    if s < 3600:
+        return "%d min %02d s" % (s // 60, s % 60)
+    return "%d h %02d min" % (s // 3600, (s % 3600) // 60)
 
 
 class GenNode(Node):
@@ -514,7 +534,21 @@ class GenNode(Node):
 
     def add_result(self, value):
         self.history.append(value)
+        t0 = getattr(self, "_t_start", None)
+        if t0:
+            self.took = getattr(self, "took", {})
+            self.took[str(value)[:400]] = round(time.time() - t0, 1)
         self.show_history(len(self.history) - 1)
+
+    def time_text(self):
+        """The title chip: the time so far while it works, else how long the result on show took."""
+        if self.busy and getattr(self, "_t_start", None):
+            return "\u23f1 " + fmt_took(time.time() - self._t_start) + " so far"
+        if self.history and 0 <= self.hi < len(self.history):
+            t = (getattr(self, "took", {}) or {}).get(str(self.history[self.hi])[:400])
+            if t:
+                return "\u23f1 took " + fmt_took(t)
+        return ""
 
     def show_history(self, i):
         if self.history:
@@ -591,6 +625,15 @@ class GenNode(Node):
         m.exec(self.at_btn.mapToGlobal(self.at_btn.rect().bottomLeft()))
 
     def set_busy(self, b, text=""):
+        if b and not self.busy:
+            self._t_start = time.time()
+            if getattr(self, "_clock", None) is None:
+                self._clock = QTimer()
+                self._clock.timeout.connect(self.update)
+            self._clock.start(1000)
+        elif not b and getattr(self, "_clock", None) is not None:
+            self._clock.stop()
+            QTimer.singleShot(0, lambda: setattr(self, "_t_start", None) if not self.busy else None)
         self.busy = b
         self.run_btn.setText("Stop" if b else self.run_label())
         self.status.setText(text if len(text) < 170 else text[:167] + "...")
@@ -607,7 +650,7 @@ class GenNode(Node):
 
     def to_json(self):
         d = super().to_json()
-        d.update(self.extra_json(), history=self.history, hi=self.hi)
+        d.update(self.extra_json(), history=self.history, hi=self.hi, took=getattr(self, "took", {}))
         return d
 
 
@@ -1973,7 +2016,7 @@ class NodeCanvas(QGraphicsView):
 
     @staticmethod
     def _snap_key(d):
-        return json.dumps({"n": [{k: v for k, v in x.items() if k not in ("history", "hi", "used")} for x in d["nodes"]], "w": d["wires"]}, sort_keys=True, default=str)
+        return json.dumps({"n": [{k: v for k, v in x.items() if k not in ("history", "hi", "used", "took")} for x in d["nodes"]], "w": d["wires"]}, sort_keys=True, default=str)
 
     def _push_undo(self):
         if self._loading or any(getattr(n, "busy", False) for n in self.nodes):
@@ -2088,6 +2131,8 @@ class NodeCanvas(QGraphicsView):
             n = self.add_tool(k, pos, nid, d.get("title"))
             n.load_extra(d)
             hist = d.get("history", [])
+            if d.get("took"):
+                n.took = dict(d["took"])
             n.history = hist if k in ("assistant", "agent") else [p for p in hist if os.path.exists(p)]
             if n.history:
                 n.show_history(d.get("hi", len(n.history) - 1))

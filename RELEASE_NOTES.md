@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.72
+Current version: 1.0.73
+
+## 1.0.73
+- Every generator card (video, picture, upscale, assistant...) shows a time tab at the top, next to the cost: while it works "2 min 15 s so far", counting every second, and afterwards "took 2 min 15 s" for the result on show. Each result in the history keeps its own time, also after closing the program.
 
 ## 1.0.72
 - Videos play inside the card on every computer: when Qt's media part is missing or cannot play a file, the program's own player (ffmpeg, with sound) takes over instead of the computer's player. Click to play / pause, click the gold line to jump.
