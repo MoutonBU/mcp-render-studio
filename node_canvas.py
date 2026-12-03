@@ -9,7 +9,7 @@ import shutil
 import time
 
 from PySide6.QtCore import QEvent, QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap, QPolygonF
+from PySide6.QtGui import QDesktopServices, QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QRadialGradient, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (QStyledItemDelegate, QStyle, QCheckBox, QApplication, QComboBox, QDialog, QFileDialog, QLineEdit, QListWidget, QListWidgetItem, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene,
                                QGraphicsView, QLabel, QMenu, QPlainTextEdit, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget, QHBoxLayout)
 
@@ -26,7 +26,7 @@ PORT_HIT = 18
 def pal():
     if look.light():
         return dict(bg="#e9ebee", dot="#c5c9d0", card="#ffffff", edge="#c9ccd2", sub="#4a4f57", wire="#5b6fb5", img="#dfe2e7")
-    return dict(bg="#0a0a09", dot="#211f1a", card="#151412", edge="#2a2721", sub="#c7cbd1", wire="#4a5a9a", img="#0a0a09")
+    return dict(bg="#171510", dot="#2d2a21", card="#151412", edge="#2a2721", sub="#c7cbd1", wire="#4a5a9a", img="#0a0a09")
 
 
 def _png(img):
@@ -275,6 +275,15 @@ class Node(QGraphicsItem):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         sel = self.isSelected()
         r = QRectF(0, 0, self.w, self.h)
+        if not look.light():
+            p.setPen(Qt.PenStyle.NoPen)
+            for k, a in ((14, 14), (9, 20), (5, 28), (2, 38)):         # soft shadow: stacked, growing, see-through outlines
+                p.setBrush(QColor(0, 0, 0, a))
+                p.drawRoundedRect(r.adjusted(-k, -k + 6, k, k + 8), 12 + k, 12 + k)
+            if sel:
+                for k, a in ((10, 14), (6, 22), (3, 34)):                  # gold halo around the selected card
+                    p.setBrush(QColor(179, 154, 85, a))
+                    p.drawRoundedRect(r.adjusted(-k, -k, k, k), 12 + k, 12 + k)
         p.setPen(QPen(QColor(ACCENT if sel else c["edge"]), 2 if sel else 1))
         p.setBrush(QColor(self.card_color()))
         p.drawRoundedRect(r, 12, 12)
@@ -1377,13 +1386,42 @@ class NodeCanvas(QGraphicsView):
     def drawBackground(self, p, rect):
         c = pal()
         p.fillRect(rect, QColor(c["bg"]))
+        if not look.light():
+            # soft light that stays with the window (not with the canvas): warm glow high up, darker low corners
+            p.save()
+            p.resetTransform()
+            vw, vh = self.viewport().width(), self.viewport().height()
+            lg = QLinearGradient(0, 0, 0, vh)
+            lg.setColorAt(0.0, QColor("#201d16"))
+            lg.setColorAt(0.55, QColor("#181610"))
+            lg.setColorAt(1.0, QColor("#11100c"))
+            p.fillRect(0, 0, vw, vh, lg)
+            g1 = QRadialGradient(vw * 0.5, vh * 0.12, max(vw, vh) * 0.62)
+            g1.setColorAt(0.0, QColor(179, 154, 85, 32))
+            g1.setColorAt(1.0, QColor(179, 154, 85, 0))
+            p.fillRect(0, 0, vw, vh, g1)
+            g2 = QRadialGradient(vw * 0.92, vh * 0.98, max(vw, vh) * 0.5)
+            g2.setColorAt(0.0, QColor(120, 98, 48, 22))
+            g2.setColorAt(1.0, QColor(120, 98, 48, 0))
+            p.fillRect(0, 0, vw, vh, g2)
+            vg = QRadialGradient(vw * 0.5, vh * 0.5, max(vw, vh) * 0.78)
+            vg.setColorAt(0.55, QColor(0, 0, 0, 0))
+            vg.setColorAt(1.0, QColor(0, 0, 0, 120))
+            p.fillRect(0, 0, vw, vh, vg)
+            p.restore()
         if self.transform().m11() < 0.35:
             return
         g = 28
-        p.setPen(QPen(QColor(c["dot"]), 2))
         x0, y0 = int(rect.left() // g) * g, int(rect.top() // g) * g
-        pts = [QPointF(x, y) for x in range(x0, int(rect.right()) + g, g) for y in range(y0, int(rect.bottom()) + g, g)]
-        p.drawPoints(pts)
+        minor, major = [], []
+        for x in range(x0, int(rect.right()) + g, g):
+            for y in range(y0, int(rect.bottom()) + g, g):
+                (major if (x // g) % 5 == 0 and (y // g) % 5 == 0 else minor).append(QPointF(x, y))
+        p.setPen(QPen(QColor(c["dot"]), 2))
+        p.drawPoints(minor)
+        if major:
+            p.setPen(QPen(QColor(179, 154, 85, 120) if not look.light() else QColor("#a9aeb8"), 3.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawPoints(major)
 
     # ---------- mouse: wires, panning
     def _port_at(self, sp, out):

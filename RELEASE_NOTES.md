@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.82
+Current version: 1.0.83
+
+## 1.0.83
+- Workspace ground is a few shades lighter with a soft warm glow at the top, darker corners, and a grid with a gold dot every 5th point. Cards now have a soft shadow, and a selected card gets a gold halo.
 
 ## 1.0.82
 - Fix: the Admin button (and panel) did not show up for the administrator.
