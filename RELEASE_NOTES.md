@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.130
+
+- Video Timeline card: **Finish** (1080p or 4K, smooth or RTX through Visual Enhancer) and **Flicker** (calm soft or strong) are now on the card too, applied to the finished video after it is joined.
+
 ## 1.0.129
 
 - Video Timeline card: **LoRAs and steps**, the same as the Video Generator. **+ Add LoRA** (up to 6, each with a strength), **Find my LoRAs...** and a **Steps** box (auto by default). A newly picked MiniMax H3 model brings its suggested LoRAs (the speed LoRA) onto the card, ready to change. They are added for this card only, not inside the model, and are saved with the card.

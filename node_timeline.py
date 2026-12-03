@@ -210,6 +210,11 @@ class TimelineNode(SoundMixin, GenNode):
         self._fill_presets()
         self.h3 = combo(["Automatic (the first MiniMax H3 reference model installed)"], t)
         self.vbox.insertWidget(5, self.h3)
+        self.finish = combo(["Finish: as made", "Finish: 1080p (smooth)", "Finish: 4K (smooth)", "Finish: 1080p (RTX, Visual Enhancer)", "Finish: 4K (RTX, Visual Enhancer)"], t)
+        self.finish.setToolTip("Enlarges the finished video at the end. RTX needs your own copy of Visual Enhancer (VE_CLI.exe) and an NVIDIA RTX card; set its location on the Video Upscaler card. If it is missing, the built-in smooth upscaler is used.")
+        self.calm = combo(["Flicker: leave as made", "Flicker: calm (soft)", "Flicker: calm (strong, may soften fast motion)"], t)
+        self.calm.setToolTip("Smooths leaves, grass and other fine detail that flicker from frame to frame, over time and not across the frame.")
+        row2(self, [self.finish, self.calm])
         self.lora_rows, self._lora_model = [], None
         self.lrow = QWidget()                               # steps and up to 6 LoRAs, added on the card (not inside the model)
         lv = QVBoxLayout(self.lrow)
@@ -418,13 +423,15 @@ class TimelineNode(SoundMixin, GenNode):
         return False
 
     def extra_json(self):
-        return dict(items=self.items, loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps_n=self.steps_sp.value(), ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
+        return dict(items=self.items, finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps_n=self.steps_sp.value(), ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
                     h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
 
     def load_extra(self, d):
         self.items = [dict(it) for it in (d.get("items") or []) if isinstance(it, dict) and it.get("path")]
         self.prompt.setPlainText(d.get("prompt", ""))
         self.ratio.setCurrentIndex(int(d.get("ratio", 0)))
+        self.finish.setCurrentIndex(int(d.get("finish", 0)))
+        self.calm.setCurrentIndex(int(d.get("calm", 0)))
         self.clear_lora_rows()
         self._lora_model = d.get("lora_model")
         for nm, wt in (d.get("loras") or []):
@@ -681,6 +688,7 @@ def run_timeline(c, g):
         out = new_video_path(c, "timeline")
         join_pieces(pieces, out, drop_end=(CTX if loop else 0))
         make_poster(out)
+        out = node_vedit._finish(c, g, out, prog)           # flicker calming and the 1080p / 4K enlargement (smooth or RTX)
         return dict(items=new_items + refs, final=out)
 
     def done(r):
