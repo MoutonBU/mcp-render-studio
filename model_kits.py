@@ -437,7 +437,7 @@ def install(kit, roots, dest, progress=None, cancel=None, extra=()):
 # ---------------------------------------------------------------- missing files: fetched by themselves when a local video model runs
 LOADERS = {"UNETLoader": ("unet_name", "diffusion_models"), "CLIPLoader": ("clip_name", "text_encoders"), "VAELoader": ("vae_name", "vae"), "CLIPVisionLoader": ("clip_name", "clip_vision"),
            "LoraLoaderModelOnly": ("lora_name", "loras"), "CheckpointLoaderSimple": ("ckpt_name", "checkpoints"),
-           "LatentUpscaleModelLoader": ("model_name", "latent_upscale_models")}
+           "LatentUpscaleModelLoader": ("model_name", "latent_upscale_models"), "ModelPatchLoader": ("name", "model_patches")}
 
 
 def known_files():
@@ -580,7 +580,8 @@ def ensure_files(wf, progress=None, cancel=None):
 
 
 # ---------------------------------------------------------------- pick one model file: everything else is worked out
-EXTRA_KNOWN = H3_FILES + [CLIPV, T5, UMT5, VAE21, VAE22,
+H3_FUN = (H3, "model_patches/minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors", "model_patches", 2.30)      # edits a region of a clip under a mask
+EXTRA_KNOWN = H3_FILES + [H3_FUN, CLIPV, T5, UMT5, VAE21, VAE22,
                f22("wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors", "loras", 1.23), f22("wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors", "loras", 1.23),
                f22("wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors", "loras", 1.23), f22("wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise.safetensors", "loras", 1.23)]
 

@@ -650,3 +650,44 @@ def without_loras(wf, suggest):
     first = next(n for n in wf.values() if isinstance(n, dict))
     first.setdefault("_meta", {})["rs_loras"] = [s for s in suggest if s]
     return wf
+
+
+H3_FUN_PATCH = "minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors"
+
+
+def h3_mask_edit(wf, src, mask, invert, patch=H3_FUN_PATCH, strength=1.0):
+    """MiniMax H3 video editing under a mask (ComfyUI's own Fun ControlNet node): the clip `src` stays as it is wherever the mask video is 0 and is
+    made again from the prompt (and any reference picture) wherever it is 1. invert=True flips a mask video (white = keep -> keep). The clip's own sound is kept.
+    wf: a MiniMax H3 reference workflow (API format). Returns a new workflow, or None when it is not one."""
+    wf = json.loads(json.dumps(wf))
+    r2v = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "MiniMaxH3ReferenceToVideo"), None)
+    guider = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "BasicGuider"), None)
+    if not r2v or not guider:
+        return None
+    vae = wf[r2v]["inputs"]["vae"]
+    model = wf[guider]["inputs"]["model"]
+    n = max(int(k) for k in wf if k.isdigit()) + 1
+    ids = [str(n + i) for i in range(8)]
+    pl, lv, gv, lm, gm, im, iv, ctl = ids
+    wf[pl] = {"class_type": "ModelPatchLoader", "inputs": {"name": patch}}
+    wf[lv] = {"class_type": "LoadVideo", "inputs": {"file": src}}
+    wf[gv] = {"class_type": "GetVideoComponents", "inputs": {"video": [lv, 0]}}
+    wf[lm] = {"class_type": "LoadVideo", "inputs": {"file": mask}}
+    wf[gm] = {"class_type": "GetVideoComponents", "inputs": {"video": [lm, 0]}}
+    wf[im] = {"class_type": "ImageToMask", "inputs": {"image": [gm, 0], "channel": "red"}}
+    m = [im, 0]
+    if invert:
+        wf[iv] = {"class_type": "InvertMask", "inputs": {"mask": m}}
+        m = [iv, 0]
+    wf[ctl] = {"class_type": "MiniMaxH3FunControlNetApply", "inputs": {"model": model, "model_patch": [pl, 0], "vae": vae, "strength": float(strength), "start_percent": 0.0,
+                                                                  "end_percent": 1.0, "mask": m, "source_video": [gv, 0]}}
+    for k, x in wf.items():
+        if isinstance(x, dict) and x.get("class_type") in ("BasicGuider", "BasicScheduler") and x["inputs"].get("model") == model:
+            x["inputs"]["model"] = [ctl, 0]
+    for k, x in wf.items():
+        if isinstance(x, dict) and x.get("class_type") == "CreateVideo":
+            x["inputs"]["audio"] = [gv, 1]                    # keep the clip's own sound
+    used = json.dumps({k: x for k, x in wf.items() if x.get("class_type") != "VAEDecodeAudio"})
+    for k in [k for k, x in wf.items() if x.get("class_type") == "VAEDecodeAudio" and '["%s", 0]' % k not in used]:
+        del wf[k]
+    return wf
