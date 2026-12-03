@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.75
+Current version: 1.0.76
+
+## 1.0.76
+- Buttons and boxes on the Workspace cards light up under the mouse again, safely this time: a gold edge with a warm fill (the gold Generate button turns light gold), and they sink a little when pressed. Dropdowns, number boxes and the prompt field get a gold edge too.
 
 ## 1.0.75
 - Really fixed the buttons on Workspace cards (Generate, Mic, the prompt builder...) vanishing or jumping when the mouse comes over them: the soft glow every button gets on mouse-over does not work inside the canvas, so buttons on the cards no longer get it. Everywhere else the glow stays, now in gold instead of red.

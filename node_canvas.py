@@ -429,7 +429,6 @@ class GenNode(Node):
         v.addWidget(self.status)
         for cb in gw.findChildren(QComboBox):
             narrow_combo(cb)
-        calm_hover(gw)
         self.fit_panel()
         gw.resize(self.w, self.PANEL_H)
         self.proxy = QGraphicsProxyWidget(self)
@@ -612,7 +611,14 @@ class GenNode(Node):
                               "QComboBox,QSpinBox,QDoubleSpinBox{background:%(bt)s;border:1px solid %(bd)s;border-radius:8px;padding:3px 8px;}"
                               "QPushButton{background:%(bt)s;border:1px solid %(bd)s;border-radius:8px;padding:4px 10px;}"
                               "QPushButton#run{background:#b39a55;border-color:#b39a55;font-weight:700;color:#1a1608;}"
-                              "QPushButton:pressed{border-color:#b39a55;}" % c)
+                              # mouse-over: a gold edge and a warm glow-coloured fill (style sheet only: a glow effect cannot be drawn on the canvas)
+                              "QPushButton:hover{background:#2e2818;border:1px solid #e0cf94;color:#f3ecd5;}"
+                              "QPushButton:pressed{background:#3a3320;border:1px solid #b39a55;padding-top:5px;padding-bottom:3px;}"
+                              "QPushButton#run:hover{background:#e0cf94;border:1px solid #f3ecd5;color:#1a1608;}"
+                              "QPushButton#run:pressed{background:#8f7a3e;border-color:#8f7a3e;}"
+                              "QComboBox:hover,QSpinBox:hover,QDoubleSpinBox:hover{border:1px solid #cdb675;background:#26221a;}"
+                              "QPlainTextEdit:hover{border:1px solid #6f6140;}"
+                              "QPlainTextEdit:focus{border:1px solid #b39a55;}" % c)
 
     def fill_models(self, names, keep=""):
         cur = keep or self.model.currentText()
