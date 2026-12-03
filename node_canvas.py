@@ -8,8 +8,8 @@ import re
 import shutil
 import time
 
-from PySide6.QtCore import QEvent, QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QRadialGradient, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap, QPolygonF
+from PySide6.QtCore import QRegularExpression, QEvent, QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QRegularExpressionValidator, QDesktopServices, QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QRadialGradient, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (QStyledItemDelegate, QStyle, QCheckBox, QApplication, QComboBox, QDialog, QFileDialog, QLineEdit, QListWidget, QListWidgetItem, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene,
                                QGraphicsView, QLabel, QMenu, QPlainTextEdit, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget, QHBoxLayout)
 
@@ -400,6 +400,19 @@ def fmt_took(s):
     return "%d h %02d min" % (s // 3600, (s % 3600) // 60)
 
 
+def local_size(ratio, tier, picture=None, grid=16):
+    """Width and height for a ratio like 16:9 and a size 0.5K..4K (megapixels: 0.25, 1, 4, 16), on a grid of 16. Auto = the connected picture's shape (1:1 with no picture)."""
+    mp = {"0.5K": 0.25, "1K": 1.0, "2K": 4.0, "4K": 16.0}.get(tier, 1.0) * 1048576
+    try:
+        a, b = [float(x) for x in ratio.split(":")]
+    except Exception:
+        a, b = (float(picture[0]), float(picture[1])) if picture else (1.0, 1.0)
+    h = (mp * b / a) ** 0.5
+    w = h * a / b
+    r = lambda v: max(grid, int(round(v / grid)) * grid)       # noqa: E731
+    return r(w), r(h)
+
+
 class GenNode(Node):
     """A node that makes a result (picture or text) and keeps every result in a history. Generator, Upscaler, Camera Angles, Assistant all build on it."""
     kind = "gen"
@@ -480,29 +493,47 @@ class GenNode(Node):
         self.tier.setToolTip("Size of the picture: 1K is about 1 megapixel, 2K about 4, 4K about 16")
         self.transp = QCheckBox("Transparent")
         self.transp.setToolTip("See-through background (only models that can do it)")
+        self.seed_ed = QLineEdit()
+        self.seed_ed.setPlaceholderText("Seed: random")
+        self.seed_ed.setToolTip("Same seed + same prompt = same picture. Empty = a new random one every time. After a run, the seed that was used is shown here as a hint.")
+        self.seed_ed.setValidator(QRegularExpressionValidator(QRegularExpression(r"\d{0,10}")))
+        self.seed_ed.setMaximumWidth(120)
+        self.seed_ed.textChanged.connect(lambda _=None: self.canvas.touch())
+        self._local = False
         for wdg in (self.ratio_cb, self.tier):
             wdg.currentIndexChanged.connect(lambda _=0: self.canvas.touch())
         self.transp.toggled.connect(lambda _=False: self.canvas.touch())
         r.addWidget(self.ratio_cb, 1)
         r.addWidget(self.tier, 1)
+        r.addWidget(self.seed_ed)
         r.addWidget(self.transp)
         self.opts_row = r
         self.vbox.addLayout(r)
         self.model.currentIndexChanged.connect(lambda _=0: self.sync_image_opts())
         self.sync_image_opts()
 
+    LOCAL_RATIOS = ["Auto", "1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "21:9"]
+    LOCAL_TIERS = ["0.5K", "1K", "2K", "4K"]
+
     def sync_image_opts(self, keep=None):
-        """Offer the sizes and shapes the chosen cloud model really supports; a local model just follows the picture."""
+        """Offer the sizes and shapes the chosen cloud model really supports. A local model gets the standard ratios, 0.5K to 4K, and a seed."""
         if not hasattr(self, "ratio_cb"):
             return
         w = self.canvas.win.workflow_by_name(self.model.currentText()) if self.model.count() else None
         rid = (w or {}).get("router")
         keep = keep or dict(ratio=self.ratio_cb.currentText(), tier=self.tier.currentText(), transparent=self.transp.isChecked())
         caps = cloud_models.image_caps(rid) if rid else None
+        self._local = bool(w) and not rid and ("{{width}}" in json.dumps(w.get("wf") or {}) or "{{seed}}" in json.dumps(w.get("wf") or {}))
+        if self._local and not caps:
+            caps = dict(ratios=self.LOCAL_RATIOS if "{{width}}" in json.dumps(w.get("wf") or {}) else ["Auto"], tiers=self.LOCAL_TIERS, transparent=False)
         for wdg in (self.ratio_cb, self.tier, self.transp):
             wdg.setVisible(bool(caps))
+        self.seed_ed.setVisible(self._local)
         if not caps:
             return
+        if self._local and "{{width}}" not in json.dumps(w.get("wf") or {}):
+            self.ratio_cb.setVisible(False)                  # this workflow takes its size from the connected picture
+            self.tier.setVisible(False)
         self.ratio_cb.blockSignals(True)
         self.tier.blockSignals(True)
         self.ratio_cb.clear()
@@ -512,16 +543,31 @@ class GenNode(Node):
         i = self.ratio_cb.findText(keep.get("ratio") or "Auto")
         self.ratio_cb.setCurrentIndex(max(0, i))
         j = self.tier.findText(keep.get("tier") or "")
-        self.tier.setCurrentIndex(j if j >= 0 else max(0, self.tier.findText("2K") if "2K" in caps["tiers"] else 0))
+        pref = "1K" if self._local else "2K"
+        self.tier.setCurrentIndex(j if j >= 0 else max(0, self.tier.findText(pref) if pref in caps["tiers"] else 0))
         self.ratio_cb.blockSignals(False)
         self.tier.blockSignals(False)
         self.transp.setVisible(caps["transparent"])
         self.transp.setChecked(bool(keep.get("transparent")) and caps["transparent"])
+        if self._local:
+            self.tier.setToolTip("Size of the picture: 0.5K about 0.25 megapixel, 1K about 1, 2K about 4, 4K about 16. Bigger needs much more graphics memory and time.")
+            if "seed" in keep:
+                self.seed_ed.setText(str(keep.get("seed") or ""))
 
     def image_opts(self):
+        if getattr(self, "_local", False):
+            return None                                      # the cloud options; a local model uses local_opts()
         if not hasattr(self, "ratio_cb") or not self.ratio_cb.isVisible() and not self.tier.isVisible():
             return None
         return dict(ratio=self.ratio_cb.currentText(), tier=self.tier.currentText(), transparent=self.transp.isChecked() and self.transp.isVisible())
+
+    def local_opts(self):
+        """Shape, size and seed for a local model: {ratio, tier, seed (int or None)} or None."""
+        if not getattr(self, "_local", False):
+            return None
+        t = self.seed_ed.text().strip()
+        return dict(ratio=self.ratio_cb.currentText() if self.ratio_cb.isVisible() else "Auto", tier=self.tier.currentText() if self.tier.isVisible() else "",
+                    seed=int(t) if t.isdigit() else None)
 
     # --- the parts a subclass changes
     def build_panel(self):
@@ -545,6 +591,8 @@ class GenNode(Node):
         d = dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), n=self.count.value())
         if self.image_opts():
             d["iopts"] = self.image_opts()
+        if self.local_opts():
+            d["lopts"] = self.local_opts()
         return d
 
     def load_extra(self, d):
@@ -552,6 +600,8 @@ class GenNode(Node):
         self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
         if d.get("iopts"):
             self.sync_image_opts(d["iopts"])
+        elif d.get("lopts"):
+            self.sync_image_opts(d["lopts"])
         self.count.setValue(int(d.get("n", 1) or 1))
 
     def img_rect(self):
@@ -1849,11 +1899,16 @@ class NodeCanvas(QGraphicsView):
         job = {"width": 1024, "height": 1024}
         if hasattr(g, "image_opts") and g.image_opts():
             job["opts"] = g.image_opts()
+        lo = g.local_opts() if hasattr(g, "local_opts") else None
+        if lo:
+            job["local"] = lo
         if ordered:
             png, wd, ht = self._png_of(ordered[0].path)
             job.update(width=wd, height=ht, image=png, markup=png)
             if w.get("router"):                               # cloud models take several reference pictures: all connected ones, @-mentioned first
                 job["images"] = [png] + [self._png_of(n.path)[0] for n in ordered[1:10]]
+        if lo and "{{width}}" in json.dumps(w.get("wf") or {}):
+            job["width"], job["height"] = local_size(lo["ratio"], lo["tier"], (job["width"], job["height"]) if ordered else None)
         g._batch = {"w": w, "job": job, "base": base, "items": items, "i": 0}
         g.used = None
         g.set_busy(True, "Starting...")
@@ -1863,7 +1918,11 @@ class NodeCanvas(QGraphicsView):
     def _run_next(self, g):
         bt = g._batch
         item = bt["items"][bt["i"]]
-        job = dict(bt["job"], prompt=(bt["base"] + ("\n" if bt["base"] and item else "") + item).strip(), seed=random.randint(0, 2 ** 31 - 1))
+        fixed = (bt["job"].get("local") or {}).get("seed")
+        seed = (fixed + bt["i"]) % (2 ** 31) if fixed is not None else random.randint(0, 2 ** 31 - 1)       # a set seed counts up by one for each picture of a batch
+        job = dict(bt["job"], prompt=(bt["base"] + ("\n" if bt["base"] and item else "") + item).strip(), seed=seed)
+        if hasattr(g, "seed_ed") and g.seed_ed.isVisible() and fixed is None:
+            g.seed_ed.setPlaceholderText("last seed: %d" % seed)
         tag = "" if len(bt["items"]) == 1 else "(%d of %d) " % (bt["i"] + 1, len(bt["items"]))
         ref = []
         th = self.win.start_job(bt["w"], job, lambda s, g=g, tag=tag: g.status.setText(tag + s), lambda imgs, err, g=g: self._done(g, imgs, err, ref[0] if ref else None))

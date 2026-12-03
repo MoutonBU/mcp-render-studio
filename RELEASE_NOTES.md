@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.87
+Current version: 1.0.88
+
+## 1.0.88
+- Image Generator cards with a local (offline) model now have a shape list (Auto, 1:1, 4:3, 3:4, 3:2, 2:3, 16:9, 9:16, 21:9), a size list (0.5K, 1K, 2K, 4K) and a Seed box. Empty seed = random, and the seed used is shown as a hint after a run so you can repeat a picture. With a set seed, a batch counts up by one for each picture. Models that take their size from your screenshot (like the SDXL one) show only the seed.
 
 ## 1.0.87
 - Before a model is downloaded, the program looks on all your drives for ComfyUI models folders and for the files the model needs (text encoder, VAE, LoRAs). Anything it finds, for example in ComfyUI on your second drive, is used from there and not downloaded again. New users with nothing on disk get everything downloaded as before.
