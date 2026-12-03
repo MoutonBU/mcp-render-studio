@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db
+desktop.ini
+
+private/
+
+# cygwin/git-bash crash dumps -- land wherever the shell was cwd'd
+*.stackdump
+tests/browser/node_modules/
+tests/browser/package-lock.json

@@ -2,6 +2,12 @@
 
 Current version: 1.0.94
 
+## 1.0.132
+
+- **The obvpm Timeline for MiniMax H3, as a copy inside the program.** The seven node packs it needs (comfyui-obvpm-timeline, comfyui-obvpm, KJNodes, the H3 latent upscaler, the H3 Turbo loader, Spectrum, rgthree) and your six workflow files now come with the installer, so nothing is downloaded. The Video Timeline card has a new button, **Open the full obvpm Timeline (the workflow itself, browser)**: it copies them into the engine's custom_nodes folder and workflow list (only what is missing or newer), restarts the engine when needed, and opens ComfyUI in your browser, where you press W and open `...-012-pro`. It runs the real workflow with its own timeline editor, pins, context windows, saved latents, seed hunt, turbo and Spectrum.
+- The packs keep their own licences (GPL-3.0, MIT, Apache-2.0) and are copied unchanged; see `obvpm_pack/README.txt`. The program's own simple Timeline card stays for quick jobs.
+- Needs your MiniMax H3 models (`minimax_h3_ref2va_pruned_int8_convrot`, the text encoder, the VAE, the taeh3 preview file and the latent upscaler) in the engine's model folders.
+
 ## 1.0.131
 
 - Video Timeline card: **Quality: dual stage** now works like the obvpm Timeline workflow's "dual stage": the first half of the sampling steps run at half the size (composition and motion), the H3 latent upscaler enlarges the result inside the model, and the second half of the steps finish it at full size, carrying on from the enlarged latent with no new noise. Your anchored clips and pins are set again at the full size for the second half. No step is wasted, and it follows whatever steps and scheduler the model uses (8 steps with a turbo LoRA, about 20 without).

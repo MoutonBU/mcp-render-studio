@@ -210,6 +210,10 @@ class TimelineNode(SoundMixin, GenNode):
         self._fill_presets()
         self.h3 = combo(["Automatic (the first MiniMax H3 reference model installed)"], t)
         self.vbox.insertWidget(5, self.h3)
+        self.full_btn = QPushButton("Open the full obvpm Timeline (the workflow itself, browser)")
+        self.full_btn.setToolTip("Puts the obvpm Timeline for MiniMax H3 into this program's engine (its node packs and workflow come with the program, nothing is downloaded), restarts the engine if needed, and opens ComfyUI in your browser, where the workflow has its own timeline editor. Open it from the Workflows list (press W).")
+        self.full_btn.clicked.connect(lambda: open_full(self))
+        self.vbox.insertWidget(7, self.full_btn)
         self.finish = combo(["Finish: as made", "Finish: 1080p (smooth)", "Finish: 4K (smooth)", "Finish: 1080p (RTX, Visual Enhancer)", "Finish: 4K (RTX, Visual Enhancer)"], t)
         self.finish.setToolTip("Enlarges the finished video at the end. RTX needs your own copy of Visual Enhancer (VE_CLI.exe) and an NVIDIA RTX card; set its location on the Video Upscaler card. If it is missing, the built-in smooth upscaler is used.")
         self.calm = combo(["Flicker: leave as made", "Flicker: calm (soft)", "Flicker: calm (strong, may soften fast motion)"], t)
@@ -453,6 +457,46 @@ class TimelineNode(SoundMixin, GenNode):
         if d.get("prompt_pt"):
             self.set_prompt_pt(d["prompt_pt"])
         self.refresh()
+
+
+def open_full(g):
+    """Sets up the obvpm Timeline (bundled node packs and workflow, no download) in the engine and opens ComfyUI in the browser."""
+    import webbrowser
+    import mot_studio_render as M
+    import obvpm_setup as O
+    url, folder = M.comfy_target()
+    if not O.comfy_main(folder) or not os.path.isdir(O.comfy_main(folder)):
+        g.status.setText("ComfyUI's folder was not found. Install the built-in engine, or set the folder under Models.")
+        return
+    g.full_btn.setEnabled(False)
+    g.status.setText("Setting up the obvpm Timeline...")
+
+    def job():
+        try:
+            changed, notes, name = O.install(folder)
+            if changed:
+                M.restart_engine_later()                    # new node packs are only seen after a restart
+                time.sleep(2)
+            msg = M.ensure_comfy(url, folder)
+            if msg:
+                return ("error", msg)
+            return ("ok", (notes, name))
+        except Exception as ex:
+            return ("error", str(ex))
+
+    th = M._Bg(job, g)
+    g._bg = th
+
+    def done(r):
+        g.full_btn.setEnabled(True)
+        if not r or r[0] != "ok":
+            g.status.setText("Could not set up the timeline: %s" % (r[1] if r else "unknown error"))
+            return
+        notes, name = r[1]
+        webbrowser.open(url)
+        g.status.setText("Opened ComfyUI in your browser. Press W there and open '%s'. %s" % (name, " ".join(notes)))
+    th.got.connect(done)
+    th.start()
 
 
 def run_timeline(c, g):
