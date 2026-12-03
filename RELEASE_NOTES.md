@@ -3,6 +3,7 @@
 Current version: 1.0.78
 
 ## 1.0.78
+- "Sign out" button in the header: signs out and reopens the program at the sign-in screen.
 - "Users" button in the header (only the administrator sees it): lists everyone who asked for access, with Approve / Revoke / Deny per person.
 
 ## 1.0.77

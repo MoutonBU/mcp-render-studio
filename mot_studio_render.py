@@ -405,6 +405,11 @@ class MainWindow(QMainWindow):
         self.users_btn.hide()
         self.users_btn.clicked.connect(lambda: __import__("account").UsersDialog(self).exec())
         lay.addWidget(self.users_btn, 0, Qt.AlignmentFlag.AlignTop)
+        self.out_btn = QPushButton("Sign out")
+        self.out_btn.setToolTip("Signed in as " + (SETTINGS.get("acct_email") or "-"))
+        self.out_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.out_btn.clicked.connect(self.sign_out)
+        lay.addWidget(self.out_btn, 0, Qt.AlignmentFlag.AlignTop)
         _th = __import__("threading")
 
         def _adm():
@@ -1492,6 +1497,14 @@ class MainWindow(QMainWindow):
         if ok:
             self.hide()
             QTimer.singleShot(400, lambda: os._exit(0))
+
+    def sign_out(self):
+        if QMessageBox.question(self, "MOT Studio Render", "Sign out of %s?\nThe program closes and opens again at the sign-in screen." % (SETTINGS.get("acct_email") or "this account")) != QMessageBox.StandardButton.Yes:
+            return
+        if self.close():                     # closeEvent asks about running downloads and can refuse
+            import account
+            account.forget()
+            QProcess.startDetached(sys.executable, sys.argv[1:] if FROZEN else sys.argv)
 
     def closeEvent(self, e):
         import download_manager
