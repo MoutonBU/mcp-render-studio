@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.101
+
+- Video Editor: real progress while it edits. The card shows "step 3 of 8, about 2:10 left" with a bar, read live from ComfyUI, instead of only a clock.
+
 ## 1.0.100
 
 - Video Editor on this computer: "Whole frame: redraw everything (relight, restyle)" now works with MiniMax H3. The clip's edges steer a full redraw, so the motion and layout stay while the look changes (sunny to snowy, day to night). It needs only the mask-edit patch (2.3 GB, downloads by itself once), not SAM 3.

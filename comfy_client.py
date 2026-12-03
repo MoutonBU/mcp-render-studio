@@ -210,7 +210,96 @@ class ComfyClient:
         except Exception:
             pass
 
+    # ---- live step progress: ComfyUI sends it over a web socket (a small reader of our own, no extra package)
+    def _watch(self, pid):
+        import base64
+        import os
+        import socket
+        import struct
+        import urllib.parse as up
+        u = up.urlparse(self.base)
+        self.steps = None
+        self._watching = True
+        try:
+            sk = socket.create_connection((u.hostname, u.port or 80), timeout=10)
+            key = base64.b64encode(os.urandom(16)).decode()
+            sk.sendall(("GET /ws?clientId=%s HTTP/1.1\r\nHost: %s:%s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n"
+                        % (self.client_id, u.hostname, u.port or 80, key)).encode())
+            buf = b""
+            while b"\r\n\r\n" not in buf:
+                d = sk.recv(4096)
+                if not d:
+                    return
+                buf += d
+            buf = buf.split(b"\r\n\r\n", 1)[1]
+            sk.settimeout(2.0)
+
+            def need(n):
+                nonlocal buf
+                while len(buf) < n:
+                    if not self._watching:
+                        raise EOFError
+                    try:
+                        d = sk.recv(65536)
+                    except socket.timeout:
+                        continue
+                    if not d:
+                        raise EOFError
+                    buf += d
+                out, buf = buf[:n], buf[n:]
+                return out
+            while self._watching:
+                h = need(2)
+                op, ln = h[0] & 15, h[1] & 127
+                if ln == 126:
+                    ln = struct.unpack(">H", need(2))[0]
+                elif ln == 127:
+                    ln = struct.unpack(">Q", need(8))[0]
+                data = need(ln) if ln < 50_000_000 else b""
+                if op == 8:
+                    return
+                if op == 1:
+                    try:
+                        m = json.loads(data.decode("utf-8"))
+                    except Exception:
+                        continue
+                    d = m.get("data") or {}
+                    if m.get("type") == "progress" and d.get("max", 0) > 1 and d.get("prompt_id", pid) == pid:
+                        self.steps = (int(d.get("value", 0)), int(d["max"]), time.time())
+                    elif m.get("type") == "progress_state" and d.get("prompt_id", pid) == pid:
+                        for nd in (d.get("nodes") or {}).values():
+                            if nd.get("state") == "running" and nd.get("max", 0) > 1:
+                                self.steps = (int(nd.get("value", 0)), int(nd["max"]), time.time())
+        except Exception:
+            pass
+        finally:
+            self._watching = False
+
+    def step_text(self):
+        """'step 3 of 8, about 2:10 left' while a sampler runs, else ''."""
+        st = getattr(self, "steps", None)
+        if not st:
+            return ""
+        v, mx, _t = st
+        t0 = getattr(self, "_step_t0", None)
+        if v <= 1 or not t0:
+            if v <= 1:
+                self._step_t0 = time.time() if not t0 or v == 0 else t0
+            return "step %d of %d" % (v, mx)
+        per = (time.time() - t0) / max(1, v - 1)
+        left = int(per * (mx - v))
+        return "step %d of %d, about %d:%02d left" % (v, mx, left // 60, left % 60)
+
     def wait(self, pid, tick=None, timeout=900, want=None):
+        import threading
+        self.steps, self._step_t0 = None, None
+        threading.Thread(target=self._watch, args=(pid,), daemon=True).start()
+        try:
+            return self._wait(pid, tick, timeout, want)
+        finally:
+            self._watching = False
+
+    def _wait(self, pid, tick=None, timeout=900, want=None):
         t0 = time.time()
         while time.time() - t0 < timeout:
             time.sleep(1.0)

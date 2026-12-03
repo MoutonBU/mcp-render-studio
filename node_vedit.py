@@ -79,6 +79,8 @@ def vedit_paint(self, p, ir, c):
     from PySide6.QtGui import QColor, QFont
     text = self.status.text() or "Working..."
     m = re.search(r"(\d{1,3})\s*%", text)
+    ms = re.search(r"step (\d+) of (\d+)", text)
+    frac = (int(m.group(1)) / 100.0) if m else ((int(ms.group(1)) / float(ms.group(2))) if ms else None)
     t0 = getattr(self, "_t_start", None)
     el = int(time.time() - t0) if t0 else 0
     box = QRectF(ir.x() + 8, ir.center().y() - 62, ir.width() - 16, 124)
@@ -94,9 +96,9 @@ def vedit_paint(self, p, ir, c):
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor("#2a2a26"))
     p.drawRoundedRect(bar, 4, 4)
-    if m:
+    if frac is not None:
         p.setBrush(QColor("#b8a45a"))
-        p.drawRoundedRect(QRectF(bar.x(), bar.y(), bar.width() * min(100, int(m.group(1))) / 100.0, bar.height()), 4, 4)
+        p.drawRoundedRect(QRectF(bar.x(), bar.y(), bar.width() * max(0.0, min(1.0, frac)), bar.height()), 4, 4)
     p.setPen(QColor("#9aa0a8"))
     p.drawText(QRectF(box.x() + 12, box.bottom() - 20, box.width() - 24, 16), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), "%d:%02d" % divmod(el, 60) + ("   (a model download is a one-time step)" if m else ""))
 
@@ -387,7 +389,7 @@ def alpha_matte(c, sv, n, wd, ht, tmp, prog, url, folder):
                 cl.interrupt()
                 raise ComfyError("Stopped.")
             mm, ss = divmod(int(sec), 60)
-            prog("Making the subject matte with LTX Alpha Gen, part %d of %d...  %d:%02d" % (i + 1, pieces_n, mm, ss))
+            prog("Making the subject matte with LTX Alpha Gen, part %d of %d...  %d:%02d%s" % (i + 1, pieces_n, mm, ss, ("   " + cl.step_text()) if cl.step_text() else ""))
         info = cl.wait(pid, tick, timeout=3600, want="video")[0]
         raw = os.path.join(tmp, "ltx_out_%d%s" % (i, os.path.splitext(info["filename"])[1] or ".mp4"))
         open(raw, "wb").write(cl.fetch_image(info))
@@ -504,7 +506,7 @@ def run_vedit_local(c, g):
                 cl.interrupt()
                 raise ComfyError("Stopped.")
             mm, ss = divmod(int(s), 60)
-            prog("Editing the clip on this computer...  %d:%02d" % (mm, ss))
+            prog("Editing the clip on this computer...  %d:%02d%s" % (mm, ss, ("   " + cl.step_text()) if cl.step_text() else ""))
         info = cl.wait(pid, tick, timeout=3600, want="video")[0]
         data = cl.fetch_image(info)
         if not info["filename"].lower().endswith((".mp4", ".mov", ".webm")):
