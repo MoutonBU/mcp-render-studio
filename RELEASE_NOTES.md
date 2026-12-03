@@ -2,6 +2,12 @@
 
 Current version: 1.0.94
 
+## 1.0.119
+
+- Fast mode for Restyle (new "Speed" setting on the Video Editor card, off by default): MiniMax makes the clip at exactly half the size, enlarges it inside its own latent space with the H3 latent upscaler, then refines it at full size with your approved frame anchored again. About a quarter of the work of making it at full size. The upscaler (about 0.7 GB) downloads the first time you use it.
+- The upscaler used is LBH-123's 3D model, the one its author rates highest at exactly 2x, so fast mode always enlarges by exactly 2x (the final size sits on a grid of 64 for this).
+- The "Finish" setting (1.0.118) can then take the clip to 1080p or 4K.
+
 ## 1.0.118
 
 - Finish at 4K: the Video Editor card has a new "Finish" setting (as made, 1080p, 4K, smooth or RTX). Make the clip small and fast (480p or 720p), then enlarge it at the end in seconds instead of making the clip itself at high resolution. The Video Upscaler card gets the same RTX choice.

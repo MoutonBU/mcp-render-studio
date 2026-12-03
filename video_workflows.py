@@ -522,10 +522,12 @@ H3_UPSCALER = ("LBH-123-AI/Minimax_h3_latent_Upscaler", "minimax_h3_latent_upsca
                "latent_upscale_models", 0.69)
 
 
-def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h):
+def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=False):
     """Fast high resolution for MiniMax H3: make the clip at low resolution (about a quarter of the work), enlarge it inside the model's own
     latent space with a trained H3 latent upscaler (no slow decode / encode round trip), then 3 short refine steps at full size bring the
-    detail back. The sound passes through unchanged."""
+    detail back. The sound passes through unchanged.
+    reanchor=True: the anchored pictures (MiniMaxH3AddGuide) were set at the small size, so the refine pass gets its own copies at the full size
+    (the guide node resizes the picture to its latent), and the Fun ControlNet re-reads its control video at the full size by itself."""
     wf = json.loads(json.dumps(wf))
     cond = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") in ("MiniMaxH3ReferenceToVideo", "MiniMaxH3ImageToVideo")), None)
     samp = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "SamplerCustomAdvanced"), None)
@@ -539,7 +541,28 @@ def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h):
     wf[up] = {"class_type": "MiniMaxH3LatentUpscaleWithModel", "inputs": {"model": [up_l, 0], "samples": [samp, 0], "width": int(hi_w), "height": int(hi_h)}}
     wf[sig] = {"class_type": "ManualSigmas", "inputs": {"sigmas": "0.9035, 0.6316, 0.3158, 0.0000"}}
     wf[smp] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}}
-    wf[ref] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": s["noise"], "guider": s["guider"], "sampler": [smp, 0], "sigmas": [sig, 0], "latent_image": [up, 0]}}
+    guider = s["guider"]
+    if reanchor:
+        g0 = wf.get(guider[0]) if isinstance(guider, list) else None
+        chain = []
+        c = g0["inputs"].get("conditioning") if g0 else None
+        while isinstance(c, list) and isinstance(wf.get(c[0]), dict) and wf[c[0]].get("class_type") == "MiniMaxH3AddGuide":
+            chain.append(c[0])
+            c = wf[c[0]]["inputs"]["positive"]
+        if chain:
+            base_pos = [cond, 0]
+            nx = nxt + 5                                           # past the ids this function already took
+            for gid in reversed(chain):                         # oldest guide first, the way it was chained
+                ni = dict(wf[gid]["inputs"])
+                ni["positive"], ni["latent"] = base_pos, [up, 0]
+                wf[str(nx)] = {"class_type": "MiniMaxH3AddGuide", "inputs": ni}
+                base_pos = [str(nx), 0]
+                nx += 1
+            gi = dict(g0["inputs"])
+            gi["conditioning"] = base_pos
+            wf[str(nx)] = {"class_type": g0["class_type"], "inputs": gi}
+            guider = [str(nx), 0]
+    wf[ref] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": s["noise"], "guider": guider, "sampler": [smp, 0], "sigmas": [sig, 0], "latent_image": [up, 0]}}
     for k, n in wf.items():
         if isinstance(n, dict) and n.get("class_type") in ("VAEDecode", "VAEDecodeAudio") and n["inputs"].get("samples") == [samp, 0]:
             n["inputs"]["samples"] = [ref, 0]

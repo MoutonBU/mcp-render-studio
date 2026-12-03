@@ -238,6 +238,9 @@ class VideoEditNode(SoundMixin, GenNode):
         self.finish = combo(["Finish: as made", "Finish: 1080p (smooth)", "Finish: 4K (smooth)", "Finish: 1080p (RTX, Visual Enhancer)", "Finish: 4K (RTX, Visual Enhancer)"], t)
         self.finish.setToolTip("Make the clip small and fast, then enlarge it at the end. RTX needs your own copy of Visual Enhancer (VE_CLI.exe) and an NVIDIA RTX card; set its location on the Video Upscaler card ('Find Visual Enhancer...'). If it is missing, the built-in smooth upscaler is used.")
         self.vbox.insertWidget(5, self.finish)
+        self.fast = combo(["Speed: normal", "Speed: fast (made at half size, enlarged inside the model)"], t)
+        self.fast.setToolTip("Restyle from an approved frame: MiniMax makes the clip at half the size (about a quarter of the work), enlarges it in its own latent space with the H3 latent upscaler (about 0.7 GB, downloaded the first time), then refines it at full size with the approved frame anchored again. Off by default; if the new season drifts from your frame, switch it back to normal.")
+        self.vbox.insertWidget(5, self.fast)
         self.season = combo([x[0] for x in SEASONS], lambda *_a: self._season_pick())
         self.season.setToolTip("Restyle mode: fills the prompt with a tested description of that season. You can still edit the text afterwards.")
         self.vbox.insertWidget(5, self.season)
@@ -445,6 +448,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.season.setVisible(rs)
         self.prev_model.setVisible(rs)
         self.finish.setVisible(self.engine.currentIndex() == 0)
+        self.fast.setVisible(rs and self.engine.currentIndex() == 0)
         self.prev_lab.setVisible(rs)
         okf = bool(self.ref_frame and os.path.exists(self.ref_frame))
         self.prev_lab.setText("1 Preview  >  2 Approved  >  3 Press Edit video to make the clip" if okf else "1 Preview  >  2 Approve  >  3 Make the clip")
@@ -489,7 +493,7 @@ class VideoEditNode(SoundMixin, GenNode):
             self.status.setText("Nothing was painted.")
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, amount=self.amount.currentIndex(), ref_frame=self.ref_frame, prev_model=self.prev_model.currentIndex(), finish=self.finish.currentIndex(),
+        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, amount=self.amount.currentIndex(), ref_frame=self.ref_frame, prev_model=self.prev_model.currentIndex(), finish=self.finish.currentIndex(), fast=self.fast.currentIndex(),
                     prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked(), befores=self.befores, cmp_on=self.cmp_btn.isChecked())
 
     def load_extra(self, d):
@@ -504,6 +508,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.ref_frame = d.get("ref_frame", "") or ""
         self.prev_model.setCurrentIndex(int(d.get("prev_model", 0)))
         self.finish.setCurrentIndex(int(d.get("finish", 0)))
+        self.fast.setCurrentIndex(int(d.get("fast", 0)))
         self._h3_pref = d.get("h3", "") or ""
         self.befores = dict(d.get("befores") or {})
         self.fill_models([])
@@ -699,6 +704,15 @@ def _chunks(n):
         pos += ln - 1
 
 
+def _fast_sizes(wd, ht):
+    """Exactly half the final size (the final size is on a grid of 64 in fast mode, so the half is on H3's grid of 32). The upscaler is at its best at exactly 2x, the scale it was trained for."""
+    return max(32, wd // 2), max(32, ht // 2)
+
+
+def _is_fast(g):
+    return g.fast.currentIndex() == 1 and g.mode.currentIndex() == 4 and bool(g.ref_frame)
+
+
 def _run_anchored(c, g, prog, cl, wf_run, base, sv, n, wd, ht, tmp, stamp):
     """Restyle from the approved frame. A clip longer than one piece is made piece by piece: each piece starts from the last picture of the one before
     (so the new season carries on), follows its own part of your clip's edges, and the pieces are joined with your original sound."""
@@ -725,6 +739,9 @@ def _run_anchored(c, g, prog, cl, wf_run, base, sv, n, wd, ht, tmp, stamp):
         wf = VW.h3_mask_edit(wf, sname, "", invert=False, whole=True) if wf else None
         if wf is None:
             raise RuntimeError("This MiniMax H3 workflow cannot be used for editing.")
+        if _is_fast(g):
+            lw, lh = _fast_sizes(wd, ht)
+            wf = VW.h3_upscale(wf, lw, lh, wd, ht, reanchor=True)
         wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=base, seed=seed, width=wd, height=ht, frames=ln, fps=24, image=""))))
         prog(head + "queued in ComfyUI...")
         t_run = time.time()
@@ -737,7 +754,7 @@ def _run_anchored(c, g, prog, cl, wf_run, base, sv, n, wd, ht, tmp, stamp):
             mm, ss = divmod(int(sec), 60)
             prog("%sediting the clip on this computer...  %d:%02d%s" % (head, mm, ss, ("   " + cl.step_text()) if cl.step_text() else ""))
         info = cl.wait(pid, tick, timeout=3600, want="video")[0]
-        _note_speed("anchor", ln, wd, ht, time.time() - t_run)
+        _note_speed("anchorfast" if _is_fast(g) else "anchor", ln, wd, ht, time.time() - t_run)
         out = os.path.join(tmp, "out%d.mp4" % i)
         open(out, "wb").write(cl.fetch_image(info))
         outs.append(out)
@@ -833,6 +850,8 @@ def run_vedit_local(c, g):
         prog("Preparing the clip...")
         secs, wd0, ht0 = _clip_info(src)
         n, wd, ht = h3_grid(secs, wd0, ht0, res)
+        if restyle and g.ref_frame and g.fast.currentIndex() == 1:
+            wd, ht = max(64, int(round(wd / 64.0)) * 64), max(64, int(round(ht / 64.0)) * 64)
         if secs < 5:
             prog("The clip is %.1f s: MiniMax H3 is made for 5 to 15 s, so a shorter clip may look odd." % secs)
         tmp = tempfile.mkdtemp()
@@ -867,7 +886,10 @@ def run_vedit_local(c, g):
         sname = cl.upload("rs_ve_%d_src.mp4" % stamp, open(sv, "rb").read())
         mname = "" if (subject or whole or restyle) else cl.upload("rs_ve_%d_mask.mp4" % stamp, open(mv, "rb").read())
         if restyle and g.ref_frame and os.path.exists(g.ref_frame):     # the approved season frame is the first frame; the clip's own edges carry its layout and motion through the rest
-            missing = model_kits.ensure_files(VW.h3_mask_edit(VW.h3_firstframe(wf_run, "x.png"), "x.mp4", "", invert=False, whole=True) or wf_run, prog, lambda: c._stopped)
+            probe = VW.h3_mask_edit(VW.h3_firstframe(wf_run, "x.png"), "x.mp4", "", invert=False, whole=True) or wf_run
+            if _is_fast(g):
+                probe = VW.h3_upscale(probe, *_fast_sizes(wd, ht), wd, ht, reanchor=True)
+            missing = model_kits.ensure_files(probe, prog, lambda: c._stopped)
             if missing:
                 raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
             data = _run_anchored(c, g, prog, cl, wf_run, base, sv, n, wd, ht, tmp, stamp)
@@ -1055,7 +1077,7 @@ def node_media_video_size(path):
 def _speed_key(g):
     """Runs are timed per way of working: the restyle clip built from an approved frame is much heavier than the others."""
     if g.mode.currentIndex() == 4 and g.ref_frame and os.path.exists(g.ref_frame):
-        return "anchor"
+        return "anchorfast" if _is_fast(g) else "anchor"
     return "restyle" if g.mode.currentIndex() == 4 else "edit"
 
 
@@ -1099,7 +1121,7 @@ def _vedit_cost(c, g):
                 n0, w0, h0 = h3_grid(secs0, wd0, ht0, g.res.currentText())
                 key1 = _speed_key(g)
                 e = _est_seconds(key1, min(n0, CHUNK), w0, h0)
-                if e and key1 == "anchor" and n0 > CHUNK:
+                if e and key1 in ("anchor", "anchorfast") and n0 > CHUNK:
                     e = e * len(_chunks(n0))
                 if e:
                     return "Free (this computer), %s for %.0f s at %s, from your last run%s" % (_est_text(e), n0 / 24.0, g.res.currentText().split()[0], ("  -  try 480p first" if e > 600 and not g.res.currentText().startswith("480") else ""))
