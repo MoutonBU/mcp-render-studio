@@ -627,6 +627,12 @@ def suggested_loras(wf):
     for n in wf.values():
         if isinstance(n, dict) and n.get("class_type") == "LoraLoaderModelOnly":
             out.append(n["inputs"].get("lora_name", ""))
+    # MiniMax H3 reference: the older 4-step turbo LoRA is replaced by LightX2V Turbo Fusion (turbo + Pika Flex + Turbo v4 in one LoRA)
+    unet = " ".join(str(n["inputs"].get("unet_name", "")) for n in wf.values() if isinstance(n, dict) and n.get("class_type") == "UNETLoader").lower()
+    if "MiniMaxH3ReferenceToVideo" in json.dumps(wf):
+        fusion = ("minimax_h3_ref2v_turbo_fusion_8step_v1.0_lite_r32_pruned_comfyui.safetensors" if "pruned" in unet
+                  else "minimax_h3_ref2v_turbo_fusion_8step_v1.0_lite_r32_comfyui.safetensors")
+        out = [fusion if re.search(r"ref2v_turbo_\d+step|ref2va.*acc", nm, re.I) else nm for nm in out]
     seen, res = set(), []
     for nm in out:
         if not nm or nm in seen:

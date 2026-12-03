@@ -72,8 +72,8 @@ KITS += [
     dict(key="h3_sing", name="MiniMax H3 Singularity v2 - community fine-tune (pruned int8)", info="WarmBloodAban's fine-tune of MiniMax H3 (sharper action and effects, HDR look); "
          "text, picture and reference to video. Pruned build by WAS. 24 GB of video memory or more.", fam="minimax_h3_ref", modes=(True, False),
          files=[("WAS/Minimax-h3_Singularity_v2_pruned", "Minimax-h3_Singularity_ref2va_v2_pruned_int8_convrot_r2.safetensors", "diffusion_models", 20.97)] + H3_BASE +
-               [(H3, "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors", "loras", 1.96)],
-         picks=dict(H3_PICKS, unet="Minimax-h3_Singularity_ref2va_v2_pruned_int8_convrot_r2.safetensors", lora="minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors"),
+               [TF8_PRUNED],
+         picks=dict(H3_PICKS, unet="Minimax-h3_Singularity_ref2va_v2_pruned_int8_convrot_r2.safetensors", lora=TF8_PRUNED[1].rsplit("/", 1)[-1]),
          label="MiniMax H3 Singularity v2"),
 ]
 

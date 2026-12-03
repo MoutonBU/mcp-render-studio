@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.68
+Current version: 1.0.69
+
+## 1.0.69
+- LightX2V Turbo Fusion is now the speed LoRA for every MiniMax H3 reference model, Singularity included: new downloads get it, and models you already saved (with the older 4-step turbo) now put Turbo Fusion 8-step on the card instead when you choose them. It is downloaded by itself on the first video if it is not there yet (lite build, 0.8 GB; the pruned build for pruned models).
 
 ## 1.0.68
 - MiniMax H3 Turbo Fusion support, set up by itself:
