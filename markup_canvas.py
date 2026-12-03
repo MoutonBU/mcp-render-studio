@@ -97,15 +97,20 @@ class MarkupCanvas(QGraphicsView):
         p = self.mapToScene(e.position().toPoint())
         self._start = p
         sc = self.scene()
-        if self.tool in ("brush", "pen"):
+        if self.tool in ("brush", "pen", "highlight"):
             self._path = QPainterPath(p)
             self._path.lineTo(p + QPointF(0.01, 0.01))
             it = QGraphicsPathItem(self._path)
-            col = MASK_RED if self.tool == "brush" else self.color
-            w = self._stroke_w() if self.tool == "brush" else self._line_w()
+            if self.tool == "highlight":                          # a wide see-through marker stroke
+                col = QColor(self.color)
+                col.setAlpha(95)
+                w = self._stroke_w()
+            else:
+                col = MASK_RED if self.tool == "brush" else self.color
+                w = self._stroke_w() if self.tool == "brush" else self._line_w()
             pen = QPen(col, w, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
             it.setPen(pen)
-            it.setZValue(1 if self.tool == "brush" else 3)
+            it.setZValue(1 if self.tool == "brush" else (2 if self.tool == "highlight" else 3))
             sc.addItem(it)
             (self.mask_items if self.tool == "brush" else self.markup_items).append(it)
             self._undo.append(it)

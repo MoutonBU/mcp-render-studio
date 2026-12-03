@@ -197,13 +197,48 @@ def video_show(self, v):
     self.update()
 
 
-class VideoNode(GenNode):
+class SoundMixin:
+    """Mute button and volume slider under a video card's options (the preview only: the clip file keeps its sound)."""
+
+    def add_sound_row(self):
+        arow = QHBoxLayout()
+        self.mute_btn = QPushButton("\U0001F50A")
+        self.mute_btn.setCheckable(True)
+        self.mute_btn.setFixedSize(30, 24)
+        self.mute_btn.setToolTip("Mute the sound while previewing this clip (the video file itself keeps its sound)")
+        self.vol_sl = QSlider(Qt.Orientation.Horizontal)
+        self.vol_sl.setRange(0, 100)
+        self.vol_sl.setValue(90)
+        self.vol_sl.setToolTip("Volume of the preview")
+        self.vol_lab = QLabel("90%")
+        self.vol_lab.setFixedWidth(36)
+        self.vol_lab.setStyleSheet("color:#9aa0a8;font-size:11px;")
+        self.mute_btn.toggled.connect(self._sound_changed)
+        self.vol_sl.valueChanged.connect(self._sound_changed)
+        arow.addWidget(self.mute_btn)
+        arow.addWidget(self.vol_sl, 1)
+        arow.addWidget(self.vol_lab)
+        self.vbox.insertLayout(self.vbox.count() - 1, arow)
+
+    def _sound_changed(self, *_a):
+        import inline_player
+        self.mute_btn.setText("\U0001F507" if self.mute_btn.isChecked() else "\U0001F50A")
+        self.vol_lab.setText("%d%%" % self.vol_sl.value())
+        inline_player.apply_sound(self)
+        self.canvas.touch()
+
+    def sound_level(self):
+        """0.0 to 1.0, 0 when muted."""
+        return 0.0 if self.mute_btn.isChecked() else self.vol_sl.value() / 100.0
+
+
+class VideoNode(SoundMixin, GenNode):
     """Video Generator: prompt (+ @pictures) and optional start / end frame or reference pictures in, a clip out."""
     kind = "video"
     out_type = "video"
     in_types = ("image", "text", "video", "audio")
     is_video = True
-    PANEL_H = 172
+    PANEL_H = 204
     USES = ("Start frame", "Start + end frame", "References")
     RATIOS = ("16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "9:21", "adaptive")
     DURS = ("4", "5", "8", "10")
@@ -271,6 +306,7 @@ class VideoNode(GenNode):
         self.qual.setToolTip("Quality (models on this computer). Fast: speed LoRA (MiniMax H3: 8 steps, steady motion; others with sparse attention). Balanced: twice the steps, full attention, sharper references. Best: full steps without the speed LoRA, best detail (Wan and LTX skip near-identical steps with EasyCache to save time).")
         self.qual.setVisible(False)
         row2(self, [self.use, self.ratio, self.dur, self.res, self.qual, self.sound])
+        self.add_sound_row()
         # models on this computer: an extra LoRA and the number of steps
         self.lrow = QWidget()                     # models on this computer: steps, and up to 6 LoRAs added on the card (not inside the model)
         lv = QVBoxLayout(self.lrow)
@@ -503,10 +539,12 @@ class VideoNode(GenNode):
     def extra_json(self):
         return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), n=self.count.value(), use=self.use.currentIndex(),
                     ratio_t=self.ratio.currentText(), dur_t=self.dur.currentText(), res_t=self.res.currentText(), sound=self.sound.isChecked(), qual=self.qual.currentIndex(),
-                    loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps=self.steps.value())
+                    loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps=self.steps.value(), prompt_h=self.prompt_h, prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
 
     def load_extra(self, d):
         super().load_extra(d)
+        self.vol_sl.setValue(int(d.get("vol", 90)))
+        self.mute_btn.setChecked(bool(d.get("muted", False)))
         self.use.setCurrentIndex(int(d.get("use", 0)))
         self.sync_opts(dict(ratio=d.get("ratio_t"), dur=d.get("dur_t"), res=d.get("res_t")))
         self.sound.setChecked(bool(d.get("sound", False)))

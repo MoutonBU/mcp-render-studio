@@ -69,8 +69,13 @@ class _Player(QObject):
         self.stop()
         self.node, self.path = node, path
         node._paused = False
+        self.apply(node)
         self.player.setSource(QUrl.fromLocalFile(os.path.abspath(path)))
         self.player.play()
+
+    def apply(self, node):
+        if self.node is node and hasattr(node, "sound_level"):
+            self.audio.setVolume(node.sound_level())
 
     def seek(self, node, frac):
         if self.node is node:
@@ -102,6 +107,7 @@ class _FfPlayer(QObject):
         super().__init__()
         self.node, self.path = None, ""
         self.gen = 0
+        self.gain = 0.9
         self.paused = False
         self.pos_ms, self.dur_ms = 0, 1
         self.frame_ready.connect(self._show)
@@ -122,7 +128,12 @@ class _FfPlayer(QObject):
         self.stop()
         self.node, self.path, self.paused = node, path, False
         node._paused = False
+        self.apply(node)
         self._start(0)
+
+    def apply(self, node):
+        if self.node is node and hasattr(node, "sound_level"):
+            self.gain = node.sound_level()
 
     def seek(self, node, frac):
         if self.node is node:
@@ -173,6 +184,9 @@ class _FfPlayer(QObject):
                         b = ap.stdout.read(4800 * 8)
                         if not b:
                             break
+                        if self.gain < 0.999:
+                            import numpy as np
+                            b = (np.frombuffer(b, dtype=np.float32) * np.float32(self.gain)).astype(np.float32).tobytes()
                         stream.write(b)
                 import threading
                 threading.Thread(target=pump, daemon=True).start()
@@ -240,6 +254,12 @@ def player():
 def toggle(node, path):
     """Plays (or pauses) path inside node."""
     player().toggle(node, path)
+
+
+def apply_sound(node):
+    """The card's mute / volume changed: takes effect at once if this card is the one playing."""
+    if _P:
+        _P[0].apply(node)
 
 
 def stop_node(node):

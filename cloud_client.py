@@ -380,3 +380,34 @@ def balance(key):
         raise CloudError("The account did not report a balance.")
     usd = float(b.get("amount_micros", 0)) / 100.0
     return dict(usd=usd, credits=usd * CREDITS_PER_USD, prepaid_usd=float(b.get("prepaid_balance_micros", 0)) / 100.0, plan_usd=float(b.get("cloud_credit_balance_micros", 0)) / 100.0)
+
+
+SWITCHX = "beeble/switchx"
+
+
+def switchx_body(video_bytes, prompt, alpha_mode, res=720, alpha_png=None, ref_png=None):
+    """Beeble SwitchX through the Comfy Router: the clip, what to say, and which part to keep or change.
+    alpha_mode: auto (it finds and tracks the main subject), fill (the whole frame is redrawn), select (alpha_png is a picture of the first frame: white = keep)."""
+    b64 = lambda b: base64.b64encode(b).decode("ascii")                  # noqa: E731
+    body = {"alpha_mode": alpha_mode, "generation_type": "video", "max_resolution": int(res), "source_uri": "data:video/mp4;base64," + b64(video_bytes)}
+    if prompt:
+        body["prompt"] = prompt[:2000]
+    if alpha_png and alpha_mode in ("select", "custom"):
+        body["alpha_uri"] = "data:image/png;base64," + b64(alpha_png)
+    if ref_png:
+        body["reference_image_uri"] = "data:image/png;base64," + b64(ref_png)
+    return body
+
+
+def switchx_video(key, video_bytes, prompt, alpha_mode, res=720, alpha_png=None, ref_png=None, progress=None, stopped=None):
+    """Edits a clip with Beeble SwitchX. Returns the new video's bytes."""
+    data = _queue(key, SWITCHX, switchx_body(video_bytes, prompt, alpha_mode, res, alpha_png, ref_png), progress, stopped)
+    out = data.get("output") if isinstance(data, dict) else None
+    url = (out or {}).get("render") if isinstance(out, dict) else None
+    url = url or first_url(data, (".mp4", ".mov", ".webm", ".m4v")) or _find(data, ("render",))
+    if not url:
+        err = data.get("error") if isinstance(data, dict) else ""
+        raise CloudError("SwitchX finished but sent no video. %s" % (err or ""))
+    if progress:
+        progress("Downloading the video...")
+    return _download(url)

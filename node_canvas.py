@@ -8,7 +8,7 @@ import re
 import shutil
 import time
 
-from PySide6.QtCore import QRegularExpression, QEvent, QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QRegularExpression, QEvent, QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QRegularExpressionValidator, QDesktopServices, QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QRadialGradient, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (QStyledItemDelegate, QStyle, QCheckBox, QApplication, QComboBox, QDialog, QFileDialog, QLineEdit, QListWidget, QListWidgetItem, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene,
                                QGraphicsView, QLabel, QMenu, QPlainTextEdit, QPushButton, QSpinBox, QDoubleSpinBox, QToolButton, QVBoxLayout, QWidget, QHBoxLayout)
@@ -358,7 +358,10 @@ class Node(QGraphicsItem):
         super().mouseDoubleClickEvent(e)
 
     def to_json(self):
-        return {"id": self.nid, "x": self.pos().x(), "y": self.pos().y(), "title": self.title, "path": self.path}
+        d = {"id": self.nid, "x": self.pos().x(), "y": self.pos().y(), "title": self.title, "path": self.path}
+        if getattr(self, "orig_path", ""):
+            d["orig_path"] = self.orig_path
+        return d
 
 
 class ImageNode(Node):
@@ -413,6 +416,21 @@ def local_size(ratio, tier, picture=None, grid=16):
     return r(w), r(h)
 
 
+class _CtrlWheel(QObject):
+    """Ctrl + mouse wheel over a text box changes its text size."""
+
+    def __init__(self, box, fn):
+        super().__init__(box)
+        self.fn = fn
+        box.installEventFilter(self)
+
+    def eventFilter(self, o, e):
+        if e.type() == QEvent.Type.Wheel and e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self.fn(e.angleDelta().y() > 0)
+            return True
+        return False
+
+
 class PromptGrip(QLabel):
     """A thin handle under the prompt box: drag it down to make the box taller."""
 
@@ -420,10 +438,10 @@ class PromptGrip(QLabel):
         super().__init__("\u22ef")
         self.g, self._y, self._h = g, None, 0
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setFixedHeight(12)
+        self.setFixedHeight(16)
         self.setCursor(Qt.CursorShape.SizeVerCursor)
         self.setToolTip("Drag to make the prompt box taller (or shorter). Double-click to reset.")
-        self.setStyleSheet("color:#8a7a4a;font-size:12px;background:transparent;")
+        self.setStyleSheet("color:#b39a55;font-size:12px;background:#1b1a17;border-radius:3px;")
 
     def mousePressEvent(self, e):
         self._y, self._h = e.globalPosition().y(), self.g.prompt_h
@@ -477,7 +495,21 @@ class GenNode(Node):
         self.prompt.textChanged.connect(canvas.touch)
         v.addWidget(self.prompt)
         self.pgrip = PromptGrip(self)
-        v.addWidget(self.pgrip)
+        self.prompt_pt = 0                                  # 0 = the normal text size
+        grow = QHBoxLayout()
+        grow.setContentsMargins(0, 0, 0, 0)
+        grow.setSpacing(4)
+        grow.addWidget(self.pgrip, 1)
+        for txt, dlt, tip in (("A\u2212", -1, "Smaller prompt text (Ctrl + mouse wheel in the box does the same)"), ("A+", 1, "Bigger prompt text (Ctrl + mouse wheel in the box does the same)")):
+            b = QPushButton(txt)
+            b.setFixedSize(26, 16)
+            b.setToolTip(tip)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setStyleSheet("QPushButton{color:#b39a55;background:transparent;border:1px solid #4a4332;border-radius:3px;font-size:10px;padding:0;}QPushButton:hover{background:#2a261c;}")
+            b.clicked.connect(lambda _=False, d=dlt: self.set_prompt_pt(self.prompt.font().pointSizeF() + d))
+            grow.addWidget(b)
+        v.addLayout(grow)
+        self._wheel = _CtrlWheel(self.prompt, lambda up: self.set_prompt_pt(self.prompt.font().pointSizeF() + (1 if up else -1)))
         self.row = QHBoxLayout()
         self.model = QComboBox()
         self.model.currentIndexChanged.connect(lambda _=0: canvas.touch())
@@ -505,6 +537,15 @@ class GenNode(Node):
 
     def min_h_(self):
         return self.PANEL_H + 120
+
+    def set_prompt_pt(self, pt):
+        """Text size of the prompt box (7 to 28 pt); saved with the card."""
+        pt = max(7.0, min(28.0, float(pt)))
+        f = self.prompt.font()
+        f.setPointSizeF(pt)
+        self.prompt.setFont(f)
+        self.prompt_pt = pt
+        self.canvas.touch()
 
     def set_prompt_h(self, h, keep_card=False):
         """Makes the prompt box taller or shorter; the card grows with it so the picture area stays the same."""
@@ -732,6 +773,8 @@ class GenNode(Node):
         if self.local_opts():
             d["lopts"] = self.local_opts()
         d["prompt_h"] = self.prompt_h
+        if self.prompt_pt:
+            d["prompt_pt"] = self.prompt_pt
         if hasattr(self, "auto_cb"):
             d["autowrite"] = self.auto_cb.isChecked()
         return d
@@ -746,6 +789,8 @@ class GenNode(Node):
         self.count.setValue(int(d.get("n", 1) or 1))
         if d.get("prompt_h"):
             self.set_prompt_h(d["prompt_h"], keep_card=True)         # the saved card height already includes it
+        if d.get("prompt_pt"):
+            self.set_prompt_pt(d["prompt_pt"])
         if hasattr(self, "auto_cb") and "autowrite" in d:
             self.auto_cb.setChecked(bool(d["autowrite"]))
         if hasattr(self, "refine_cb"):
@@ -1324,6 +1369,10 @@ class NodeCanvas(QGraphicsView):
                         m.addAction("Use the last frame as a picture node", lambda n=it: self._frame_node(n))
                 else:
                     m.addAction("Mark up in the Render page", lambda n=it: self._markup(n))
+                    if isinstance(it, ImageNode):
+                        m.addAction("Draw on this picture...", lambda n=it: self.draw_on(n))
+                        if getattr(it, "orig_path", ""):
+                            m.addAction("Remove my drawing (back to the original)", lambda n=it: self.undraw(n))
             m.addAction("Duplicate", self.duplicate_selected)
             m.addAction("Delete", self.delete_selected)
             if isinstance(it, GenNode) and it.history:
@@ -1423,6 +1472,27 @@ class NodeCanvas(QGraphicsView):
         lab.setPixmap(pm.scaled(int(sc.width() * 0.85), int(sc.height() * 0.85), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
         lay.addWidget(lab)
         d.exec()
+
+    def draw_on(self, n):
+        """Opens the drawing window for a picture card; the marked-up copy replaces the card's picture (the original is kept and can be restored)."""
+        import markup_dialog
+        src = getattr(n, "orig_path", "") or n.path
+        dlg = markup_dialog.MarkupDialog(self.win, n.path)
+        if not dlg.exec() or dlg.result_image is None:
+            return
+        out = os.path.join(self.win.outputs_dir(), "%s_marked_%d.png" % (os.path.splitext(os.path.basename(src))[0][:40], int(time.time())))
+        dlg.result_image.save(out, "PNG")
+        n.orig_path = src
+        n.set_picture(out)
+        n.update()
+        self.touch()
+
+    def undraw(self, n):
+        if getattr(n, "orig_path", "") and os.path.exists(n.orig_path):
+            n.set_picture(n.orig_path)
+            n.orig_path = ""
+            n.update()
+            self.touch()
 
     def _markup(self, n):
         self.win.load_path(n.path)
@@ -2082,6 +2152,9 @@ class NodeCanvas(QGraphicsView):
         lo = g.local_opts() if hasattr(g, "local_opts") else None
         if lo:
             job["local"] = lo
+        if ordered and any(getattr(o, "orig_path", "") for o in ordered):
+            base = (base + "\n" if base else "") + ("The picture has hand-drawn annotations (coloured lines, highlights, arrows, boxes, written notes). Treat them as instructions for what to change and where; "
+                                                    "do not draw the annotations themselves in the result.")
         if ordered:
             png, wd, ht = self._png_of(ordered[0].path)
             job.update(width=wd, height=ht, image=png, markup=png)
@@ -2466,7 +2539,10 @@ class NodeCanvas(QGraphicsView):
             n.edit.setPlainText(d.get("text", ""))
             return n
         if d.get("path") and os.path.exists(d["path"]):
-            return self.add_image(d["path"], pos, nid, d.get("title"))
+            n = self.add_image(d["path"], pos, nid, d.get("title"))
+            if n is not None and d.get("orig_path"):
+                n.orig_path = d["orig_path"]
+            return n
         return None
 
     def duplicate_selected(self):
@@ -2489,6 +2565,7 @@ MAKERS = {}                  # kind -> function(canvas, saved data, pos, id) tha
 COSTERS = {}                 # kind -> function(canvas, node) giving (router model id, request body, number of runs), a note text, or None
 RUNNERS = {}                 # kind -> function(canvas, node) that starts the node (filled by node_media)
 EXTRA_ENTRIES = []           # (kind, title, description, input types) for the add menu and Spotlight (filled by node_media)
-import node_media  # noqa: E402,F401  (registers the video nodes and the picture-editing nodes)
+import node_media  # noqa: E402,F401
+import node_vedit  # noqa: E402,F401  (the Video Editor)  (registers the video nodes and the picture-editing nodes)
 import node_mark  # noqa: E402,F401  (Mark & Edit, Area Upscale, Video Frame)
 import ai_ui  # noqa: E402,F401  (Prompt Agent, voice)
