@@ -59,6 +59,49 @@ def gpu_count():
     return _GPUS[0]
 
 
+_MEM = []
+
+
+def gpu_memory():
+    """[(name, gigabytes)] for the NVIDIA cards, biggest first (empty when it cannot tell)."""
+    if not _MEM:
+        out = []
+        if shutil.which("nvidia-smi"):
+            try:
+                r = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], capture_output=True, text=True,
+                                   creationflags=_flags(), timeout=20)
+                for ln in r.stdout.splitlines():
+                    if "," in ln:
+                        n, m = ln.rsplit(",", 1)
+                        out.append((n.strip(), round(float(m) / 1024.0, 1)))
+            except Exception:
+                out = []
+        _MEM.append(sorted(out, key=lambda x: -x[1]))
+    return _MEM[0]
+
+
+def vram_gb():
+    g = gpu_memory()
+    return g[0][1] if g else 0.0
+
+
+def tier():
+    """'none' (no usable card), 'low' (under 10 GB), 'mid' (10-20 GB, the common 12 and 16 GB cards), 'high' (20 GB and up)"""
+    v = vram_gb()
+    return "none" if v <= 0 else "low" if v < 10 else "mid" if v < 20 else "high"
+
+
+def gpu_summary():
+    g = gpu_memory()
+    if not g:
+        return "No NVIDIA graphics card found: local models run on the processor (slow)."
+    s = "; ".join("%s, %.0f GB" % (n, m) for n, m in g)
+    t = tier()
+    return "%s. %s" % (s, {"low": "Small card: use the smaller models and 540p/720p clips.",
+                           "mid": "Good for the quantized and lite models; 1080p goes through the fast 540p + upscale route.",
+                           "high": "Large card: all models, longer clips and 1080p are comfortable."}[t])
+
+
 def gpu_names():
     try:
         r = subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_VideoController).Name"], capture_output=True, text=True, creationflags=_flags(), timeout=30)
@@ -84,6 +127,8 @@ def extra_args():
     a = ["--windows-standalone-build", "--disable-auto-launch"]      # never opens a web browser
     if package() == "nvidia" and not has_nvidia():
         a.append("--cpu")
+    elif tier() == "low":
+        a.append("--lowvram")                                            # under 10 GB: unload parts of the model between steps instead of failing
     return a
 
 

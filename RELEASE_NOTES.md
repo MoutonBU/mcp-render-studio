@@ -1,6 +1,11 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.84
+Current version: 1.0.85
+
+## 1.0.85
+- Models page shows your graphics card and what it suits.
+- Cards under 10 GB of video memory start the built-in engine with --lowvram, so big jobs slow down instead of crashing.
+- Clear low-memory warnings before big video resolutions on small cards.
 
 ## 1.0.84
 - Administrator panel: a private note per person, and an "Expires" date (30 days / 90 days / 1 year / never). When the date passes the person sees "Your access has expired" and the panel shows EXPIRED.

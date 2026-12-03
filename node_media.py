@@ -591,6 +591,11 @@ def run_local_video(c, g, w):
             wf_run = VW.h3_upscale(wf_run, lw, lh, wd, ht)
             prog("1080p: making it at 540p, then enlarging (much faster)...")
         import engine as _eng
+        _t = _eng.tier()
+        if _t == "low" and res_t in ("1080p", "2K", "4K"):
+            prog("Your graphics card has %.0f GB: %s may run out of memory. If it stops, use 720p or a shorter clip." % (_eng.vram_gb(), res_t))
+        elif _t == "mid" and res_t in ("2K", "4K"):
+            prog("%s on a %.0f GB card is heavy: if it runs out of memory, use 1080p (made at 540p and enlarged)." % (res_t, _eng.vram_gb()))
         if "RenderStudio/" in wf_text and not M.SETTINGS.get("one_gpu"):
             wf_run = VW.multigpu(wf_run, _eng.gpu_count())          # a second graphics card takes the text encoder and VAE (and shares the steps)
         missing = model_kits.ensure_files(wf_run, prog, lambda: c._stopped)        # text encoder, VAE, LoRAs... come by themselves
