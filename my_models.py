@@ -10,6 +10,7 @@ import os
 import re
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QFormLayout, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
@@ -742,11 +743,17 @@ class MyModelsWidget(QWidget):
                         "QListWidget::item:selected{background:#3a3320;} QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;}"
                         "QListWidget::indicator{width:15px;height:15px;border:1px solid #8a7a4a;border-radius:4px;background:#0d0d0c;} QListWidget::indicator:checked{background:#b39a55;border-color:#b39a55;}")
         v = QVBoxLayout(d)
-        v.addWidget(QLabel("1. Pick a model. Everything it needs comes with it (text encoder, VAEs, speed LoRA, upscaler) and is set up by itself. Nothing to search for."))
+        v.addWidget(QLabel("1. Pick a model. Everything it needs comes with it (text encoder, VAEs, speed LoRA, upscaler) and is set up by itself. Nothing to search for.\n"
+                           "A green \u2713 means it fits your graphics card, ! is tight, a red \u2717 does not fit."))
         lw = QListWidget()
         for kit in K.KITS:
             got = all(os.path.basename(f[1]).lower() in have for f in kit["files"])
-            lw.addItem("%s   (%.0f GB%s)" % (kit["name"], K.total_gb(kit), ", already downloaded" if got else ""))
+            st, why = K.fit(kit)
+            lw.addItem("%s%s   (%.0f GB%s)" % ({"ok": "\u2713  ", "tight": "!  ", "no": "\u2717  "}.get(st, ""), kit["name"], K.total_gb(kit), ", already downloaded" if got else ""))
+            it = lw.item(lw.count() - 1)
+            if st:
+                it.setForeground(QColor({"ok": "#5fcf80", "tight": "#e0b040", "no": "#e06060"}[st]))
+                it.setToolTip(why)
         lw.setMaximumHeight(270)
         lw.currentRowChanged.connect(lambda r: lw.scrollToItem(lw.item(r)) if r >= 0 else None)
         v.addWidget(lw)
@@ -801,7 +808,7 @@ class MyModelsWidget(QWidget):
             if row < 0:
                 return
             kit = K.KITS[row]
-            info.setText(kit["info"])
+            info.setText(kit["info"] + ("\n\n" + K.fit(kit)[1] if K.fit(kit)[1] else ""))
             rl.clear()
             in_kit = {os.path.basename(f[1]).lower() for f in kit["files"]}
             for files, desc, auto in sorted(files_of(row), key=lambda e: not e[2]):

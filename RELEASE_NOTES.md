@@ -3,7 +3,10 @@
 Current version: 1.0.92
 
 ## 1.0.92
-- Two more FLUX 3 Image Klein kits for 16 GB cards and up: bf16 (full precision, a little cleaner, same speed) and Base bf16 (50 steps, slower, most controllable). Both take your picture as the reference and share the text encoder with the INT8 kit.
+- The whole FLUX 3 Image Klein family is on the Models page: fast (distilled) and Base, each in INT8, bf16 and NVFP4. All take your picture as the reference and share one text encoder and VAE, so only the model file is extra.
+- Green check marks on the model list: a green tick means the model fits your graphics card, "!" is tight, a red cross does not fit (for example NVFP4 needs an RTX 50-series card). Hover for the reason. With two cards, one model still runs on one card; the second takes the text encoder and VAE.
+- Steps, CFG and quality presets on the generator card: when you pick a FLUX 3 from-picture model, Low / Medium / High presets plus Steps and CFG boxes appear next to the "Write prompt" tick. Changing a box yourself switches the preset to Custom. Your choice is saved with the card.
+- "Write prompt for model" tick is now called "Write prompt" (same function) to make room.
 
 ## 1.0.91
 - Gated models (FLUX 3 Image Klein) are now easy to download: when a model's maker asks for the licence to be accepted, the program shows a short three-step window (open licence page, open token page, paste the token), checks it, tells you in plain words what is still missing, and remembers the token (encrypted) so it is a one-time job.

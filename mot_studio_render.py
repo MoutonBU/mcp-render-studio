@@ -260,7 +260,8 @@ class RenderThread(QThread):
             for k in ("image", "markup", "mask"):
                 if self.job.get(k) is not None:
                     names[k] = c.upload("rs_%d_%s.png" % (stamp, k), self.job[k])
-            wf = fill_workflow(self.wf["wf"], dict(prompt=self.job["prompt"], seed=self.job["seed"], width=self.job["width"], height=self.job["height"], **names))
+            lo = self.job.get("local") or {}
+            wf = fill_workflow(self.wf["wf"], dict(prompt=self.job["prompt"], seed=self.job["seed"], width=self.job["width"], height=self.job["height"], steps=lo.get("steps"), cfg=lo.get("cfg"), **names))
             self.progress.emit("Queued...")
             pid = c.queue(wf, key if self.wf["cloud"] else "")
             imgs = c.wait(pid, lambda s: self.progress.emit("Generating... %ds" % s))

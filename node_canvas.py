@@ -11,7 +11,7 @@ import time
 from PySide6.QtCore import QRegularExpression, QEvent, QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QRegularExpressionValidator, QDesktopServices, QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QRadialGradient, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (QStyledItemDelegate, QStyle, QCheckBox, QApplication, QComboBox, QDialog, QFileDialog, QLineEdit, QListWidget, QListWidgetItem, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene,
-                               QGraphicsView, QLabel, QMenu, QPlainTextEdit, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget, QHBoxLayout)
+                               QGraphicsView, QLabel, QMenu, QPlainTextEdit, QPushButton, QSpinBox, QDoubleSpinBox, QToolButton, QVBoxLayout, QWidget, QHBoxLayout)
 
 import cloud_client
 import cloud_models
@@ -559,16 +559,83 @@ class GenNode(Node):
         r.addWidget(self.tier, 1)
         r.addWidget(self.seed_ed)
         r.addWidget(self.transp)
-        self.auto_cb = QCheckBox("Write prompt for model")
+        self.auto_cb = QCheckBox("Write prompt")
         self.auto_cb.setChecked(True)
         self.auto_cb.setToolTip("Rewrites your short description into the form the chosen local model understands best (needs the writing assistant: Models > Voice and assistant). "
                                 "Your own text stays in the box.")
         self.auto_cb.toggled.connect(lambda _=False: self.canvas.touch())
-        self.vbox.addWidget(self.auto_cb)
+        self.q_preset = QComboBox()
+        self.q_preset.addItems(["Low", "Medium", "High", "Custom"])
+        self.q_preset.setToolTip("Quality: Low is quick, High takes longer and is finer. Changing Steps or CFG yourself switches this to Custom.")
+        self.q_steps = QSpinBox()
+        self.q_steps.setRange(1, 150)
+        self.q_steps.setPrefix("Steps ")
+        self.q_steps.setToolTip("How many refinement steps. More is slower; past a point it stops helping.")
+        self.q_cfg = QDoubleSpinBox()
+        self.q_cfg.setRange(0.0, 20.0)
+        self.q_cfg.setSingleStep(0.1)
+        self.q_cfg.setDecimals(1)
+        self.q_cfg.setPrefix("CFG ")
+        self.q_cfg.setToolTip("Guidance: how strictly it follows the prompt. The fast FLUX 3 models want 1.0; the Base model about 3.5.")
+        self.q_preset.setFixedWidth(92)
+        self.q_steps.setFixedWidth(82)
+        self.q_cfg.setFixedWidth(74)
+        self._q, self._q_for, self._q_busy = None, None, False
+        self.q_preset.activated.connect(self._q_pick)
+        self.q_steps.valueChanged.connect(self._q_edit)
+        self.q_cfg.valueChanged.connect(self._q_edit)
+        ar = QHBoxLayout()
+        ar.addWidget(self.auto_cb)
+        ar.addStretch(1)
+        for wdg in (self.q_preset, self.q_steps, self.q_cfg):
+            ar.addWidget(wdg)
+            wdg.setVisible(False)
+        self.vbox.addLayout(ar)
         self.opts_row = r
         self.vbox.addLayout(r)
         self.model.currentIndexChanged.connect(lambda _=0: self.sync_image_opts())
         self.sync_image_opts()
+
+    def _q_set(self, steps, cfg):
+        self._q_busy = True
+        self.q_steps.setValue(int(steps))
+        self.q_cfg.setValue(float(cfg))
+        names = [n for n, v in (self._q[1] if self._q else {}).items() if int(v[0]) == int(steps) and abs(float(v[1]) - float(cfg)) < 0.05]
+        self.q_preset.setCurrentText(names[0] if names else "Custom")
+        self._q_busy = False
+
+    def _q_pick(self, _i=0):
+        t = self.q_preset.currentText()
+        if self._q and t in self._q[1]:
+            self._q_set(*self._q[1][t])
+            self.canvas.touch()
+
+    def _q_edit(self, _v=0):
+        if not self._q_busy and self._q:
+            self._q_set(self.q_steps.value(), self.q_cfg.value())
+            self.canvas.touch()
+
+    def _sync_quality(self, w, rid, keep):
+        """Steps, CFG and the Low/Medium/High presets appear when the chosen local workflow has them (the FLUX 3 Image Klein from-picture models do)."""
+        import comfy_client
+        q = comfy_client.quality_of(w.get("wf")) if (w and not rid) else None
+        self._q = q
+        for wdg in (self.q_preset, self.q_steps, self.q_cfg):
+            wdg.setVisible(bool(q))
+        if not q:
+            self._q_for = None
+            return
+        name = w.get("name")
+        pr = q[1] or {}
+        self.q_preset.clear()
+        self.q_preset.addItems(list(pr) + ["Custom"])
+        if keep.get("steps") is not None:
+            self._q_set(keep["steps"], keep.get("cfg", q[0]["cfg"]))
+        elif self._q_for == name:
+            self._q_set(self.q_steps.value(), self.q_cfg.value())           # the same model after a list refresh: keep what you set
+        else:
+            self._q_set(*(pr.get("Medium") or (q[0]["steps"], q[0]["cfg"])))
+        self._q_for = name
 
     LOCAL_RATIOS = ["Auto", "1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "21:9"]
     LOCAL_TIERS = ["0.5K", "1K", "2K", "4K"]
@@ -588,6 +655,7 @@ class GenNode(Node):
             wdg.setVisible(bool(caps))
         self.seed_ed.setVisible(self._local)
         self.auto_cb.setVisible(bool(w) and not rid and "{{prompt}}" in json.dumps(w.get("wf") or {}))
+        self._sync_quality(w, rid, keep if keep and "steps" in keep else {})
         if not caps:
             return
         if self._local and "{{width}}" not in json.dumps(w.get("wf") or {}):
@@ -625,8 +693,11 @@ class GenNode(Node):
         if not getattr(self, "_local", False):
             return None
         t = self.seed_ed.text().strip()
-        return dict(ratio=self.ratio_cb.currentText() if self.ratio_cb.isVisible() else "Auto", tier=self.tier.currentText() if self.tier.isVisible() else "",
-                    seed=int(t) if t.isdigit() else None)
+        d = dict(ratio=self.ratio_cb.currentText() if self.ratio_cb.isVisible() else "Auto", tier=self.tier.currentText() if self.tier.isVisible() else "",
+                 seed=int(t) if t.isdigit() else None)
+        if self._q:
+            d.update(steps=self.q_steps.value(), cfg=round(self.q_cfg.value(), 1))
+        return d
 
     # --- the parts a subclass changes
     def build_panel(self):

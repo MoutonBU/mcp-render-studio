@@ -14,8 +14,25 @@ import uuid
 CLOUD_NODE = re.compile(r"ByteDance|Seedream|OpenAIDalle|OpenAIGPTImage|GeminiImage|IdeogramV|Recraft|BFL|FluxPro|FluxKontextPro|FluxKontextMax|StabilityStable|Luma|Kling|Runway|Vidu|Pika|MinimaxImage|Moonvalley|Tripo|Rodin", re.I)
 
 
+def quality_of(wf):
+    """(defaults, presets) for a workflow that has {{steps}} / {{cfg}} placeholders, else None. A node's _meta may carry rs_defaults {steps, cfg} and
+    rs_presets {"Low": [steps, cfg], "Medium": ..., "High": ...}; they feed the Steps / CFG boxes and the quality presets on the generator card."""
+    if not isinstance(wf, dict) or "{{steps}}" not in json.dumps(wf):
+        return None
+    d, pr = {"steps": 20, "cfg": 1.0}, {}
+    for n in wf.values():
+        m = (n.get("_meta") or {}) if isinstance(n, dict) else {}
+        d.update(m.get("rs_defaults") or {})
+        pr = m.get("rs_presets") or pr
+    return d, pr
+
+
 def fill_workflow(template, vars_):
     numeric = {"seed": vars_["seed"], "width": vars_["width"], "height": vars_["height"], "frames": vars_.get("frames", 0), "fps": vars_.get("fps", 0)}
+    q = quality_of(template)
+    if q:
+        numeric["steps"] = int(vars_["steps"]) if vars_.get("steps") is not None else int(q[0]["steps"])
+        numeric["cfg"] = float(vars_["cfg"]) if vars_.get("cfg") is not None else float(q[0]["cfg"])
     text = {"prompt": vars_["prompt"], "image": vars_.get("image", ""), "markup": vars_.get("markup", ""), "mask": vars_.get("mask", "")}
 
     def walk(v):

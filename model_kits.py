@@ -157,11 +157,11 @@ def moss_wf(picks):
 
 MOSS_VAE = (MOSS, "vae/flux2-vae_small.safetensors", "vae", 0.25)
 KITS += [
-    dict(key="moss_int8", name="MOSS Image (int8)  -  picture from text, best at text and layout (image)", info="OpenMOSS 5B model, Apache 2.0 (commercial use allowed). Makes pictures from text only; it cannot start from "
+    dict(key="moss_int8", vram=8, name="MOSS Image (int8)  -  picture from text, best at text and layout (image)", info="OpenMOSS 5B model, Apache 2.0 (commercial use allowed). Makes pictures from text only; it cannot start from "
          "a screenshot. About 8 GB of video memory. Needs a ComfyUI newer than v0.41.3; if it says the model type is unknown, install the engine again.", fam="image", image=True, modes=(False,),
          files=[(MOSS, "diffusion_models/moss_image_sft_int8_convrot.safetensors", "diffusion_models", 5.41), (MOSS, "text_encoders/qwen3.5_9b_int8_convrot.safetensors", "text_encoders", 9.75), MOSS_VAE],
          picks=dict(unet="moss_image_sft_int8_convrot.safetensors", clip="qwen3.5_9b_int8_convrot.safetensors", vae="flux2-vae_small.safetensors"), build=moss_wf, label="MOSS Image int8"),
-    dict(key="moss_bf16", name="MOSS Image (bf16)  -  same model, full precision (image)", info="The same model at full quality. 12 to 16 GB of video memory. Text to picture only.",
+    dict(key="moss_bf16", vram=16, name="MOSS Image (bf16)  -  same model, full precision (image)", info="The same model at full quality. 12 to 16 GB of video memory. Text to picture only.",
          fam="image", image=True, modes=(False,),
          files=[(MOSS, "diffusion_models/moss_image_sft_bf16.safetensors", "diffusion_models", 10.16), (MOSS, "text_encoders/qwen3.5_9b_bf16.safetensors", "text_encoders", 19.31), MOSS_VAE],
          picks=dict(unet="moss_image_sft_bf16.safetensors", clip="qwen3.5_9b_bf16.safetensors", vae="flux2-vae_small.safetensors"), build=moss_wf, label="MOSS Image bf16"),
@@ -221,9 +221,9 @@ def klein_edit_wf(picks):
     return wf
 
 
-def flux3_wf(picks, steps=16, cfg=1.0):
+def flux3_wf(picks):
     """FLUX 3 Image Klein (distilled), edit mode, wired like ComfyUI's own template: your picture is scaled to the chosen size and given to the model as the reference
-    (ReferenceMultiLatent). 16 steps, cfg 1, euler/simple. The prompt upsampler is left out: the 'Write prompt for model' tick does that job."""
+    (ReferenceMultiLatent). steps and cfg come from the card ({{steps}} {{cfg}}), euler/simple. The prompt upsampler is left out: the 'Write prompt for model' tick does that job."""
     return {
         "1": {"class_type": "UNETLoader", "inputs": {"unet_name": picks["unet"], "weight_dtype": "default"}, "_meta": {"title": "FLUX 3 Image Klein"}},
         "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": picks["clip"], "type": "flux3", "device": "default"}, "_meta": {"title": "Text encoder"}},
@@ -234,38 +234,34 @@ def flux3_wf(picks, steps=16, cfg=1.0):
         "7": {"class_type": "ImageScale", "inputs": {"image": ["6", 0], "upscale_method": "lanczos", "width": "{{width}}", "height": "{{height}}", "crop": "center"}, "_meta": {"title": "Fit to size"}},
         "8": {"class_type": "ReferenceMultiLatent", "inputs": {"positive": ["4", 0], "negative": ["5", 0], "vae": ["3", 0], "resolution": "keep resolution", "images.image0": ["7", 0]},
               "_meta": {"title": "Picture as reference"}},
-        "9": {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": ["8", 0], "negative": ["8", 1], "latent_image": ["8", 2], "seed": "{{seed}}", "steps": steps, "cfg": cfg,
-                                                  "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}, "_meta": {"title": "KSampler"}},
+        "9": {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": ["8", 0], "negative": ["8", 1], "latent_image": ["8", 2], "seed": "{{seed}}", "steps": "{{steps}}", "cfg": "{{cfg}}",
+                                                  "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0},
+              "_meta": {"title": "KSampler", "rs_defaults": picks["defaults"], "rs_presets": picks["presets"]}},
         "10": {"class_type": "VAEDecode", "inputs": {"samples": ["9", 0], "vae": ["3", 0]}, "_meta": {"title": "Decode"}},
         "11": {"class_type": "SaveImage", "inputs": {"images": ["10", 0], "filename_prefix": "RenderStudio/flux3"}, "_meta": {"title": "Save"}},
     }
 
 
 F3 = "black-forest-labs/flux-3-image-klein-comfy"
-KITS.insert(0, dict(key="flux3_klein", name="FLUX 3 Image Klein (INT8)  -  turns your ArchiCAD picture into a photo, 8 GB card (image)",
-         info="Black Forest Labs' 5.6B model, made to edit pictures: your screenshot is the reference, so the building, camera and layout carry over and it becomes a realistic photograph. "
-              "Gated model: the program walks you through a one-time free Hugging Face sign-in when you download it. FLUX Kommunity License: commercial output only for businesses under US$5M a year. "
-              "About 11 GB to download, runs on about 8 GB of video memory.", fam="image", image=True, modes=(False,),
-         files=[(F3, "diffusion_models/flux3-image-klein-int8-convrot.safetensors", "diffusion_models", 5.8), (F3, "text_encoders/qwen3vl_4b_int8_convrot.safetensors", "text_encoders", 4.9),
-                (F3, "vae/flux2-vae.safetensors", "vae", 0.34)],
-         picks=dict(unet="flux3-image-klein-int8-convrot.safetensors", clip="qwen3vl_4b_int8_convrot.safetensors", vae="flux2-vae.safetensors"), build=flux3_wf, label="FLUX 3 Image Klein from picture", gated=dict(repo=F3, name="FLUX 3 Image Klein")))
-
 F3_TE = (F3, "text_encoders/qwen3vl_4b_int8_convrot.safetensors", "text_encoders", 4.9)
 F3_VAE = (F3, "vae/flux2-vae.safetensors", "vae", 0.34)
-KITS.insert(1, dict(key="flux3_klein_bf16", name="FLUX 3 Image Klein (bf16)  -  full precision, a bit cleaner, 16 GB card or more (image)",
-         info="The same fast FLUX 3 Image Klein as the INT8 one, at full precision: a little cleaner detail, same speed (16 steps). Takes your picture as the reference. About 16 GB to download "
-              "(less if you already have the INT8 kit, the text encoder is shared). 16 GB of video memory or more. Gated model: the program walks you through a one-time free sign-in. "
-              "FLUX Kommunity License: commercial output only for businesses under US$5M a year.", fam="image", image=True, modes=(False,),
-         files=[(F3, "diffusion_models/flux3-image-klein-bf16.safetensors", "diffusion_models", 11.1), F3_TE, F3_VAE],
-         picks=dict(unet="flux3-image-klein-bf16.safetensors", clip="qwen3vl_4b_int8_convrot.safetensors", vae="flux2-vae.safetensors"), build=flux3_wf,
-         label="FLUX 3 Image Klein bf16 from picture", gated=dict(repo=F3, name="FLUX 3 Image Klein")))
-KITS.insert(2, dict(key="flux3_klein_base", name="FLUX 3 Image Klein Base (bf16)  -  slowest, most controllable, 16 GB card or more (image)",
-         info="The undistilled Base model: 50 steps and real guidance (cfg 3.5), about three times slower than the other two. It is the model meant for fine-tuning, so try it against the "
-              "fast one on your own screenshots before choosing. Takes your picture as the reference. 16 GB of video memory or more. Gated model, one-time free sign-in. "
-              "FLUX Kommunity License: commercial output only for businesses under US$5M a year.", fam="image", image=True, modes=(False,),
-         files=[(F3, "diffusion_models/flux3-image-klein-base-bf16.safetensors", "diffusion_models", 11.1), F3_TE, F3_VAE],
-         picks=dict(unet="flux3-image-klein-base-bf16.safetensors", clip="qwen3vl_4b_int8_convrot.safetensors", vae="flux2-vae.safetensors"), build=lambda pk: flux3_wf(pk, 50, 3.5),
-         label="FLUX 3 Image Klein Base from picture", gated=dict(repo=F3, name="FLUX 3 Image Klein")))
+F3_LIC = "FLUX Kommunity License: commercial output only for businesses under US$5M a year. Gated model: the program walks you through a one-time free sign-in."
+# my own presets (steps, cfg), not the maker's: the maker's defaults are 16 steps / no guidance (distilled) and 50 steps / cfg 3.5 (Base)
+F3_PRESETS = {"fast": dict(defaults=dict(steps=16, cfg=1.0), presets={"Low": [8, 1.0], "Medium": [16, 1.0], "High": [24, 1.0]}),
+              "base": dict(defaults=dict(steps=50, cfg=3.5), presets={"Low": [25, 3.5], "Medium": [50, 3.5], "High": [70, 3.5]})}
+for _kind, _kn, _file, _speed in (("fast", "", "flux3-image-klein", "16 steps, quick"), ("base", " Base", "flux3-image-klein-base", "50 steps, about three times slower, the most controllable")):
+    for _q, _qn, _gb, _vr, _why in (("int8-convrot", "INT8", 5.8, 8, "compressed, runs on an 8 GB card"), ("bf16", "bf16", 11.1, 16, "full precision, a little cleaner, 16 GB card or more"),
+                                    ("nvfp4", "NVFP4", 5.3, 8, "smallest and fastest, but only for RTX 50-series (Blackwell) cards")):
+        _fn = "%s-%s.safetensors" % (_file, _q)
+        _lab = "FLUX 3 Image Klein%s%s from picture" % (_kn, "" if (_q == "int8-convrot" and _kind == "fast") else " " + _qn)
+        KITS.append(dict(key="flux3_%s_%s" % (_kind, _qn.lower()), name="FLUX 3 Image Klein%s (%s)  -  %s (image)" % (_kn, _qn, _why),
+             info="Black Forest Labs' 5.6B picture model. Your picture is the reference, so the building, camera and layout carry over and it becomes a realistic photograph. %s. "
+                  "About %.0f GB to download (the text encoder and VAE are shared between all FLUX 3 kits). %s" % (_speed[0].upper() + _speed[1:], _gb + 5.2, F3_LIC),
+             fam="image", image=True, modes=(False,), vram=_vr, blackwell=(_q == "nvfp4"),
+             files=[(F3, "diffusion_models/" + _fn, "diffusion_models", _gb), F3_TE, F3_VAE],
+             picks=dict(unet=_fn, clip="qwen3vl_4b_int8_convrot.safetensors", vae="flux2-vae.safetensors", **F3_PRESETS[_kind]), build=flux3_wf, label=_lab,
+             gated=dict(repo=F3, name="FLUX 3 Image Klein")))
+KITS.sort(key=lambda k: not k["key"].startswith("flux3_"))          # the FLUX 3 family first
 
 
 KL = "Comfy-Org/flux2-klein-4B"
@@ -273,28 +269,53 @@ ZI = "Comfy-Org/z_image_turbo"
 QW = "Comfy-Org/Qwen-Image_ComfyUI"
 QWEN3_4B = (ZI, "split_files/text_encoders/qwen_3_4b.safetensors", "text_encoders", 8.04)          # the same file serves Z-Image and FLUX.2 klein 4B (downloaded once)
 KITS += [
-    dict(key="klein4b", name="FLUX.2 klein 4B  -  very fast, 4 steps, sharp (image)", info="Black Forest Labs' small FLUX, Apache 2.0 (commercial use allowed). Makes pictures from text in 4 steps (use the \"from your picture\" version to start from a screenshot). "
+    dict(key="klein4b", vram=12, name="FLUX.2 klein 4B  -  very fast, 4 steps, sharp (image)", info="Black Forest Labs' small FLUX, Apache 2.0 (commercial use allowed). Makes pictures from text in 4 steps (use the \"from your picture\" version to start from a screenshot). "
          "About 12 to 16 GB of video memory. Needs a recent ComfyUI engine.", fam="image", image=True, modes=(False,),
          files=[(KL, "split_files/diffusion_models/flux-2-klein-4b.safetensors", "diffusion_models", 7.75), QWEN3_4B, (KL, "split_files/vae/flux2-vae.safetensors", "vae", 0.34)],
          picks=dict(unet="flux-2-klein-4b.safetensors", clip="qwen_3_4b.safetensors", vae="flux2-vae.safetensors"), build=klein_wf, label="FLUX.2 klein 4B"),
-    dict(key="klein4b_edit", name="FLUX.2 klein 4B  -  from your picture: edits a screenshot, keeps the layout (image)", info="Same model and files as the text version (nothing extra to download), "
+    dict(key="klein4b_edit", vram=12, name="FLUX.2 klein 4B  -  from your picture: edits a screenshot, keeps the layout (image)", info="Same model and files as the text version (nothing extra to download), "
          "but it takes the connected picture as a reference, so your ArchiCAD screenshot is turned into the render. Connect a picture first.", fam="image", image=True, modes=(False,),
          files=[(KL, "split_files/diffusion_models/flux-2-klein-4b.safetensors", "diffusion_models", 7.75), QWEN3_4B, (KL, "split_files/vae/flux2-vae.safetensors", "vae", 0.34)],
          picks=dict(unet="flux-2-klein-4b.safetensors", clip="qwen_3_4b.safetensors", vae="flux2-vae.safetensors"), build=klein_edit_wf, label="FLUX.2 klein 4B from picture"),
-    dict(key="zimage_bf16", name="Z-Image-Turbo  -  fast and photographic, 8 steps (image)", info="Alibaba's 6B model, Apache 2.0 (commercial use allowed). Natural photographic look in 8 steps, English and Chinese text. "
+    dict(key="zimage_bf16", vram=16, name="Z-Image-Turbo  -  fast and photographic, 8 steps (image)", info="Alibaba's 6B model, Apache 2.0 (commercial use allowed). Natural photographic look in 8 steps, English and Chinese text. "
          "About 12 to 16 GB of video memory.", fam="image", image=True, modes=(False,),
          files=[(ZI, "split_files/diffusion_models/z_image_turbo_bf16.safetensors", "diffusion_models", 12.31), QWEN3_4B, (ZI, "split_files/vae/ae.safetensors", "vae", 0.34)],
          picks=dict(unet="z_image_turbo_bf16.safetensors", clip="qwen_3_4b.safetensors", vae="ae.safetensors"), build=zimage_wf, label="Z-Image-Turbo"),
-    dict(key="zimage_int8", name="Z-Image-Turbo (int8)  -  half the size, for smaller cards (image)", info="The same model squeezed to int8: about 6 GB file, around 8 GB of video memory. Needs a recent ComfyUI engine; "
+    dict(key="zimage_int8", vram=8, name="Z-Image-Turbo (int8)  -  half the size, for smaller cards (image)", info="The same model squeezed to int8: about 6 GB file, around 8 GB of video memory. Needs a recent ComfyUI engine; "
          "if it complains, install the engine again.", fam="image", image=True, modes=(False,),
          files=[(ZI, "split_files/diffusion_models/z_image_turbo_int8_convrot.safetensors", "diffusion_models", 6.20), QWEN3_4B, (ZI, "split_files/vae/ae.safetensors", "vae", 0.34)],
          picks=dict(unet="z_image_turbo_int8_convrot.safetensors", clip="qwen_3_4b.safetensors", vae="ae.safetensors"), build=zimage_wf, label="Z-Image-Turbo int8"),
-    dict(key="qwen2512_fp8", name="Qwen-Image 2512 (fp8)  -  strongest text and detail, heavy (image)", info="Alibaba's 20B model, Apache 2.0 (commercial use allowed). Best at readable text and fine detail, "
+    dict(key="qwen2512_fp8", vram=24, name="Qwen-Image 2512 (fp8)  -  strongest text and detail, heavy (image)", info="Alibaba's 20B model, Apache 2.0 (commercial use allowed). Best at readable text and fine detail, "
          "but slow and big: 24 GB of video memory or more, and about 30 GB to download.", fam="image", image=True, modes=(False,),
          files=[(QW, "split_files/diffusion_models/qwen_image_2512_fp8_e4m3fn.safetensors", "diffusion_models", 20.43),
                 (QW, "split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors", "text_encoders", 9.38), (QW, "split_files/vae/qwen_image_vae.safetensors", "vae", 0.25)],
          picks=dict(unet="qwen_image_2512_fp8_e4m3fn.safetensors", clip="qwen_2.5_vl_7b_fp8_scaled.safetensors", vae="qwen_image_vae.safetensors"), build=qwen_wf, label="Qwen-Image 2512"),
 ]
+
+
+def fit(kit):
+    """(state, why) for the user's graphics cards: 'ok' (fits), 'tight', 'no', or '' when the kit has no size figure. One model runs on one card; a second card only takes
+    the text encoder and VAE (Models > two cards), so the biggest single card decides."""
+    need = kit.get("vram")
+    if not need:
+        return "", ""
+    try:
+        import engine
+        g = engine.gpu_memory()
+    except Exception:
+        g = []
+    if not g:
+        return "", "No NVIDIA card found, so the fit cannot be checked."
+    names = ", ".join("%s %.0f GB" % (n.replace("NVIDIA GeForce ", ""), m) for n, m in g)
+    if kit.get("blackwell") and not any(re.search(r"RTX (PRO )?[56]\d{3}|B[123]00|GB[12]\d\d", n) for n, _m in g):
+        return "no", "Does not fit: needs an RTX 50-series (Blackwell) card. Yours: %s." % names
+    best = g[0][1]
+    extra = " The second card takes the text encoder and VAE." if len(g) > 1 else ""
+    if need <= best + 0.5:
+        return "ok", "Fits your graphics card (needs about %d GB; yours: %s).%s" % (need, names, extra)
+    if need <= best * 1.2:
+        return "tight", "Tight: needs about %d GB, your biggest card has %.0f GB. It may run slowly or fail." % (need, best)
+    return "no", "Does not fit: needs about %d GB, your biggest card has %.0f GB." % (need, best)
 
 
 def wf_name(kit, i2v=False):
