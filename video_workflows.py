@@ -569,6 +569,27 @@ def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=False):
     return wf
 
 
+def h3_pins(wf, pins):
+    """Pins: pictures that must appear at chosen frames of the new video. pins = [(uploaded picture name, frame index)]. Each becomes a MiniMaxH3AddGuide on the
+    guider's conditioning, so it also works with the context clips from h3_context. Returns a new workflow (unchanged when there are no pins)."""
+    wf = json.loads(json.dumps(wf))
+    r2v = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "MiniMaxH3ReferenceToVideo"), None)
+    guider = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "BasicGuider"), None)
+    if not r2v or not guider or not pins:
+        return wf
+    vae = wf[r2v]["inputs"]["vae"]
+    pos = wf[guider]["inputs"]["conditioning"]
+    n = max(int(k) for k in wf if k.isdigit()) + 1
+    for name, idx in pins:
+        li, ag = str(n), str(n + 1)
+        n += 2
+        wf[li] = {"class_type": "LoadImage", "inputs": {"image": name}}
+        wf[ag] = {"class_type": "MiniMaxH3AddGuide", "inputs": {"positive": pos, "vae": vae, "latent": [r2v, 1], "image": [li, 0], "frame_idx": int(idx)}}
+        pos = [ag, 0]
+    wf[guider]["inputs"]["conditioning"] = pos
+    return wf
+
+
 def h3_profile(wf):
     """How a MiniMax H3 job should be sampled, read from the model and LoRA names:
     'fused'  - a model with the turbo baked in (for example MATLOWAI Fused Turbo): 4 steps, res_multistep, simple

@@ -2,6 +2,19 @@
 
 Current version: 1.0.94
 
+## 1.0.127
+
+- **Video Timeline card, built in (nothing extra to download).** Put clips in a row, then:
+  - **Extend, Bridge, Loop, Prepend** make new footage that joins your clips with no visible cut (MiniMax H3 clip anchors, dissolve over shared frames, sound crossfaded). **Join only** puts the clips together.
+  - **Trim** and **Split** edit a clip in the row.
+  - **Chain** (Extend): keeps going, each piece starting from the end of the one before, for a long take.
+  - **Pins**: pictures that must appear at a chosen second inside the new footage.
+  - **Takes**: makes 2 to 4 versions with different seeds; **Next take** swaps one in.
+  - **Seed hunt**: set Takes to 4 and Quality to draft, press Next take until one looks right, then choose action **Remake** to make that exact take (same seed, same anchors, same pins) again at full quality.
+  - **Presets**: save and load length, size, quality, takes and chain under a name.
+  - **Quality: draft + latent upscale**: the new footage is made at half size and enlarged inside the model (about 3x faster), then refined at full size with your clip frames anchored again.
+- Not copied from the obvpm workflow (they need its own add-ons): saved per-clip latents, context windows, its context-window scheduler and its browser timeline editor.
+
 ## 1.0.126
 
 - Video Editor (this computer): new setting **Flicker** (leave as made / calm soft / calm strong). It smooths leaves, grass and other fine detail that crawl or flicker from frame to frame, by smoothing over time and not across the picture, so sharpness stays. It runs before the Finish enlargement. Try soft first; strong can leave a faint trail behind fast movement.

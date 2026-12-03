@@ -21,7 +21,7 @@ from node_media import SoundMixin, VideoNode, combo, has_audio, local_call, make
 CTX = 22                                                    # frames shared with a neighbour (17 + 5: the length MiniMax H3 accepts for a clip anchor)
 EXT_TOTAL = (90, 141, 192)                                  # extend: frames of the new video, the first CTX of them are the clip it continues (about 2.8 / 5 / 7 s of new footage)
 BRG_TOTAL = (90, 124, 158)                                  # bridge: CTX at each end are the neighbours (about 1.9 / 3.4 / 5.7 s of new footage)
-ACTIONS = ("Extend: continue the selected clip", "Bridge: new footage between the selected clip and the next", "Loop: lead the last clip back into the first", "Join only: put the clips together")
+ACTIONS = ("Extend: continue the selected clip", "Bridge: new footage between the selected clip and the next", "Loop: lead the last clip back into the first", "Join only: put the clips together", "Prepend: new footage before the selected clip", "Remake: redo the selected new clip at full quality (same seed)")
 LENGTHS = ("Short", "Medium", "Long")
 
 
@@ -117,7 +117,8 @@ class TimelineNode(SoundMixin, GenNode):
         self.vbox.insertWidget(2, self.lst)
         br = QHBoxLayout()
         for txt, tip, fn in (("Add connected clips", "Adds the videos connected to this card to the end of the row", self.add_connected), ("Remove", "Takes the picked clip out of the row (the file stays on disk)", self.remove_one),
-                             ("Up", "Moves the picked clip earlier", lambda: self.move(-1)), ("Down", "Moves the picked clip later", lambda: self.move(1))):
+                             ("Up", "Moves the picked clip earlier", lambda: self.move(-1)), ("Down", "Moves the picked clip later", lambda: self.move(1)),
+                             ("Trim", "Cuts seconds off the start and end of the picked clip", self.trim_one), ("Split", "Splits the picked clip into two at a time you choose", self.split_one)):
             b = QPushButton(txt)
             b.setToolTip(tip)
             b.clicked.connect(fn)
@@ -133,6 +134,34 @@ class TimelineNode(SoundMixin, GenNode):
         self.res.setFixedWidth(132)
         self.res.setToolTip("Size of the new footage and of the finished video. Try 480p first, then the full size.")
         row2(self, [self.action, self.length, self.res])
+        self.draft = combo(["Quality: direct (most faithful)", "Quality: draft + latent upscale (about 3x faster)"], t)
+        self.draft.setToolTip("Draft: the new footage is made at half the size, enlarged inside MiniMax's own latent space by the H3 latent upscaler (downloaded the first time), then refined at full size with your clip frames anchored again. Direct is slower but keeps the most detail.")
+        self.takes = combo(["Takes: 1", "Takes: 2", "Takes: 3", "Takes: 4"], t)
+        self.takes.setFixedWidth(84)
+        self.takes.setToolTip("Makes this many versions with different seeds. The first goes into the row; press 'Next take' to swap in another, then Make it with 'Join only'.")
+        self.steps = combo(["Chain: 1", "Chain: 2", "Chain: 3", "Chain: 4"], t)
+        self.steps.setFixedWidth(84)
+        self.steps.setToolTip("Extend only: keeps going. Each new piece starts from the end of the one before, for a longer take (each chain step adds the length chosen above).")
+        row2(self, [self.draft, self.takes, self.steps])
+        self.pins = []                                      # [{"path", "sec"}]: pictures that must show up at a time inside the new footage
+        pr = QHBoxLayout()
+        for txt, tip, fn in (("Add pin", "A picture that must appear at a chosen second of the new footage (for example the exact look of the last frame)", self.add_pin), ("Clear pins", "Removes all pins", self.clear_pins), ("Next take", "Swaps the picked clip for its next take", self.next_take)):
+            b = QPushButton(txt)
+            b.setToolTip(tip)
+            b.clicked.connect(fn)
+            pr.addWidget(b)
+        self.vbox.insertLayout(3, pr)
+        self.preset = combo(["Presets: (none)"], lambda: None)
+        self.preset.setToolTip("Saved settings for length, size, quality, takes and chain. Pick one to load it.")
+        self.preset.activated.connect(self.load_preset)
+        sv = QPushButton("Save preset")
+        sv.setToolTip("Saves the current length, size, quality, takes and chain under a name")
+        sv.clicked.connect(self.save_preset)
+        prow = QHBoxLayout()
+        prow.addWidget(self.preset, 1)
+        prow.addWidget(sv)
+        self.vbox.insertLayout(4, prow)
+        self._fill_presets()
         self.h3 = combo(["Automatic (the first MiniMax H3 reference model installed)"], t)
         self.vbox.insertWidget(5, self.h3)
         self.info = QLabel("")
@@ -177,13 +206,123 @@ class TimelineNode(SoundMixin, GenNode):
             self.items[r], self.items[j] = self.items[j], self.items[r]
             self.refresh(j)
 
+    def _presets(self):
+        import mot_studio_render as M
+        return M.SETTINGS.setdefault("tl_presets", {})
+
+    def _fill_presets(self):
+        self.preset.blockSignals(True)
+        self.preset.clear()
+        self.preset.addItem("Presets: (none)")
+        for k in self._presets():
+            self.preset.addItem(k)
+        self.preset.blockSignals(False)
+
+    def save_preset(self):
+        from PySide6.QtWidgets import QInputDialog
+        name, ok = QInputDialog.getText(self.canvas, "Save preset", "Name for these settings:")
+        if ok and name.strip():
+            self._presets()[name.strip()] = dict(length=self.length.currentIndex(), res=self.res.currentIndex(), draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex())
+            try:
+                import mot_studio_render as M
+                M.save_settings()
+            except Exception:
+                pass
+            self._fill_presets()
+            self.preset.setCurrentText(name.strip())
+
+    def load_preset(self, _i=0):
+        d = self._presets().get(self.preset.currentText())
+        if d:
+            self.length.setCurrentIndex(d.get("length", 1))
+            self.res.setCurrentIndex(d.get("res", 0))
+            self.draft.setCurrentIndex(d.get("draft", 0))
+            self.takes.setCurrentIndex(d.get("takes", 0))
+            self.steps.setCurrentIndex(d.get("steps", 0))
+
+    def add_pin(self):
+        from PySide6.QtWidgets import QFileDialog, QInputDialog
+        p, _ = QFileDialog.getOpenFileName(self.canvas, "Pick the picture to pin", os.path.expanduser("~"), "Pictures (*.png *.jpg *.jpeg *.webp)")
+        if not p:
+            return
+        sec, ok = QInputDialog.getDouble(self.canvas, "Pin", "At which second of the NEW footage must it appear (the first and last second are the neighbouring clips):", 2.0, 0.9, 12.0, 2)
+        if ok:
+            self.pins.append(dict(path=p, sec=sec))
+            self.info.setText("Pins: " + ", ".join("%s @ %.1fs" % (os.path.basename(x["path"]), x["sec"]) for x in self.pins))
+            self.canvas.touch()
+
+    def clear_pins(self):
+        self.pins = []
+        self.info.setText("Pins cleared.")
+        self.canvas.touch()
+
+    def next_take(self):
+        r, it = self._picked()
+        if it is None:
+            return
+        alts = it.get("alts") or []
+        if not alts:
+            self.info.setText("This clip has no other takes. Set Takes to 2 or more, then Extend, Bridge, Loop or Prepend.")
+            return
+        alts.append(dict(path=it["path"], recipe=it.get("recipe")))
+        nxt = alts.pop(0)
+        it["path"], it["recipe"] = nxt["path"], nxt.get("recipe")
+        it["alts"] = alts
+        self.refresh(r)
+        self.info.setText("Swapped to the next take. Set the action to Join only and press Make it to export.")
+
+    def _cut_secs(self, src, dst, t0, t1):
+        run_ffmpeg(["-i", src, "-ss", "%.3f" % t0] + (["-to", "%.3f" % t1] if t1 else []) + ["-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", dst], 900)
+
+    def _picked(self):
+        r = self.lst.currentRow()
+        if not (0 <= r < len(self.items)):
+            self.info.setText("Pick a clip in the row first.")
+            return None, None
+        return r, self.items[r]
+
+    def trim_one(self):
+        from PySide6.QtWidgets import QInputDialog
+        r, it = self._picked()
+        if it is None:
+            return
+        secs = node_vedit._clip_info(it["path"])[0] or 0
+        t0, ok = QInputDialog.getDouble(self.canvas, "Trim", "Cut this many seconds off the START:", 0.0, 0.0, max(0.0, secs - 0.5), 2)
+        if not ok:
+            return
+        t1, ok = QInputDialog.getDouble(self.canvas, "Trim", "Cut this many seconds off the END:", 0.0, 0.0, max(0.0, secs - t0 - 0.5), 2)
+        if not ok or (t0 == 0 and t1 == 0):
+            return
+        out = new_video_path(self.canvas, "trim")
+        self._cut_secs(it["path"], out, t0, (secs - t1) if t1 else 0)
+        make_poster(out)
+        self.items[r] = dict(path=out, gen=False)
+        self.refresh(r)
+
+    def split_one(self):
+        from PySide6.QtWidgets import QInputDialog
+        r, it = self._picked()
+        if it is None:
+            return
+        secs = node_vedit._clip_info(it["path"])[0] or 0
+        t, ok = QInputDialog.getDouble(self.canvas, "Split", "Split after how many seconds:", secs / 2, 0.2, max(0.3, secs - 0.2), 2)
+        if not ok:
+            return
+        a, b = new_video_path(self.canvas, "split_a"), new_video_path(self.canvas, "split_b")
+        self._cut_secs(it["path"], a, 0, t)
+        self._cut_secs(it["path"], b, t, 0)
+        make_poster(a)
+        make_poster(b)
+        self.items[r:r + 1] = [dict(path=a, gen=False), dict(path=b, gen=False)]
+        self.refresh(r)
+
     def _act_changed(self):
         a = self.action.currentIndex()
-        self.length.setVisible(a < 3)
-        self.prompt.setVisible(a < 3)
+        self.length.setVisible(a not in (3, 5))
+        self.prompt.setVisible(a not in (3, 5))
         self.info.setText(("Pick a clip, say what happens next, then press Make it." if a == 0 else
                            "Pick the first of the two clips, say what happens in between, then press Make it." if a == 1 else
-                           "Say how the last clip leads back to the first, then press Make it." if a == 2 else "Press Make it to put the clips together, one after the other, with plain cuts."))
+                           "Say how the last clip leads back to the first, then press Make it." if a == 2 else "Pick a clip, say what happens just before it, then press Make it." if a == 4 else "Seed hunt: set Takes to 4 and Quality to draft, make them, press Next take until you like one, then pick it here and press Make it to remake that exact take at full quality." if a == 5 else "Press Make it to put the clips together, one after the other, with plain cuts."))
         self.canvas.touch()
 
     def empty_text(self):
@@ -196,12 +335,16 @@ class TimelineNode(SoundMixin, GenNode):
         return False
 
     def extra_json(self):
-        return dict(items=self.items, prompt=self.prompt.toPlainText(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
+        return dict(items=self.items, pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
                     h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
 
     def load_extra(self, d):
         self.items = [dict(it) for it in (d.get("items") or []) if isinstance(it, dict) and it.get("path")]
         self.prompt.setPlainText(d.get("prompt", ""))
+        self.pins = [dict(x) for x in (d.get("pins") or []) if isinstance(x, dict) and x.get("path")]
+        self.draft.setCurrentIndex(int(d.get("draft", 0)))
+        self.takes.setCurrentIndex(int(d.get("takes", 0)))
+        self.steps.setCurrentIndex(int(d.get("steps", 0)))
         self.action.setCurrentIndex(int(d.get("action", 0)))
         self.length.setCurrentIndex(int(d.get("length", 1)))
         self.res.setCurrentIndex(int(d.get("res", 0)))
@@ -239,14 +382,17 @@ def run_timeline(c, g):
     if act == 3 and len(items) < 2:
         g.status.setText("Join needs at least two clips.")
         return False
+    if act == 5 and not (items[sel].get("gen") and items[sel].get("recipe")):
+        g.status.setText("Pick a clip that was made here (marked 'new') to remake it.")
+        return False
     own = g.prompt.toPlainText().strip()
-    if act < 3 and not own:
-        g.status.setText("Say what happens %s." % ("next" if act == 0 else "in between"))
+    if act not in (3, 5) and not own:
+        g.status.setText("Say what happens %s." % ("next" if act == 0 else "just before" if act == 4 else "in between"))
         return False
     w = None
     names = g.h3_names()
     pick = g.h3.currentText() if g.h3.currentIndex() > 0 else ""
-    if act < 3:
+    if act != 3:
         if pick and pick not in names:
             g.status.setText("The MiniMax H3 model you chose (%s) is not installed any more. Pick another one." % pick[:50])
             return False
@@ -259,19 +405,25 @@ def run_timeline(c, g):
     texts, _l, _p = c._gather(g)
     base = "\n".join(texts + ([own] if own else [])).strip()
     pics = pics_in(c, g)[:4]
-    if pics and act < 3:
+    if pics and act != 3:
         base = VW.tag_prompt(base, pics, [], [])
     pngs = [c._png_of(p.path)[0] for p in pics]
     res = g.res.currentText()
     li = g.length.currentIndex()
     url, folder = M.comfy_target()
     wf_text = json.dumps(w["wf"]) if w else ""
+    draft = g.draft.currentIndex() == 1
+    n_takes = g.takes.currentIndex() + 1
+    n_chain = (g.steps.currentIndex() + 1) if act == 0 else 1
+    pins = [dict(x) for x in g.pins if os.path.exists(x["path"])]
 
     def work(prog):
         import node_media
         prog("Preparing the clips...")
         secs0, w0, h0 = node_vedit._clip_info(items[0]["path"])
         _n, wd, ht = node_vedit.h3_grid(secs0, w0, h0, res)
+        if draft:                                           # half of it must sit on the 32 grid
+            wd, ht = max(64, wd // 64 * 64), max(64, ht // 64 * 64)
         tmp = tempfile.mkdtemp()
         norm = []
         for k, it in enumerate(items):
@@ -282,14 +434,19 @@ def run_timeline(c, g):
             _norm(it["path"], dst, wd, ht)
             norm.append(dst)
         new_items, new_norm = list(items), list(norm)
-        if act < 3:
-            a = len(items) - 1 if act == 2 else sel
-            b = 0 if act == 2 else (sel + 1 if act == 1 else None)
-            nA = _frames(norm[a])
-            head = os.path.join(tmp, "head.mp4")
-            _cut(norm[a], head, max(0, nA - CTX), min(CTX, nA))
+        recipe = dict(items[sel].get("recipe") or {}) if act == 5 else {}
+        if act != 3:
+            a = None if act in (4, 5) else (len(items) - 1 if act == 2 else sel)
+            b = sel if act == 4 else (0 if act == 2 else (sel + 1 if act == 1 else None))
+            head = recipe.get("head") if act == 5 and recipe.get("head") and os.path.exists(recipe["head"]) else None
+            if a is not None:
+                nA = _frames(norm[a])
+                head = os.path.join(tmp, "head.mp4")
+                _cut(norm[a], head, max(0, nA - CTX), min(CTX, nA))
             tail = None
-            total = EXT_TOTAL[li] if act == 0 else BRG_TOTAL[li]
+            total = recipe.get("total", EXT_TOTAL[li]) if act == 5 else (EXT_TOTAL[li] if act in (0, 4) else BRG_TOTAL[li])
+            if act == 5 and recipe.get("tail") and os.path.exists(recipe["tail"]):
+                tail = recipe["tail"]
             if b is not None:
                 nB = _frames(norm[b])
                 tail = os.path.join(tmp, "tail.mp4")
@@ -309,38 +466,87 @@ def run_timeline(c, g):
             stamp = int(time.time())
             if pngs:
                 wf_run = VW.set_references(wf_run, [cl.upload("rs_tl_%d_%d.png" % (stamp, k), png) for k, png in enumerate(pngs)])
-            hname = cl.upload("rs_tl_%d_head.mp4" % stamp, open(head, "rb").read())
-            tname = cl.upload("rs_tl_%d_tail.mp4" % stamp, open(tail, "rb").read()) if tail else None
-            wf = VW.h3_context(wf_run, hname, tname, CTX)
-            if wf is None:
-                raise RuntimeError("This MiniMax H3 workflow cannot be used for the timeline. Pick a MiniMax H3 reference model.")
-            missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
-            if missing:
-                raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
-            wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=base, seed=random.randint(0, 2 ** 31 - 1), width=wd, height=ht, frames=total, fps=24, image=""))))
-            prog("Queued in ComfyUI...")
-            pid = cl.queue(wfx)
+            base_p = recipe.get("prompt", base) if act == 5 else base
+            dr = draft and act != 5
+            nt, nc = (1, 1) if act == 5 else (n_takes, n_chain)
+            pin_src = [dict(path=x[0], sec=x[1]) for x in recipe.get("pins", [])] if act == 5 else pins
+            pin_names = []
+            for k, pn in enumerate(pin_src):
+                lo = CTX if head else 1
+                hi = total - (CTX + 1 if tail else 1)
+                if not os.path.exists(pn["path"]):
+                    continue
+                idx = max(lo, min(hi, int(round(pn["sec"] * 24))))
+                pin_names.append((cl.upload("rs_tl_%d_pin%d.png" % (stamp, k), open(pn["path"], "rb").read()), idx))
+            def o_head(o):
+                return o[3]
+            made = []                                       # [(path, normalised path)] one per chain step
 
-            def tick(s):
-                if c._stopped:
-                    cl.interrupt()
-                    raise ComfyError("Stopped.")
-                mm, ss = divmod(int(s), 60)
-                prog("Making the new footage on this computer...  %d:%02d%s" % (mm, ss, ("   " + cl.step_text()) if cl.step_text() else ""))
-            info = cl.wait(pid, tick, timeout=3600, want="video")[0]
-            data = cl.fetch_image(info)
-            if not info["filename"].lower().endswith((".mp4", ".mov", ".webm")):
-                raise RuntimeError("The engine did not return a video.")
-            gp = save_clip(c, data, None)
-            gn = os.path.join(tmp, "gen.mp4")
-            _norm(gp, gn, wd, ht)
-            item = dict(path=gp, gen=True, head=True, tail=bool(tail), loop=(act == 2))
-            if act == 2:
-                new_items.append(item)
-                new_norm.append(gn)
-            else:
-                new_items.insert(a + 1, item)
-                new_norm.insert(a + 1, gn)
+            def gen_one(hd, tl, seed, label):
+                hname = cl.upload("rs_tl_%d_%s_head.mp4" % (stamp, label), open(hd, "rb").read()) if hd else None
+                tname = cl.upload("rs_tl_%d_%s_tail.mp4" % (stamp, label), open(tl, "rb").read()) if tl else None
+                wf = VW.h3_context(wf_run, hname, tname, CTX)
+                if wf is None:
+                    raise RuntimeError("This MiniMax H3 workflow cannot be used for the timeline. Pick a MiniMax H3 reference model.")
+                wf = VW.h3_pins(wf, pin_names)
+                if dr:
+                    lw, lh = node_vedit._fast_sizes(wd, ht)
+                    wf = VW.h3_upscale(wf, lw, lh, wd, ht, reanchor=True)
+                missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
+                if missing:
+                    raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
+                wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=base_p, seed=seed, width=wd, height=ht, frames=total, fps=24, image=""))))
+                prog("%squeued in ComfyUI..." % label_text(label))
+                pid = cl.queue(wfx)
+
+                def tick(s):
+                    if c._stopped:
+                        cl.interrupt()
+                        raise ComfyError("Stopped.")
+                    mm, ss = divmod(int(s), 60)
+                    prog("%sMaking the new footage on this computer...  %d:%02d%s" % (label_text(label), mm, ss, ("   " + cl.step_text()) if cl.step_text() else ""))
+                info = cl.wait(pid, tick, timeout=3600, want="video")[0]
+                data = cl.fetch_image(info)
+                if not info["filename"].lower().endswith((".mp4", ".mov", ".webm")):
+                    raise RuntimeError("The engine did not return a video.")
+                gp = save_clip(c, data, None)
+                gn = os.path.join(tmp, "gen_%s.mp4" % label)
+                _norm(gp, gn, wd, ht)
+                return gp, gn
+
+            def label_text(label):
+                return ("(%s) " % label.replace("_", " ")) if label != "0_0" else ""
+            seed0 = recipe.get("seed") if act == 5 else random.randint(0, 2 ** 31 - 1)
+            hd = head
+            for step in range(nc):
+                outs = []
+                for tk in range(nt):
+                    sd = seed0 + tk * 7919 + step * 104729 if act != 5 else seed0
+                    gp_, gn_ = gen_one(hd, tail, sd, "step%d_take%d" % (step + 1, tk + 1) if (nt > 1 or nc > 1) else "0_0")
+                    outs.append((gp_, gn_, sd, hd))
+                made.append(outs)
+                if step + 1 < nc:                       # the next chain step continues from the end of this one
+                    nG = _frames(outs[0][1])
+                    hd = os.path.join(tmp, "chain%d.mp4" % step)
+                    _cut(outs[0][1], hd, max(0, nG - CTX), min(CTX, nG))
+            new_items, new_norm = list(items), list(norm)
+            for step, outs in enumerate(made):
+                tl_ = tail if step == len(made) - 1 else None
+                mk = lambda o: dict(head=o[3], tail=tl_, seed=o[2], total=total, prompt=base_p, pins=[(x["path"], x["sec"]) for x in pin_src])
+                item = dict(path=outs[0][0], gen=True, head=bool(o_head(outs[0])), tail=bool(tl_), loop=(act == 2 or (act == 5 and items[sel].get("loop"))), recipe=mk(outs[0]), alts=[dict(path=o[0], recipe=mk(o)) for o in outs[1:]])
+                gn = outs[0][1]
+                if act == 5:
+                    new_items[sel] = item
+                    new_norm[sel] = gn
+                elif act == 2:
+                    new_items.append(item)
+                    new_norm.append(gn)
+                elif act == 4:
+                    new_items.insert(sel + step, item)
+                    new_norm.insert(sel + step, gn)
+                else:
+                    new_items.insert(a + 1 + step, item)
+                    new_norm.insert(a + 1 + step, gn)
         prog("Joining the clips...")
         pieces, prev = [], None
         for it, p in zip(new_items, new_norm):
