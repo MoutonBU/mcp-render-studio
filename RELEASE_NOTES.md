@@ -1,6 +1,10 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.62
+Current version: 1.0.63
+
+## 1.0.63
+- "Get a video model" sets up everything for you: pick for example MiniMax H3 Singularity v2, and it downloads the model, the text encoder, both VAEs, the speed LoRA its maker recommends, the H3 latent upscaler (for fast 1080p), and the best extra LoRAs for it, which are ticked already ("Included"). Nothing to search for. More LoRAs that go well with it are listed underneath to tick if you like.
+- New in the list: Turbo v4 for MiniMax H3 start frame (larryvrh's turbo LoRA, the community's favourite at 8 steps).
 
 ## 1.0.62
 - MiniMax H3: sparse attention is back on Fast and Balanced (with the steadier 8 / 12 steps, euler and beta from 1.0.61). Best stays without it. It can still be switched off per model under "My own video model" > Speed-ups.

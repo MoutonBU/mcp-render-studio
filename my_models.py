@@ -621,18 +621,19 @@ class MyModelsWidget(QWidget):
                         "QListWidget::item:selected{background:#3a3320;} QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;}"
                         "QListWidget::indicator{width:15px;height:15px;border:1px solid #8a7a4a;border-radius:4px;background:#0d0d0c;} QListWidget::indicator:checked{background:#b39a55;border-color:#b39a55;}")
         v = QVBoxLayout(d)
-        v.addWidget(QLabel("1. Pick a model. Its text encoder, VAE and speed files come with it, and everything is set up by itself."))
+        v.addWidget(QLabel("1. Pick a model. Everything it needs comes with it (text encoder, VAEs, speed LoRA, upscaler) and is set up by itself. Nothing to search for."))
         lw = QListWidget()
         for kit in K.KITS:
             got = all(os.path.basename(f[1]).lower() in have for f in kit["files"])
             lw.addItem("%s   (%.0f GB%s)" % (kit["name"], K.total_gb(kit), ", already downloaded" if got else ""))
-        lw.setMaximumHeight(210)
+        lw.setMaximumHeight(270)
+        lw.currentRowChanged.connect(lambda r: lw.scrollToItem(lw.item(r)) if r >= 0 else None)
         v.addWidget(lw)
         info = QLabel("")
         info.setWordWrap(True)
         info.setStyleSheet("color:#9aa0a8;")
         v.addWidget(info)
-        v.addWidget(QLabel("2. LoRAs worth having for it (tick the ones you want; they then show in the Video Generator's LoRA list):"))
+        v.addWidget(QLabel("2. LoRAs that go well with it. The best ones are ticked already and come along by themselves; tick more if you like:"))
         rl = QListWidget()
         v.addWidget(rl, 1)
         tot = QLabel("")
@@ -660,11 +661,16 @@ class MyModelsWidget(QWidget):
             kit = K.KITS[row]
             info.setText(kit["info"])
             rl.clear()
-            for files, desc in files_of(row):
+            in_kit = {os.path.basename(f[1]).lower() for f in kit["files"]}
+            for files, desc, auto in sorted(files_of(row), key=lambda e: not e[2]):
+                if all(os.path.basename(p).lower() in in_kit for _r, p, _g in files):
+                    continue                                    # already part of the model's own download
+                if "singularity" in kit["key"] + kit["name"].lower() and "singularity" in desc.lower():
+                    continue                                    # the Singularity look as a LoRA, for a model that already is Singularity
                 got = all(os.path.basename(p).lower() in have for _r, p, _g in files)
-                it = QListWidgetItem("%s   (%.2f GB%s)" % (desc, sum(g for _r, _p, g in files), ", already here" if got else ""))
+                it = QListWidgetItem("%s%s   (%.2f GB%s)" % ("Included: " if auto else "", desc, sum(g for _r, _p, g in files), ", already here" if got else ""))
                 it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                it.setCheckState(Qt.CheckState.Checked if got else Qt.CheckState.Unchecked)
+                it.setCheckState(Qt.CheckState.Checked if (got or auto) else Qt.CheckState.Unchecked)
                 it.setData(Qt.ItemDataRole.UserRole, files)
                 it.setToolTip("\n".join(os.path.basename(p) for _r, p, _g in files))
                 rl.addItem(it)
