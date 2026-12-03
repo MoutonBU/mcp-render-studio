@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.125
+
+- Video Editor (restyle from an approved frame, this computer): new setting **Pieces**. "Automatic" is as before (pieces of about 6.6 s, dissolved together). "None, the whole clip in one go" makes the clip in one pass with no joins at all, so nothing can shift or shimmer where pieces meet. It needs enough memory for the whole clip: try 480p or the fast draft first, and go back to automatic if the card runs out of memory.
+
 ## 1.0.124
 
 - New card: **Video Timeline**. Put clips in a row, then make new footage that joins them without a visible cut, all in one place:

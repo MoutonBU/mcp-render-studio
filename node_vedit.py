@@ -241,6 +241,9 @@ class VideoEditNode(SoundMixin, GenNode):
         self.fast = combo(["Speed: normal (most faithful)", "Speed: fast draft (half size, enlarged in the model; may lose small details)"], t)
         self.fast.setToolTip("Restyle from an approved frame: MiniMax makes the clip at half the size (about a quarter of the work), enlarges it in its own latent space with the H3 latent upscaler (about 0.7 GB, downloaded the first time), then refines it at full size with the approved frame anchored again. Off by default; if the new season drifts from your frame, switch it back to normal.")
         self.vbox.insertWidget(5, self.fast)
+        self.whole = combo(["Pieces: automatic (about 6.6 s each, joined)", "Pieces: none, the whole clip in one go (no joins; needs a lot of memory, try 480p)"], t)
+        self.whole.setToolTip("Long clips are normally made in pieces of about 6.6 seconds that are dissolved into each other. One go has no joins at all, so nothing can shift or shimmer where pieces meet, but the card needs enough memory for the whole clip. If it runs out of memory, use 480p or the fast draft, or go back to automatic.")
+        self.vbox.insertWidget(6, self.whole)
         self.season = combo([x[0] for x in SEASONS], lambda *_a: self._season_pick())
         self.season.setToolTip("Restyle mode: fills the prompt with a tested description of that season. You can still edit the text afterwards.")
         self.vbox.insertWidget(5, self.season)
@@ -449,6 +452,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.prev_model.setVisible(rs)
         self.finish.setVisible(self.engine.currentIndex() == 0)
         self.fast.setVisible(rs and self.engine.currentIndex() == 0)
+        self.whole.setVisible(rs and self.engine.currentIndex() == 0)
         self.prev_lab.setVisible(rs)
         okf = bool(self.ref_frame and os.path.exists(self.ref_frame))
         self.prev_lab.setText("1 Preview  >  2 Approved  >  3 Press Edit video to make the clip" if okf else "1 Preview  >  2 Approve  >  3 Make the clip")
@@ -493,7 +497,7 @@ class VideoEditNode(SoundMixin, GenNode):
             self.status.setText("Nothing was painted.")
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, amount=self.amount.currentIndex(), ref_frame=self.ref_frame, prev_model=self.prev_model.currentIndex(), finish=self.finish.currentIndex(), fast=self.fast.currentIndex(),
+        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, amount=self.amount.currentIndex(), ref_frame=self.ref_frame, prev_model=self.prev_model.currentIndex(), finish=self.finish.currentIndex(), fast=self.fast.currentIndex(), whole=self.whole.currentIndex(),
                     prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked(), befores=self.befores, cmp_on=self.cmp_btn.isChecked())
 
     def load_extra(self, d):
@@ -509,6 +513,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.prev_model.setCurrentIndex(int(d.get("prev_model", 0)))
         self.finish.setCurrentIndex(int(d.get("finish", 0)))
         self.fast.setCurrentIndex(int(d.get("fast", 0)))
+        self.whole.setCurrentIndex(int(d.get("whole", 0)))
         self._h3_pref = d.get("h3", "") or ""
         self.befores = dict(d.get("befores") or {})
         self.fill_models([])
@@ -693,12 +698,13 @@ OVERLAP = 12                     # frames two neighbouring pieces share; they ar
 CHUNK = 158                      # 17 x 9 + 5 frames: about 6.6 s at 24 fps, the length that runs well on a 24 GB card at 720p
 
 
-def _chunks(n):
+def _chunks(n, chunk=None):
     """Pieces of at most CHUNK frames covering n frames. Every piece after the first starts OVERLAP frames before the end of the one before it (that frame is its anchor), so the two can be dissolved into each other."""
     out, pos = [], 0
     while True:
         rest = n - pos
-        ln = CHUNK if rest >= CHUNK else max(5, ((rest - 5 + 16) // 17) * 17 + 5)
+        ck = chunk or CHUNK
+        ln = ck if rest >= ck else max(5, ((rest - 5 + 16) // 17) * 17 + 5)
         out.append((pos, ln))
         if pos + ln >= n:
             return out
@@ -770,7 +776,7 @@ def _run_anchored(c, g, prog, cl, wf_run, base, sv, n, wd, ht, tmp, stamp):
     import json
     import video_workflows as VW
     from comfy_client import ComfyError, fill_workflow
-    parts = _chunks(n)
+    parts = _chunks(n, 17 * 21 + 5 if g.whole.currentIndex() == 1 else None)
     seed = random.randint(0, 2 ** 31 - 1)
     anchor = g.ref_frame
     outs = []
@@ -1181,8 +1187,9 @@ def _vedit_cost(c, g):
                 wd0, ht0 = node_media_video_size(vs0[0].path)
                 n0, w0, h0 = h3_grid(secs0, wd0, ht0, g.res.currentText())
                 key1 = _speed_key(g)
-                e = _est_seconds(key1, min(n0, CHUNK), w0, h0)
-                if e and key1 in ("anchor", "anchorfast") and n0 > CHUNK:
+                one = g.whole.currentIndex() == 1
+                e = _est_seconds(key1, n0 if one else min(n0, CHUNK), w0, h0)
+                if e and key1 in ("anchor", "anchorfast") and n0 > CHUNK and not one:
                     e = e * len(_chunks(n0))
                 if e:
                     return "Free (this computer), %s for %.0f s at %s, from your last run%s" % (_est_text(e), n0 / 24.0, g.res.currentText().split()[0], ("  -  try 480p first" if e > 600 and not g.res.currentText().startswith("480") else ""))
