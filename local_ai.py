@@ -72,8 +72,25 @@ class Cancelled(Exception):
     pass
 
 
-CONNECTIONS = 32                     # parallel connections per download (like a download manager)
-CHUNK = 16 * 1024 * 1024             # each connection fetches 16 MB pieces
+CONNECTIONS = 64                     # parallel connections per download (like a download manager): 32, 64 or 128
+CHUNK = 8 * 1024 * 1024              # each connection fetches its own pieces
+
+
+def load_connections():
+    try:
+        import mot_studio_render as M
+        set_connections(int(M.SETTINGS.get("dl_connections", 64)))
+    except Exception:
+        pass
+
+
+def set_connections(n):
+    global CONNECTIONS, CHUNK
+    CONNECTIONS = int(n)
+    CHUNK = (16 if n <= 32 else 8) * 1024 * 1024
+
+
+STATS = {}
 
 
 def _probe(url):
@@ -92,6 +109,7 @@ def _probe(url):
 def download(url, dest, progress=None, cancel=None, label=""):
     """Downloads with up to 32 connections at once (each fetches its own 16 MB pieces), and carries on where it stopped.
     Small files, or servers that do not allow pieces, use one connection."""
+    load_connections()
     size, ranged = _probe(url)
     if not ranged or size < 2 * CHUNK:
         return _download_one(url, dest, progress, cancel, label)
@@ -182,6 +200,7 @@ def download(url, dest, progress=None, cancel=None, label=""):
     last = 0
     while any(t.is_alive() for t in threads):
         time.sleep(0.25)
+        STATS.update(done=got[0], size=size, rate=(got[0] - start_got) / max(0.1, time.time() - t0), conns=sum(t.is_alive() for t in threads))
         if progress:
             rate = (got[0] - start_got) / max(0.1, time.time() - t0)
             progress(min(1.0, got[0] / float(size)), "%s %.0f of %.0f MB  (%.1f MB/s, %d connections)" % (label, got[0] / 1048576.0, size / 1048576.0, rate / 1048576.0,
@@ -229,6 +248,7 @@ def _download_one(url, dest, progress=None, cancel=None, label=""):
                 break
             f.write(chunk)
             got += len(chunk)
+            STATS.update(done=got, size=total, rate=(got - have) / max(0.1, time.time() - t0), conns=1)
             if progress and total:
                 rate = (got - have) / max(0.1, time.time() - t0)
                 progress(got / float(total), "%s %.0f of %.0f MB  (%.1f MB/s)" % (label, got / 1048576.0, total / 1048576.0, rate / 1048576.0))

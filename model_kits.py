@@ -127,8 +127,9 @@ def total_gb(kit):
 
 
 def models_root():
+    """Where downloaded models go: the folder you chose under "Get a video model" (Save to), else MOT_Studio_Render\\comfy_models in your user folder."""
     import mot_studio_render as M
-    d = os.path.join(M.DATA_DIR, "comfy_models")
+    d = M.SETTINGS.get("download_dir") or os.path.join(M.DATA_DIR, "comfy_models")
     for sub in ("checkpoints", "diffusion_models", "text_encoders", "vae", "clip_vision", "loras", "unet", "upscale_models", "latent_upscale_models"):
         os.makedirs(os.path.join(d, sub), exist_ok=True)
     return d
@@ -145,23 +146,20 @@ def where(folder, name, roots):
     return ""
 
 
-def install(kit, roots, dest, progress=None, cancel=None, extra=()):
-    """Downloads what is missing (and the chosen recommended LoRAs: extra = [(repo, path, gb)]), writes the workflow file(s). Returns the workflow names."""
-    todo = []
+def downloads(kit, roots, dest, extra=()):
+    """The files a kit needs: [dict(name, folder, url, path, gb, have)] (have = already in one of your folders)."""
+    out = []
     for repo, path, folder, gb in list(kit["files"]) + [(r, p, "loras", g) for r, p, g in extra]:
         name = path.rsplit("/", 1)[-1]
-        if not where(folder, name, roots + [dest]):
-            todo.append((repo, path, folder, name, gb))
-    total = sum(t[4] for t in todo) or 1.0
-    done = 0.0
-    for repo, path, folder, name, gb in todo:
-        base = done / total
-        share = gb / total
-        local_ai.download(local_ai.HF % (repo, path), os.path.join(dest, folder, name),
-                          (lambda fr, t, b=base, s=share: progress(b + fr * s, t)) if progress else None, cancel, name[:34])
-        done += gb
-    if progress:
-        progress(1.0, "Making the video model...")
+        if any(o["name"] == name for o in out):
+            continue
+        out.append(dict(name=name, folder=folder, url=local_ai.HF % (repo, path), path=os.path.join(dest, folder, name), gb=gb,
+                        have=bool(where(folder, name, roots + [dest])), source=repo))
+    return out
+
+
+def finish(kit):
+    """Writes the video model (without LoRAs; its speed LoRA is suggested on the card). Returns the workflow names."""
     import mot_studio_render as M
     os.makedirs(M.USER_WF_DIR, exist_ok=True)
     out = []
@@ -172,6 +170,20 @@ def install(kit, roots, dest, progress=None, cancel=None, extra=()):
             json.dump(VW.without_loras(VW.build(kit["fam"], kit["picks"], i2v), suggest), f, indent=1)
         out.append(fn)
     return out
+
+
+def install(kit, roots, dest, progress=None, cancel=None, extra=()):
+    """Downloads what is missing (and the chosen recommended LoRAs: extra = [(repo, path, gb)]), writes the workflow file(s). Returns the workflow names."""
+    todo = [d for d in downloads(kit, roots, dest, extra) if not d["have"]]
+    total = sum(t["gb"] for t in todo) or 1.0
+    done = 0.0
+    for t in todo:
+        base, share = done / total, t["gb"] / total
+        local_ai.download(t["url"], t["path"], (lambda fr, tx, b=base, s=share: progress(b + fr * s, tx)) if progress else None, cancel, t["name"][:34])
+        done += t["gb"]
+    if progress:
+        progress(1.0, "Making the video model...")
+    return finish(kit)
 
 
 # ---------------------------------------------------------------- missing files: fetched by themselves when a local video model runs

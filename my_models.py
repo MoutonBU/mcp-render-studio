@@ -639,6 +639,27 @@ class MyModelsWidget(QWidget):
         tot = QLabel("")
         tot.setStyleSheet("color:#cdb675;")
         v.addWidget(tot)
+        sv = QHBoxLayout()
+        save_lbl = QLabel("")
+        save_lbl.setStyleSheet("color:#9aa0a8;")
+        save_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+        def show_dest():
+            save_lbl.setText("Saving to:  " + K.models_root())
+
+        def pick_dest():
+            from PySide6.QtWidgets import QFileDialog
+            p = QFileDialog.getExistingDirectory(d, "Where should the models be saved? (pick a drive with plenty of space)", K.models_root())
+            if p:
+                M.SETTINGS["download_dir"] = os.path.normpath(p)
+                M.save_settings()
+                show_dest()
+        chg = QPushButton("Change...")
+        chg.clicked.connect(pick_dest)
+        sv.addWidget(save_lbl, 1)
+        sv.addWidget(chg)
+        v.addLayout(sv)
+        show_dest()
 
         def files_of(row):
             return [] if row < 0 else K.recommended(K.KITS[row]["fam"])
@@ -709,11 +730,14 @@ class MyModelsWidget(QWidget):
             self.save()
             self.reload()
         roots = [x for x in lst if x != dest and os.path.isdir(x)]
-        res, err = ai_ui.run_with_progress(self, "Getting " + kit["label"], lambda p, c: K.install(kit, roots, dest, p, c, extra))
+        import download_manager
+        err = download_manager.run(self, "Getting " + kit["label"], K.downloads(kit, roots, dest, extra), dest)
         self.rescan()
         if err:
-            QMessageBox.warning(self, "Get a video model", err + "\n\nPress the button again to carry on where it stopped.")
+            QMessageBox.information(self, "Get a video model", err)
             return
+        K.finish(kit)
+        M.restart_engine_later()                 # the engine reads the models folders when it starts: it starts again on the next video
         self.win.refresh_workflows()
         QMessageBox.information(self, "Get a video model", "%s is ready. Open the Workspace, add a Video Generator and pick \"%s\" from the model list.%s" % (
             kit["label"], VW.file_name(kit["label"], kit["modes"][0])[:-5], "\n\nThe LoRAs you ticked are in the card's LoRA list." if extra else ""))

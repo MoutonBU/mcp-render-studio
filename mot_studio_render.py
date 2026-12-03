@@ -131,6 +131,17 @@ def list_workflows():
 _COMFY = {"proc": None}
 
 
+def restart_engine_later():
+    """Stops the engine this program started, so it starts again (and sees new model folders) on the next local video."""
+    p = _COMFY.get("proc")
+    if p is not None and p.poll() is None:
+        try:
+            p.terminate()
+        except Exception:
+            pass
+    _COMFY["proc"] = None
+
+
 def comfy_target():
     """(url, folder) of the ComfyUI engine to use: the built-in one when it is installed, otherwise the folder set under Cloud account."""
     import engine

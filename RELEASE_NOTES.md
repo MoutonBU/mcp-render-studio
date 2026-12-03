@@ -1,6 +1,11 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.64
+Current version: 1.0.65
+
+## 1.0.65
+- New download window: every file on its own line (file, what it is, size, its own progress bar, state), overall progress with GB done, speed in MB/s, time left and the number of connections. Pause, Resume and Cancel; a paused or cancelled download carries on where it stopped, also after closing the program.
+- 32, 64 (the new default) or 128 connections, chosen in the download window.
+- You choose where the models are saved: "Get a video model" shows "Saving to" with a Change... button (pick a drive with plenty of space). Without a choice they go to MOT_Studio_Render\comfy_models in your user folder. "Open folder" in the download window opens it.
 
 ## 1.0.64
 - LoRAs live on the Video Generator card, not inside the model: models from "Get a video model" and "My own video model" are saved without any LoRA. On the card (models on this computer) press "+ Add LoRA" for up to 6 LoRAs, each with its own strength and an x to take it off. When you choose a model, its speed LoRA is put on the card for you, ready to change or remove. Your LoRAs are saved with the card.
