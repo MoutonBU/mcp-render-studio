@@ -582,7 +582,12 @@ def ensure_files(wf, progress=None, cancel=None):
 # ---------------------------------------------------------------- pick one model file: everything else is worked out
 H3_FUN = (H3, "model_patches/minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors", "model_patches", 2.30)      # edits a region of a clip under a mask
 SAM3 = ("Comfy-Org/sam3.1", "checkpoints/sam3.1_multiplex_fp16.safetensors", "checkpoints", 1.63)      # finds and tracks a named subject through a clip
-EXTRA_KNOWN = H3_FILES + [H3_FUN, SAM3, CLIPV, T5, UMT5, VAE21, VAE22,
+LTXR = "Lightricks/LTX-2.5"
+LTX_ALPHA = [("Lightricks/LTX-2.5-22b-IC-LoRA-Alpha-Gen", "ltx-2.5-22b-ic-lora-alpha-gen-0.9.safetensors", "loras", 2.0),      # gated: needs the Hugging Face sign-in and the LTX licence
+             (LTXR, "diffusion_models/ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors", "diffusion_models", 22.0),
+             (LTXR, "vae/ltx-2.5-video-vae-bf16.safetensors", "vae", 1.5), (LTXR, "vae/ltx-2.5-audio-vae-bf16.safetensors", "vae", 0.3),
+             (LTXR, "text_encoders/gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors", "text_encoders", 13.0)]
+EXTRA_KNOWN = H3_FILES + LTX_ALPHA + [H3_FUN, SAM3, CLIPV, T5, UMT5, VAE21, VAE22,
                f22("wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors", "loras", 1.23), f22("wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors", "loras", 1.23),
                f22("wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors", "loras", 1.23), f22("wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise.safetensors", "loras", 1.23)]
 

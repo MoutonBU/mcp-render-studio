@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.96
+
+- Video Editor (this computer), Auto mode: new "Matte from" choice. SAM 3 (fast, hard edge) or LTX Alpha Gen from Lightricks (soft edges on hair, glass and motion blur). Alpha Gen runs with ComfyUI's own LTX nodes, no extra node pack, in pieces of about 5 s at reduced size so it fits a 24 GB card. First use downloads about 40 GB (the LTX-2.5 distilled model, its text encoder and VAEs, and the Alpha Gen LoRA, which needs your Hugging Face sign-in and the LTX licence).
+
 ## 1.0.95
 
 - Fixed: adding the Video Editor card to the workspace crashed the program as soon as you clicked it. The card now takes clicks, double-clicks, dragging and click-to-play safely.

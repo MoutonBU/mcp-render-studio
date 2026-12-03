@@ -75,7 +75,7 @@ class VideoEditNode(SoundMixin, GenNode):
     out_type = "video"
     in_types = ("video", "image", "text")
     is_video = True
-    PANEL_H = 228
+    PANEL_H = 262
     show_value = video_show
     paint_body = video_paint
     mousePressEvent = VideoNode.mousePressEvent
@@ -102,12 +102,15 @@ class VideoEditNode(SoundMixin, GenNode):
         mr.addWidget(self.mask_btn)
         mr.addWidget(self.mask_lab, 1)
         self.vbox.insertLayout(2, mr)
+        self.matter = combo(["Find the subject with SAM 3 (fast, hard edge)", "LTX Alpha Gen matte (soft edges, slower, 40 GB of models)"], self._mode_changed)
+        self.matter.setToolTip("How Auto finds the subject on this computer. SAM 3: type what to keep. LTX Alpha Gen: Lightricks' matte model, soft edges on hair, glass and motion blur; it works in pieces of 5 s at reduced size.")
+        self.vbox.insertWidget(3, self.matter)
         self.subject = QLineEdit()
         self.subject.setPlaceholderText("Subject to keep, e.g. person (SAM 3 finds it and follows it)")
         self.subject.setToolTip("Auto on this computer: the name of the subject that must stay as filmed. Several: separate with commas, e.g. person, dog. Up to 4 objects.")
         self.subject.setStyleSheet("QLineEdit{background:#0d0d0c;color:#eceef0;border:1px solid #2a2a26;border-radius:6px;padding:5px 8px;}")
         self.subject.textChanged.connect(lambda _=None: self.canvas.touch())
-        self.vbox.insertWidget(3, self.subject)
+        self.vbox.insertWidget(4, self.subject)
         self.add_sound_row()
         self._mode_changed()
 
@@ -130,7 +133,9 @@ class VideoEditNode(SoundMixin, GenNode):
         sel = self.mode.currentIndex() >= 2
         self.mask_btn.setVisible(sel)
         self.mask_lab.setVisible(sel)
-        self.subject.setVisible(self.mode.currentIndex() == 0 and self.engine.currentIndex() == 0)
+        auto = self.mode.currentIndex() == 0 and self.engine.currentIndex() == 0
+        self.matter.setVisible(auto)
+        self.subject.setVisible(auto and self.matter.currentIndex() == 0)
         self._mask_text()
         self.canvas.touch()
 
@@ -158,7 +163,7 @@ class VideoEditNode(SoundMixin, GenNode):
             self.status.setText("Nothing was painted.")
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), prompt_h=self.prompt_h,
+        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), prompt_h=self.prompt_h,
                     prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
 
     def load_extra(self, d):
@@ -168,6 +173,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.res.setCurrentIndex(int(d.get("res", 0)))
         self.mask_path = d.get("mask", "") or ""
         self.subject.setText(d.get("subject", "") or "")
+        self.matter.setCurrentIndex(int(d.get("matter", 0)))
         self._mask_text()
         self.vol_sl.setValue(int(d.get("vol", 90)))
         self.mute_btn.setChecked(bool(d.get("muted", False)))
@@ -270,6 +276,73 @@ def h3_grid(secs, wd, ht, res):
     return n, r(w), r(h)
 
 
+def _ltx_sizes(wd, ht, base=640):
+    """Size of the reference clip for the LTX matte (the matte itself is made at twice this): the clip's shape on a grid of 32, long side about 640."""
+    r = lambda v: max(32, int(round(v / 32.0)) * 32)       # noqa: E731
+    if wd >= ht:
+        return r(base), r(base * ht / float(wd))
+    return r(base * wd / float(ht)), r(base)
+
+
+def alpha_matte(c, sv, n, wd, ht, tmp, prog, url, folder):
+    """The subject matte of the clip from LTX-2.5 Alpha Gen, made in pieces (the model takes up to 145 frames), at reduced size. Returns a video file, white = the subject."""
+    import math
+    import random
+    import mot_studio_render as M
+    import model_kits
+    import video_workflows as VW
+    from comfy_client import ComfyClient, ComfyError
+    gw, gh = _ltx_sizes(wd, ht)
+    pieces_n = max(1, int(math.ceil(n / 121.0)))
+    step = int(math.ceil(n / float(pieces_n)))
+    size = min(145, max(9, ((step - 1 + 7) // 8) * 8 + 1))                 # frames per piece, 8k+1
+    msg = M.ensure_comfy(url, folder)
+    if msg:
+        raise RuntimeError(msg)
+    cl = ComfyClient(url)
+    stamp = int(time.time())
+    parts = []
+    first = True
+    for i in range(pieces_n):
+        if c._stopped:
+            raise ComfyError("Stopped.")
+        lo = i * step
+        hi = min(n, lo + step)
+        st = max(0, min(lo, n - size))
+        g_in = os.path.join(tmp, "ltx_in_%d.mp4" % i)
+        vf = "trim=start_frame=%d,setpts=PTS-STARTPTS,scale=%d:%d,tpad=stop_mode=clone:stop=%d" % (st, gw, gh, size)
+        run_ffmpeg(["-i", sv, "-vf", vf, "-frames:v", str(size), "-r", "24", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", "-an", g_in], 600)
+        name = cl.upload("rs_ltx_%d_%d.mp4" % (stamp, i), open(g_in, "rb").read())
+        wf = VW.ltx_alpha_wf(name, gw, gh, size, random.randint(0, 2 ** 31 - 1))
+        if first:
+            missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
+            if missing:
+                raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
+            first = False
+        pid = cl.queue(wf)
+
+        def tick(sec, i=i):
+            if c._stopped:
+                cl.interrupt()
+                raise ComfyError("Stopped.")
+            mm, ss = divmod(int(sec), 60)
+            prog("Making the subject matte with LTX Alpha Gen, part %d of %d...  %d:%02d" % (i + 1, pieces_n, mm, ss))
+        info = cl.wait(pid, tick, timeout=3600, want="video")[0]
+        raw = os.path.join(tmp, "ltx_out_%d%s" % (i, os.path.splitext(info["filename"])[1] or ".mp4"))
+        open(raw, "wb").write(cl.fetch_image(info))
+        piece = os.path.join(tmp, "ltx_part_%d.mp4" % i)
+        a, b = lo - st, hi - st
+        run_ffmpeg(["-i", raw, "-vf", "trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,format=gray,format=yuv420p" % (a, b), "-r", "24", "-c:v", "libx264", "-crf", "8", "-pix_fmt", "yuv420p", "-an", piece], 600)
+        parts.append(piece)
+    lst = os.path.join(tmp, "ltx_parts.txt")
+    with open(lst, "w") as f:
+        for p_ in parts:
+            f.write("file '%s'\n" % p_.replace("\\", "/"))
+    out = os.path.join(tmp, "ltx_matte.mp4")
+    run_ffmpeg(["-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", out], 600)
+    return out
+
+
 def run_vedit_local(c, g):
     """MiniMax H3 on this computer: ComfyUI's own mask-edit nodes (Fun ControlNet). The painted mask (or a connected matte video) says what to keep, the prompt rebuilds the rest."""
     import json
@@ -288,7 +361,8 @@ def run_vedit_local(c, g):
         g.status.setText("Whole-frame restyle is not set up for MiniMax H3 here yet. Use a Video Generator in References mode with your clip, or the SwitchX engine.")
         return False
     matte = vs[1].path if (mi == 0 and len(vs) > 1) else ""
-    subject = (g.subject.text().strip() or "person") if (mi == 0 and not matte) else None
+    use_ltx = bool(mi == 0 and not matte and g.matter.currentIndex() == 1)
+    subject = (g.subject.text().strip() or "person") if (mi == 0 and not matte and not use_ltx) else None
     if mi >= 2 and not (g.mask_path and os.path.exists(g.mask_path)):
         g.status.setText("Paint the mask first (Paint mask...).")
         return False
@@ -324,6 +398,7 @@ def run_vedit_local(c, g):
             prog("The clip is %.1f s: MiniMax H3 is made for 5 to 15 s, so a shorter clip may look odd." % secs)
         tmp = tempfile.mkdtemp()
         sv, mv = os.path.join(tmp, "src.mp4"), os.path.join(tmp, "mask.mp4")
+        src_ltx = sv
         vf = "scale=%d:%d" % (wd, ht)
         try:
             run_ffmpeg(["-i", src, "-r", "24", "-frames:v", str(n), "-vf", vf, "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", sv], 900)
@@ -331,8 +406,8 @@ def run_vedit_local(c, g):
             run_ffmpeg(["-i", src, "-r", "24", "-frames:v", str(n), "-vf", vf, "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-an", sv], 900)
         if subject:
             mv = sv                                   # not used: SAM 3 makes the mask inside the engine
-        elif matte:
-            run_ffmpeg(["-i", matte, "-r", "24", "-frames:v", str(n), "-vf", vf + ",format=gray,format=yuv420p", "-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", "-an", mv], 900)
+        elif matte or use_ltx:
+            run_ffmpeg(["-i", matte or alpha_matte(c, src_ltx, n, wd, ht, tmp, prog, url, folder), "-r", "24", "-frames:v", str(n), "-vf", vf + ",format=gray,format=yuv420p", "-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", "-an", mv], 900)
         else:                                     # the painted frame, the same on every frame of the clip
             run_ffmpeg(["-loop", "1", "-framerate", "24", "-i", g.mask_path, "-frames:v", str(n), "-vf", vf + ":flags=neighbor,format=yuv420p", "-c:v", "libx264", "-crf", "10", "-an", mv], 900)
         prog("Starting the engine...")
@@ -352,7 +427,7 @@ def run_vedit_local(c, g):
         wf_run = VW.set_references(wf_run, names_i)
         sname = cl.upload("rs_ve_%d_src.mp4" % stamp, open(sv, "rb").read())
         mname = "" if subject else cl.upload("rs_ve_%d_mask.mp4" % stamp, open(mv, "rb").read())
-        wf_run = VW.h3_mask_edit(wf_run, sname, mname, invert=(keep_painted or bool(matte) or bool(subject)), subject=subject)
+        wf_run = VW.h3_mask_edit(wf_run, sname, mname, invert=(keep_painted or bool(matte) or bool(subject) or use_ltx), subject=subject)
         if wf_run is None:
             raise RuntimeError("This MiniMax H3 workflow cannot be used for editing.")
         missing = model_kits.ensure_files(wf_run, prog, lambda: c._stopped)

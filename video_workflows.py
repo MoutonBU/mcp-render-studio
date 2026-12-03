@@ -699,3 +699,40 @@ def h3_mask_edit(wf, src, mask, invert, patch=H3_FUN_PATCH, strength=1.0, subjec
     for k in [k for k, x in wf.items() if x.get("class_type") == "VAEDecodeAudio" and '["%s", 0]' % k not in used]:
         del wf[k]
     return wf
+
+
+LTX_ALPHA_FILES = dict(lora="ltx-2.5-22b-ic-lora-alpha-gen-0.9.safetensors", unet="ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors",
+                       vae="ltx-2.5-video-vae-bf16.safetensors", avae="ltx-2.5-audio-vae-bf16.safetensors",
+                       clip="gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors")
+
+
+def ltx_alpha_wf(clip_name, wd, ht, n, seed, fps=24):
+    """LTX-2.5 Alpha Gen (IC-LoRA) with ComfyUI's own LTX nodes: the clip goes in as the reference video, an empty prompt, and the matte (white = the subject) comes out.
+    wd x ht is the size of the reference; the matte is made at twice that, the size the LoRA card asks for. n must be 8k+1 frames."""
+    f = LTX_ALPHA_FILES
+    wf = {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": f["unet"], "weight_dtype": "default"}},
+        "2": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["1", 0], "lora_name": f["lora"], "strength_model": 1.0}},
+        "3": {"class_type": "CLIPLoader", "inputs": {"clip_name": f["clip"], "type": "ltxv", "device": "default"}},
+        "4": {"class_type": "VAELoader", "inputs": {"vae_name": f["vae"]}},
+        "5": {"class_type": "VAELoader", "inputs": {"vae_name": f["avae"]}},
+        "6": {"class_type": "CLIPTextEncode", "inputs": {"text": "", "clip": ["3", 0]}},
+        "7": {"class_type": "CLIPTextEncode", "inputs": {"text": "", "clip": ["3", 0]}},
+        "8": {"class_type": "LTXVConditioning", "inputs": {"positive": ["6", 0], "negative": ["7", 0], "frame_rate": float(fps)}},
+        "9": {"class_type": "LoadVideo", "inputs": {"file": clip_name}},
+        "10": {"class_type": "GetVideoComponents", "inputs": {"video": ["9", 0]}},
+        "11": {"class_type": "GetICLoRAParameters", "inputs": {"iclora_model": ["2", 0]}},
+        "12": {"class_type": "EmptyLTXVLatentVideo", "inputs": {"width": wd * 2, "height": ht * 2, "length": n, "batch_size": 1}},
+        "13": {"class_type": "LTXVAddGuide", "inputs": {"positive": ["8", 0], "negative": ["8", 1], "vae": ["4", 0], "latent": ["12", 0], "image": ["10", 0],
+                                                        "frame_idx": 0, "strength": 1.0, "iclora_parameters": ["11", 0]}},
+        "14": {"class_type": "LTXVEmptyLatentAudio", "inputs": {"audio_vae": ["5", 0], "frames_number": n, "frame_rate": int(fps), "batch_size": 1}},
+        "15": {"class_type": "LTXVConcatAVLatent", "inputs": {"video_latent": ["13", 2], "audio_latent": ["14", 0]}},
+        "16": {"class_type": "KSampler", "inputs": {"model": ["2", 0], "positive": ["13", 0], "negative": ["13", 1], "latent_image": ["15", 0], "seed": seed, "steps": 8, "cfg": 1.0,
+                                                    "sampler_name": "euler_ancestral", "scheduler": "linear_quadratic", "denoise": 1.0}},
+        "17": {"class_type": "LTXVSeparateAVLatent", "inputs": {"av_latent": ["16", 0]}},
+        "18": {"class_type": "LTXVCropGuides", "inputs": {"positive": ["13", 0], "negative": ["13", 1], "latent": ["17", 0]}},
+        "19": {"class_type": "VAEDecodeTiled", "inputs": {"samples": ["18", 2], "vae": ["4", 0], "tile_size": 512, "overlap": 64, "temporal_size": 64, "temporal_overlap": 16}},
+        "20": {"class_type": "CreateVideo", "inputs": {"images": ["19", 0], "fps": float(fps)}},
+        "21": {"class_type": "SaveVideo", "inputs": {"video": ["20", 0], "filename_prefix": "RenderStudio/alpha", "format": "auto", "codec": "auto"}},
+    }
+    return wf
