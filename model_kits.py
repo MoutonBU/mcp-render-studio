@@ -221,6 +221,36 @@ def klein_edit_wf(picks):
     return wf
 
 
+def flux3_wf(picks):
+    """FLUX 3 Image Klein (distilled), edit mode, wired like ComfyUI's own template: your picture is scaled to the chosen size and given to the model as the reference
+    (ReferenceMultiLatent). 16 steps, cfg 1, euler/simple. The prompt upsampler is left out: the 'Write prompt for model' tick does that job."""
+    return {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": picks["unet"], "weight_dtype": "default"}, "_meta": {"title": "FLUX 3 Image Klein"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": picks["clip"], "type": "flux3", "device": "default"}, "_meta": {"title": "Text encoder"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": picks["vae"]}, "_meta": {"title": "VAE"}},
+        "4": {"class_type": "CLIPTextEncode", "inputs": {"text": "{{prompt}}", "clip": ["2", 0]}, "_meta": {"title": "Prompt"}},
+        "5": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["4", 0]}, "_meta": {"title": "Negative"}},
+        "6": {"class_type": "LoadImage", "inputs": {"image": "{{image}}"}, "_meta": {"title": "Your picture"}},
+        "7": {"class_type": "ImageScale", "inputs": {"image": ["6", 0], "upscale_method": "lanczos", "width": "{{width}}", "height": "{{height}}", "crop": "center"}, "_meta": {"title": "Fit to size"}},
+        "8": {"class_type": "ReferenceMultiLatent", "inputs": {"positive": ["4", 0], "negative": ["5", 0], "vae": ["3", 0], "resolution": "keep resolution", "images.image0": ["7", 0]},
+              "_meta": {"title": "Picture as reference"}},
+        "9": {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": ["8", 0], "negative": ["8", 1], "latent_image": ["8", 2], "seed": "{{seed}}", "steps": 16, "cfg": 1.0,
+                                                  "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}, "_meta": {"title": "KSampler"}},
+        "10": {"class_type": "VAEDecode", "inputs": {"samples": ["9", 0], "vae": ["3", 0]}, "_meta": {"title": "Decode"}},
+        "11": {"class_type": "SaveImage", "inputs": {"images": ["10", 0], "filename_prefix": "RenderStudio/flux3"}, "_meta": {"title": "Save"}},
+    }
+
+
+F3 = "black-forest-labs/flux-3-image-klein-comfy"
+KITS.insert(0, dict(key="flux3_klein", name="FLUX 3 Image Klein (INT8)  -  turns your ArchiCAD picture into a photo, 8 GB card (image)",
+         info="Black Forest Labs' 5.6B model, made to edit pictures: your screenshot is the reference, so the building, camera and layout carry over and it becomes a realistic photograph. "
+              "Gated model: accept the licence on its Hugging Face page and sign in once (hf auth login) before downloading. FLUX Kommunity License: commercial output only for businesses under US$5M a year. "
+              "About 11 GB to download, runs on about 8 GB of video memory.", fam="image", image=True, modes=(False,),
+         files=[(F3, "diffusion_models/flux3-image-klein-int8-convrot.safetensors", "diffusion_models", 5.8), (F3, "text_encoders/qwen3vl_4b_int8_convrot.safetensors", "text_encoders", 4.9),
+                (F3, "vae/flux2-vae.safetensors", "vae", 0.34)],
+         picks=dict(unet="flux3-image-klein-int8-convrot.safetensors", clip="qwen3vl_4b_int8_convrot.safetensors", vae="flux2-vae.safetensors"), build=flux3_wf, label="FLUX 3 Image Klein from picture"))
+
+
 KL = "Comfy-Org/flux2-klein-4B"
 ZI = "Comfy-Org/z_image_turbo"
 QW = "Comfy-Org/Qwen-Image_ComfyUI"

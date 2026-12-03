@@ -3,6 +3,7 @@
 Current version: 1.0.90
 
 ## 1.0.90
+- FLUX 3 Image Klein (INT8) on the Models page: a local model that takes your ArchiCAD picture as the reference and makes a realistic photograph of it (8 GB card, about 11 GB download). It is a gated model: accept the licence on its Hugging Face page and sign in once with `hf auth login` (or set HF_TOKEN); the downloader then uses that login. The writing assistant has a prompt style for it.
 - New one-click local image models on the Models page: FLUX.2 klein 4B (4 steps), Z-Image-Turbo (bf16 and int8) and Qwen-Image 2512 (fp8). All Apache 2.0, commercial use allowed. They use the same ratio, size and seed controls as MOSS Image, and the writing assistant knows their prompt styles. FLUX.2 klein also comes as a "from your picture" version that uses your connected screenshot as the reference (MOSS Image, Z-Image-Turbo and Qwen-Image 2512 are text only: they cannot read a picture). Z-Image and FLUX.2 klein share one text encoder, so it is only downloaded once.
 
 ## 1.0.89

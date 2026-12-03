@@ -12,10 +12,50 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 
 HF = "https://huggingface.co/%s/resolve/main/%s?download=true"
+
+
+class _DropAuthOnRedirect(urllib.request.HTTPRedirectHandler):
+    """Hugging Face hands big files over to a CDN; the login token must not travel there (the CDN refuses it)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and urllib.parse.urlparse(newurl).netloc != urllib.parse.urlparse(req.full_url).netloc:
+            new.headers.pop("Authorization", None)
+            new.unredirected_hdrs.pop("Authorization", None)
+        return new
+
+
+_OPENER = urllib.request.build_opener(_DropAuthOnRedirect)
+
+
+def hf_token():
+    """A Hugging Face login token for gated models: the HF_TOKEN setting of Windows, or the one 'hf auth login' saved."""
+    t = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN") or ""
+    if not t:
+        for f in (os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "token"), os.path.join(os.path.expanduser("~"), ".huggingface", "token")):
+            try:
+                t = open(f, encoding="utf-8").read().strip()
+            except Exception:
+                t = ""
+            if t:
+                break
+    return t
+
+
+def _hdr(url, extra=None):
+    h = {"User-Agent": "MOT-Studio-Render"}
+    if "://huggingface.co/" in url and hf_token():
+        h["Authorization"] = "Bearer " + hf_token()
+    h.update(extra or {})
+    return h
+
+
+GATED = "This model is gated: accept its licence on its Hugging Face page, then sign in once (run 'hf auth login' or set HF_TOKEN) and try again."
 WHISPER = [("low", "Low (fastest)", "ggerganov/whisper.cpp", "ggml-base-q5_1.bin", 60),
            ("medium", "Medium (balanced)", "ggerganov/whisper.cpp", "ggml-small-q5_1.bin", 190),
            ("high", "High (most accurate)", "ggerganov/whisper.cpp", "ggml-large-v3-turbo-q5_0.bin", 574)]
@@ -95,15 +135,15 @@ STATS = {}
 
 def _probe(url):
     """(size, ranges supported) of a download, following redirects."""
-    req = urllib.request.Request(url, headers={"User-Agent": "MOT-Studio-Render", "Range": "bytes=0-0"})
+    req = urllib.request.Request(url, headers=_hdr(url, {"Range": "bytes=0-0"}))
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with _OPENER.open(req, timeout=60) as r:
             cr = r.headers.get("Content-Range") or ""
             if r.status == 206 and "/" in cr:
                 return int(cr.rsplit("/", 1)[1]), True
             return int(r.headers.get("Content-Length") or 0), False
     except urllib.error.HTTPError as ex:
-        raise RuntimeError("Download failed (%s). %s" % (ex.code, "This model needs a Hugging Face login." if ex.code in (401, 403) else ""))
+        raise RuntimeError("Download failed (%s). %s" % (ex.code, GATED if ex.code in (401, 403) else ""))
 
 
 def download(url, dest, progress=None, cancel=None, label=""):
@@ -158,8 +198,8 @@ def download(url, dest, progress=None, cancel=None, label=""):
                             err.append("cancel")
                         return
                     try:
-                        req = urllib.request.Request(url, headers={"User-Agent": "MOT-Studio-Render", "Range": "bytes=%d-%d" % (a, b)})
-                        with urllib.request.urlopen(req, timeout=60) as r:
+                        req = urllib.request.Request(url, headers=_hdr(url, {"Range": "bytes=%d-%d" % (a, b)}))
+                        with _OPENER.open(req, timeout=60) as r:
                             if r.status != 206:
                                 raise RuntimeError("no piece")
                             pos = a
@@ -227,14 +267,14 @@ def _download_one(url, dest, progress=None, cancel=None, label=""):
     """Downloads with resume. progress(fraction, text)."""
     part = dest + ".part"
     have = os.path.getsize(part) if os.path.exists(part) else 0
-    req = urllib.request.Request(url, headers={"User-Agent": "MOT-Studio-Render", **({"Range": "bytes=%d-" % have} if have else {})})
+    req = urllib.request.Request(url, headers=_hdr(url, {"Range": "bytes=%d-" % have} if have else None))
     try:
-        r = urllib.request.urlopen(req, timeout=60)
+        r = _OPENER.open(req, timeout=60)
     except urllib.error.HTTPError as ex:
         if ex.code == 416 and have:                    # the .part file is already complete
             os.replace(part, dest)
             return dest
-        raise RuntimeError("Download failed (%s). %s" % (ex.code, "This model needs a Hugging Face login." if ex.code in (401, 403) else ""))
+        raise RuntimeError("Download failed (%s). %s" % (ex.code, GATED if ex.code in (401, 403) else ""))
     total = int(r.headers.get("Content-Length") or 0) + (have if r.status == 206 else 0)
     if r.status != 206:
         have = 0
@@ -433,6 +473,9 @@ atexit.register(Llm.stop)
 STYLES = [
     (("moss",), "MOSS-Image. Write flowing natural-language description of 70 to 120 words: say what is in the foreground, middle and background and where things sit "
                 "(left, right, centre). Put any text that must appear in the picture in double quotes. No keyword lists, no weights, no negative wording."),
+    (("flux 3", "flux3"), "FLUX 3 Image Klein, editing a supplied picture. Write ONE imperative instruction of 60 to 110 words that starts with the scope, e.g. "
+                          "\"Convert the entire image into a photorealistic architectural photograph ...\", says to keep the building's massing, proportions, openings and camera angle exactly as in the "
+                          "picture, then names materials, vegetation, sky, light and mood. Natural sentences only, no keyword lists, no negative wording."),
     (("flux",), "FLUX. Write natural sentences of 50 to 90 words: the main subject first, then setting, materials, light, camera and lens, mood. No keyword lists, no quality tags, "
                 "no weights, and nothing about what should NOT appear (it has no negative prompt)."),
     (("qwen",), "Qwen-Image. Write a rich, detailed description of 80 to 140 words in clear sentences: subject, layout, materials, colours, light, style. Put any text that must "
