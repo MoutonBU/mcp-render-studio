@@ -1,6 +1,12 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.92
+Current version: 1.0.93
+
+## 1.0.93
+- Gallery: right-click a picture for Edit in the Render tab, Show in Windows, Move to folder and Delete. Pick several with Ctrl or Shift click (or Select all / Ctrl+A) and press Delete or right-click. Deleting sends pictures to the Windows Recycle Bin, after asking.
+- Gallery folders: New folder, rename, open, and a back button. Drag pictures onto a folder to put them in it (or drop them on the back button to take them out), or use Move to folder. Folders are real folders inside Pictures\MOT Studio Render. The gallery now shows all pictures of a folder (newest 400), not only the last 60.
+- Edit from the gallery: double-click a picture (or right-click > Edit in the Render tab). It opens in the Render tab with the red mask brush ready: paint the part to change, write what it should become, press Generate. Only the painted part changes: models that have no mask input of their own (FLUX, MOSS, Z-Image, Qwen...) redraw the picture, and the program then blends the new picture back over your original only where you painted, with a soft edge, so the rest stays exactly as it was.
+- Local image models in the Render tab now work at about 1 megapixel in the picture's own shape (before, a big screenshot was sent at its full size).
 
 ## 1.0.92
 - The whole FLUX 3 Image Klein family is on the Models page: fast (distilled) and Base, each in INT8, bf16 and NVFP4. All take your picture as the reference and share one text encoder and VAE, so only the model file is extra.

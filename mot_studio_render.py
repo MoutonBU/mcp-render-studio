@@ -682,6 +682,7 @@ class MainWindow(QMainWindow):
         sr.addWidget(self.seed_sp)
         l2.addLayout(sr)
         self.use_mask = QCheckBox("Only change the painted (mask) area")
+        self.use_mask.setToolTip("Paint with the red brush: only that part is replaced by what you write; the rest of the picture stays exactly as it is.")
         self.use_mask.setChecked(True)
         l2.addWidget(self.use_mask)
         pv.addWidget(g2)
@@ -787,6 +788,9 @@ class MainWindow(QMainWindow):
                 prompt += "\nFollow the annotations drawn on the image: %s." % "; ".join(notes)
             im = self.canvas.base_image
             job.update(width=im.width(), height=im.height(), image=qimage_png(self.canvas.export_original()), markup=qimage_png(self.canvas.export_markup()))
+            if "{{width}}" in json.dumps(w.get("wf") or {}) and not w.get("cloud"):
+                from node_canvas import local_size
+                job["width"], job["height"] = local_size("Auto", "1K", (im.width(), im.height()))        # a local model works at about 1 megapixel, in the picture's shape
             if self.use_mask.isChecked():
                 m = self.canvas.export_mask()
                 if m is not None:
@@ -795,9 +799,11 @@ class MainWindow(QMainWindow):
         job["seed"] = seed if seed >= 0 else random.randint(0, 2 ** 31 - 1)
         job["prompt"] = prompt
         self.gen_btn.setEnabled(False)
+        # a model without a mask input of its own redraws the whole picture: then the result is blended back over the original, only where the mask is painted
+        keep = (job["image"], job["mask"]) if job.get("mask") and "{{mask}}" not in json.dumps(w.get("wf") or {}) and job.get("image") else None
         self._thread = RenderThread(w, job, self)
         self._thread.progress.connect(self.status.setText)
-        self._thread.done.connect(lambda imgs, err, wn=w["name"]: self._generated(imgs, err, wn))
+        self._thread.done.connect(lambda imgs, err, wn=w["name"], k=keep: self._generated(imgs, err, wn, k))
         self._thread.start()
 
     # ---------- used by the node workspace
@@ -885,11 +891,17 @@ class MainWindow(QMainWindow):
         save_settings()
         return out
 
-    def _generated(self, imgs, err, wf_name):
+    def _generated(self, imgs, err, wf_name, keep=None):
         self.gen_btn.setEnabled(True)
         if err:
             self.status.setText("Error: " + err)
             return
+        if keep:
+            try:
+                import maskblend
+                imgs = [maskblend.blend(keep[0], d, keep[1]) for d in imgs]
+            except Exception as ex:
+                self.status.setText("Made the picture, but could not limit it to the painted area (%s)." % ex)
         for p in self.save_results(imgs, wf_name):
             it = QListWidgetItem(QIcon(QPixmap(p)), "")
             it.setData(Qt.ItemDataRole.UserRole, p)
@@ -1336,35 +1348,26 @@ class MainWindow(QMainWindow):
 
     # ---------- gallery
     def _build_gallery(self):
+        import gallery
         w, v = self.page("Gallery")
-        self.gallery = QListWidget()
-        self.gallery.setViewMode(QListWidget.ViewMode.IconMode)
-        self.gallery.setIconSize(QSize(220, 160))
-        self.gallery.setResizeMode(QListWidget.ResizeMode.Adjust)
-        self.gallery.setMovement(QListWidget.Movement.Static)
-        self.gallery.setSpacing(10)
-        self.gallery.itemDoubleClicked.connect(lambda it: self.load_path(it.data(Qt.ItemDataRole.UserRole)))
-        v.addWidget(self.gallery, 1)
-        b = QPushButton("Open the renders folder")
-        b.clicked.connect(self.open_outputs)
-        v.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft)
+        self.gal = gallery.GalleryWidget(self, OUT_DIR, self.edit_in_render)
+        v.addWidget(self.gal, 1)
         return w
 
     def refresh_gallery(self):
-        files = sorted(glob.glob(os.path.join(OUT_DIR, "*.png")), key=os.path.getmtime, reverse=True)[:60]
-        if files == getattr(self, "_gal_files", None):
-            return                                            # nothing new: keep what is shown
-        self._gal_files = files
-        self.gallery.clear()
-        for f in files:
-            rd = QImageReader(f)
-            sz = rd.size()
-            if sz.isValid():
-                rd.setScaledSize(sz.scaled(220, 160, Qt.AspectRatioMode.KeepAspectRatio))    # decode small, not the full picture
-            img = rd.read()
-            it = QListWidgetItem(QIcon(QPixmap.fromImage(img)), time.strftime("%d %b %H:%M", time.localtime(os.path.getmtime(f))))
-            it.setData(Qt.ItemDataRole.UserRole, f)
-            self.gallery.addItem(it)
+        if hasattr(self, "gal"):
+            self.gal.refresh()
+
+    def edit_in_render(self, path):
+        """From the gallery: opens the picture in the Render tab with the mask brush ready (paint the part to change, write what it should become, Generate)."""
+        self.load_path(path)
+        self.canvas.tool = "brush"
+        for b in self.tool_group.buttons():
+            if b.property("tool") == "brush":
+                b.setChecked(True)
+        self.use_mask.setChecked(True)
+        self.status.setText("Paint over the part you want to change, write what it should become in the box on the right, then press Generate. Only the painted part changes.")
+        self.prompt.setFocus()
 
     # ---------- look
     def toggle_mode(self):
