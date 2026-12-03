@@ -2,6 +2,11 @@
 
 Current version: 1.0.94
 
+## 1.0.114
+
+- Restyle season preview now gives you choices: 4 variations from FLUX Klein (free, on this computer), 2 from Seedream 5.5 (cloud), or 2 + 2 side by side. They open in one window next to your original frame; click the one that kept your layout and has the look you want. If one variation fails the others still show.
+- A step line on the card (1 Preview > 2 Approved > 3 Make the clip) and a small thumbnail of the approved frame, so you always see which look the clip will use.
+
 ## 1.0.113
 
 - Restyle season preview: the instruction to the picture model is now a strict edit (do not add, remove or move anything; no new trees, buildings or objects, also in the distance; only recolour what is already there). FLUX Klein was inventing extra trees in the background.

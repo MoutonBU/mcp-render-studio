@@ -224,16 +224,18 @@ class VideoEditNode(SoundMixin, GenNode):
         self.amount.setToolTip("Restyle mode: how much of your clip MiniMax redraws. Light keeps almost everything but changes the weather less; strong changes the scene a lot but may drift from your layout.")
         self.vbox.insertWidget(4, self.amount)
         self.ref_frame = ""
-        self.prev_model = combo(["Preview with: this computer (FLUX Klein, free)", "Preview with: Seedream 5.5 (cloud, paid)"], t)
+        self.prev_model = combo(["Choices: 4 from FLUX Klein (this computer, free)", "Choices: 2 from Seedream 5.5 (cloud, paid)", "Choices: 2 FLUX + 2 Seedream, side by side"], t)
         self.prev_model.setToolTip("Which picture-edit model changes the season on the first frame. FLUX Klein runs on this computer. Seedream 5.5 runs in the cloud (needs your Comfy API key, a few cents per picture) and follows 'change only this' instructions more closely.")
         self.vbox.insertWidget(5, self.prev_model)
-        self.prev_btn = QPushButton("Preview the new season on one frame...")
+        self.prev_btn = QPushButton("1. Preview the new season on one frame (choose from several)...")
         self.prev_btn.setToolTip("Restyle mode: changes the season on the first frame only (about 20 s) with your picture-edit model, which keeps the layout far better than a video model. If you like it, the whole clip is then made to match that frame.")
         self.prev_btn.clicked.connect(lambda: run_frame_preview(self.canvas, self))
         self.prev_lab = QLabel("")
         self.prev_lab.setStyleSheet("color:#9aa0a8;font-size:11px;")
+        self.prev_thumb = QLabel("")
         pr = QHBoxLayout()
         pr.addWidget(self.prev_btn)
+        pr.addWidget(self.prev_thumb)
         pr.addWidget(self.prev_lab, 1)
         self.vbox.insertLayout(5, pr)
         self.fill_models([])
@@ -425,7 +427,12 @@ class VideoEditNode(SoundMixin, GenNode):
         self.prev_btn.setVisible(rs)
         self.prev_model.setVisible(rs)
         self.prev_lab.setVisible(rs)
-        self.prev_lab.setText("Using your preview frame" if (self.ref_frame and os.path.exists(self.ref_frame)) else "")
+        okf = bool(self.ref_frame and os.path.exists(self.ref_frame))
+        self.prev_lab.setText("1 Preview  >  2 Approved  >  3 Press Edit video to make the clip" if okf else "1 Preview  >  2 Approve  >  3 Make the clip")
+        self.prev_thumb.setVisible(rs and okf)
+        if okf:
+            from PySide6.QtGui import QPixmap
+            self.prev_thumb.setPixmap(QPixmap(self.ref_frame).scaledToHeight(44, Qt.TransformationMode.SmoothTransformation))
         self.subject.setVisible((auto and self.matter.currentIndex() == 0) or (self.mode.currentIndex() == 4 and self.engine.currentIndex() == 0))
         self._mask_text()
         self.canvas.touch()
@@ -779,7 +786,7 @@ def run_vedit_local(c, g):
 
 
 def run_frame_preview(c, g):
-    """Restyle, step one: the new season on the first frame, made with the installed picture-edit model (FLUX Klein from picture), which keeps layout far better than a video model."""
+    """Restyle, step one: the new season on the first frame, in several variations (picture-edit models keep the layout far better than a video model). You pick the best one."""
     import random
     import tempfile
     import mot_studio_render as M
@@ -790,14 +797,14 @@ def run_frame_preview(c, g):
         g.status.setText("Connect a video first.")
         return False
     win = c.win
-    cloud = g.prev_model.currentIndex() == 1
+    pm = g.prev_model.currentIndex()                       # 0 FLUX x4, 1 Seedream x2, 2 both (2 + 2)
+    jobs = [("FLUX Klein", 0)] * 4 if pm == 0 else ([("Seedream 5.5", 1)] * 2 if pm == 1 else [("FLUX Klein", 0), ("Seedream 5.5", 1), ("FLUX Klein", 0), ("Seedream 5.5", 1)])
+    key = win.cloud_key()
+    if any(k == 1 for _n, k in jobs) and not key:
+        g.status.setText("Add your Comfy API key under Cloud account first (Seedream 5.5 runs in the cloud).")
+        return False
     ew = None
-    if cloud:
-        key = win.cloud_key()
-        if not key:
-            g.status.setText("Add your Comfy API key under Cloud account first (Seedream 5.5 runs in the cloud).")
-            return False
-    else:
+    if any(k == 0 for _n, k in jobs):
         ew = next((w for w in win.workflows if "from picture" in w["name"].lower() and "klein" in w["name"].lower()), None) or next((w for w in win.workflows if "from picture" in w["name"].lower()), None)
         if not ew:
             g.status.setText("Install a picture-edit model first (Models page: FLUX 3 Image Klein - from your picture), or pick Seedream 5.5 (cloud).")
@@ -825,19 +832,8 @@ def run_frame_preview(c, g):
         tmp = tempfile.mkdtemp()
         fr = os.path.join(tmp, "f.png")
         run_ffmpeg(["-i", src, "-frames:v", "1", "-vf", "scale=%d:%d" % (wd, ht), "-update", "1", fr], 120)
-        if cloud:
-            import io
-            import cloud_client
-            from PIL import Image
-            prog("Sending the frame to Seedream 5.5... about a minute.")
-            try:
-                imgs = cloud_client.generate(key, "byteplus/seedream-5-5-261028", instr, [open(fr, "rb").read()], random.randint(0, 2 ** 31 - 1), cloud_client.size_for(wd0, ht0), prog)
-            except Exception as ex:
-                raise RuntimeError(str(ex))
-            buf = io.BytesIO()
-            Image.open(io.BytesIO(imgs[0])).convert("RGB").save(buf, "PNG")
-            data = buf.getvalue()
-        else:
+        cl = None
+        if wfj:
             prog("Starting the engine...")
             msg = M.ensure_comfy(url, folder)
             if msg:
@@ -846,43 +842,84 @@ def run_frame_preview(c, g):
             if missing:
                 raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
             cl = ComfyClient(url)
-            nm = cl.upload("rs_ve_%d_first.png" % int(time.time()), open(fr, "rb").read())
-            wfx = fill_workflow(wfj, dict(prompt=instr, seed=random.randint(0, 2 ** 31 - 1), width=wd, height=ht, image=nm))
-            pid = cl.queue(wfx)
+        nm = cl.upload("rs_ve_%d_first.png" % int(time.time()), open(fr, "rb").read()) if cl else ""
+        out, last_err, stamp = [], "", int(time.time())
+        for i, (label, kind) in enumerate(jobs):
+            if c._stopped:
+                break
+            head = "Variation %d of %d (%s)" % (i + 1, len(jobs), label)
+            seed = random.randint(0, 2 ** 31 - 1)
+            try:
+                if kind == 1:
+                    import io
+                    import cloud_client
+                    from PIL import Image
+                    prog(head + ": sending to Seedream 5.5, about a minute...")
+                    imgs = cloud_client.generate(key, "byteplus/seedream-5-5-261028", instr, [open(fr, "rb").read()], seed, cloud_client.size_for(wd0, ht0), prog)
+                    buf = io.BytesIO()
+                    Image.open(io.BytesIO(imgs[0])).convert("RGB").save(buf, "PNG")
+                    data = buf.getvalue()
+                else:
+                    pid = cl.queue(fill_workflow(wfj, dict(prompt=instr, seed=seed, width=wd, height=ht, image=nm)))
 
-            def tick(s):
-                if c._stopped:
-                    cl.interrupt()
-                    raise ComfyError("Stopped.")
-                prog("Changing the season on one frame...  %ds%s" % (s, ("   " + cl.step_text()) if cl.step_text() else ""))
-            info = cl.wait(pid, tick, timeout=900, want="image")[0]
-            data = cl.fetch_image(info)
-        out = os.path.join(win.outputs_dir(), "restyle_frame_%d.png" % int(time.time()))
-        open(out, "wb").write(data)
-        return out
+                    def tick(s, head=head):
+                        if c._stopped:
+                            cl.interrupt()
+                            raise ComfyError("Stopped.")
+                        prog("%s: %ds%s" % (head, s, ("   " + cl.step_text()) if cl.step_text() else ""))
+                    data = cl.fetch_image(cl.wait(pid, tick, timeout=900, want="image")[0])
+            except Exception as ex:
+                last_err = str(ex)
+                continue
+            path = os.path.join(win.outputs_dir(), "restyle_frame_%d_%d.png" % (stamp, i + 1))
+            open(path, "wb").write(data)
+            out.append((label, path))
+        if not out:
+            raise RuntimeError(last_err or "No picture was made.")
+        return dict(original=fr, items=out)
 
-    def shown(path):
-        dlg = QDialog(c.win)
-        dlg.setWindowTitle("New season on the first frame")
-        lay = QVBoxLayout(dlg)
-        lab = QLabel()
+    def shown(res):
         from PySide6.QtGui import QPixmap
-        lab.setPixmap(QPixmap(path).scaledToWidth(900, Qt.TransformationMode.SmoothTransformation))
-        lay.addWidget(lab)
-        lay.addWidget(QLabel("Happy with the layout and the look? Then the whole clip is made to match this frame."))
+        from PySide6.QtWidgets import QGridLayout, QToolButton
+        dlg = QDialog(c.win)
+        dlg.setWindowTitle("Choose the new season")
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(QLabel("Pick the one that kept your layout and has the look you want. The whole clip is then made from it."))
+        grid = QGridLayout()
+        chosen = {"p": ""}
+        btns = []
+        cells = [("Your original frame", res["original"])] + [("%d. %s" % (i + 1, lb), p) for i, (lb, p) in enumerate(res["items"])]
+        for i, (lb, p) in enumerate(cells):
+            b = QToolButton()
+            b.setText(lb)
+            b.setCheckable(i > 0)
+            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            from PySide6.QtGui import QIcon
+            pm_ = QPixmap(p).scaledToWidth(430, Qt.TransformationMode.SmoothTransformation)
+            b.setIcon(QIcon(pm_))
+            b.setIconSize(pm_.size())
+            if i > 0:
+                def pick(_chk=False, bb=b, pp=p):
+                    for o in btns:
+                        o.setChecked(o is bb)
+                    chosen["p"] = pp
+                b.clicked.connect(pick)
+                btns.append(b)
+            grid.addWidget(b, i // 3, i % 3)
+        lay.addLayout(grid)
         row = QHBoxLayout()
-        ok, no = QPushButton("Use this for the whole clip"), QPushButton("Discard")
+        ok, no = QPushButton("Use the selected one for the whole clip"), QPushButton("Discard all")
         ok.clicked.connect(dlg.accept)
         no.clicked.connect(dlg.reject)
         row.addWidget(ok)
         row.addWidget(no)
         lay.addLayout(row)
-        if dlg.exec():
-            g.ref_frame = path
+        if dlg.exec() and chosen["p"]:
+            g.ref_frame = chosen["p"]
         else:
             g.ref_frame = ""
         g._mode_changed()
-    return local_call(c, g, work, shown, "Preview ready.")
+    return local_call(c, g, work, shown, "Choices ready.")
 
 
 NodeCanvas.TOOLS["vedit"] = (VideoEditNode, "Video Editor")
