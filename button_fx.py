@@ -5,7 +5,7 @@ from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPointF, QVariantAnima
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QGraphicsDropShadowEffect, QPushButton, QToolButton
 
-GLOW = (216, 19, 43)                     # the program's red
+GLOW = (179, 154, 85)                    # the program's gold
 
 
 class _Fx:
@@ -57,6 +57,16 @@ class _Fx:
             pass
 
 
+def _in_canvas(w):
+    """True for a widget inside a Workspace card (its top window lives in the canvas through a QGraphicsProxyWidget).
+    A QGraphicsEffect on such a widget is drawn in the wrong place or not at all, so those buttons get no glow."""
+    try:
+        top = w.window()
+        return top is not None and top.graphicsProxyWidget() is not None
+    except RuntimeError:
+        return False
+
+
 class ButtonFx(QObject):
     WATCH = (QEvent.Type.Enter, QEvent.Type.Leave, QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease)
 
@@ -67,6 +77,8 @@ class ButtonFx(QObject):
         try:
             fx = getattr(obj, "_fx", None)
             if t == QEvent.Type.Enter:
+                if _in_canvas(obj):
+                    return False                                  # buttons on Workspace cards: a glow effect there makes them vanish / jump
                 if not obj.isEnabled() or (obj.graphicsEffect() is not None and fx is None):
                     return False                                  # a button that already has its own effect keeps it
                 if fx is None:

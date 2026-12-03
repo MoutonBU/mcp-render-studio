@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.74
+Current version: 1.0.75
+
+## 1.0.75
+- Really fixed the buttons on Workspace cards (Generate, Mic, the prompt builder...) vanishing or jumping when the mouse comes over them: the soft glow every button gets on mouse-over does not work inside the canvas, so buttons on the cards no longer get it. Everywhere else the glow stays, now in gold instead of red.
 
 ## 1.0.74
 - Fixed buttons on the cards (Generate, Mic, the prompt builder and others) vanishing or jumping to another spot on the canvas when the mouse moves over them. This happened on scaled Windows screens; the cards no longer repaint single buttons on mouse-over (a button still lights up while pressed, and tooltips still show).
