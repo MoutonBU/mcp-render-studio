@@ -1,9 +1,11 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.78
+Current version: 1.0.79
+
+## 1.0.79
+- "Sign out" button in the header: signs out and reopens the program at the sign-in screen.
 
 ## 1.0.78
-- "Sign out" button in the header: signs out and reopens the program at the sign-in screen.
 - "Users" button in the header (only the administrator sees it): lists everyone who asked for access, with Approve / Revoke / Deny per person.
 
 ## 1.0.77
