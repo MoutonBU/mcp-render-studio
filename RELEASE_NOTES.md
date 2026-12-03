@@ -2,6 +2,11 @@
 
 Current version: 1.0.94
 
+## 1.0.116
+
+- Restyle clip made from an approved frame: the frame is now used only as the anchored first frame, no longer ALSO as a large reference picture (a 2656x1472 Seedream frame was being fed to the model as an extra reference, which made that run about 4 times slower than the others: 397 s against 105 s for the same 6.6 s clip at 720p).
+- The Video Editor card now shows a time estimate for the clip before you run it (for example "about 6 min for 10 s at 720p, from your last run"), worked out from your own previous runs of the same kind, with a hint to try 480p first when it would take more than 10 minutes. It learns from every run.
+
 ## 1.0.115
 
 - Restyle mode: a Season presets menu (late autumn, winter with heavy snow, winter dry and cold, spring, summer, golden hour, night). Pick one and the prompt is filled with a tested description for that season; edit it afterwards if you like.

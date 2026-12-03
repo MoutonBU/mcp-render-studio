@@ -717,11 +717,6 @@ def run_vedit_local(c, g):
     texts, _l, _p = c._gather(g)
     own = g.prompt.toPlainText().strip()
     pics = pics_in(c, g)[:4]                           # SwitchX takes up to four reference pictures; so does this
-    if mi == 4 and g.ref_frame and os.path.exists(g.ref_frame):      # the season preview you approved leads the references
-        class _Ref(object):
-            path = g.ref_frame
-            title = "preview"
-        pics = ([_Ref()] + pics)[:4]
     base = "\n".join(texts + ([own] if own else [])).strip()
     if not base and not pics:
         g.status.setText("Say what the changed part should become, or connect a picture with the look you want.")
@@ -789,6 +784,7 @@ def run_vedit_local(c, g):
             raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
         wfx = json.loads(json.dumps(fill_workflow(wf_run, dict(prompt=base, seed=random.randint(0, 2 ** 31 - 1), width=wd, height=ht, frames=n, fps=24, image=""))))
         prog("Queued in ComfyUI...")
+        t_run = time.time()
         pid = cl.queue(wfx)
 
         def tick(s):
@@ -798,6 +794,7 @@ def run_vedit_local(c, g):
             mm, ss = divmod(int(s), 60)
             prog("Editing the clip on this computer...  %d:%02d%s" % (mm, ss, ("   " + cl.step_text()) if cl.step_text() else ""))
         info = cl.wait(pid, tick, timeout=3600, want="video")[0]
+        _note_speed(_speed_key(g), n, wd, ht, time.time() - t_run)
         data = cl.fetch_image(info)
         if not info["filename"].lower().endswith((".mp4", ".mov", ".webm")):
             src2, dst2 = os.path.join(tmp, "o" + os.path.splitext(info["filename"])[1]), os.path.join(tmp, "o.mp4")
@@ -950,9 +947,61 @@ RUNNERS["vedit"] = run_vedit
 _CLIP_SECS = {}
 
 
+def node_media_video_size(path):
+    import node_media
+    return node_media.video_size(path)
+
+
+def _speed_key(g):
+    """Runs are timed per way of working: the restyle clip built from an approved frame is much heavier than the others."""
+    if g.mode.currentIndex() == 4 and g.ref_frame and os.path.exists(g.ref_frame):
+        return "anchor"
+    return "restyle" if g.mode.currentIndex() == 4 else "edit"
+
+
+def _note_speed(key, frames, wd, ht, secs):
+    import mot_studio_render as M
+    if secs < 20:
+        return
+    d = M.SETTINGS.setdefault("vedit_speed", {})
+    d[key] = dict(t=float(secs), f=int(frames), px=int(wd) * int(ht))
+    try:
+        M.save_settings()
+    except Exception:
+        pass
+
+
+def _est_seconds(key, frames, wd, ht):
+    """From your last real run of this kind: time grows a little faster than the frame count (attention) and about with the picture size. None until you have one."""
+    import mot_studio_render as M
+    h = (M.SETTINGS.get("vedit_speed") or {}).get(key)
+    if not h or not h.get("f") or not h.get("px"):
+        return None
+    return h["t"] * (frames / float(h["f"])) ** 1.6 * (wd * ht / float(h["px"]))
+
+
+def _est_text(secs):
+    m = int(round(secs / 60.0))
+    return "under a minute" if secs < 50 else ("about %d min" % max(1, m))
+
+
 def _vedit_cost(c, g):
     """Free on this computer; SwitchX from the Comfy price list: 30.17 credits per 30 frames at 720p, 90.52 at 1080p (a clip is at most 240 frames)."""
     if g.engine.currentIndex() == 0:
+        try:
+            vs0 = videos_in(c, g)
+            if vs0 and os.path.exists(vs0[0].path):
+                key0 = (vs0[0].path, os.path.getmtime(vs0[0].path))
+                if key0 not in _CLIP_SECS:
+                    _CLIP_SECS[key0] = _clip_info(vs0[0].path)[0]
+                secs0 = _CLIP_SECS[key0]
+                wd0, ht0 = node_media_video_size(vs0[0].path)
+                n0, w0, h0 = h3_grid(secs0, wd0, ht0, g.res.currentText())
+                e = _est_seconds(_speed_key(g), n0, w0, h0)
+                if e:
+                    return "Free (this computer), %s for %.0f s at %s, from your last run%s" % (_est_text(e), n0 / 24.0, g.res.currentText().split()[0], ("  -  try 480p first" if e > 600 and not g.res.currentText().startswith("480") else ""))
+        except Exception:
+            pass
         return "Free (this computer)"
     vs = videos_in(c, g)
     if not vs or not os.path.exists(vs[0].path):
