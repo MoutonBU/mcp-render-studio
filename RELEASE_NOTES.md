@@ -2,6 +2,11 @@
 
 Current version: 1.0.94
 
+## 1.0.113
+
+- Restyle season preview: the instruction to the picture model is now a strict edit (do not add, remove or move anything; no new trees, buildings or objects, also in the distance; only recolour what is already there). FLUX Klein was inventing extra trees in the background.
+- New menu next to the preview button: preview with FLUX Klein on this computer (free) or with Seedream 5.5 in the cloud (needs your Comfy API key, a few cents per picture). Seedream follows "change only this" instructions more closely. Either way, the approved frame drives the clip as before.
+
 ## 1.0.112
 
 - Restyle with an approved preview frame: the clip is now built FROM that frame. The preview becomes the first frame of the MiniMax video (anchored in the model), and the clip's own edges carry its layout and camera motion through the rest. Before, the preview was only a loose reference next to your original (green) footage, so the clip stayed summery even when the preview was a perfect snow scene. In this mode the building is no longer pasted back from the original, so the house keeps the snow too.
