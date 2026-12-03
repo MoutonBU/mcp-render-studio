@@ -1,6 +1,10 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.83
+Current version: 1.0.84
+
+## 1.0.84
+- Administrator panel: a private note per person, and an "Expires" date (30 days / 90 days / 1 year / never). When the date passes the person sees "Your access has expired" and the panel shows EXPIRED.
+- Cards: small gold corner marks, a gold line above the title, and light dashes that flow along the wires into a card while it is running.
 
 ## 1.0.83
 - Workspace ground is a few shades lighter with a soft warm glow at the top, darker corners, and a grid with a gold dot every 5th point. Cards now have a soft shadow, and a selected card gets a gold halo.

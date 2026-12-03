@@ -294,6 +294,18 @@ class Node(QGraphicsItem):
         p.setClipPath(clip)
         self.paint_body(p, ir, c)
         p.restore()
+        if not look.light():
+            lg = QLinearGradient(0, 0, self.w, 0)                       # thin gold line above the card, fading out to the right
+            lg.setColorAt(0.0, QColor(179, 154, 85, 190))
+            lg.setColorAt(1.0, QColor(179, 154, 85, 0))
+            p.setPen(QPen(QBrush(lg), 1.5))
+            p.drawLine(QPointF(12, -4), QPointF(self.w - 12, -4))
+            ca = 235 if sel else 150                                     # little gold corner marks
+            p.setPen(QPen(QColor(179, 154, 85, ca), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            L, o = 14, 5
+            for (x, y, dx, dy) in ((o, o, 1, 1), (self.w - o, o, -1, 1), (o, self.h - o, 1, -1), (self.w - o, self.h - o, -1, -1)):
+                p.drawLine(QPointF(x, y), QPointF(x + dx * L, y))
+                p.drawLine(QPointF(x, y), QPointF(x, y + dy * L))
         f = QFont(p.font())
         f.setPixelSize(12)
         f.setBold(True)
@@ -949,6 +961,12 @@ class Wire(QGraphicsPathItem):
         p.setPen(QPen(QColor(ACCENT if self.isSelected() else col), 2.4 if self.isSelected() else 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(self.path())
+        if getattr(self.dst, "busy", False):                              # a job is running: light dashes flow along the wire
+            pen = QPen(QColor(255, 244, 200, 235), 3, Qt.PenStyle.CustomDashLine, Qt.PenCapStyle.RoundCap)
+            pen.setDashPattern([0.1, 7])
+            pen.setDashOffset(-(time.time() * 14) % 7.1)
+            p.setPen(pen)
+            p.drawPath(self.path())
 
     def detach(self):
         for n in (self.src, self.dst):
@@ -1028,7 +1046,16 @@ class NodeCanvas(QGraphicsView):
         btn("eye", "Capture the screen into a picture node (e.g. the ArchiCAD view)", self.capture_screen)
         btn("results", "Fit everything on screen", self.fit_all)
         btn("building", "Delete the selected (Delete key)", self.delete_selected)
+        self._flow = QTimer(self)
+        self._flow.timeout.connect(self._flow_tick)
+        self._flow.start(60)
         self.restyle()
+
+    def _flow_tick(self):
+        if any(getattr(w.dst, "busy", False) for w in self.wires):
+            for w in self.wires:
+                if getattr(w.dst, "busy", False):
+                    w.update()
 
     def restyle(self):
         c = pal()

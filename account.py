@@ -75,9 +75,11 @@ def request_access(token):
     return d.get("state", "pending"), d.get("mail_error", "")
 
 
-def admin_call(token, action="list", user_id=""):
+def admin_call(token, action="list", user_id="", **extra):
     """The administrator's user list (the server only answers the admin e-mail)."""
-    return _sb("POST", "/functions/v1/rs-admin", {"action": action, "user_id": user_id}, token=token).get("users", [])
+    body = {"action": action, "user_id": user_id}
+    body.update(extra)
+    return _sb("POST", "/functions/v1/rs-admin", body, token=token).get("users", [])
 
 
 def fresh_token():
@@ -214,6 +216,11 @@ class WaitDialog(QDialog):
                 save_settings()
                 self.ok = True
                 self.accept()
+            elif st == "expired":
+                self.tm.stop()
+                forget()
+                QMessageBox.information(self, "MOT Studio Render", "Your access has expired. Contact the administrator to renew it.")
+                self.reject()
             elif st == "denied":
                 self.tm.stop()
                 forget()
@@ -334,8 +341,8 @@ class LoginDialog(QDialog):
         else:
             SETTINGS["acct_email"] = u["email"]
             save_settings()
-        if st == "denied":
-            self.say("The administrator did not approve this account.")
+        if st in ("denied", "expired"):
+            self.say("The administrator did not approve this account." if st == "denied" else "Your access has expired. Contact the administrator to renew it.")
             forget()
             return
         if st != "approved":
@@ -422,6 +429,9 @@ def gate(app=None):
             if st == "denied":
                 forget()
                 QMessageBox.information(None, "MOT Studio Render", "The administrator has switched your access off.")
+            elif st == "expired":
+                forget()
+                QMessageBox.information(None, "MOT Studio Render", "Your access has expired. Contact the administrator to renew it.")
             elif st in ("pending", "none"):
                 try:
                     st, err = request_access(u["token"])
@@ -469,6 +479,7 @@ QPushButton#bad:hover{background:#3a1a1e;border:1px solid #ff8f9c;color:#ffd9de;
 QPushButton#tab{border-radius:14px;padding:5px 16px;background:transparent;border:1px solid #2a2721;color:#9b968a;}
 QPushButton#tab:checked{background:#2e2818;border:1px solid #b39a55;color:#f3ecd5;}
 QPushButton#tab:hover{border:1px solid #e0cf94;color:#f3ecd5;}
+QFrame#card QPushButton{padding:5px 9px;}
 QFrame#card{background:#151412;border:1px solid #2a2721;border-radius:12px;}
 QFrame#card[pending="true"]{border:1px solid #b39a55;background:#1b1810;}
 QFrame#tile{background:#151412;border:1px solid #2a2721;border-radius:12px;}
@@ -476,6 +487,25 @@ QScrollArea{border:none;background:#0d0c0a;}QWidget#box{background:#0d0c0a;}
 QScrollBar:vertical{background:transparent;width:8px;}QScrollBar::handle:vertical{background:#3a352a;border-radius:4px;}
 QScrollBar::add-line,QScrollBar::sub-line{height:0;}
 """
+
+
+def _eff_status(u):
+    """approved, but past its end date -> expired"""
+    if u.get("status") == "approved" and u.get("expires_at"):
+        try:
+            t = datetime.datetime.fromisoformat(u["expires_at"].replace("Z", "+00:00"))
+            if t < datetime.datetime.now(datetime.timezone.utc):
+                return "expired"
+        except Exception:
+            pass
+    return u.get("status", "")
+
+
+def _until(iso):
+    try:
+        return datetime.datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone().strftime("%d %b %Y")
+    except Exception:
+        return ""
 
 
 class UsersDialog(QDialog):
@@ -486,8 +516,8 @@ class UsersDialog(QDialog):
         from PySide6.QtWidgets import QFrame, QScrollArea, QWidget
         self.setWindowTitle("MOT Studio Render - Administrator")
         self.setWindowIcon(look.app_icon())
-        self.setMinimumSize(720, 560)
-        self.resize(760, 640)
+        self.setMinimumSize(820, 560)
+        self.resize(900, 680)
         self.setStyleSheet(PANEL_CSS)
         self.tok, self.users, self.filter, self.busy = None, [], "all", False
         lay = QVBoxLayout(self)
@@ -538,6 +568,7 @@ class UsersDialog(QDialog):
         lay.addLayout(bar)
         sc = QScrollArea()
         sc.setWidgetResizable(True)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.box = QWidget()
         self.box.setObjectName("box")
         self.col = QVBoxLayout(self.box)
@@ -557,7 +588,7 @@ class UsersDialog(QDialog):
             b.setChecked(kk == k)
         self.draw()
 
-    def reload(self, action="list", uid="", quiet=False):
+    def reload(self, action="list", uid="", quiet=False, **extra):
         if self.busy:
             return
         self.busy = True
@@ -568,7 +599,7 @@ class UsersDialog(QDialog):
                         u = _wait(self, fresh_token)
                         remember(u)
                         self.tok = u["token"]
-                    self.users = _wait(self, admin_call, self.tok, action, uid)
+                    self.users = _wait(self, lambda: admin_call(self.tok, action, uid, **extra))
                     break
                 except SbError as ex:
                     if _try == 0 and ex.status in (401, 403) and ex.status == 401:
@@ -584,7 +615,9 @@ class UsersDialog(QDialog):
     def counts(self):
         c = {"pending": 0, "approved": 0, "denied": 0}
         for u in self.users:
-            c[u["status"]] = c.get(u["status"], 0) + 1
+            s = _eff_status(u)
+            s = "denied" if s == "expired" else s
+            c[s] = c.get(s, 0) + 1
         return c
 
     def draw(self, *_):
@@ -599,16 +632,16 @@ class UsersDialog(QDialog):
                 w.deleteLater()
         q = self.search.text().strip().lower()
         order = {"pending": 0, "approved": 1, "denied": 2}
-        rows = [u for u in self.users if (self.filter == "all" or u["status"] == self.filter)
+        rows = [u for u in self.users if (self.filter == "all" or _eff_status(u) == self.filter or (self.filter == "denied" and _eff_status(u) == "expired"))
                 and (not q or q in (u.get("name") or "").lower() or q in u["email"].lower())]
-        rows.sort(key=lambda u: (order.get(u["status"], 3), u.get("requested_at") or ""), reverse=False)
+        rows.sort(key=lambda u: (order.get(_eff_status(u), 3), u.get("requested_at") or ""), reverse=False)
         if not rows:
             e = QLabel("<span style='color:#77736a'>Nobody here.</span>")
             e.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.col.addWidget(e)
         me = (SETTINGS.get("acct_email") or "").lower()
         for u in rows:
-            st = u["status"]
+            st = _eff_status(u)
             card = QFrame()
             card.setObjectName("card")
             card.setProperty("pending", st == "pending")
@@ -617,30 +650,54 @@ class UsersDialog(QDialog):
             ini = QLabel((u.get("name") or u["email"])[:1].upper())
             ini.setFixedSize(40, 40)
             ini.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            colr = {"approved": "#8fcf9a", "denied": "#ff8f9c"}.get(st, "#e0cf94")
+            colr = {"approved": "#8fcf9a", "denied": "#ff8f9c", "expired": "#ffb86b"}.get(st, "#e0cf94")
             ini.setStyleSheet("background:#24211a;border:1px solid %s;border-radius:20px;font-weight:700;color:%s;" % (colr, colr))
             row.addWidget(ini)
             info = QLabel("<b style='font-size:14px'>%s</b>%s<br><span style='color:#9b968a'>%s</span><br>"
-                          "<span style='color:#77736a;font-size:11px'>asked %s  -  last seen %s</span>"
+                          "<span style='color:#77736a;font-size:11px'>asked %s  -  last seen %s%s</span>%s"
                           % (u.get("name") or u["email"], "  <span style='color:#b39a55'>(you)</span>" if u["email"].lower() == me else "",
-                             u["email"], _ago(u.get("requested_at")), _ago(u.get("last_seen"))))
+                             u["email"], _ago(u.get("requested_at")), _ago(u.get("last_seen")),
+                             ("  -  access until " + _until(u["expires_at"])) if u.get("expires_at") else "",
+                             ("<br><span style='color:#cdb675;font-size:11px'>Note: %s</span>" % (u["note"].replace("<", "&lt;"))) if u.get("note") else ""))
+            info.setWordWrap(True)
+            info.setMinimumWidth(120)
             row.addWidget(info, 1)
-            chip = QLabel({"pending": "WAITING", "approved": "APPROVED", "denied": "BLOCKED"}.get(st, st.upper()))
+            chip = QLabel({"pending": "WAITING", "approved": "APPROVED", "denied": "BLOCKED", "expired": "EXPIRED"}.get(st, st.upper()))
             chip.setStyleSheet("color:%s;font-weight:700;font-size:11px;letter-spacing:1px;" % colr)
             row.addWidget(chip)
+            uid = u["user_id"]
+            nb = QPushButton("Note")
+            nb.clicked.connect(lambda _=False, i=uid, t=u.get("note") or "": self.edit_note(i, t))
+            row.addWidget(nb)
             if u["email"].lower() != me:
-                uid = u["user_id"]
-                if st != "approved":
+                if st in ("approved", "expired"):
+                    eb = QPushButton("Expires")
+                    eb.clicked.connect(lambda _=False, i=uid, b=eb: self.pick_expiry(i, b))
+                    row.addWidget(eb)
+                if st not in ("approved", "expired"):
                     b = QPushButton("Approve")
                     b.setObjectName("ok")
                     b.clicked.connect(lambda _=False, i=uid: self.reload("approve", i))
                     row.addWidget(b)
-                if st != "denied":
-                    b = QPushButton("Revoke" if st == "approved" else "Deny")
+                if st not in ("denied",):
+                    b = QPushButton("Revoke" if st in ("approved", "expired") else "Deny")
                     b.setObjectName("bad")
                     b.clicked.connect(lambda _=False, i=uid, n=u.get("name") or u["email"], s=st: self.confirm_deny(i, n, s))
                     row.addWidget(b)
             self.col.addWidget(card)
+
+    def edit_note(self, uid, cur):
+        from PySide6.QtWidgets import QInputDialog
+        t, ok = QInputDialog.getText(self, "Note", "A private note about this person (only you see it):", text=cur)
+        if ok:
+            self.reload("note", uid, note=t.strip())
+
+    def pick_expiry(self, uid, btn):
+        from PySide6.QtWidgets import QMenu
+        m = QMenu(self)
+        for label, d in (("Never expires", 0), ("In 30 days", 30), ("In 90 days", 90), ("In 1 year", 365)):
+            m.addAction(label, lambda d=d: self.reload("expire", uid, days=d))
+        m.exec(btn.mapToGlobal(btn.rect().bottomLeft()))
 
     def confirm_deny(self, uid, name, st):
         if st == "approved" and QMessageBox.question(self, "Revoke", "Switch off %s?\nThey are locked out the next time they start the program." % name) != QMessageBox.StandardButton.Yes:
