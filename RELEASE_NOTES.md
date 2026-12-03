@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.131
+
+- Video Timeline card: **Quality: dual stage** now works like the obvpm Timeline workflow's "dual stage": the first half of the sampling steps run at half the size (composition and motion), the H3 latent upscaler enlarges the result inside the model, and the second half of the steps finish it at full size, carrying on from the enlarged latent with no new noise. Your anchored clips and pins are set again at the full size for the second half. No step is wasted, and it follows whatever steps and scheduler the model uses (8 steps with a turbo LoRA, about 20 without).
+
 ## 1.0.130
 
 - Video Timeline card: **Finish** (1080p or 4K, smooth or RTX through Visual Enhancer) and **Flicker** (calm soft or strong) are now on the card too, applied to the finished video after it is joined.

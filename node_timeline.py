@@ -180,8 +180,8 @@ class TimelineNode(SoundMixin, GenNode):
         self.res.setFixedWidth(132)
         self.res.setToolTip("Size of the new footage and of the finished video. Try 480p first, then the full size.")
         row2(self, [self.action, self.length, self.ratio, self.res])
-        self.draft = combo(["Quality: direct (most faithful)", "Quality: draft + latent upscale (about 3x faster)"], t)
-        self.draft.setToolTip("Draft: the new footage is made at half the size, enlarged inside MiniMax's own latent space by the H3 latent upscaler (downloaded the first time), then refined at full size with your clip frames anchored again. Direct is slower but keeps the most detail.")
+        self.draft = combo(["Quality: direct (most faithful)", "Quality: dual stage (like the workflow: half the steps small, then the model enlarges it and finishes)"], t)
+        self.draft.setToolTip("Dual stage, as in the obvpm Timeline workflow: the first half of the sampling steps run at half the size (composition and motion), the H3 latent upscaler (downloaded the first time) enlarges the result inside the model, and the second half of the steps finish it at full size with your clip frames anchored again. Direct runs every step at full size.")
         self.takes = combo(["Takes: 1", "Takes: 2", "Takes: 3", "Takes: 4"], t)
         self.takes.setFixedWidth(84)
         self.takes.setToolTip("Makes this many versions with different seeds. The first goes into the row; press 'Next take' to swap in another, then Make it with 'Join only'.")
@@ -615,7 +615,7 @@ def run_timeline(c, g):
                 wf = VW.h3_pins(wf, pin_names)
                 if dr:
                     lw, lh = node_vedit._fast_sizes(wd, ht)
-                    wf = VW.h3_upscale(wf, lw, lh, wd, ht, reanchor=True)
+                    wf = VW.h3_dual(wf, lw, lh, wd, ht)
                 missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
                 if missing:
                     raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))

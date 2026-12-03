@@ -590,6 +590,57 @@ def h3_pins(wf, pins):
     return wf
 
 
+def h3_dual(wf, lo_w, lo_h, hi_w, hi_h):
+    """Two-stage generation, as in the obvpm Timeline workflow ("dual stage"): the first half of the sampling steps run at a small size (composition and motion), the
+    result is enlarged inside the model's latent space by the H3 latent upscaler, and the second half of the steps finish it at the full size. No step is wasted: the curve is
+    cut in two (SplitSigmas) and the second stage carries on from the enlarged latent without new noise (DisableNoise). The anchored clips and pins are set again at the
+    full size for the second stage. Returns the workflow unchanged when the sampler is not driven by a scheduler that can be cut (BasicScheduler)."""
+    wf = json.loads(json.dumps(wf))
+    cond = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") in ("MiniMaxH3ReferenceToVideo", "MiniMaxH3ImageToVideo")), None)
+    samp = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "SamplerCustomAdvanced"), None)
+    if not cond or not samp:
+        return wf
+    s = wf[samp]["inputs"]
+    sg = s.get("sigmas")
+    sched = wf.get(sg[0]) if isinstance(sg, list) else None
+    if not sched or sched.get("class_type") != "BasicScheduler":
+        return h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=True)
+    steps = int(sched["inputs"].get("steps", 8))
+    cut = max(1, steps // 2)
+    wf[cond]["inputs"]["width"], wf[cond]["inputs"]["height"] = int(lo_w), int(lo_h)
+    nxt = max(int(k) for k in wf if k.isdigit()) + 1
+    split, up_l, up, nonoise, ref = (str(nxt + i) for i in range(5))
+    wf[split] = {"class_type": "SplitSigmas", "inputs": {"sigmas": sg, "step": cut}}
+    s["sigmas"] = [split, 0]                                  # first stage: the first half of the curve
+    wf[up_l] = {"class_type": "LatentUpscaleModelLoader", "inputs": {"model_name": H3_UPSCALER[1].rsplit("/", 1)[-1]}}
+    wf[up] = {"class_type": "MiniMaxH3LatentUpscaleWithModel", "inputs": {"model": [up_l, 0], "samples": [samp, 0], "width": int(hi_w), "height": int(hi_h)}}
+    wf[nonoise] = {"class_type": "DisableNoise", "inputs": {}}
+    guider = s["guider"]
+    g0 = wf.get(guider[0]) if isinstance(guider, list) else None
+    chain, c = [], (g0["inputs"].get("conditioning") if g0 else None)
+    while isinstance(c, list) and isinstance(wf.get(c[0]), dict) and wf[c[0]].get("class_type") == "MiniMaxH3AddGuide":
+        chain.append(c[0])
+        c = wf[c[0]]["inputs"]["positive"]
+    if chain:
+        base_pos = [cond, 0]
+        nx = nxt + 5
+        for gid in reversed(chain):
+            ni = dict(wf[gid]["inputs"])
+            ni["positive"], ni["latent"] = base_pos, [up, 0]
+            wf[str(nx)] = {"class_type": "MiniMaxH3AddGuide", "inputs": ni}
+            base_pos = [str(nx), 0]
+            nx += 1
+        gi = dict(g0["inputs"])
+        gi["conditioning"] = base_pos
+        wf[str(nx)] = {"class_type": g0["class_type"], "inputs": gi}
+        guider = [str(nx), 0]
+    wf[ref] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": [nonoise, 0], "guider": guider, "sampler": s["sampler"], "sigmas": [split, 1], "latent_image": [up, 0]}}
+    for k, n in wf.items():
+        if isinstance(n, dict) and n.get("class_type") in ("VAEDecode", "VAEDecodeAudio") and n["inputs"].get("samples") == [samp, 0]:
+            n["inputs"]["samples"] = [ref, 0]
+    return wf
+
+
 def h3_profile(wf):
     """How a MiniMax H3 job should be sampled, read from the model and LoRA names:
     'fused'  - a model with the turbo baked in (for example MATLOWAI Fused Turbo): 4 steps, res_multistep, simple
