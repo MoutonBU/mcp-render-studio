@@ -436,63 +436,219 @@ def gate(app=None):
     return bool(d.exec() and d.user)
 
 
+def _ago(iso):
+    """'3 min ago', 'yesterday', '3 Dec' from a timestamp the server sent"""
+    if not iso:
+        return "never"
+    try:
+        t = datetime.datetime.fromisoformat(iso.replace("Z", "+00:00"))
+        s = (datetime.datetime.now(datetime.timezone.utc) - t).total_seconds()
+    except Exception:
+        return "-"
+    if s < 90:
+        return "just now"
+    if s < 3600:
+        return "%d min ago" % (s // 60)
+    if s < 86400:
+        return "%d h ago" % (s // 3600)
+    if s < 172800:
+        return "yesterday"
+    return t.astimezone().strftime("%d %b")
+
+
+PANEL_CSS = """
+QDialog{background:#0d0c0a;}
+QLabel{background:transparent;color:#e9e4d6;}
+QLineEdit{background:#151412;border:1px solid #2a2721;border-radius:10px;padding:7px 12px;color:#eceef0;}
+QLineEdit:focus{border:1px solid #b39a55;}
+QPushButton{background:#1e1c18;border:1px solid #2a2721;border-radius:8px;padding:6px 14px;color:#eceef0;}
+QPushButton:hover{background:#2e2818;border:1px solid #e0cf94;color:#fff6dc;}
+QPushButton#ok{background:#b39a55;border-color:#b39a55;color:#1a1608;font-weight:700;}
+QPushButton#ok:hover{background:#e0cf94;}
+QPushButton#bad:hover{background:#3a1a1e;border:1px solid #ff8f9c;color:#ffd9de;}
+QPushButton#tab{border-radius:14px;padding:5px 16px;background:transparent;border:1px solid #2a2721;color:#9b968a;}
+QPushButton#tab:checked{background:#2e2818;border:1px solid #b39a55;color:#f3ecd5;}
+QPushButton#tab:hover{border:1px solid #e0cf94;color:#f3ecd5;}
+QFrame#card{background:#151412;border:1px solid #2a2721;border-radius:12px;}
+QFrame#card[pending="true"]{border:1px solid #b39a55;background:#1b1810;}
+QFrame#tile{background:#151412;border:1px solid #2a2721;border-radius:12px;}
+QScrollArea{border:none;background:#0d0c0a;}QWidget#box{background:#0d0c0a;}
+QScrollBar:vertical{background:transparent;width:8px;}QScrollBar::handle:vertical{background:#3a352a;border-radius:4px;}
+QScrollBar::add-line,QScrollBar::sub-line{height:0;}
+"""
+
+
 class UsersDialog(QDialog):
-    """Administrator only: who may use the program. Approve or revoke with one click."""
+    """Administrator panel: who asked for access, who is in, who is out. Approve / Deny / Revoke with one click."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        from PySide6.QtWidgets import QScrollArea, QWidget
-        self.setWindowTitle("MOT Studio Render - users")
-        self.setMinimumSize(560, 420)
-        self.tok = None
+        from PySide6.QtWidgets import QFrame, QScrollArea, QWidget
+        self.setWindowTitle("MOT Studio Render - Administrator")
+        self.setWindowIcon(look.app_icon())
+        self.setMinimumSize(720, 560)
+        self.resize(760, 640)
+        self.setStyleSheet(PANEL_CSS)
+        self.tok, self.users, self.filter, self.busy = None, [], "all", False
         lay = QVBoxLayout(self)
-        self.note = QLabel("")
-        lay.addWidget(self.note)
+        lay.setContentsMargins(26, 22, 26, 20)
+        lay.setSpacing(14)
+        top = QHBoxLayout()
+        logo = QLabel()
+        logo.setPixmap(look.logo_pixmap().scaledToHeight(44, Qt.TransformationMode.SmoothTransformation))
+        top.addWidget(logo)
+        tt = QLabel("<span style='font-size:19px;font-weight:700;letter-spacing:2px'>ADMINISTRATOR</span><br>"
+                    "<span style='color:#9b968a'>Signed in as %s</span>" % (SETTINGS.get("acct_email") or ""))
+        top.addWidget(tt, 1)
+        self.live = QLabel("")
+        self.live.setStyleSheet("color:#9b968a;")
+        top.addWidget(self.live)
+        rb = QPushButton("Refresh")
+        rb.clicked.connect(lambda: self.reload())
+        top.addWidget(rb)
+        lay.addLayout(top)
+        tiles = QHBoxLayout()
+        self.tile = {}
+        for key, label, col in (("pending", "WAITING", "#e0cf94"), ("approved", "APPROVED", "#8fcf9a"), ("denied", "BLOCKED", "#ff8f9c"), ("all", "TOTAL", "#eceef0")):
+            f = QFrame()
+            f.setObjectName("tile")
+            v = QVBoxLayout(f)
+            v.setContentsMargins(16, 10, 16, 10)
+            n = QLabel("0")
+            n.setStyleSheet("font-size:26px;font-weight:700;color:%s;" % col)
+            v.addWidget(n)
+            v.addWidget(QLabel("<span style='color:#9b968a;font-size:11px;letter-spacing:1px'>%s</span>" % label))
+            self.tile[key] = n
+            tiles.addWidget(f)
+        lay.addLayout(tiles)
+        bar = QHBoxLayout()
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search name or email")
+        self.search.textChanged.connect(self.draw)
+        bar.addWidget(self.search, 1)
+        self.tabs = {}
+        for key, label in (("all", "All"), ("pending", "Waiting"), ("approved", "Approved"), ("denied", "Blocked")):
+            b = QPushButton(label)
+            b.setObjectName("tab")
+            b.setCheckable(True)
+            b.setChecked(key == "all")
+            b.clicked.connect(lambda _=False, k=key: self.set_filter(k))
+            self.tabs[key] = b
+            bar.addWidget(b)
+        lay.addLayout(bar)
         sc = QScrollArea()
         sc.setWidgetResizable(True)
         self.box = QWidget()
+        self.box.setObjectName("box")
         self.col = QVBoxLayout(self.box)
         self.col.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.col.setSpacing(8)
+        self.col.setContentsMargins(0, 0, 6, 0)
         sc.setWidget(self.box)
         lay.addWidget(sc, 1)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(lambda: self.reload(quiet=True))
+        self.timer.start(15000)
         self.reload()
 
-    def reload(self, action="list", uid=""):
-        try:
-            if self.tok is None:
-                u = _wait(self, fresh_token)
-                remember(u)
-                self.tok = u["token"]
-            users = _wait(self, admin_call, self.tok, action, uid)
-        except SbError as ex:
-            self.note.setText("Could not load the list: %s" % ex)
+    def set_filter(self, k):
+        self.filter = k
+        for kk, b in self.tabs.items():
+            b.setChecked(kk == k)
+        self.draw()
+
+    def reload(self, action="list", uid="", quiet=False):
+        if self.busy:
             return
+        self.busy = True
+        try:
+            for _try in (0, 1):
+                try:
+                    if self.tok is None:
+                        u = _wait(self, fresh_token)
+                        remember(u)
+                        self.tok = u["token"]
+                    self.users = _wait(self, admin_call, self.tok, action, uid)
+                    break
+                except SbError as ex:
+                    if _try == 0 and ex.status in (401, 403) and ex.status == 401:
+                        self.tok = None
+                        continue
+                    self.live.setText("offline" if ex.offline else str(ex)[:40])
+                    return
+            self.live.setText("updated " + datetime.datetime.now().strftime("%H:%M:%S"))
+            self.draw()
+        finally:
+            self.busy = False
+
+    def counts(self):
+        c = {"pending": 0, "approved": 0, "denied": 0}
+        for u in self.users:
+            c[u["status"]] = c.get(u["status"], 0) + 1
+        return c
+
+    def draw(self, *_):
+        from PySide6.QtWidgets import QFrame, QWidget
+        c = self.counts()
+        for k in ("pending", "approved", "denied"):
+            self.tile[k].setText(str(c.get(k, 0)))
+        self.tile["all"].setText(str(len(self.users)))
         while self.col.count():
             w = self.col.takeAt(0).widget()
             if w:
                 w.deleteLater()
-        self.note.setText("%d people" % len(users))
-        for u in users:
-            row = QHBoxLayout()
+        q = self.search.text().strip().lower()
+        order = {"pending": 0, "approved": 1, "denied": 2}
+        rows = [u for u in self.users if (self.filter == "all" or u["status"] == self.filter)
+                and (not q or q in (u.get("name") or "").lower() or q in u["email"].lower())]
+        rows.sort(key=lambda u: (order.get(u["status"], 3), u.get("requested_at") or ""), reverse=False)
+        if not rows:
+            e = QLabel("<span style='color:#77736a'>Nobody here.</span>")
+            e.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.col.addWidget(e)
+        me = (SETTINGS.get("acct_email") or "").lower()
+        for u in rows:
             st = u["status"]
-            col = {"approved": "#8fcf9a", "denied": "#ff8f9c"}.get(st, "#e0cf94")
-            t = QLabel("<b>%s</b><br><span style='color:#9b968a'>%s</span>" % (u.get("name") or "", u["email"]))
-            s = QLabel(st.upper())
-            s.setStyleSheet("color:%s;font-weight:700;" % col)
-            s.setFixedWidth(90)
-            row.addWidget(t, 1)
-            row.addWidget(s)
-            if st != "approved":
-                b = QPushButton("Approve")
-                b.clicked.connect(lambda _=False, i=u["user_id"]: self.reload("approve", i))
-                row.addWidget(b)
-            if st != "denied":
-                b = QPushButton("Revoke" if st == "approved" else "Deny")
-                b.clicked.connect(lambda _=False, i=u["user_id"]: self.reload("deny", i))
-                row.addWidget(b)
-            w = QWidget()
-            w.setLayout(row)
-            self.col.addWidget(w)
+            card = QFrame()
+            card.setObjectName("card")
+            card.setProperty("pending", st == "pending")
+            row = QHBoxLayout(card)
+            row.setContentsMargins(14, 10, 14, 10)
+            ini = QLabel((u.get("name") or u["email"])[:1].upper())
+            ini.setFixedSize(40, 40)
+            ini.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            colr = {"approved": "#8fcf9a", "denied": "#ff8f9c"}.get(st, "#e0cf94")
+            ini.setStyleSheet("background:#24211a;border:1px solid %s;border-radius:20px;font-weight:700;color:%s;" % (colr, colr))
+            row.addWidget(ini)
+            info = QLabel("<b style='font-size:14px'>%s</b>%s<br><span style='color:#9b968a'>%s</span><br>"
+                          "<span style='color:#77736a;font-size:11px'>asked %s  -  last seen %s</span>"
+                          % (u.get("name") or u["email"], "  <span style='color:#b39a55'>(you)</span>" if u["email"].lower() == me else "",
+                             u["email"], _ago(u.get("requested_at")), _ago(u.get("last_seen"))))
+            row.addWidget(info, 1)
+            chip = QLabel({"pending": "WAITING", "approved": "APPROVED", "denied": "BLOCKED"}.get(st, st.upper()))
+            chip.setStyleSheet("color:%s;font-weight:700;font-size:11px;letter-spacing:1px;" % colr)
+            row.addWidget(chip)
+            if u["email"].lower() != me:
+                uid = u["user_id"]
+                if st != "approved":
+                    b = QPushButton("Approve")
+                    b.setObjectName("ok")
+                    b.clicked.connect(lambda _=False, i=uid: self.reload("approve", i))
+                    row.addWidget(b)
+                if st != "denied":
+                    b = QPushButton("Revoke" if st == "approved" else "Deny")
+                    b.setObjectName("bad")
+                    b.clicked.connect(lambda _=False, i=uid, n=u.get("name") or u["email"], s=st: self.confirm_deny(i, n, s))
+                    row.addWidget(b)
+            self.col.addWidget(card)
+
+    def confirm_deny(self, uid, name, st):
+        if st == "approved" and QMessageBox.question(self, "Revoke", "Switch off %s?\nThey are locked out the next time they start the program." % name) != QMessageBox.StandardButton.Yes:
+            return
+        self.reload("deny", uid)
+
+    def pending(self):
+        return self.counts().get("pending", 0)
 
 
 def is_admin():

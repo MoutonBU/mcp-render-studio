@@ -425,10 +425,18 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.out_btn, 0, Qt.AlignmentFlag.AlignTop)
         _th = __import__("threading")
 
+        self._adm_n = -1
+
         def _adm():
             import account
-            if SETTINGS.get("acct_refresh") and account.is_admin():
-                QTimer.singleShot(0, self.users_btn.show)
+            try:
+                u = account.fresh_token()
+                account.remember(u)
+                n = sum(1 for x in account.admin_call(u["token"]) if x["status"] == "pending")
+            except Exception:
+                return
+            self._adm_n = n
+            QTimer.singleShot(0, self._adm_show)
         _th.Thread(target=_adm, daemon=True).start()
         self._bal_t = QTimer(self)
         self._bal_t.setSingleShot(True)
@@ -1510,6 +1518,17 @@ class MainWindow(QMainWindow):
         if ok:
             self.hide()
             QTimer.singleShot(400, lambda: os._exit(0))
+
+    def _adm_show(self):
+        """Administrator only: the Users button (with the number of people waiting); the panel opens by itself when someone is waiting."""
+        n = self._adm_n
+        self.users_btn.setText("Admin  \u2022  %d waiting" % n if n else "Admin")
+        self.users_btn.setStyleSheet("QPushButton{background:#2e2818;border:1px solid #b39a55;border-radius:14px;color:#f3ecd5;font-weight:700;padding:5px 14px;}"
+                                     "QPushButton:hover{background:#3a3320;border:1px solid #e0cf94;}" if n else "")
+        self.users_btn.show()
+        if n and not getattr(self, "_adm_opened", False):
+            self._adm_opened = True
+            QTimer.singleShot(600, self.users_btn.click)
 
     def sign_out(self):
         if QMessageBox.question(self, "MOT Studio Render", "Sign out of %s?\nThe program closes and opens again at the sign-in screen." % (SETTINGS.get("acct_email") or "this account")) != QMessageBox.StandardButton.Yes:

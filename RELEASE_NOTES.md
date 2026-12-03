@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.80
+Current version: 1.0.81
+
+## 1.0.81
+- New Administrator panel (only for the administrator): counters for Waiting / Approved / Blocked, search, filter tabs, a card per person with when they asked and when they were last seen, Approve / Deny / Revoke buttons, refreshes by itself. The header button shows how many people are waiting, and the panel opens by itself at start when someone is.
 
 ## 1.0.80
 - Run two copies at the same time with different accounts: start the second one with `--profile test` (its own sign-in, settings and workspace; the window title shows [test]).
