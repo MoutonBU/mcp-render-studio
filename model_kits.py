@@ -135,6 +135,43 @@ def recommended(fam):
     return [(e[0], e[1], len(e) > 2 and bool(e[2])) for e in RECOMMENDED.get(fam, [])]
 
 
+MOSS = "Comfy-Org/MOSS-Image"
+
+
+def moss_wf(picks):
+    """MOSS-Image text to image (it has no picture input). Settings follow the maker's example workflow; the shift is the native ComfyUI one."""
+    return {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": picks["unet"], "weight_dtype": "default"}, "_meta": {"title": "MOSS-Image"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": picks["clip"], "type": "moss_image", "device": "default"}, "_meta": {"title": "Text encoder"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": picks["vae"]}, "_meta": {"title": "VAE"}},
+        "4": {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": ["1", 0], "shift": 1.0}, "_meta": {"title": "Shift"}},
+        "5": {"class_type": "CLIPTextEncode", "inputs": {"text": "{{prompt}}", "clip": ["2", 0]}, "_meta": {"title": "Prompt"}},
+        "6": {"class_type": "CLIPTextEncode", "inputs": {"text": "", "clip": ["2", 0]}, "_meta": {"title": "Negative"}},
+        "7": {"class_type": "EmptyFlux2LatentImage", "inputs": {"width": "{{width}}", "height": "{{height}}", "batch_size": 1}, "_meta": {"title": "Size"}},
+        "8": {"class_type": "KSampler", "inputs": {"model": ["4", 0], "positive": ["5", 0], "negative": ["6", 0], "latent_image": ["7", 0], "seed": "{{seed}}",
+                                                   "steps": 50, "cfg": 3.0, "sampler_name": "euler", "scheduler": "sgm_uniform", "denoise": 1.0}, "_meta": {"title": "KSampler"}},
+        "9": {"class_type": "VAEDecode", "inputs": {"samples": ["8", 0], "vae": ["3", 0]}, "_meta": {"title": "Decode"}},
+        "10": {"class_type": "SaveImage", "inputs": {"images": ["9", 0], "filename_prefix": "RenderStudio/moss"}, "_meta": {"title": "Save"}},
+    }
+
+
+MOSS_VAE = (MOSS, "vae/flux2-vae_small.safetensors", "vae", 0.25)
+KITS += [
+    dict(key="moss_int8", name="MOSS Image (int8)  -  picture from text, best at text and layout (image)", info="OpenMOSS 5B model, Apache 2.0 (commercial use allowed). Makes pictures from text only; it cannot start from "
+         "a screenshot. About 8 GB of video memory. Needs a ComfyUI newer than v0.41.3; if it says the model type is unknown, install the engine again.", fam="image", image=True, modes=(False,),
+         files=[(MOSS, "diffusion_models/moss_image_sft_int8_convrot.safetensors", "diffusion_models", 5.41), (MOSS, "text_encoders/qwen3.5_9b_int8_convrot.safetensors", "text_encoders", 9.75), MOSS_VAE],
+         picks=dict(unet="moss_image_sft_int8_convrot.safetensors", clip="qwen3.5_9b_int8_convrot.safetensors", vae="flux2-vae_small.safetensors"), build=moss_wf, label="MOSS Image int8"),
+    dict(key="moss_bf16", name="MOSS Image (bf16)  -  same model, full precision (image)", info="The same model at full quality. 12 to 16 GB of video memory. Text to picture only.",
+         fam="image", image=True, modes=(False,),
+         files=[(MOSS, "diffusion_models/moss_image_sft_bf16.safetensors", "diffusion_models", 10.16), (MOSS, "text_encoders/qwen3.5_9b_bf16.safetensors", "text_encoders", 19.31), MOSS_VAE],
+         picks=dict(unet="moss_image_sft_bf16.safetensors", clip="qwen3.5_9b_bf16.safetensors", vae="flux2-vae_small.safetensors"), build=moss_wf, label="MOSS Image bf16"),
+]
+
+
+def wf_name(kit, i2v=False):
+    return "Image - %s.json" % kit["label"] if kit.get("image") else VW.file_name(kit["label"], i2v)
+
+
 def total_gb(kit):
     return sum(f[3] for f in kit["files"])
 
@@ -178,9 +215,9 @@ def finish(kit):
     out = []
     suggest = [kit["picks"].get(s, "") for s in ("lora", "lora_high")]       # only the model's own speed LoRA goes on the card at first (two speed LoRAs fight)
     for i2v in kit["modes"]:
-        fn = VW.file_name(kit["label"], i2v)
+        fn = wf_name(kit, i2v)
         with open(os.path.join(M.USER_WF_DIR, fn), "w", encoding="utf-8") as f:
-            json.dump(VW.without_loras(VW.build(kit["fam"], kit["picks"], i2v), suggest), f, indent=1)
+            json.dump(kit["build"](kit["picks"]) if kit.get("build") else VW.without_loras(VW.build(kit["fam"], kit["picks"], i2v), suggest), f, indent=1)
         out.append(fn)
     return out
 

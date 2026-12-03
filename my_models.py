@@ -660,7 +660,7 @@ class MyModelsWidget(QWidget):
         from PySide6.QtWidgets import QListWidgetItem
         have = {os.path.basename(r["file"]).lower() for r in self.rows}
         d = QDialog(self)
-        d.setWindowTitle("Get a video model")
+        d.setWindowTitle("Get a model")
         d.resize(860, 600)
         d.setStyleSheet("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QListWidget{background:#151412;color:#eceef0;border:1px solid #3a352b;border-radius:8px;} QListWidget::item{padding:7px;} "
                         "QListWidget::item:selected{background:#3a3320;} QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;}"
@@ -784,8 +784,8 @@ class MyModelsWidget(QWidget):
             K.finish(kit)
             M.restart_engine_later()             # the engine reads the models folders when it starts: it starts again on the next video
             self.win.refresh_workflows()
-            box = QMessageBox(QMessageBox.Icon.Information, "Get a video model", "%s is ready. In a Video Generator pick \"%s\" from the model list.%s" % (
-                kit["label"], VW.file_name(kit["label"], kit["modes"][0])[:-5], "\n\nThe LoRAs you ticked are in the card's LoRA list." if extra else ""), parent=self.win)
+            box = QMessageBox(QMessageBox.Icon.Information, "Get a video model", "%s is ready. In a generator card pick \"%s\" from the model list.%s" % (
+                kit["label"], K.wf_name(kit, kit["modes"][0])[:-5], "\n\nThe LoRAs you ticked are in the card's LoRA list." if extra else ""), parent=self.win)
             box.setModal(False)
             box.show()
             self._ready_box = box
