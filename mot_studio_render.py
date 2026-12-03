@@ -399,6 +399,19 @@ class MainWindow(QMainWindow):
         self.dl_btn.hide()
         lay.addWidget(self.dl_btn, 0, Qt.AlignmentFlag.AlignTop)
         download_manager.hub.changed.connect(lambda t: (self.dl_btn.setText("\u2193  " + t), self.dl_btn.setVisible(bool(t))))
+        self.users_btn = QPushButton("Users")
+        self.users_btn.setToolTip("Who may use MOT Studio Render (administrator only)")
+        self.users_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.users_btn.hide()
+        self.users_btn.clicked.connect(lambda: __import__("account").UsersDialog(self).exec())
+        lay.addWidget(self.users_btn, 0, Qt.AlignmentFlag.AlignTop)
+        _th = __import__("threading")
+
+        def _adm():
+            import account
+            if SETTINGS.get("acct_refresh") and account.is_admin():
+                QTimer.singleShot(0, self.users_btn.show)
+        _th.Thread(target=_adm, daemon=True).start()
         self._bal_t = QTimer(self)
         self._bal_t.setSingleShot(True)
         self._bal_t.timeout.connect(self._balance_now)

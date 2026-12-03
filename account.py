@@ -75,6 +75,15 @@ def request_access(token):
     return d.get("state", "pending"), d.get("mail_error", "")
 
 
+def admin_call(token, action="list", user_id=""):
+    """The administrator's user list (the server only answers the admin e-mail)."""
+    return _sb("POST", "/functions/v1/rs-admin", {"action": action, "user_id": user_id}, token=token).get("users", [])
+
+
+def fresh_token():
+    return refresh(_dec(SETTINGS.get("acct_refresh", "")))
+
+
 def state(token):
     d = _sb("POST", "/rest/v1/rpc/rs_access_status", {}, token=token)
     return d.get("state", "none") if isinstance(d, dict) else "none"
@@ -425,3 +434,73 @@ def gate(app=None):
                     return True
     d = LoginDialog()
     return bool(d.exec() and d.user)
+
+
+class UsersDialog(QDialog):
+    """Administrator only: who may use the program. Approve or revoke with one click."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        from PySide6.QtWidgets import QScrollArea, QWidget
+        self.setWindowTitle("MOT Studio Render - users")
+        self.setMinimumSize(560, 420)
+        self.tok = None
+        lay = QVBoxLayout(self)
+        self.note = QLabel("")
+        lay.addWidget(self.note)
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        self.box = QWidget()
+        self.col = QVBoxLayout(self.box)
+        self.col.setAlignment(Qt.AlignmentFlag.AlignTop)
+        sc.setWidget(self.box)
+        lay.addWidget(sc, 1)
+        self.reload()
+
+    def reload(self, action="list", uid=""):
+        try:
+            if self.tok is None:
+                u = _wait(self, fresh_token)
+                remember(u)
+                self.tok = u["token"]
+            users = _wait(self, admin_call, self.tok, action, uid)
+        except SbError as ex:
+            self.note.setText("Could not load the list: %s" % ex)
+            return
+        while self.col.count():
+            w = self.col.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        self.note.setText("%d people" % len(users))
+        for u in users:
+            row = QHBoxLayout()
+            st = u["status"]
+            col = {"approved": "#8fcf9a", "denied": "#ff8f9c"}.get(st, "#e0cf94")
+            t = QLabel("<b>%s</b><br><span style='color:#9b968a'>%s</span>" % (u.get("name") or "", u["email"]))
+            s = QLabel(st.upper())
+            s.setStyleSheet("color:%s;font-weight:700;" % col)
+            s.setFixedWidth(90)
+            row.addWidget(t, 1)
+            row.addWidget(s)
+            if st != "approved":
+                b = QPushButton("Approve")
+                b.clicked.connect(lambda _=False, i=u["user_id"]: self.reload("approve", i))
+                row.addWidget(b)
+            if st != "denied":
+                b = QPushButton("Revoke" if st == "approved" else "Deny")
+                b.clicked.connect(lambda _=False, i=u["user_id"]: self.reload("deny", i))
+                row.addWidget(b)
+            w = QWidget()
+            w.setLayout(row)
+            self.col.addWidget(w)
+
+
+def is_admin():
+    """True when the signed-in person is the administrator (the server decides)."""
+    try:
+        u = fresh_token()
+        remember(u)
+        admin_call(u["token"])
+        return True
+    except Exception:
+        return False

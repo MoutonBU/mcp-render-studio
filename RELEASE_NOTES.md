@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.77
+Current version: 1.0.78
+
+## 1.0.78
+- "Users" button in the header (only the administrator sees it): lists everyone who asked for access, with Approve / Revoke / Deny per person.
 
 ## 1.0.77
 - Nicer hover on the card buttons: a soft gold spotlight follows the mouse across the button, the edge lights up and it fades in and out. Generate glows bright gold and sinks when pressed.
