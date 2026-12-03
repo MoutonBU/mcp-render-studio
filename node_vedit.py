@@ -721,7 +721,7 @@ def run_vedit_local(c, g):
         mname = "" if (subject or whole or restyle) else cl.upload("rs_ve_%d_mask.mp4" % stamp, open(mv, "rb").read())
         if restyle:                                  # start from the clip (partial redraw) AND hold the kept subject: SAM 3 finds it, the engine is told to keep it, and it is pasted back pixel for pixel
             wf_run = VW.h3_vid2vid(wf_run, sname, (0.35, 0.5, 0.65)[g.amount.currentIndex()])
-            wf_run = VW.h3_mask_edit(wf_run, sname, "", invert=True, subject=(typed or "building")) if wf_run else None
+            wf_run = VW.h3_mask_edit(wf_run, sname, "", invert=True, subject=(typed or "building, wall, person"), edges=True) if wf_run else None
         else:
             wf_run = VW.h3_mask_edit(wf_run, sname, mname, invert=(keep_painted or bool(matte) or (bool(subject) and not sky) or use_ltx), subject=subject, whole=whole)
         if wf_run is None:

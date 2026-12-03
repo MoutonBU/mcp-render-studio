@@ -656,7 +656,7 @@ SAM3_FILE = "sam3.1_multiplex_fp16.safetensors"
 H3_FUN_PATCH = "minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors"
 
 
-def h3_mask_edit(wf, src, mask, invert, patch=H3_FUN_PATCH, strength=1.0, subject=None, whole=False):
+def h3_mask_edit(wf, src, mask, invert, patch=H3_FUN_PATCH, strength=1.0, subject=None, whole=False, edges=False):
     """MiniMax H3 video editing under a mask (ComfyUI's own Fun ControlNet node): the clip `src` stays as it is wherever the mask video is 0 and is
     made again from the prompt (and any reference picture) wherever it is 1. invert=True flips a mask video (white = keep -> keep). The clip's own sound is kept.
     wf: a MiniMax H3 reference workflow (API format). Returns a new workflow, or None when it is not one."""
@@ -700,6 +700,10 @@ def h3_mask_edit(wf, src, mask, invert, patch=H3_FUN_PATCH, strength=1.0, subjec
             m = [iv, 0]
         wf[ctl] = {"class_type": "MiniMaxH3FunControlNetApply", "inputs": {"model": model, "model_patch": [pl, 0], "vae": vae, "strength": float(strength), "start_percent": 0.0,
                                                                       "end_percent": 1.0, "mask": m, "source_video": [gv, 0]}}
+        if edges:                                              # also hold every line of the clip (walls, wings, roofs, plants) so nothing is moved or invented
+            ed = str(n + 50)
+            wf[ed] = {"class_type": "Canny", "inputs": {"image": [gv, 0], "low_threshold": 0.15, "high_threshold": 0.45}}
+            wf[ctl]["inputs"]["control_video"] = [ed, 0]
     for k, x in wf.items():
         if isinstance(x, dict) and x.get("class_type") in ("BasicGuider", "BasicScheduler") and x["inputs"].get("model") == model:
             x["inputs"]["model"] = [ctl, 0]

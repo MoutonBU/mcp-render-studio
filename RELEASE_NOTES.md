@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.109
+
+- Restyle mode holds the whole scene, not just the main house: every line of your clip (side wings, curved walls, roofs, plants) now steers MiniMax as well, so structures are no longer moved, removed or invented. The kept area defaults to building, wall and person, so people stay as filmed too. Before, only the main block was kept, and the left wing, curved wall and the boy were replaced.
+
 ## 1.0.108
 
 - Restyle mode now holds the building: SAM 3 finds it (or whatever you type in the box), MiniMax is told to keep it, and the original building is pasted back pixel for pixel over the restyled scene. The garden, trees, sky and distance get the new season. The Change menu is gentler (light 0.35, medium 0.5, strong 0.65). Before, the whole house could be redrawn (new roof, windows, chimneys).
