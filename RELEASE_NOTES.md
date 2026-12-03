@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.81
+Current version: 1.0.82
+
+## 1.0.82
+- Fix: the Admin button (and panel) did not show up for the administrator.
 
 ## 1.0.81
 - New Administrator panel (only for the administrator): counters for Waiting / Approved / Blocked, search, filter tabs, a card per person with when they asked and when they were last seen, Approve / Deny / Revoke buttons, refreshes by itself. The header button shows how many people are waiting, and the panel opens by itself at start when someone is.

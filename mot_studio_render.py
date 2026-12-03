@@ -272,6 +272,7 @@ class RenderThread(QThread):
 
 # ---------------------------------------------------------------- main window
 class MainWindow(QMainWindow):
+    adm_ready = Signal()
     def __init__(self):
         super().__init__()
         self.setWindowTitle(APP_NAME)
@@ -426,6 +427,7 @@ class MainWindow(QMainWindow):
         _th = __import__("threading")
 
         self._adm_n = -1
+        self.adm_ready.connect(self._adm_show)
 
         def _adm():
             import account
@@ -436,7 +438,7 @@ class MainWindow(QMainWindow):
             except Exception:
                 return
             self._adm_n = n
-            QTimer.singleShot(0, self._adm_show)
+            self.adm_ready.emit()
         _th.Thread(target=_adm, daemon=True).start()
         self._bal_t = QTimer(self)
         self._bal_t.setSingleShot(True)
