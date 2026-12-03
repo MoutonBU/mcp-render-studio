@@ -40,6 +40,39 @@ def workflows():
     return sorted(os.listdir(d)) if os.path.isdir(d) else []
 
 
+def install_pack(folder, pack):
+    """Copies one bundled pack into the engine's custom_nodes folder (only when missing or older). Returns True when something was copied, which needs an engine restart."""
+    main = comfy_main(folder)
+    src, dst = os.path.join(bundle_dir(), pack), os.path.join(main, "custom_nodes", pack)
+    if not main or not os.path.isdir(main) or not os.path.isdir(src):
+        raise RuntimeError("The %s files are not part of this copy of the program. Install the latest installer." % pack)
+    mk = _marker(pack)
+    try:
+        have = open(os.path.join(dst, STAMP), encoding="utf-8").read().strip()
+    except OSError:
+        have = ""
+    if os.path.isdir(dst) and have == mk:
+        return False
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.rmtree(dst, ignore_errors=True)
+    shutil.copytree(src, dst)
+    with open(os.path.join(dst, STAMP), "w", encoding="utf-8") as f:
+        f.write(mk)
+    return True
+
+
+def ready_2d_upscaler(folder, url, prog=lambda s: None):
+    """Makes sure the engine has the 2D H3 latent upscaler node: copies it from the bundled pack and restarts the engine when it was new. Returns '' or a message."""
+    import time
+    import mot_studio_render as M
+    if install_pack(folder, "Comfyui_Minimax_h3_latent_Upscaler"):
+        prog("Adding the 2D latent upscaler to the engine...")
+        M.restart_engine_later()
+        time.sleep(2)
+        return M.ensure_comfy(url, folder)
+    return ""
+
+
 def install(folder):
     """Copies the packs that are missing or older into custom_nodes and the workflows into ComfyUI's workflow list. Returns (changed, notes, first workflow name)."""
     main = comfy_main(folder)

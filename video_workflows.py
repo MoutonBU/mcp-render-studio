@@ -522,7 +522,24 @@ H3_UPSCALER = ("LBH-123-AI/Minimax_h3_latent_Upscaler", "minimax_h3_latent_upsca
                "latent_upscale_models", 0.69)
 
 
-def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=False):
+H3_UPSCALER_2D = ("LBH-123-AI/Minimax_h3_latent_Upscaler", "minimax_h3_latent_upscaler_2d_conv_v1/minimax_h3_latent_upscaler_2d_conv_v1_fp16.safetensors",
+                  "latent_upscale_models", 0.36)
+UP2D_NODE = "MinimaxH3LatentUpscalerNode2D"                 # from the LBH-123 pack (copied into the engine from the bundled obvpm_pack when the 2D upscaler is chosen)
+
+
+def _latent_up(wf, ids, src, hi_w, hi_h, up2d):
+    """Adds the node(s) that enlarge latent `src` to hi_w x hi_h pixels; ids = (loader id, node id). The 3D model uses core nodes. The 2D one (newer: 182M parameters, any size
+    from 1.1x to 4x, with a sharpness setting) is a node of the LBH-123 pack: DynamicCombo inputs are sent as 'mode' plus 'mode.width' and so on."""
+    up_l, up = ids
+    if up2d:
+        wf[up] = {"class_type": UP2D_NODE, "inputs": {"latent": src, "model_name": H3_UPSCALER_2D[1].rsplit("/", 1)[-1], "mode": "target dimensions", "mode.width": int(hi_w), "mode.height": int(hi_h),
+                                                      "sharpness": 3, "align": 32, "temporal_chunking": "chunked", "temporal_chunking.chunk_frames": 32, "force_unload": True, "device": "cuda", "precision": "fp16"}}
+    else:
+        wf[up_l] = {"class_type": "LatentUpscaleModelLoader", "inputs": {"model_name": H3_UPSCALER[1].rsplit("/", 1)[-1]}}
+        wf[up] = {"class_type": "MiniMaxH3LatentUpscaleWithModel", "inputs": {"model": [up_l, 0], "samples": src, "width": int(hi_w), "height": int(hi_h)}}
+
+
+def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=False, up2d=False):
     """Fast high resolution for MiniMax H3: make the clip at low resolution (about a quarter of the work), enlarge it inside the model's own
     latent space with a trained H3 latent upscaler (no slow decode / encode round trip), then 3 short refine steps at full size bring the
     detail back. The sound passes through unchanged.
@@ -537,8 +554,7 @@ def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=False):
     s = wf[samp]["inputs"]
     nxt = max(int(k) for k in wf if k.isdigit()) + 1
     up_l, up, sig, smp, ref = (str(nxt + i) for i in range(5))
-    wf[up_l] = {"class_type": "LatentUpscaleModelLoader", "inputs": {"model_name": H3_UPSCALER[1].rsplit("/", 1)[-1]}}
-    wf[up] = {"class_type": "MiniMaxH3LatentUpscaleWithModel", "inputs": {"model": [up_l, 0], "samples": [samp, 0], "width": int(hi_w), "height": int(hi_h)}}
+    _latent_up(wf, (up_l, up), [samp, 0], hi_w, hi_h, up2d)
     wf[sig] = {"class_type": "ManualSigmas", "inputs": {"sigmas": ("0.6316, 0.3158, 0.0000" if reanchor else "0.9035, 0.6316, 0.3158, 0.0000")}}     # an edit starts the refine lower (less re-drawn: people, pool and plants stay as filmed)
     wf[smp] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}}
     guider = s["guider"]
@@ -590,7 +606,7 @@ def h3_pins(wf, pins):
     return wf
 
 
-def h3_dual(wf, lo_w, lo_h, hi_w, hi_h):
+def h3_dual(wf, lo_w, lo_h, hi_w, hi_h, up2d=False):
     """Two-stage generation, as in the obvpm Timeline workflow ("dual stage"): the first half of the sampling steps run at a small size (composition and motion), the
     result is enlarged inside the model's latent space by the H3 latent upscaler, and the second half of the steps finish it at the full size. No step is wasted: the curve is
     cut in two (SplitSigmas) and the second stage carries on from the enlarged latent without new noise (DisableNoise). The anchored clips and pins are set again at the
@@ -604,7 +620,7 @@ def h3_dual(wf, lo_w, lo_h, hi_w, hi_h):
     sg = s.get("sigmas")
     sched = wf.get(sg[0]) if isinstance(sg, list) else None
     if not sched or sched.get("class_type") != "BasicScheduler":
-        return h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=True)
+        return h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=True, up2d=up2d)
     steps = int(sched["inputs"].get("steps", 8))
     cut = max(1, steps // 2)
     wf[cond]["inputs"]["width"], wf[cond]["inputs"]["height"] = int(lo_w), int(lo_h)
@@ -612,8 +628,7 @@ def h3_dual(wf, lo_w, lo_h, hi_w, hi_h):
     split, up_l, up, nonoise, ref = (str(nxt + i) for i in range(5))
     wf[split] = {"class_type": "SplitSigmas", "inputs": {"sigmas": sg, "step": cut}}
     s["sigmas"] = [split, 0]                                  # first stage: the first half of the curve
-    wf[up_l] = {"class_type": "LatentUpscaleModelLoader", "inputs": {"model_name": H3_UPSCALER[1].rsplit("/", 1)[-1]}}
-    wf[up] = {"class_type": "MiniMaxH3LatentUpscaleWithModel", "inputs": {"model": [up_l, 0], "samples": [samp, 0], "width": int(hi_w), "height": int(hi_h)}}
+    _latent_up(wf, (up_l, up), [samp, 0], hi_w, hi_h, up2d)
     wf[nonoise] = {"class_type": "DisableNoise", "inputs": {}}
     guider = s["guider"]
     g0 = wf.get(guider[0]) if isinstance(guider, list) else None
@@ -928,3 +943,19 @@ def ltx_alpha_wf(clip_name, wd, ht, n, seed, fps=24):
         "21": {"class_type": "SaveVideo", "inputs": {"video": ["20", 0], "filename_prefix": "RenderStudio/alpha", "format": "auto", "codec": "auto"}},
     }
     return wf
+
+
+ESRGAN_FILE = "RealESRGAN_x4plus.safetensors"
+
+
+def model_upscale_wf(clip_name, wd, ht, fps=24):
+    """A short clip enlarged frame by frame with an ESRGAN-type picture model (4x), then scaled to exactly wd x ht. Sharper than a plain resize; no motion model, so the piece length is only about memory."""
+    return {
+        "1": {"class_type": "LoadVideo", "inputs": {"file": clip_name}},
+        "2": {"class_type": "GetVideoComponents", "inputs": {"video": ["1", 0]}},
+        "3": {"class_type": "UpscaleModelLoader", "inputs": {"model_name": ESRGAN_FILE}},
+        "4": {"class_type": "ImageUpscaleWithModel", "inputs": {"upscale_model": ["3", 0], "image": ["2", 0]}},
+        "5": {"class_type": "ImageScale", "inputs": {"image": ["4", 0], "upscale_method": "lanczos", "width": int(wd), "height": int(ht), "crop": "disabled"}},
+        "6": {"class_type": "CreateVideo", "inputs": {"images": ["5", 0], "fps": float(fps)}},
+        "7": {"class_type": "SaveVideo", "inputs": {"video": ["6", 0], "filename_prefix": "RenderStudio/esrgan", "format": "auto", "codec": "auto"}},
+    }

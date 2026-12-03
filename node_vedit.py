@@ -4,7 +4,7 @@ import base64
 import os
 import time
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSlider, QVBoxLayout, QWidget
 
@@ -16,13 +16,15 @@ from node_media import SoundMixin, VideoNode, combo, make_poster, new_video_path
 ENGINES = ("MiniMax H3 (this computer, free)", "Beeble SwitchX (cloud, credits)")
 SEASONS = (
     ("Season presets: pick one to fill the prompt", ""),
-    ("Late autumn", "Late autumn. The lawn is dry, pale and patchy, turning golden-brown. The garden plants have orange, rust and brown dead leaves. The vines and climbers have turned red and orange. The trees in the distance have yellow, orange and bare branches. Soft overcast light, cool muted colours, a few fallen leaves on the ground."),
-    ("Winter, heavy snow", "Heavy snow covering the whole scene: thick white snow on the lawn, the garden beds, all the roofs, the pergola and the top of the walls. The plants are frosted and dusted with snow. The trees in the distance are covered in snow. Soft overcast winter sky, flat cold light, light snowfall in the air."),
-    ("Winter, dry and cold", "Cold dry winter. The lawn is pale, dead and straw-coloured with a light frost. The garden plants are brown and dormant. The trees in the distance are bare. Clear cold sky, low pale sun, cool crisp light."),
-    ("Spring", "Early spring. The lawn is fresh bright green. The garden plants have new green growth and a few small flowers. The trees in the distance have fresh light-green leaves and blossom. Clear soft blue sky, gentle morning light."),
-    ("Summer", "High summer. The lawn is lush deep green. The garden plants are full, green and flowering. The trees in the distance are full dark green. Clear blue sky with a few white clouds, bright warm sunlight."),
-    ("Golden hour", "Golden hour. Warm low evening sun, long soft shadows, golden light on the walls and the lawn, orange and pink glow in the sky with scattered clouds."),
-    ("Night", "Night. Deep blue sky with a few stars, moonlight, the windows and wall lights glowing warm, the lawn and plants dark blue-green, cool blue tones elsewhere."),
+    ("Late autumn", "Late autumn: the lawn is dry and golden-brown, the plants have orange and rust leaves, the climbers are red and orange, the trees are yellow and bare."),
+    ("Winter, heavy snow", "Heavy snowfall: everything is covered in thick white snow, the lawn, the garden, all the roofs, the pergola, the tops of the walls, the plants and the trees. Grey overcast sky, flat cold light."),
+    ("Winter, dry and cold", "Cold dry winter: the lawn is pale straw-coloured with a light frost, the plants are brown, the trees are bare. Clear cold sky, low pale sun."),
+    ("Rain", "Heavy rain: dark grey rain clouds, wet shiny ground and walls with puddles, the plants dark green and dripping, soft grey light, rain falling."),
+    ("Misty morning", "Misty early morning: thick white mist over the lawn and the hills, soft pale light, dew on the plants, the distance fading into fog."),
+    ("Spring", "Early spring: the lawn is fresh bright green, the plants have new growth and small flowers, the trees have light-green leaves and blossom. Soft blue sky, gentle morning light."),
+    ("Summer", "High summer: the lawn is lush deep green, the plants are full and flowering, the trees are dark green. Clear blue sky, bright warm sunlight."),
+    ("Golden hour", "Golden hour: warm low evening sun, long soft shadows, golden light on the walls and the lawn, orange and pink sky."),
+    ("Night", "Night: deep blue sky with stars, moonlight, the windows and wall lights glowing warm, the lawn and plants dark blue-green."),
 )
 MODES = ("No mask: keep the subject exactly, change the environment", "Whole frame: redraw everything (relight, restyle)", "Keep what I paint, change the rest", "Change only what I paint", "Restyle: change the environment, keep the layout (snow, rain, night)")
 MODE_KEY = ("auto", "fill", "select", "select", "auto")
@@ -235,7 +237,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.vbox.insertWidget(4, self.amount)
         self.ref_frame = ""
         import video_enhance as VE
-        self.finish = combo(["Finish: as made", "Finish: 1080p (smooth)", "Finish: 4K (smooth)", "Finish: 1080p (RTX, Visual Enhancer)", "Finish: 4K (RTX, Visual Enhancer)"], t)
+        self.finish = combo(["Finish: as made", "Finish: 1080p (smooth)", "Finish: 4K (smooth)", "Finish: 1080p (RTX, Visual Enhancer)", "Finish: 4K (RTX, Visual Enhancer)", "Finish: 1080p (AI picture model)", "Finish: 4K (AI picture model)"], t)
         self.finish.setToolTip("Make the clip small and fast, then enlarge it at the end. RTX needs your own copy of Visual Enhancer (VE_CLI.exe) and an NVIDIA RTX card; set its location on the Video Upscaler card ('Find Visual Enhancer...'). If it is missing, the built-in smooth upscaler is used.")
         self.vbox.insertWidget(5, self.finish)
         self.calm = combo(["Flicker: leave as made", "Flicker: calm (soft)", "Flicker: calm (strong, may soften fast motion)"], t)
@@ -244,6 +246,9 @@ class VideoEditNode(SoundMixin, GenNode):
         self.fast = combo(["Speed: normal (most faithful)", "Speed: fast draft (half size, enlarged in the model; may lose small details)"], t)
         self.fast.setToolTip("Restyle from an approved frame: MiniMax makes the clip at half the size (about a quarter of the work), enlarges it in its own latent space with the H3 latent upscaler (about 0.7 GB, downloaded the first time), then refines it at full size with the approved frame anchored again. Off by default; if the new season drifts from your frame, switch it back to normal.")
         self.vbox.insertWidget(5, self.fast)
+        self.upk = combo(["Upscaler: 3D (default)", "Upscaler: 2D (newer, sharper)"], t)
+        self.upk.setToolTip("Fast draft only: which H3 latent upscaler enlarges the clip inside the model. 3D is tuned for 2x. 2D is the newer one by the same author (any size from 1.1x to 4x, sharper). The 2D node comes with the program and is added to the engine the first time (the engine restarts once).")
+        self.vbox.insertWidget(6, self.upk)
         self.whole = combo(["Pieces: automatic (about 6.6 s each, joined)", "Pieces: none, the whole clip in one go (no joins; needs a lot of memory, try 480p)"], t)
         self.whole.setToolTip("Long clips are normally made in pieces of about 6.6 seconds that are dissolved into each other. One go has no joins at all, so nothing can shift or shimmer where pieces meet, but the card needs enough memory for the whole clip. If it runs out of memory, use 480p or the fast draft, or go back to automatic.")
         self.vbox.insertWidget(6, self.whole)
@@ -442,7 +447,7 @@ class VideoEditNode(SoundMixin, GenNode):
         return False
 
     def _mode_changed(self, *_a):
-        sel = self.mode.currentIndex() in (2, 3)
+        sel = self.mode.currentIndex() in (2, 3, 4)
         self.mask_btn.setVisible(sel)
         self.mask_lab.setVisible(sel)
         self.h3.setVisible(self.engine.currentIndex() == 0)
@@ -457,6 +462,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.calm.setVisible(self.engine.currentIndex() == 0)
         self.fast.setVisible(rs and self.engine.currentIndex() == 0)
         self.whole.setVisible(rs and self.engine.currentIndex() == 0)
+        self.upk.setVisible(rs and self.engine.currentIndex() == 0 and self.fast.currentIndex() == 1)
         self.prev_lab.setVisible(rs)
         okf = bool(self.ref_frame and os.path.exists(self.ref_frame))
         self.prev_lab.setText("1 Preview  >  2 Approved  >  3 Press Edit video to make the clip" if okf else "1 Preview  >  2 Approve  >  3 Make the clip")
@@ -478,7 +484,13 @@ class VideoEditNode(SoundMixin, GenNode):
             self.canvas.touch()
 
     def _mask_text(self):
-        self.mask_lab.setText("Mask painted" if self.mask_path and os.path.exists(self.mask_path) else "No mask yet: paint one before you press Edit video")
+        have = bool(self.mask_path and os.path.exists(self.mask_path))
+        if self.mode.currentIndex() == 4:
+            self.mask_btn.setText("Paint what must stay exact...")
+            self.mask_lab.setText("Painted area stays exactly as filmed" if have else "Optional: paint the house or anything that must not change")
+        else:
+            self.mask_btn.setText("Paint mask...")
+            self.mask_lab.setText("Mask painted" if have else "No mask yet: paint one before you press Edit video")
 
     def paint_mask(self):
         vs = videos_in(self.canvas, self)
@@ -501,7 +513,7 @@ class VideoEditNode(SoundMixin, GenNode):
             self.status.setText("Nothing was painted.")
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, amount=self.amount.currentIndex(), ref_frame=self.ref_frame, prev_model=self.prev_model.currentIndex(), prev_v=2, finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), fast=self.fast.currentIndex(), whole=self.whole.currentIndex(),
+        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, amount=self.amount.currentIndex(), ref_frame=self.ref_frame, prev_model=self.prev_model.currentIndex(), prev_v=2, finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), fast=self.fast.currentIndex(), upk=self.upk.currentIndex(), whole=self.whole.currentIndex(),
                     prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked(), befores=self.befores, cmp_on=self.cmp_btn.isChecked())
 
     def load_extra(self, d):
@@ -519,6 +531,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.fast.setCurrentIndex(int(d.get("fast", 0)))
         self.calm.setCurrentIndex(int(d.get("calm", 0)))
         self.whole.setCurrentIndex(int(d.get("whole", 0)))
+        self.upk.setCurrentIndex(int(d.get("upk", 0)))
         self._h3_pref = d.get("h3", "") or ""
         self.befores = dict(d.get("befores") or {})
         self.fill_models([])
@@ -561,6 +574,11 @@ def _show_result(g, res, before):
         g.set_before(res, before)                  # open the before / after view for this result
     except Exception:
         pass
+    if g.mode.currentIndex() == 4 and g.engine.currentIndex() == 0 and before and os.path.exists(before):     # restyle: did the layout hold?
+        import fidelity
+        msg = fidelity.text(before, res)
+        g.status.setText(msg)
+        QTimer.singleShot(400, lambda: g.status.setText(msg))
 
 
 def run_vedit(c, g):
@@ -802,7 +820,7 @@ def _run_anchored(c, g, prog, cl, wf_run, base, sv, n, wd, ht, tmp, stamp):
             raise RuntimeError("This MiniMax H3 workflow cannot be used for editing.")
         if _is_fast(g):
             lw, lh = _fast_sizes(wd, ht)
-            wf = VW.h3_upscale(wf, lw, lh, wd, ht, reanchor=True)
+            wf = VW.h3_upscale(wf, lw, lh, wd, ht, reanchor=True, up2d=g.upk.currentIndex() == 1)
         wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=base, seed=seed, width=wd, height=ht, frames=ln, fps=24, image=""))))
         prog(head + "queued in ComfyUI...")
         t_run = time.time()
@@ -870,7 +888,22 @@ def _finish(c, g, path, prog):
         return path
     import video_enhance as VE
     out = new_video_path(c, "finished")
-    note = VE.enhance(path, out, 1080 if k in (1, 3) else 2160, 2 if k >= 3 else 0, prog, lambda: c._stopped, run_ffmpeg)
+    if k >= 5:                                              # ESRGAN-type model through the engine, in small pieces
+        def _probe(p_):
+            import cv2
+            cap = cv2.VideoCapture(p_)
+            r = (int(cap.get(3)), int(cap.get(4)), int(cap.get(7)))
+            cap.release()
+            return r
+        try:
+            VE.model_upscale(path, out, 1080 if k == 5 else 2160, prog, lambda: c._stopped, run_ffmpeg, _probe)
+            make_poster(out)
+            return out
+        except Exception as ex:
+            if "Stopped" in str(ex):
+                raise
+            prog("The picture model could not run (%s), so the smooth upscaler was used." % str(ex)[:80])
+    note = VE.enhance(path, out, 1080 if k in (1, 3, 5) else 2160, 2 if k in (3, 4) else 0, prog, lambda: c._stopped, run_ffmpeg)
     make_poster(out)
     if note:
         prog(note)
@@ -973,7 +1006,12 @@ def run_vedit_local(c, g):
         if restyle and g.ref_frame and os.path.exists(g.ref_frame):     # the approved season frame is the first frame; the clip's own edges carry its layout and motion through the rest
             probe = VW.h3_mask_edit(VW.h3_firstframe(wf_run, "x.png"), "x.mp4", "", invert=False, whole=True) or wf_run
             if _is_fast(g):
-                probe = VW.h3_upscale(probe, *_fast_sizes(wd, ht), wd, ht, reanchor=True)
+                probe = VW.h3_upscale(probe, *_fast_sizes(wd, ht), wd, ht, reanchor=True, up2d=g.upk.currentIndex() == 1)
+                if g.upk.currentIndex() == 1:
+                    import obvpm_setup
+                    msg2 = obvpm_setup.ready_2d_upscaler(folder, url, prog)
+                    if msg2:
+                        raise RuntimeError(msg2)
             missing = model_kits.ensure_files(probe, prog, lambda: c._stopped)
             if missing:
                 raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
@@ -1122,7 +1160,12 @@ def run_frame_preview(c, g):
              "Keep the same camera angle, the same buildings, trees and people in the same places." % own.rstrip(". "))
     src = vs[0].path
     url, folder = M.comfy_target()
-    dn = (0.65, 0.85, 1.0)[g.amount.currentIndex()]                     # strong = the model's own edit from nothing (the prompt wins); lighter ones start from your picture
+    dn = getattr(g, "_dn", None) or (0.65, 0.85, 1.0)[g.amount.currentIndex()]
+    g._last_dn = dn                     # strong = the model's own edit from nothing (the prompt wins); lighter ones start from your picture
+    g._dn = None
+    keep_png = ""
+    if g.mode.currentIndex() == 4 and g.mask_path and os.path.exists(g.mask_path):
+        keep_png = g.mask_path                                # painted = must stay exactly as filmed
     wfj = (keep_layout(ew["wf"], dn) if dn < 1.0 else ew["wf"]) if ew else None
 
     def work(prog):
@@ -1172,6 +1215,16 @@ def run_frame_preview(c, g):
             except Exception as ex:
                 last_err = str(ex)
                 continue
+            if keep_png:                                       # the painted area is put back exactly as it was (soft edge)
+                try:
+                    import io
+                    import maskblend
+                    from PIL import Image, ImageOps
+                    inv = io.BytesIO()
+                    ImageOps.invert(Image.open(keep_png).convert("L")).save(inv, "PNG")
+                    data = maskblend.blend(open(fr, "rb").read(), data, inv.getvalue())
+                except Exception as ex:
+                    last_err = "Could not keep the painted area (%s)." % str(ex)[:60]
             path = os.path.join(win.outputs_dir(), "restyle_frame_%d_%d.png" % (stamp, i + 1))
             open(path, "wb").write(data)
             out.append((label, path))
@@ -1223,12 +1276,35 @@ def run_frame_preview(c, g):
         no.clicked.connect(dlg.reject)
         row.addWidget(ok)
         row.addWidget(no)
+        rr = QHBoxLayout()
+        rr.addWidget(QLabel("Not enough change?  Repaint amount"))
+        rs_ = QSlider(Qt.Orientation.Horizontal)
+        rs_.setRange(40, 100)
+        rs_.setValue(min(100, int(round(((getattr(g, "_last_dn", None) or (0.65, 0.85, 1.0)[g.amount.currentIndex()]) + 0.1) * 100))))
+        rs_.setToolTip("How much of the picture is repainted. 100% is the model's own edit from nothing: the prompt wins, the layout may move.")
+        rl = QLabel("%d%%" % rs_.value())
+        rs_.valueChanged.connect(lambda v: rl.setText("%d%%" % v))
+        rb = QPushButton("Try again")
+        rb.setToolTip("Makes the picture again with this repaint amount")
+        rr.addWidget(rs_, 1)
+        rr.addWidget(rl)
+        rr.addWidget(rb)
+        retry = {"on": False}
+
+        def again():
+            retry["on"] = True
+            g._dn = rs_.value() / 100.0
+            dlg.reject()
+        rb.clicked.connect(again)
+        lay.addLayout(rr)
         lay.addLayout(row)
         if dlg.exec() and chosen["p"]:
             g.ref_frame = chosen["p"]
         else:
             g.ref_frame = ""
         g._mode_changed()
+        if retry["on"]:
+            QTimer.singleShot(0, lambda: run_frame_preview(c, g))
     return local_call(c, g, work, shown, "Choices ready.")
 
 

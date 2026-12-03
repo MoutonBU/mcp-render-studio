@@ -2,6 +2,16 @@
 
 Current version: 1.0.94
 
+## 1.0.137
+
+- Video Editor, "Choose the new season": a **Change** slider-style retry. After you look at the choices, **Try again, stronger** repaints with a higher change, with no need to redo the settings.
+- New season presets: **heavy snow, rain, night** (short plain instructions the model follows).
+- New optional **keep exact** mask: paint what must stay pixel for pixel (the building) and the new season is painted around it.
+- After a restyle, a **fidelity check** tells you in plain words whether the layout of the building held (edge match to the original).
+- Video Timeline: **Anchor** choice, including a last-frame anchor (the next piece starts from the last frame only).
+- New **Finish: AI picture model** (1080p / 4K): enlarges the clip with an ESRGAN-type model in small pieces (16 frames at a time to keep memory low), then puts the sound back. It uses the Real-ESRGAN x4plus model (about 67 MB), fetched once through the same file helper as the other models. If the model cannot run, the smooth upscaler is used and you are told.
+- New **Upscaler: 3D / 2D** choice for the fast draft and the Timeline dual stage. 2D is the newer H3 latent upscaler by the same author (any size 1.1x to 4x, sharper). Its node comes inside the program (the bundled pack) and is added to the engine the first time, with one engine restart.
+
 ## 1.0.136
 
 - Video Editor, "Choose the new season": every picture (your original and the new ones) now has a **Full size** button under it. It opens the picture at its real size in a viewer with **Fit to window / 100%**, and the **left and right keys** (or the Previous / Next buttons) flip between your original and the new pictures in the same place, so you can compare details.

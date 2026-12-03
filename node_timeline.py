@@ -182,13 +182,17 @@ class TimelineNode(SoundMixin, GenNode):
         row2(self, [self.action, self.length, self.ratio, self.res])
         self.draft = combo(["Quality: direct (most faithful)", "Quality: dual stage (like the workflow: half the steps small, then the model enlarges it and finishes)"], t)
         self.draft.setToolTip("Dual stage, as in the obvpm Timeline workflow: the first half of the sampling steps run at half the size (composition and motion), the H3 latent upscaler (downloaded the first time) enlarges the result inside the model, and the second half of the steps finish it at full size with your clip frames anchored again. Direct runs every step at full size.")
+        self.anchor = combo(["Anchor: 22 frames (smooth motion)", "Anchor: last frame only (exact picture)"], t)
+        self.anchor.setToolTip("How the new footage is tied to your clip. 22 frames carries the motion on smoothly. Last frame only starts exactly from the final picture (5 frames shared) and may move on differently.")
+        self.upk = combo(["Upscaler: 3D (default)", "Upscaler: 2D (newer, sharper)"], t)
+        self.upk.setToolTip("Which H3 latent upscaler enlarges the dual-stage footage. 3D is the one tuned for 2x. 2D is the newer one by the same author: any size from 1.1x to 4x and a sharper look. The 2D node comes with the program and is added to the engine the first time (the engine restarts once).")
         self.takes = combo(["Takes: 1", "Takes: 2", "Takes: 3", "Takes: 4"], t)
         self.takes.setFixedWidth(84)
         self.takes.setToolTip("Makes this many versions with different seeds. The first goes into the row; press 'Next take' to swap in another, then Make it with 'Join only'.")
         self.steps = combo(["Chain: 1", "Chain: 2", "Chain: 3", "Chain: 4"], t)
         self.steps.setFixedWidth(84)
         self.steps.setToolTip("Extend only: keeps going. Each new piece starts from the end of the one before, for a longer take (each chain step adds the length chosen above).")
-        row2(self, [self.draft, self.takes, self.steps])
+        row2(self, [self.anchor, self.draft, self.upk, self.takes, self.steps])
         self.pins = []                                      # [{"path", "sec"}]: pictures that must show up at a time inside the new footage
         pr = QHBoxLayout()
         for txt, tip, fn in (("Add pin", "A picture that must appear at a chosen second of the new footage (for example the exact look of the last frame)", self.add_pin), ("Clear pins", "Removes all pins", self.clear_pins), ("Next take", "Swaps the picked clip for its next take", self.next_take)):
@@ -214,7 +218,7 @@ class TimelineNode(SoundMixin, GenNode):
         self.full_btn.setToolTip("Puts the obvpm Timeline for MiniMax H3 into this program's engine (its node packs and workflow come with the program, nothing is downloaded), restarts the engine if needed, and opens ComfyUI in your browser, where the workflow has its own timeline editor. Open it from the Workflows list (press W).")
         self.full_btn.clicked.connect(lambda: open_full(self))
         self.vbox.insertWidget(7, self.full_btn)
-        self.finish = combo(["Finish: as made", "Finish: 1080p (smooth)", "Finish: 4K (smooth)", "Finish: 1080p (RTX, Visual Enhancer)", "Finish: 4K (RTX, Visual Enhancer)"], t)
+        self.finish = combo(["Finish: as made", "Finish: 1080p (smooth)", "Finish: 4K (smooth)", "Finish: 1080p (RTX, Visual Enhancer)", "Finish: 4K (RTX, Visual Enhancer)", "Finish: 1080p (AI picture model)", "Finish: 4K (AI picture model)"], t)
         self.finish.setToolTip("Enlarges the finished video at the end. RTX needs your own copy of Visual Enhancer (VE_CLI.exe) and an NVIDIA RTX card; set its location on the Video Upscaler card. If it is missing, the built-in smooth upscaler is used.")
         self.calm = combo(["Flicker: leave as made", "Flicker: calm (soft)", "Flicker: calm (strong, may soften fast motion)"], t)
         self.calm.setToolTip("Smooths leaves, grass and other fine detail that flicker from frame to frame, over time and not across the frame.")
@@ -427,7 +431,7 @@ class TimelineNode(SoundMixin, GenNode):
         return False
 
     def extra_json(self):
-        return dict(items=self.items, finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps_n=self.steps_sp.value(), ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
+        return dict(items=self.items, upk=self.upk.currentIndex(), anchor=self.anchor.currentIndex(), finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps_n=self.steps_sp.value(), ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
                     h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
 
     def load_extra(self, d):
@@ -435,6 +439,8 @@ class TimelineNode(SoundMixin, GenNode):
         self.prompt.setPlainText(d.get("prompt", ""))
         self.ratio.setCurrentIndex(int(d.get("ratio", 0)))
         self.finish.setCurrentIndex(int(d.get("finish", 0)))
+        self.anchor.setCurrentIndex(int(d.get("anchor", 0)))
+        self.upk.setCurrentIndex(int(d.get("upk", 0)))
         self.calm.setCurrentIndex(int(d.get("calm", 0)))
         self.clear_lora_rows()
         self._lora_model = d.get("lora_model")
@@ -567,7 +573,9 @@ def run_timeline(c, g):
     n_chain = (g.steps.currentIndex() + 1) if act == 0 else 1
     pins = [dict(x) for x in g.pins if os.path.exists(x["path"])]
     ratio = g.ratio.currentText()
+    up2d = g.upk.currentIndex() == 1
     steps_, loras_ = g.local_extras()
+    ctx = (items[sel].get("ctx", CTX) if act == 5 else (5 if g.anchor.currentIndex() == 1 else CTX))
 
     def work(prog):
         import node_media
@@ -598,7 +606,7 @@ def run_timeline(c, g):
             if a is not None:
                 nA = _frames(norm[a])
                 head = os.path.join(tmp, "head.mp4")
-                _cut(norm[a], head, max(0, nA - CTX), min(CTX, nA))
+                _cut(norm[a], head, max(0, nA - ctx), min(ctx, nA))
             tail = None
             total = recipe.get("total", EXT_TOTAL[li]) if act == 5 else (VW.frames_for((5, 8, 12)[li], 24, st["step"], st.get("offset", 1)) if act == 6 else (EXT_TOTAL[li] if act in (0, 4) else BRG_TOTAL[li]))
             if act == 5 and recipe.get("tail") and os.path.exists(recipe["tail"]):
@@ -606,11 +614,16 @@ def run_timeline(c, g):
             if b is not None:
                 nB = _frames(norm[b])
                 tail = os.path.join(tmp, "tail.mp4")
-                _cut(norm[b], tail, 0, min(CTX, nB))
+                _cut(norm[b], tail, 0, min(ctx, nB))
             prog("Starting the engine...")
             msg = M.ensure_comfy(url, folder)
             if msg:
                 raise RuntimeError(msg)
+            if draft and up2d and act != 5:
+                import obvpm_setup as _O
+                msg = _O.ready_2d_upscaler(folder, url, prog)
+                if msg:
+                    raise RuntimeError(msg)
             wf_run = w["wf"]
             if "RenderStudio/" in wf_text:
                 wf_run = VW.strip_loras(wf_run)
@@ -640,8 +653,8 @@ def run_timeline(c, g):
             pin_src = [dict(path=x[0], sec=x[1]) for x in recipe.get("pins", [])] if act == 5 else pins
             pin_names = []
             for k, pn in enumerate(pin_src):
-                lo = CTX if head else 1
-                hi = total - (CTX + 1 if tail else 1)
+                lo = ctx if head else 1
+                hi = total - (ctx + 1 if tail else 1)
                 if not os.path.exists(pn["path"]):
                     continue
                 idx = max(lo, min(hi, int(round(pn["sec"] * 24))))
@@ -653,13 +666,13 @@ def run_timeline(c, g):
             def gen_one(hd, tl, seed, label):
                 hname = cl.upload("rs_tl_%d_%s_head.mp4" % (stamp, label), open(hd, "rb").read()) if hd else None
                 tname = cl.upload("rs_tl_%d_%s_tail.mp4" % (stamp, label), open(tl, "rb").read()) if tl else None
-                wf = VW.h3_context(wf_run, hname, tname, CTX) if (hname or tname) else json.loads(json.dumps(wf_run))
+                wf = VW.h3_context(wf_run, hname, tname, ctx) if (hname or tname) else json.loads(json.dumps(wf_run))
                 if wf is None:
                     raise RuntimeError("This MiniMax H3 workflow cannot be used for the timeline. Pick a MiniMax H3 reference model.")
                 wf = VW.h3_pins(wf, pin_names)
                 if dr:
                     lw, lh = node_vedit._fast_sizes(wd, ht)
-                    wf = VW.h3_dual(wf, lw, lh, wd, ht)
+                    wf = VW.h3_dual(wf, lw, lh, wd, ht, up2d=up2d)
                 missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
                 if missing:
                     raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
@@ -696,12 +709,12 @@ def run_timeline(c, g):
                 if step + 1 < nc:                       # the next chain step continues from the end of this one
                     nG = _frames(outs[0][1])
                     hd = os.path.join(tmp, "chain%d.mp4" % step)
-                    _cut(outs[0][1], hd, max(0, nG - CTX), min(CTX, nG))
+                    _cut(outs[0][1], hd, max(0, nG - ctx), min(ctx, nG))
             new_items, new_norm = list(items), list(norm)
             for step, outs in enumerate(made):
                 tl_ = tail if step == len(made) - 1 else None
                 mk = lambda o: dict(head=o[3], tail=tl_, seed=o[2], total=total, prompt=base_p, pins=[(x["path"], x["sec"]) for x in pin_src])
-                item = dict(path=outs[0][0], gen=True, head=bool(o_head(outs[0])), tail=bool(tl_), loop=(act == 2 or (act == 5 and items[sel].get("loop"))), recipe=mk(outs[0]), alts=[dict(path=o[0], recipe=mk(o)) for o in outs[1:]])
+                item = dict(path=outs[0][0], gen=True, head=bool(o_head(outs[0])), tail=bool(tl_), loop=(act == 2 or (act == 5 and items[sel].get("loop"))), recipe=mk(outs[0]), ctx=ctx, alts=[dict(path=o[0], recipe=mk(o)) for o in outs[1:]])
                 gn = outs[0][1]
                 if act == 5:
                     new_items[sel] = item
@@ -725,12 +738,12 @@ def run_timeline(c, g):
             n = _frames(p)
             ov = 0
             if prev is not None:
-                ov = CTX if ((it.get("gen") and it.get("head")) or (prev.get("gen") and prev.get("tail"))) else 0
+                ov = it.get("ctx", CTX) if (it.get("gen") and it.get("head")) else (prev.get("ctx", CTX) if (prev.get("gen") and prev.get("tail")) else 0)
             pieces.append((p, n, min(ov, n, pieces[-1][1] if pieces else n)))
             prev = it
         loop = bool(new_items and new_items[-1].get("loop"))
         out = new_video_path(c, "timeline")
-        join_pieces(pieces, out, drop_end=(CTX if loop else 0))
+        join_pieces(pieces, out, drop_end=(new_items[-1].get("ctx", CTX) if loop else 0))
         make_poster(out)
         out = node_vedit._finish(c, g, out, prog)           # flicker calming and the 1080p / 4K enlargement (smooth or RTX)
         return dict(items=new_items + refs, final=out)

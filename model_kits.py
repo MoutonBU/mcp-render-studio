@@ -437,7 +437,12 @@ def install(kit, roots, dest, progress=None, cancel=None, extra=()):
 # ---------------------------------------------------------------- missing files: fetched by themselves when a local video model runs
 LOADERS = {"UNETLoader": ("unet_name", "diffusion_models"), "CLIPLoader": ("clip_name", "text_encoders"), "VAELoader": ("vae_name", "vae"), "CLIPVisionLoader": ("clip_name", "clip_vision"),
            "LoraLoaderModelOnly": ("lora_name", "loras"), "CheckpointLoaderSimple": ("ckpt_name", "checkpoints"),
-           "LatentUpscaleModelLoader": ("model_name", "latent_upscale_models"), "ModelPatchLoader": ("name", "model_patches")}
+           "LatentUpscaleModelLoader": ("model_name", "latent_upscale_models"), "ModelPatchLoader": ("name", "model_patches"),
+           "MinimaxH3LatentUpscalerNode2D": ("model_name", "latent_upscale_models"), "UpscaleModelLoader": ("model_name", "upscale_models")}
+
+
+EXTRA_FILES = [("LBH-123-AI/Minimax_h3_latent_Upscaler", "minimax_h3_latent_upscaler_2d_conv_v1/minimax_h3_latent_upscaler_2d_conv_v1_fp16.safetensors", "latent_upscale_models", 0.36),
+               ("Comfy-Org/Real-ESRGAN_repackaged", "RealESRGAN_x4plus.safetensors", "upscale_models", 0.07)]       # the newer 2D H3 latent upscaler; a general 4x picture upscaler
 
 
 def known_files():
@@ -445,6 +450,8 @@ def known_files():
     for k in KITS:
         for f in k["files"]:
             out[f[1].rsplit("/", 1)[-1]] = f
+    for f in EXTRA_FILES:
+        out[f[1].rsplit("/", 1)[-1]] = f
     return out
 
 

@@ -97,3 +97,60 @@ def enhance(src, out, height, engine, prog, stopped=lambda: False, run_ffmpeg=No
 def height_of(text):
     m = re.match(r"\d+", text)
     return int(m.group()) if m else 1080
+
+
+def model_upscale(src, out, height, prog, stopped, run_ffmpeg, probe, fps=24, piece=16):
+    """Enlarge src to `height` p with the ESRGAN-type model in the engine, in pieces of `piece` frames (keeps memory low), then join them and put the sound back.
+    probe(path) -> (w, h, n) of the source. Needs the engine (the caller has started it)."""
+    import random, tempfile
+    import mot_studio_render as M
+    import model_kits
+    import video_workflows as VW
+    from comfy_client import ComfyClient, ComfyError
+    url, folder = M.comfy_target()
+    msg = M.ensure_comfy(url, folder)
+    if msg:
+        raise RuntimeError(msg)
+    w, h, n = probe(src)
+    th = int(height) // 2 * 2
+    tw = int(round(w * th / float(h))) // 2 * 2
+    cl = ComfyClient(url)
+    tmp = tempfile.mkdtemp()
+    stamp = int(time.time())
+    parts = []
+    count = max(1, -(-n // piece))
+    first = True
+    for i in range(count):
+        if stopped():
+            raise ComfyError("Stopped.")
+        a = os.path.join(tmp, "in_%d.mp4" % i)
+        run_ffmpeg(["-i", src, "-vf", "trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS" % (i * piece, min(n, (i + 1) * piece)), "-r", str(fps), "-an", "-c:v", "libx264", "-crf", "8", "-pix_fmt", "yuv420p", a], 600)
+        name = cl.upload("rs_up_%d_%d.mp4" % (stamp, i), open(a, "rb").read())
+        wf = VW.model_upscale_wf(name, tw, th, fps)
+        if first:
+            missing = model_kits.ensure_files(wf, prog, stopped)
+            if missing:
+                raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
+            first = False
+        pid = cl.queue(wf)
+
+        def tick(sec, i=i):
+            if stopped():
+                cl.interrupt()
+                raise ComfyError("Stopped.")
+            prog("Enlarging with the picture model, part %d of %d...  %d s" % (i + 1, count, int(sec)))
+        info = cl.wait(pid, tick, timeout=3600, want="video")[0]
+        raw = os.path.join(tmp, "up_%d%s" % (i, os.path.splitext(info["filename"])[1] or ".mp4"))
+        open(raw, "wb").write(cl.fetch_image(info))
+        parts.append(raw)
+    lst = os.path.join(tmp, "parts.txt")
+    with open(lst, "w") as f:
+        for p_ in parts:
+            f.write("file '%s'\n" % p_.replace("\\", "/"))
+    joined = os.path.join(tmp, "joined.mp4")
+    run_ffmpeg(["-f", "concat", "-safe", "0", "-i", lst, "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", "-an", joined], 3600)
+    try:
+        run_ffmpeg(["-i", joined, "-i", src, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-shortest", out], 1800)
+    except RuntimeError:
+        run_ffmpeg(["-i", joined, "-c", "copy", out], 600)
+    return out
