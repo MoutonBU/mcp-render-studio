@@ -69,6 +69,38 @@ class MaskDialog(QDialog):
         self.accept()
 
 
+def vedit_paint(self, p, ir, c):
+    """The clip (or the empty card), and while a run is going a big readable box on top: what it is doing now, a bar when a download has a percentage, the time so far."""
+    import re
+    video_paint(self, p, ir, c)
+    if not self.busy:
+        return
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QFont
+    text = self.status.text() or "Working..."
+    m = re.search(r"(\d{1,3})\s*%", text)
+    t0 = getattr(self, "_t_start", None)
+    el = int(time.time() - t0) if t0 else 0
+    box = QRectF(ir.x() + 8, ir.center().y() - 62, ir.width() - 16, 124)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(12, 12, 11, 225))
+    p.drawRoundedRect(box, 10, 10)
+    f = QFont(p.font())
+    f.setPointSizeF(9.5)
+    p.setFont(f)
+    p.setPen(QColor("#eceef0"))
+    p.drawText(box.adjusted(12, 8, -12, -40), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop) | int(Qt.TextFlag.TextWordWrap), text)
+    bar = QRectF(box.x() + 12, box.bottom() - 30, box.width() - 24, 8)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#2a2a26"))
+    p.drawRoundedRect(bar, 4, 4)
+    if m:
+        p.setBrush(QColor("#b8a45a"))
+        p.drawRoundedRect(QRectF(bar.x(), bar.y(), bar.width() * min(100, int(m.group(1))) / 100.0, bar.height()), 4, 4)
+    p.setPen(QColor("#9aa0a8"))
+    p.drawText(QRectF(box.x() + 12, box.bottom() - 20, box.width() - 24, 16), int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), "%d:%02d" % divmod(el, 60) + ("   (a model download is a one-time step)" if m else ""))
+
+
 class VideoEditNode(SoundMixin, GenNode):
     """Video Editor: a clip in (and optionally a style picture and text), the clip with its setting changed out."""
     kind = "vedit"
@@ -77,7 +109,7 @@ class VideoEditNode(SoundMixin, GenNode):
     is_video = True
     PANEL_H = 296
     show_value = video_show
-    paint_body = video_paint
+    paint_body = vedit_paint
     mousePressEvent = VideoNode.mousePressEvent
     mouseDoubleClickEvent = VideoNode.mouseDoubleClickEvent
 

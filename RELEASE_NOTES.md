@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.99
+
+- Video Editor: while it works, the card shows what it is doing in a big box over the picture: the step, a progress bar with the percentage for model downloads, and the time so far. You no longer have to find the small status line.
+
 ## 1.0.98
 
 - Video Editor (this computer) is much faster. SAM 3 now tracks on a small copy of the clip and checks for the subject every 6 frames instead of every frame, then scales the mask back up. New size choices 540p and 480p (draft): about 2.5x quicker than 720p at 480p, so try a draft first and then the full size.
