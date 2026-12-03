@@ -24,7 +24,7 @@ class _Player(QObject):
         self.player.setVideoSink(self.sink)
         self.sink.videoFrameChanged.connect(self._frame)
         self.player.mediaStatusChanged.connect(self._status)
-        self.player.errorOccurred.connect(lambda *_a: self._external())
+        self.player.errorOccurred.connect(lambda *_a: self._fallback())
 
     def _frame(self, f):
         n = self.node
@@ -39,6 +39,15 @@ class _Player(QObject):
     def _status(self, st):
         if st == QMediaPlayer.MediaStatus.EndOfMedia:
             self.stop()
+
+    def _fallback(self):
+        """Qt could not play it: the program's own ffmpeg player takes over from now on."""
+        n, path = self.node, self.path
+        self.stop()
+        ff = _FfPlayer()
+        _P[:] = [ff]
+        if n is not None and path:
+            ff.toggle(n, path)
 
     def _external(self):
         p = self.path
@@ -83,30 +92,159 @@ class _Player(QObject):
         return self.node is node
 
 
+class _FfPlayer(QObject):
+    """Plays with the program's own ffmpeg: frames drawn into the card, sound through the sound card (sounddevice). No Qt media part needed."""
+    from PySide6.QtCore import Signal as _Sig
+    frame_ready = _Sig(object, object, int, int)
+    ended = _Sig(int)
+
+    def __init__(self):
+        super().__init__()
+        self.node, self.path = None, ""
+        self.gen = 0
+        self.paused = False
+        self.pos_ms, self.dur_ms = 0, 1
+        self.frame_ready.connect(self._show)
+        self.ended.connect(lambda g: self.stop() if g == self.gen else None)
+
+    def _show(self, node, img, pos, dur):
+        if node is self.node:
+            node._frame = img
+            node._pos = (pos, max(1, dur))
+            node.update()
+
+    def toggle(self, node, path):
+        if self.node is node and self.path == path:
+            self.paused = not self.paused
+            node._paused = self.paused
+            node.update()
+            return
+        self.stop()
+        self.node, self.path, self.paused = node, path, False
+        node._paused = False
+        self._start(0)
+
+    def seek(self, node, frac):
+        if self.node is node:
+            self._start(int(frac * self.dur_ms))
+
+    def _start(self, start_ms):
+        import threading
+        self.gen += 1
+        g = self.gen
+        threading.Thread(target=self._run, args=(g, self.node, self.path, start_ms), daemon=True).start()
+
+    def _run(self, g, node, path, start_ms):
+        import re
+        import subprocess
+        import sys
+        import time
+        import node_media as NM
+        from PySide6.QtGui import QImage
+        exe = NM.ffmpeg_exe()
+        if not exe:
+            return
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+        info = subprocess.run([exe, "-hide_banner", "-i", path], capture_output=True, text=True, creationflags=flags).stderr or ""
+        m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", info)
+        self.dur_ms = int((int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))) * 1000) if m else 1
+        fm = re.search(r"([\d.]+) fps", info)
+        fps = float(fm.group(1)) if fm else 24.0
+        w0, h0 = NM.video_size(path)
+        w = min(960, w0) // 2 * 2
+        h = int(h0 * w / max(1, w0)) // 2 * 2
+        ss = ["-ss", "%.3f" % (start_ms / 1000.0)] if start_ms else []
+        vp = subprocess.Popen([exe, "-v", "quiet"] + ss + ["-i", path, "-vf", "scale=%d:%d" % (w, h), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                              stdout=subprocess.PIPE, creationflags=flags)
+        audio = None
+        if re.search(r"Audio:", info):
+            try:
+                import sounddevice as sd
+                ap = subprocess.Popen([exe, "-v", "quiet"] + ss + ["-i", path, "-vn", "-f", "f32le", "-ac", "2", "-ar", "48000", "-"], stdout=subprocess.PIPE, creationflags=flags)
+                stream = sd.RawOutputStream(samplerate=48000, channels=2, dtype="float32")
+                stream.start()
+                audio = (ap, stream)
+
+                def pump():
+                    while self.gen == g:
+                        if self.paused:
+                            time.sleep(0.05)
+                            continue
+                        b = ap.stdout.read(4800 * 8)
+                        if not b:
+                            break
+                        stream.write(b)
+                import threading
+                threading.Thread(target=pump, daemon=True).start()
+            except Exception:
+                audio = None
+        size = w * h * 3
+        t0, shown = time.time(), 0
+        paused_for = 0.0
+        while self.gen == g:
+            if self.paused:
+                ps = time.time()
+                while self.paused and self.gen == g:
+                    time.sleep(0.05)
+                paused_for += time.time() - ps
+                continue
+            buf = vp.stdout.read(size)
+            if len(buf) < size:
+                break
+            shown += 1
+            due = t0 + paused_for + shown / fps
+            delay = due - time.time()
+            if delay > 0:
+                time.sleep(delay)
+            elif delay < -0.2:
+                continue                                  # running late: skip this frame
+            img = QImage(buf, w, h, w * 3, QImage.Format.Format_RGB888).copy()
+            self.frame_ready.emit(node, img, start_ms + int(shown * 1000 / fps), self.dur_ms)
+        for pr in (vp, audio[0] if audio else None):
+            try:
+                pr and pr.kill()
+            except Exception:
+                pass
+        if audio:
+            try:
+                audio[1].stop()
+                audio[1].close()
+            except Exception:
+                pass
+        if self.gen == g:                                  # reached the end
+            self.ended.emit(g)
+
+    def stop(self):
+        self.gen += 1
+        n = self.node
+        self.node, self.path = None, ""
+        if n is not None:
+            n._frame = None
+            n._paused = False
+            n.update()
+
+    def playing(self, node):
+        return self.node is node
+
+
 _P = []
 
 
 def player():
-    if not OK:
-        return None
+    """The player: Qt's media part when it is there and works, else the program's own ffmpeg player."""
     if not _P:
-        _P.append(_Player())
+        _P.append(_Player() if OK else _FfPlayer())
     return _P[0]
 
 
 def toggle(node, path):
-    """Plays (or pauses) path inside node. Without the media part the computer's own player opens it."""
-    p = player()
-    if p is None:
-        from PySide6.QtGui import QDesktopServices
-        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
-        return
-    p.toggle(node, path)
+    """Plays (or pauses) path inside node."""
+    player().toggle(node, path)
 
 
 def stop_node(node):
     p = player()
-    if p is not None and p.playing(node):
+    if p.playing(node):
         p.stop()
 
 

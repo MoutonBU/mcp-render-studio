@@ -339,6 +339,19 @@ class ImageNode(Node):
         self.prepareGeometryChange()
 
 
+def narrow_combo(cb):
+    """A dropdown whose long entries (model and LoRA file names) never push the card's panel wider than the card: the text is cut
+    with ... instead, and the open list still shows the whole name. A too-wide panel spills over the card and flickers when hovered."""
+    cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    cb.setMinimumContentsLength(6)
+    cb.setMinimumWidth(40)
+    try:
+        cb.view().setTextElideMode(Qt.TextElideMode.ElideNone)
+        cb.view().setMinimumWidth(320)
+    except Exception:
+        pass
+
+
 class GenNode(Node):
     """A node that makes a result (picture or text) and keeps every result in a history. Generator, Upscaler, Camera Angles, Assistant all build on it."""
     kind = "gen"
@@ -387,6 +400,8 @@ class GenNode(Node):
         self.status.setWordWrap(True)
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         v.addWidget(self.status)
+        for cb in gw.findChildren(QComboBox):
+            narrow_combo(cb)
         self.fit_panel()
         gw.resize(self.w, self.PANEL_H)
         self.proxy = QGraphicsProxyWidget(self)

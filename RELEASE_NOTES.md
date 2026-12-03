@@ -1,6 +1,11 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.71
+Current version: 1.0.72
+
+## 1.0.72
+- Videos play inside the card on every computer: when Qt's media part is missing or cannot play a file, the program's own player (ffmpeg, with sound) takes over instead of the computer's player. Click to play / pause, click the gold line to jump.
+- Fixed the Video Generator panel spilling past the card and flickering (the Generate and Mic buttons jumping away) when model or LoRA names are long: long names are cut with ... (hover for the full name), the open list shows them in full.
+- The card grows taller when LoRAs are added, so the picture keeps its size.
 
 ## 1.0.71
 - The Video Generator says what the engine is doing while a clip is made on this computer: loading the video model, loading the text encoder, reading the prompt and references, making the clip (step x of y), refining at full size, turning it into frames, making the sound, saving. The time shows as minutes:seconds.

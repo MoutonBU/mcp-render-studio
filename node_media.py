@@ -378,6 +378,10 @@ class VideoNode(GenNode):
         h = QHBoxLayout(w)
         h.setContentsMargins(0, 0, 0, 0)
         cb = QComboBox()
+        from node_canvas import narrow_combo
+        narrow_combo(cb)
+        cb.setToolTip("LoRA")
+        cb.currentTextChanged.connect(lambda t, cb=cb: cb.setToolTip(t))
         cb.addItem("(choose a LoRA)")
         cb.addItems(my_models.lora_files())
         if name and cb.findText(name) < 0:
@@ -458,10 +462,11 @@ class VideoNode(GenNode):
         if self.lrow.isVisible() == on and self.PANEL_H == want:
             return
         self.lrow.setVisible(on)
+        grow = want - self.PANEL_H                       # the card grows with its panel, so the picture keeps its size
         self.PANEL_H = want
         self.MIN_H = self.PANEL_H + 120
         self.prepareGeometryChange()
-        self.h = max(self.h, self.MIN_H)
+        self.h = max(self.h + grow, self.MIN_H)
         self.on_resize()
         self.update()
 
