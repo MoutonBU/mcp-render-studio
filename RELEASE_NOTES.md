@@ -2,6 +2,11 @@
 
 Current version: 1.0.94
 
+## 1.0.133
+
+- Video Editor, restyle from a frame: **FLUX Klein no longer redraws the whole picture.** It now starts from your own frame and repaints only part of it, so every tree, window and wall stays where it is and only the season, light and colours change. How much it repaints follows the **Change** setting: light 45%, medium 60% (default), strong 80%.
+- New first choice **Choice: 1 from FLUX Klein** (now the default for new cards): one picture instead of four. The four-picture and Seedream choices are still in the list. Cards saved before keep what they had.
+
 ## 1.0.132
 
 - **The obvpm Timeline for MiniMax H3, as a copy inside the program.** The seven node packs it needs (comfyui-obvpm-timeline, comfyui-obvpm, KJNodes, the H3 latent upscaler, the H3 Turbo loader, Spectrum, rgthree) and your six workflow files now come with the installer, so nothing is downloaded. The Video Timeline card has a new button, **Open the full obvpm Timeline (the workflow itself, browser)**: it copies them into the engine's custom_nodes folder and workflow list (only what is missing or newer), restarts the engine when needed, and opens ComfyUI in your browser, where you press W and open `...-012-pro`. It runs the real workflow with its own timeline editor, pins, context windows, saved latents, seed hunt, turbo and Spectrum.

@@ -231,7 +231,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.vbox.insertWidget(3, self.h3)
         self.amount = combo(["Change: light (keeps the most)", "Change: medium", "Change: strong (the prompt wins)"], t)
         self.amount.setCurrentIndex(1)
-        self.amount.setToolTip("Restyle mode: how much of your clip MiniMax redraws. Light keeps almost everything but changes the weather less; strong changes the scene a lot but may drift from your layout.")
+        self.amount.setToolTip("Restyle mode: how much of your clip MiniMax redraws, and how much of your first frame the picture model repaints (FLUX Klein starts from your picture). Light keeps almost everything but changes the weather less; strong changes the scene a lot but may drift from your layout.")
         self.vbox.insertWidget(4, self.amount)
         self.ref_frame = ""
         import video_enhance as VE
@@ -250,7 +250,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.season = combo([x[0] for x in SEASONS], lambda *_a: self._season_pick())
         self.season.setToolTip("Restyle mode: fills the prompt with a tested description of that season. You can still edit the text afterwards.")
         self.vbox.insertWidget(5, self.season)
-        self.prev_model = combo(["Choices: 4 from FLUX Klein (this computer, free)", "Choices: 2 from Seedream 5.5 (cloud, paid)", "Choices: 2 FLUX + 2 Seedream, side by side"], t)
+        self.prev_model = combo(["Choice: 1 from FLUX Klein (this computer, free)", "Choices: 4 from FLUX Klein (this computer, free)", "Choices: 2 from Seedream 5.5 (cloud, paid)", "Choices: 2 FLUX + 2 Seedream, side by side"], t)
         self.prev_model.setToolTip("Which picture-edit model changes the season on the first frame. FLUX Klein runs on this computer. Seedream 5.5 runs in the cloud (needs your Comfy API key, a few cents per picture) and follows 'change only this' instructions more closely.")
         self.vbox.insertWidget(5, self.prev_model)
         self.prev_btn = QPushButton("1. Preview the new season on one frame (choose from several)...")
@@ -501,7 +501,7 @@ class VideoEditNode(SoundMixin, GenNode):
             self.status.setText("Nothing was painted.")
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, amount=self.amount.currentIndex(), ref_frame=self.ref_frame, prev_model=self.prev_model.currentIndex(), finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), fast=self.fast.currentIndex(), whole=self.whole.currentIndex(),
+        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, amount=self.amount.currentIndex(), ref_frame=self.ref_frame, prev_model=self.prev_model.currentIndex(), prev_v=2, finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), fast=self.fast.currentIndex(), whole=self.whole.currentIndex(),
                     prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked(), befores=self.befores, cmp_on=self.cmp_btn.isChecked())
 
     def load_extra(self, d):
@@ -514,7 +514,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.matter.setCurrentIndex(int(d.get("matter", 0)))
         self.amount.setCurrentIndex(int(d.get("amount", 1)))
         self.ref_frame = d.get("ref_frame", "") or ""
-        self.prev_model.setCurrentIndex(int(d.get("prev_model", 0)))
+        self.prev_model.setCurrentIndex(int(d["prev_model"]) if d.get("prev_v") else (int(d["prev_model"]) + 1 if "prev_model" in d else 0))   # older saves had no "1 from FLUX" choice in front
         self.finish.setCurrentIndex(int(d.get("finish", 0)))
         self.fast.setCurrentIndex(int(d.get("fast", 0)))
         self.calm.setCurrentIndex(int(d.get("calm", 0)))
@@ -1012,6 +1012,24 @@ def run_vedit_local(c, g):
     return local_call(c, g, work, lambda res, b=src: _show_result(g, res, b), "Done. Drag the divider to compare with your original.")
 
 
+def keep_layout(wf, denoise):
+    """Picture-edit workflow that starts from your picture instead of from nothing: the (scaled) picture is encoded and the sampler runs only the last `denoise` part of its steps
+    on it, so the layout, every tree and every window stay where they are and only the season, light and colours are repainted. Returns the workflow unchanged when it has
+    no KSampler or no way to read the picture."""
+    import json
+    wf = json.loads(json.dumps(wf))
+    ks = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "KSampler"), None)
+    vae = next((n["inputs"].get("vae") for n in wf.values() if isinstance(n, dict) and n.get("class_type") == "VAEDecode"), None)
+    sc = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "ImageScale"), None)
+    if not ks or not vae or not sc:
+        return wf
+    nid = str(max(int(k) for k in wf if k.isdigit()) + 1)
+    wf[nid] = {"class_type": "VAEEncode", "inputs": {"pixels": [sc, 0], "vae": vae}, "_meta": {"title": "Your picture as the start"}}
+    wf[ks]["inputs"]["latent_image"] = [nid, 0]
+    wf[ks]["inputs"]["denoise"] = float(denoise)
+    return wf
+
+
 def run_frame_preview(c, g):
     """Restyle, step one: the new season on the first frame, in several variations (picture-edit models keep the layout far better than a video model). You pick the best one."""
     import random
@@ -1024,8 +1042,8 @@ def run_frame_preview(c, g):
         g.status.setText("Connect a video first.")
         return False
     win = c.win
-    pm = g.prev_model.currentIndex()                       # 0 FLUX x4, 1 Seedream x2, 2 both (2 + 2)
-    jobs = [("FLUX Klein", 0)] * 4 if pm == 0 else ([("Seedream 5.5", 1)] * 2 if pm == 1 else [("FLUX Klein", 0), ("Seedream 5.5", 1), ("FLUX Klein", 0), ("Seedream 5.5", 1)])
+    pm = g.prev_model.currentIndex() - 1                   # -1 FLUX x1, 0 FLUX x4, 1 Seedream x2, 2 both (2 + 2)
+    jobs = [("FLUX Klein", 0)] if pm < 0 else [("FLUX Klein", 0)] * 4 if pm == 0 else ([("Seedream 5.5", 1)] * 2 if pm == 1 else [("FLUX Klein", 0), ("Seedream 5.5", 1), ("FLUX Klein", 0), ("Seedream 5.5", 1)])
     key = win.cloud_key()
     if any(k == 1 for _n, k in jobs) and not key:
         g.status.setText("Add your Comfy API key under Cloud account first (Seedream 5.5 runs in the cloud).")
@@ -1049,7 +1067,7 @@ def run_frame_preview(c, g):
              "Only recolour what is already there: the foliage, the grass, the ground, the surfaces, the sky and the light." % own.rstrip(". "))
     src = vs[0].path
     url, folder = M.comfy_target()
-    wfj = ew["wf"] if ew else None
+    wfj = keep_layout(ew["wf"], (0.45, 0.6, 0.8)[g.amount.currentIndex()]) if ew else None
 
     def work(prog):
         prog("Reading the first frame...")
