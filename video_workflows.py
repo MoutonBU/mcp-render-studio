@@ -652,10 +652,11 @@ def without_loras(wf, suggest):
     return wf
 
 
+SAM3_FILE = "sam3.1_multiplex_fp16.safetensors"
 H3_FUN_PATCH = "minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors"
 
 
-def h3_mask_edit(wf, src, mask, invert, patch=H3_FUN_PATCH, strength=1.0):
+def h3_mask_edit(wf, src, mask, invert, patch=H3_FUN_PATCH, strength=1.0, subject=None):
     """MiniMax H3 video editing under a mask (ComfyUI's own Fun ControlNet node): the clip `src` stays as it is wherever the mask video is 0 and is
     made again from the prompt (and any reference picture) wherever it is 1. invert=True flips a mask video (white = keep -> keep). The clip's own sound is kept.
     wf: a MiniMax H3 reference workflow (API format). Returns a new workflow, or None when it is not one."""
@@ -672,9 +673,16 @@ def h3_mask_edit(wf, src, mask, invert, patch=H3_FUN_PATCH, strength=1.0):
     wf[pl] = {"class_type": "ModelPatchLoader", "inputs": {"name": patch}}
     wf[lv] = {"class_type": "LoadVideo", "inputs": {"file": src}}
     wf[gv] = {"class_type": "GetVideoComponents", "inputs": {"video": [lv, 0]}}
-    wf[lm] = {"class_type": "LoadVideo", "inputs": {"file": mask}}
-    wf[gm] = {"class_type": "GetVideoComponents", "inputs": {"video": [lm, 0]}}
-    wf[im] = {"class_type": "ImageToMask", "inputs": {"image": [gm, 0], "channel": "red"}}
+    if subject:                                              # SAM 3 (built into ComfyUI) finds the named subject and tracks it through the clip: white = the subject
+        sam, txt, trk = (str(n + 20 + i) for i in range(3))
+        wf[sam] = {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": SAM3_FILE}}
+        wf[txt] = {"class_type": "CLIPTextEncode", "inputs": {"text": subject, "clip": [sam, 1]}}
+        wf[trk] = {"class_type": "SAM3_VideoTrack", "inputs": {"images": [gv, 0], "model": [sam, 0], "conditioning": [txt, 0], "detection_threshold": 0.5, "max_objects": 4, "detect_interval": 1}}
+        wf[im] = {"class_type": "SAM3_TrackToMask", "inputs": {"track_data": [trk, 0], "object_indices": ""}}
+    else:
+        wf[lm] = {"class_type": "LoadVideo", "inputs": {"file": mask}}
+        wf[gm] = {"class_type": "GetVideoComponents", "inputs": {"video": [lm, 0]}}
+        wf[im] = {"class_type": "ImageToMask", "inputs": {"image": [gm, 0], "channel": "red"}}
     m = [im, 0]
     if invert:
         wf[iv] = {"class_type": "InvertMask", "inputs": {"mask": m}}

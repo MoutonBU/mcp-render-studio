@@ -6,7 +6,7 @@ import time
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSlider, QVBoxLayout
 
 import cloud_client
 from markup_canvas import MarkupCanvas
@@ -75,7 +75,7 @@ class VideoEditNode(SoundMixin, GenNode):
     out_type = "video"
     in_types = ("video", "image", "text")
     is_video = True
-    PANEL_H = 196
+    PANEL_H = 228
     show_value = video_show
     paint_body = video_paint
     mousePressEvent = VideoNode.mousePressEvent
@@ -102,6 +102,12 @@ class VideoEditNode(SoundMixin, GenNode):
         mr.addWidget(self.mask_btn)
         mr.addWidget(self.mask_lab, 1)
         self.vbox.insertLayout(2, mr)
+        self.subject = QLineEdit()
+        self.subject.setPlaceholderText("Subject to keep, e.g. person (SAM 3 finds it and follows it)")
+        self.subject.setToolTip("Auto on this computer: the name of the subject that must stay as filmed. Several: separate with commas, e.g. person, dog. Up to 4 objects.")
+        self.subject.setStyleSheet("QLineEdit{background:#0d0d0c;color:#eceef0;border:1px solid #2a2a26;border-radius:6px;padding:5px 8px;}")
+        self.subject.textChanged.connect(lambda _=None: self.canvas.touch())
+        self.vbox.insertWidget(3, self.subject)
         self.add_sound_row()
         self._mode_changed()
 
@@ -124,6 +130,7 @@ class VideoEditNode(SoundMixin, GenNode):
         sel = self.mode.currentIndex() >= 2
         self.mask_btn.setVisible(sel)
         self.mask_lab.setVisible(sel)
+        self.subject.setVisible(self.mode.currentIndex() == 0 and self.engine.currentIndex() == 0)
         self._mask_text()
         self.canvas.touch()
 
@@ -151,7 +158,7 @@ class VideoEditNode(SoundMixin, GenNode):
             self.status.setText("Nothing was painted.")
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, prompt_h=self.prompt_h,
+        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), prompt_h=self.prompt_h,
                     prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
 
     def load_extra(self, d):
@@ -160,6 +167,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.engine.setCurrentIndex(int(d.get("engine", 0)))
         self.res.setCurrentIndex(int(d.get("res", 0)))
         self.mask_path = d.get("mask", "") or ""
+        self.subject.setText(d.get("subject", "") or "")
         self._mask_text()
         self.vol_sl.setValue(int(d.get("vol", 90)))
         self.mute_btn.setChecked(bool(d.get("muted", False)))
@@ -280,9 +288,7 @@ def run_vedit_local(c, g):
         g.status.setText("Whole-frame restyle is not set up for MiniMax H3 here yet. Use a Video Generator in References mode with your clip, or the SwitchX engine.")
         return False
     matte = vs[1].path if (mi == 0 and len(vs) > 1) else ""
-    if mi == 0 and not matte:
-        g.status.setText("Auto (finding the subject by itself) needs the SwitchX engine, or connect a second video that is a matte of the subject (white = keep). The LTX Alpha Gen matte model is not wired in yet.")
-        return False
+    subject = (g.subject.text().strip() or "person") if (mi == 0 and not matte) else None
     if mi >= 2 and not (g.mask_path and os.path.exists(g.mask_path)):
         g.status.setText("Paint the mask first (Paint mask...).")
         return False
@@ -323,7 +329,9 @@ def run_vedit_local(c, g):
             run_ffmpeg(["-i", src, "-r", "24", "-frames:v", str(n), "-vf", vf, "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", sv], 900)
         except RuntimeError:
             run_ffmpeg(["-i", src, "-r", "24", "-frames:v", str(n), "-vf", vf, "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-an", sv], 900)
-        if matte:
+        if subject:
+            mv = sv                                   # not used: SAM 3 makes the mask inside the engine
+        elif matte:
             run_ffmpeg(["-i", matte, "-r", "24", "-frames:v", str(n), "-vf", vf + ",format=gray,format=yuv420p", "-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", "-an", mv], 900)
         else:                                     # the painted frame, the same on every frame of the clip
             run_ffmpeg(["-loop", "1", "-framerate", "24", "-i", g.mask_path, "-frames:v", str(n), "-vf", vf + ":flags=neighbor,format=yuv420p", "-c:v", "libx264", "-crf", "10", "-an", mv], 900)
@@ -343,8 +351,8 @@ def run_vedit_local(c, g):
         names_i = [cl.upload("rs_ve_%d_%d.png" % (stamp, k), c._png_of(p.path)[0]) for k, p in enumerate(pics)]
         wf_run = VW.set_references(wf_run, names_i)
         sname = cl.upload("rs_ve_%d_src.mp4" % stamp, open(sv, "rb").read())
-        mname = cl.upload("rs_ve_%d_mask.mp4" % stamp, open(mv, "rb").read())
-        wf_run = VW.h3_mask_edit(wf_run, sname, mname, invert=(keep_painted or bool(matte)))
+        mname = "" if subject else cl.upload("rs_ve_%d_mask.mp4" % stamp, open(mv, "rb").read())
+        wf_run = VW.h3_mask_edit(wf_run, sname, mname, invert=(keep_painted or bool(matte) or bool(subject)), subject=subject)
         if wf_run is None:
             raise RuntimeError("This MiniMax H3 workflow cannot be used for editing.")
         missing = model_kits.ensure_files(wf_run, prog, lambda: c._stopped)

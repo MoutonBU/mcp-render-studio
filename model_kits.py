@@ -581,7 +581,8 @@ def ensure_files(wf, progress=None, cancel=None):
 
 # ---------------------------------------------------------------- pick one model file: everything else is worked out
 H3_FUN = (H3, "model_patches/minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors", "model_patches", 2.30)      # edits a region of a clip under a mask
-EXTRA_KNOWN = H3_FILES + [H3_FUN, CLIPV, T5, UMT5, VAE21, VAE22,
+SAM3 = ("Comfy-Org/sam3.1", "checkpoints/sam3.1_multiplex_fp16.safetensors", "checkpoints", 1.63)      # finds and tracks a named subject through a clip
+EXTRA_KNOWN = H3_FILES + [H3_FUN, SAM3, CLIPV, T5, UMT5, VAE21, VAE22,
                f22("wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors", "loras", 1.23), f22("wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors", "loras", 1.23),
                f22("wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors", "loras", 1.23), f22("wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise.safetensors", "loras", 1.23)]
 
