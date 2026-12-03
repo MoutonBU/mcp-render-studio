@@ -406,6 +406,8 @@ class VideoNode(GenNode):
         x.clicked.connect(lambda _=False, r=row: self.remove_lora_row(r))
         self.lora_box.addWidget(w)
         self.lora_rows.append(row)
+        import card_fx
+        card_fx.install(w)
         self.add_lora_btn.setEnabled(len(self.lora_rows) < self.MAX_LORAS)
         self.set_local_row(True)
 

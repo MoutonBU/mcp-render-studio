@@ -1,6 +1,10 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.76
+Current version: 1.0.77
+
+## 1.0.77
+- Nicer hover on the card buttons: a soft gold spotlight follows the mouse across the button, the edge lights up and it fades in and out. Generate glows bright gold and sinks when pressed.
+- Sign-in with admin approval. Same accounts as the MCP Practice Suite (one email and password). A new person creates an account and the administrator gets an email with Approve / Deny links; until then they see a waiting screen that opens the program by itself once approved. Signed-in PCs go straight in and work offline for 14 days.
 
 ## 1.0.76
 - Buttons and boxes on the Workspace cards light up under the mouse again, safely this time: a gold edge with a warm fill (the gold Generate button turns light gold), and they sink a little when pressed. Dropdowns, number boxes and the prompt field get a gold edge too.

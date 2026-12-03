@@ -619,6 +619,9 @@ class GenNode(Node):
                               "QComboBox:hover,QSpinBox:hover,QDoubleSpinBox:hover{border:1px solid #cdb675;background:#26221a;}"
                               "QPlainTextEdit:hover{border:1px solid #6f6140;}"
                               "QPlainTextEdit:focus{border:1px solid #b39a55;}" % c)
+        import card_fx
+        card_fx.refresh(self.gw)
+        QTimer.singleShot(0, lambda: card_fx.install(self.gw))     # the buttons are made after the first apply_theme
 
     def fill_models(self, names, keep=""):
         cur = keep or self.model.currentText()

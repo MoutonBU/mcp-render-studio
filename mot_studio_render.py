@@ -1513,6 +1513,15 @@ def main():
     except Exception:
         pass
     apply_look(app)
+    import account
+    account.SETTINGS, account.save_settings = SETTINGS, save_settings
+    spl0 = getattr(app, "_splash", None)
+    if spl0 is not None:
+        spl0.hide()                                   # the sign-in window shows first; the splash comes back after
+    if not account.gate(app):
+        sys.exit(0)
+    if spl0 is not None:
+        spl0.show()
     win = MainWindow()
     app.aboutToQuit.connect(lambda: win._nodes_loaded and win.nodes.save())
     try:
