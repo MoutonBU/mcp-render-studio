@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.107
+
+- New Video Editor mode on this computer: "Restyle: change the environment, keep the layout (snow, rain, night)". MiniMax H3 now starts from your own footage and redraws only part of it, instead of starting from blank noise, so the layout, plants, colours and motion carry over and the prompt (snow on the garden and trees, rain, night) is painted into them. No mask needed. Choose how much changes with the Change light / medium / strong menu. The clip's sound is kept.
+
 ## 1.0.106
 
 - Video Editor: the kept area is pasted back a few pixels smaller and with a soft edge. Before, a bright outline of the old sky showed around the roof and edges, and the join looked cut out.

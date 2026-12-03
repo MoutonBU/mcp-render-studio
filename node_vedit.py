@@ -14,8 +14,8 @@ from node_canvas import COSTERS, EXTRA_ENTRIES, RUNNERS, GenNode, NodeCanvas, _p
 from node_media import SoundMixin, VideoNode, combo, local_call, pics_in, row2, run_ffmpeg, save_clip, video_paint, video_show, videos_in
 
 ENGINES = ("MiniMax H3 (this computer, free)", "Beeble SwitchX (cloud, credits)")
-MODES = ("No mask: keep the subject exactly, change the environment", "Whole frame: redraw everything (relight, restyle)", "Keep what I paint, change the rest", "Change only what I paint")
-MODE_KEY = ("auto", "fill", "select", "select")
+MODES = ("No mask: keep the subject exactly, change the environment", "Whole frame: redraw everything (relight, restyle)", "Keep what I paint, change the rest", "Change only what I paint", "Restyle: change the environment, keep the layout (snow, rain, night)")
+MODE_KEY = ("auto", "fill", "select", "select", "auto")
 MAX_FRAMES = 240                          # the SwitchX limit
 MAX_BYTES = 36 * 1024 * 1024              # a 50 MB limit on the encoded request
 
@@ -219,6 +219,10 @@ class VideoEditNode(SoundMixin, GenNode):
         self.h3 = combo(["Automatic (the first MiniMax H3 reference model installed)"], t)
         self.h3.setToolTip("Which MiniMax H3 model edits the clip on this computer. Only the reference models can edit a clip under a mask; add or change them on the Models page.")
         self.vbox.insertWidget(3, self.h3)
+        self.amount = combo(["Change: light (keeps the most)", "Change: medium", "Change: strong (the prompt wins)"], t)
+        self.amount.setCurrentIndex(1)
+        self.amount.setToolTip("Restyle mode: how much of your clip MiniMax redraws. Light keeps almost everything but changes the weather less; strong changes the scene a lot but may drift from your layout.")
+        self.vbox.insertWidget(4, self.amount)
         self.fill_models([])
         self.matter = combo(["Find the subject with SAM 3 (fast, hard edge)", "LTX Alpha Gen matte (soft edges, slower, 40 GB of models)"], self._mode_changed)
         self.matter.setToolTip("How Auto finds the subject on this computer. SAM 3: type what to keep. LTX Alpha Gen: Lightricks' matte model, soft edges on hair, glass and motion blur; it works in pieces of 5 s at reduced size.")
@@ -397,12 +401,13 @@ class VideoEditNode(SoundMixin, GenNode):
         return False
 
     def _mode_changed(self, *_a):
-        sel = self.mode.currentIndex() >= 2
+        sel = self.mode.currentIndex() in (2, 3)
         self.mask_btn.setVisible(sel)
         self.mask_lab.setVisible(sel)
         self.h3.setVisible(self.engine.currentIndex() == 0)
         auto = self.mode.currentIndex() == 0 and self.engine.currentIndex() == 0
         self.matter.setVisible(auto)
+        self.amount.setVisible(self.mode.currentIndex() == 4 and self.engine.currentIndex() == 0)
         self.subject.setVisible(auto and self.matter.currentIndex() == 0)
         self._mask_text()
         self.canvas.touch()
@@ -431,7 +436,7 @@ class VideoEditNode(SoundMixin, GenNode):
             self.status.setText("Nothing was painted.")
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h,
+        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, amount=self.amount.currentIndex(),
                     prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked(), befores=self.befores, cmp_on=self.cmp_btn.isChecked())
 
     def load_extra(self, d):
@@ -442,6 +447,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.mask_path = d.get("mask", "") or ""
         self.subject.setText(d.get("subject", "") or "")
         self.matter.setCurrentIndex(int(d.get("matter", 0)))
+        self.amount.setCurrentIndex(int(d.get("amount", 1)))
         self._h3_pref = d.get("h3", "") or ""
         self.befores = dict(d.get("befores") or {})
         self.fill_models([])
@@ -638,11 +644,12 @@ def run_vedit_local(c, g):
     mi = g.mode.currentIndex()
     matte = vs[1].path if (mi == 0 and len(vs) > 1) else ""
     whole = (mi == 1)
+    restyle = (mi == 4)
     use_ltx = bool(mi == 0 and not matte and g.matter.currentIndex() == 1)
     typed = g.subject.text().strip()
     sky = (mi == 0 and not matte and not use_ltx and not typed)      # nothing typed: only the sky is redrawn, the buildings, trees and garden stay exactly as filmed
     subject = ("sky" if sky else typed) if (mi == 0 and not matte and not use_ltx) else None
-    if mi >= 2 and not (g.mask_path and os.path.exists(g.mask_path)):
+    if mi in (2, 3) and not (g.mask_path and os.path.exists(g.mask_path)):
         g.status.setText("Paint the mask first (Paint mask...).")
         return False
     w = None
@@ -686,7 +693,7 @@ def run_vedit_local(c, g):
             run_ffmpeg(["-i", src, "-r", "24", "-frames:v", str(n), "-vf", vf, "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", sv], 900)
         except RuntimeError:
             run_ffmpeg(["-i", src, "-r", "24", "-frames:v", str(n), "-vf", vf, "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-an", sv], 900)
-        if whole or subject:
+        if whole or subject or restyle:
             mv = sv                                   # not used: the clip's edges (whole frame) or SAM 3 (subject) steer the edit inside the engine
         elif matte or use_ltx:
             run_ffmpeg(["-i", matte or alpha_matte(c, src_ltx, n, wd, ht, tmp, prog, url, folder), "-r", "24", "-frames:v", str(n), "-vf", vf + ",format=gray,format=yuv420p", "-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", "-an", mv], 900)
@@ -708,8 +715,11 @@ def run_vedit_local(c, g):
         names_i = [cl.upload("rs_ve_%d_%d.png" % (stamp, k), c._png_of(p.path)[0]) for k, p in enumerate(pics)]
         wf_run = VW.set_references(wf_run, names_i)
         sname = cl.upload("rs_ve_%d_src.mp4" % stamp, open(sv, "rb").read())
-        mname = "" if (subject or whole) else cl.upload("rs_ve_%d_mask.mp4" % stamp, open(mv, "rb").read())
-        wf_run = VW.h3_mask_edit(wf_run, sname, mname, invert=(keep_painted or bool(matte) or (bool(subject) and not sky) or use_ltx), subject=subject, whole=whole)
+        mname = "" if (subject or whole or restyle) else cl.upload("rs_ve_%d_mask.mp4" % stamp, open(mv, "rb").read())
+        if restyle:
+            wf_run = VW.h3_vid2vid(wf_run, sname, (0.45, 0.6, 0.75)[g.amount.currentIndex()])
+        else:
+            wf_run = VW.h3_mask_edit(wf_run, sname, mname, invert=(keep_painted or bool(matte) or (bool(subject) and not sky) or use_ltx), subject=subject, whole=whole)
         if wf_run is None:
             raise RuntimeError("This MiniMax H3 workflow cannot be used for editing.")
         missing = model_kits.ensure_files(wf_run, prog, lambda: c._stopped)

@@ -724,6 +724,35 @@ def h3_mask_edit(wf, src, mask, invert, patch=H3_FUN_PATCH, strength=1.0, subjec
     return wf
 
 
+def h3_vid2vid(wf, src, denoise=0.6):
+    """MiniMax H3 restyle: the sampler starts from YOUR clip (encoded into the model's latent, with only `denoise` of it redrawn) instead of from blank noise,
+    so the layout, the plants, the colours and the motion carry over, and the prompt (snow, rain, night...) is painted into them. The clip's sound is kept.
+    Returns a new workflow, or None when `wf` is not a MiniMax H3 reference workflow."""
+    wf = json.loads(json.dumps(wf))
+    r2v = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "MiniMaxH3ReferenceToVideo"), None)
+    samp = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "SamplerCustomAdvanced"), None)
+    if not r2v or not samp:
+        return None
+    vae = wf[r2v]["inputs"]["vae"]
+    n = max(int(k) for k in wf if k.isdigit()) + 1
+    lv, gv, enc, sep, cat = (str(n + i) for i in range(5))
+    wf[lv] = {"class_type": "LoadVideo", "inputs": {"file": src}}
+    wf[gv] = {"class_type": "GetVideoComponents", "inputs": {"video": [lv, 0]}}
+    wf[enc] = {"class_type": "VAEEncode", "inputs": {"pixels": [gv, 0], "vae": vae}}
+    wf[sep] = {"class_type": "LTXVSeparateAVLatent", "inputs": {"av_latent": [r2v, 1]}}                # the model's own (empty) sound latent
+    wf[cat] = {"class_type": "LTXVConcatAVLatent", "inputs": {"video_latent": [enc, 0], "audio_latent": [sep, 1]}}
+    wf[samp]["inputs"]["latent_image"] = [cat, 0]
+    for x in wf.values():
+        if isinstance(x, dict) and x.get("class_type") == "BasicScheduler":
+            x["inputs"]["denoise"] = float(denoise)
+        if isinstance(x, dict) and x.get("class_type") == "CreateVideo":
+            x["inputs"]["audio"] = [gv, 1]
+    used = json.dumps({k: x for k, x in wf.items() if x.get("class_type") != "VAEDecodeAudio"})
+    for k in [k for k, x in wf.items() if x.get("class_type") == "VAEDecodeAudio" and '["%s", 0]' % k not in used]:
+        del wf[k]
+    return wf
+
+
 LTX_ALPHA_FILES = dict(lora="ltx-2.5-22b-ic-lora-alpha-gen-0.9.safetensors", unet="ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors",
                        vae="ltx-2.5-video-vae-bf16.safetensors", avae="ltx-2.5-audio-vae-bf16.safetensors",
                        clip="gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors")
