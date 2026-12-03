@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.111
+
+- Video Editor, Restyle: new button "Preview the new season on one frame...". It changes the season on the first frame only (about 20 s) with your picture-edit model (FLUX Klein from picture), which keeps the layout far better than a video model, and shows it in a window. Press "Use this for the whole clip" and the clip is then made to match that frame (it leads the reference pictures, with your footage, the edges and the kept building as before). Discard it to try another prompt. The preview is saved in your pictures folder and remembered on the card.
+
 ## 1.0.110
 
 - Restyle: SAM 3 now tracks up to 12 objects (was 4) and the default keep list is building, wall, person, child, table, chair, pool, so the people, the patio furniture and the pool stay as filmed. Before, the boy and the table and chairs were replaced.

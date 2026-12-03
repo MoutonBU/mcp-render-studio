@@ -223,6 +223,16 @@ class VideoEditNode(SoundMixin, GenNode):
         self.amount.setCurrentIndex(1)
         self.amount.setToolTip("Restyle mode: how much of your clip MiniMax redraws. Light keeps almost everything but changes the weather less; strong changes the scene a lot but may drift from your layout.")
         self.vbox.insertWidget(4, self.amount)
+        self.ref_frame = ""
+        self.prev_btn = QPushButton("Preview the new season on one frame...")
+        self.prev_btn.setToolTip("Restyle mode: changes the season on the first frame only (about 20 s) with your picture-edit model, which keeps the layout far better than a video model. If you like it, the whole clip is then made to match that frame.")
+        self.prev_btn.clicked.connect(lambda: run_frame_preview(self.canvas, self))
+        self.prev_lab = QLabel("")
+        self.prev_lab.setStyleSheet("color:#9aa0a8;font-size:11px;")
+        pr = QHBoxLayout()
+        pr.addWidget(self.prev_btn)
+        pr.addWidget(self.prev_lab, 1)
+        self.vbox.insertLayout(5, pr)
         self.fill_models([])
         self.matter = combo(["Find the subject with SAM 3 (fast, hard edge)", "LTX Alpha Gen matte (soft edges, slower, 40 GB of models)"], self._mode_changed)
         self.matter.setToolTip("How Auto finds the subject on this computer. SAM 3: type what to keep. LTX Alpha Gen: Lightricks' matte model, soft edges on hair, glass and motion blur; it works in pieces of 5 s at reduced size.")
@@ -408,6 +418,10 @@ class VideoEditNode(SoundMixin, GenNode):
         auto = self.mode.currentIndex() == 0 and self.engine.currentIndex() == 0
         self.matter.setVisible(auto)
         self.amount.setVisible(self.mode.currentIndex() == 4 and self.engine.currentIndex() == 0)
+        rs = self.mode.currentIndex() == 4 and self.engine.currentIndex() == 0
+        self.prev_btn.setVisible(rs)
+        self.prev_lab.setVisible(rs)
+        self.prev_lab.setText("Using your preview frame" if (self.ref_frame and os.path.exists(self.ref_frame)) else "")
         self.subject.setVisible((auto and self.matter.currentIndex() == 0) or (self.mode.currentIndex() == 4 and self.engine.currentIndex() == 0))
         self._mask_text()
         self.canvas.touch()
@@ -436,7 +450,7 @@ class VideoEditNode(SoundMixin, GenNode):
             self.status.setText("Nothing was painted.")
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, amount=self.amount.currentIndex(),
+        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, amount=self.amount.currentIndex(), ref_frame=self.ref_frame,
                     prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked(), befores=self.befores, cmp_on=self.cmp_btn.isChecked())
 
     def load_extra(self, d):
@@ -448,6 +462,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.subject.setText(d.get("subject", "") or "")
         self.matter.setCurrentIndex(int(d.get("matter", 0)))
         self.amount.setCurrentIndex(int(d.get("amount", 1)))
+        self.ref_frame = d.get("ref_frame", "") or ""
         self._h3_pref = d.get("h3", "") or ""
         self.befores = dict(d.get("befores") or {})
         self.fill_models([])
@@ -667,6 +682,11 @@ def run_vedit_local(c, g):
     texts, _l, _p = c._gather(g)
     own = g.prompt.toPlainText().strip()
     pics = pics_in(c, g)[:4]                           # SwitchX takes up to four reference pictures; so does this
+    if mi == 4 and g.ref_frame and os.path.exists(g.ref_frame):      # the season preview you approved leads the references
+        class _Ref(object):
+            path = g.ref_frame
+            title = "preview"
+        pics = ([_Ref()] + pics)[:4]
     base = "\n".join(texts + ([own] if own else [])).strip()
     if not base and not pics:
         g.status.setText("Say what the changed part should become, or connect a picture with the look you want.")
@@ -748,6 +768,89 @@ def run_vedit_local(c, g):
             data = open(dst2, "rb").read()
         return save_clip(c, data, None)
     return local_call(c, g, work, lambda res, b=src: _show_result(g, res, b), "Done. Drag the divider to compare with your original.")
+
+
+def run_frame_preview(c, g):
+    """Restyle, step one: the new season on the first frame, made with the installed picture-edit model (FLUX Klein from picture), which keeps layout far better than a video model."""
+    import random
+    import tempfile
+    import mot_studio_render as M
+    import model_kits
+    from comfy_client import ComfyClient, ComfyError, fill_workflow
+    vs = videos_in(c, g)
+    if not vs:
+        g.status.setText("Connect a video first.")
+        return False
+    win = c.win
+    ew = next((w for w in win.workflows if "from picture" in w["name"].lower() and "klein" in w["name"].lower()), None) or next((w for w in win.workflows if "from picture" in w["name"].lower()), None)
+    if not ew:
+        g.status.setText("Install a picture-edit model first (Models page: FLUX 3 Image Klein - from your picture).")
+        return False
+    texts, _l, _p = c._gather(g)
+    own = "\n".join(texts + ([g.prompt.toPlainText().strip()] if g.prompt.toPlainText().strip() else [])).strip()
+    if not own:
+        g.status.setText("Say what the new season should look like first (the prompt).")
+        return False
+    instr = ("Change the season and weather of this photograph as follows: %s. Keep absolutely everything else exactly the same: every building, wall, roof, window, "
+             "pergola, piece of furniture, person, plant position, tree position, the hills and houses in the distance, the camera angle and the framing. "
+             "Only change the colours, the foliage, the grass, the ground cover, the sky and the light." % own.rstrip(". "))
+    src = vs[0].path
+    url, folder = M.comfy_target()
+    wfj = ew["wf"]
+
+    def work(prog):
+        prog("Reading the first frame...")
+        secs, wd0, ht0 = _clip_info(src)
+        k = min(1.0, 1280.0 / wd0)
+        wd, ht = max(64, int(wd0 * k) // 16 * 16), max(64, int(ht0 * k) // 16 * 16)
+        tmp = tempfile.mkdtemp()
+        fr = os.path.join(tmp, "f.png")
+        run_ffmpeg(["-i", src, "-frames:v", "1", "-vf", "scale=%d:%d" % (wd, ht), "-update", "1", fr], 120)
+        prog("Starting the engine...")
+        msg = M.ensure_comfy(url, folder)
+        if msg:
+            raise RuntimeError(msg)
+        missing = model_kits.ensure_files(wfj, prog, lambda: c._stopped)
+        if missing:
+            raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
+        cl = ComfyClient(url)
+        nm = cl.upload("rs_ve_%d_first.png" % int(time.time()), open(fr, "rb").read())
+        wfx = fill_workflow(wfj, dict(prompt=instr, seed=random.randint(0, 2 ** 31 - 1), width=wd, height=ht, image=nm))
+        pid = cl.queue(wfx)
+
+        def tick(s):
+            if c._stopped:
+                cl.interrupt()
+                raise ComfyError("Stopped.")
+            prog("Changing the season on one frame...  %ds%s" % (s, ("   " + cl.step_text()) if cl.step_text() else ""))
+        info = cl.wait(pid, tick, timeout=900, want="image")[0]
+        data = cl.fetch_image(info)
+        out = os.path.join(win.outputs_dir(), "restyle_frame_%d.png" % int(time.time()))
+        open(out, "wb").write(data)
+        return out
+
+    def shown(path):
+        dlg = QDialog(c.win)
+        dlg.setWindowTitle("New season on the first frame")
+        lay = QVBoxLayout(dlg)
+        lab = QLabel()
+        from PySide6.QtGui import QPixmap
+        lab.setPixmap(QPixmap(path).scaledToWidth(900, Qt.TransformationMode.SmoothTransformation))
+        lay.addWidget(lab)
+        lay.addWidget(QLabel("Happy with the layout and the look? Then the whole clip is made to match this frame."))
+        row = QHBoxLayout()
+        ok, no = QPushButton("Use this for the whole clip"), QPushButton("Discard")
+        ok.clicked.connect(dlg.accept)
+        no.clicked.connect(dlg.reject)
+        row.addWidget(ok)
+        row.addWidget(no)
+        lay.addLayout(row)
+        if dlg.exec():
+            g.ref_frame = path
+        else:
+            g.ref_frame = ""
+        g._mode_changed()
+    return local_call(c, g, work, shown, "Preview ready.")
 
 
 NodeCanvas.TOOLS["vedit"] = (VideoEditNode, "Video Editor")
