@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.135
+
+- Video Editor, restyle from a frame: the FLUX Klein picture for "heavy snow" still came out exactly like the original. Starting from the picture and pointing the same picture at the model as a reference made it copy the picture. The **Change** setting now works like this: **strong** runs the model's own edit (nothing but the reference, the prompt wins; use this for snow, rain or night), **medium** starts from your picture and repaints 85%, **light** 65%. The instruction sent to the model is also shorter and plainer (long lists of rules made the model change nothing).
+
 ## 1.0.134
 
 - Video Editor, restyle from a frame: a request like heavy snow gave pictures identical to the original, because the instruction told the picture model to change nothing but recolour. The instruction now asks for the change to be strong and visible on the ground, roofs, pergola, walls, plants, trees, sky and light, while the camera, framing and every building, tree and person stay in place. How much FLUX Klein repaints (Change setting): light 55%, medium 72%, strong 88%.

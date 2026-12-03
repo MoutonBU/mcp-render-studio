@@ -1059,13 +1059,12 @@ def run_frame_preview(c, g):
     if not own:
         g.status.setText("Say what the new season should look like first (the prompt).")
         return False
-    instr = ("Edit this photograph so that it clearly shows the following: %s. "
-             "The change must be strong and visible everywhere it applies: the ground, the lawn, the roofs, the pergola, the walls, the plants, the trees, the sky and the light. "
-             "Keep the same camera angle and framing, and keep every building, tree, plant, person and piece of furniture in the same place with the same shape. "
-             "Do not add new buildings, people or objects; only the season, weather, ground cover, surfaces, colours and light change." % own.rstrip(". "))
+    instr = ("Change this photograph so that it looks like this: %s. Make the change big and obvious on the ground, roofs, walls, plants, trees, sky and light. "
+             "Keep the same camera angle, the same buildings, trees and people in the same places." % own.rstrip(". "))
     src = vs[0].path
     url, folder = M.comfy_target()
-    wfj = keep_layout(ew["wf"], (0.55, 0.72, 0.88)[g.amount.currentIndex()]) if ew else None
+    dn = (0.65, 0.85, 1.0)[g.amount.currentIndex()]                     # strong = the model's own edit from nothing (the prompt wins); lighter ones start from your picture
+    wfj = (keep_layout(ew["wf"], dn) if dn < 1.0 else ew["wf"]) if ew else None
 
     def work(prog):
         prog("Reading the first frame...")
