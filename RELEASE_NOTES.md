@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.115
+
+- Restyle mode: a Season presets menu (late autumn, winter with heavy snow, winter dry and cold, spring, summer, golden hour, night). Pick one and the prompt is filled with a tested description for that season; edit it afterwards if you like.
+
 ## 1.0.114
 
 - Restyle season preview now gives you choices: 4 variations from FLUX Klein (free, on this computer), 2 from Seedream 5.5 (cloud), or 2 + 2 side by side. They open in one window next to your original frame; click the one that kept your layout and has the look you want. If one variation fails the others still show.

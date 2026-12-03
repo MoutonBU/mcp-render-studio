@@ -14,6 +14,16 @@ from node_canvas import COSTERS, EXTRA_ENTRIES, RUNNERS, GenNode, NodeCanvas, _p
 from node_media import SoundMixin, VideoNode, combo, local_call, pics_in, row2, run_ffmpeg, save_clip, video_paint, video_show, videos_in
 
 ENGINES = ("MiniMax H3 (this computer, free)", "Beeble SwitchX (cloud, credits)")
+SEASONS = (
+    ("Season presets: pick one to fill the prompt", ""),
+    ("Late autumn", "Late autumn. The lawn is dry, pale and patchy, turning golden-brown. The garden plants have orange, rust and brown dead leaves. The vines and climbers have turned red and orange. The trees in the distance have yellow, orange and bare branches. Soft overcast light, cool muted colours, a few fallen leaves on the ground."),
+    ("Winter, heavy snow", "Heavy snow covering the whole scene: thick white snow on the lawn, the garden beds, all the roofs, the pergola and the top of the walls. The plants are frosted and dusted with snow. The trees in the distance are covered in snow. Soft overcast winter sky, flat cold light, light snowfall in the air."),
+    ("Winter, dry and cold", "Cold dry winter. The lawn is pale, dead and straw-coloured with a light frost. The garden plants are brown and dormant. The trees in the distance are bare. Clear cold sky, low pale sun, cool crisp light."),
+    ("Spring", "Early spring. The lawn is fresh bright green. The garden plants have new green growth and a few small flowers. The trees in the distance have fresh light-green leaves and blossom. Clear soft blue sky, gentle morning light."),
+    ("Summer", "High summer. The lawn is lush deep green. The garden plants are full, green and flowering. The trees in the distance are full dark green. Clear blue sky with a few white clouds, bright warm sunlight."),
+    ("Golden hour", "Golden hour. Warm low evening sun, long soft shadows, golden light on the walls and the lawn, orange and pink glow in the sky with scattered clouds."),
+    ("Night", "Night. Deep blue sky with a few stars, moonlight, the windows and wall lights glowing warm, the lawn and plants dark blue-green, cool blue tones elsewhere."),
+)
 MODES = ("No mask: keep the subject exactly, change the environment", "Whole frame: redraw everything (relight, restyle)", "Keep what I paint, change the rest", "Change only what I paint", "Restyle: change the environment, keep the layout (snow, rain, night)")
 MODE_KEY = ("auto", "fill", "select", "select", "auto")
 MAX_FRAMES = 240                          # the SwitchX limit
@@ -224,6 +234,9 @@ class VideoEditNode(SoundMixin, GenNode):
         self.amount.setToolTip("Restyle mode: how much of your clip MiniMax redraws. Light keeps almost everything but changes the weather less; strong changes the scene a lot but may drift from your layout.")
         self.vbox.insertWidget(4, self.amount)
         self.ref_frame = ""
+        self.season = combo([x[0] for x in SEASONS], lambda *_a: self._season_pick())
+        self.season.setToolTip("Restyle mode: fills the prompt with a tested description of that season. You can still edit the text afterwards.")
+        self.vbox.insertWidget(5, self.season)
         self.prev_model = combo(["Choices: 4 from FLUX Klein (this computer, free)", "Choices: 2 from Seedream 5.5 (cloud, paid)", "Choices: 2 FLUX + 2 Seedream, side by side"], t)
         self.prev_model.setToolTip("Which picture-edit model changes the season on the first frame. FLUX Klein runs on this computer. Seedream 5.5 runs in the cloud (needs your Comfy API key, a few cents per picture) and follows 'change only this' instructions more closely.")
         self.vbox.insertWidget(5, self.prev_model)
@@ -425,6 +438,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.amount.setVisible(self.mode.currentIndex() == 4 and self.engine.currentIndex() == 0)
         rs = self.mode.currentIndex() == 4 and self.engine.currentIndex() == 0
         self.prev_btn.setVisible(rs)
+        self.season.setVisible(rs)
         self.prev_model.setVisible(rs)
         self.prev_lab.setVisible(rs)
         okf = bool(self.ref_frame and os.path.exists(self.ref_frame))
@@ -436,6 +450,15 @@ class VideoEditNode(SoundMixin, GenNode):
         self.subject.setVisible((auto and self.matter.currentIndex() == 0) or (self.mode.currentIndex() == 4 and self.engine.currentIndex() == 0))
         self._mask_text()
         self.canvas.touch()
+
+    def _season_pick(self):
+        i = self.season.currentIndex()
+        if i > 0:
+            self.prompt.setPlainText(SEASONS[i][1])
+            self.season.blockSignals(True)
+            self.season.setCurrentIndex(0)
+            self.season.blockSignals(False)
+            self.canvas.touch()
 
     def _mask_text(self):
         self.mask_lab.setText("Mask painted" if self.mask_path and os.path.exists(self.mask_path) else "No mask yet: paint one before you press Edit video")
