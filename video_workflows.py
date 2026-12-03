@@ -539,7 +539,7 @@ def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=False):
     up_l, up, sig, smp, ref = (str(nxt + i) for i in range(5))
     wf[up_l] = {"class_type": "LatentUpscaleModelLoader", "inputs": {"model_name": H3_UPSCALER[1].rsplit("/", 1)[-1]}}
     wf[up] = {"class_type": "MiniMaxH3LatentUpscaleWithModel", "inputs": {"model": [up_l, 0], "samples": [samp, 0], "width": int(hi_w), "height": int(hi_h)}}
-    wf[sig] = {"class_type": "ManualSigmas", "inputs": {"sigmas": "0.9035, 0.6316, 0.3158, 0.0000"}}
+    wf[sig] = {"class_type": "ManualSigmas", "inputs": {"sigmas": ("0.6316, 0.3158, 0.0000" if reanchor else "0.9035, 0.6316, 0.3158, 0.0000")}}     # an edit starts the refine lower (less re-drawn: people, pool and plants stay as filmed)
     wf[smp] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}}
     guider = s["guider"]
     if reanchor:

@@ -238,7 +238,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.finish = combo(["Finish: as made", "Finish: 1080p (smooth)", "Finish: 4K (smooth)", "Finish: 1080p (RTX, Visual Enhancer)", "Finish: 4K (RTX, Visual Enhancer)"], t)
         self.finish.setToolTip("Make the clip small and fast, then enlarge it at the end. RTX needs your own copy of Visual Enhancer (VE_CLI.exe) and an NVIDIA RTX card; set its location on the Video Upscaler card ('Find Visual Enhancer...'). If it is missing, the built-in smooth upscaler is used.")
         self.vbox.insertWidget(5, self.finish)
-        self.fast = combo(["Speed: normal", "Speed: fast (made at half size, enlarged inside the model)"], t)
+        self.fast = combo(["Speed: normal (most faithful)", "Speed: fast draft (half size, enlarged in the model; may lose small details)"], t)
         self.fast.setToolTip("Restyle from an approved frame: MiniMax makes the clip at half the size (about a quarter of the work), enlarges it in its own latent space with the H3 latent upscaler (about 0.7 GB, downloaded the first time), then refines it at full size with the approved frame anchored again. Off by default; if the new season drifts from your frame, switch it back to normal.")
         self.vbox.insertWidget(5, self.fast)
         self.season = combo([x[0] for x in SEASONS], lambda *_a: self._season_pick())

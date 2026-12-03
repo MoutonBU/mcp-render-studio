@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.121
+
+- Fast Restyle is now called a draft, and it refines more gently: checked frame by frame against the original, a fast 10 s clip lost the two people, the pool and some plants, while the normal mode keeps them. The refine now starts lower (2 steps instead of 3) so less is redrawn. Use "Speed: normal" for the closest copy of your clip and fast for quick looks. Fast took about 2.5 minutes for the 10 s clip in two parts.
+
 ## 1.0.120
 
 - Fixed: every MiniMax job stopping after about 20 seconds with "'NoneType' object has no attribute 'show_progress_bar'". An old live-preview file (taeh3.safetensors) that the current engine cannot read crashed the first step. The program now turns that file off by itself (renames it to .disabled; the preview then uses plain colours), says so, and the next press works. It also no longer downloads the file again once it has been turned off.
