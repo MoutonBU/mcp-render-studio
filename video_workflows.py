@@ -757,6 +757,22 @@ def h3_vid2vid(wf, src, denoise=0.6):
     return wf
 
 
+def h3_firstframe(wf, image_name, frame_idx=0):
+    """Anchors a finished picture (the approved season frame) as the first frame of a MiniMax H3 video: the clip then grows from that picture, with the look it shows.
+    Returns a new workflow, or None when `wf` is not a MiniMax H3 reference workflow."""
+    wf = json.loads(json.dumps(wf))
+    r2v = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "MiniMaxH3ReferenceToVideo"), None)
+    guider = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "BasicGuider"), None)
+    if not r2v or not guider:
+        return None
+    n = max(int(k) for k in wf if k.isdigit()) + 1
+    li, ag = str(n), str(n + 1)
+    wf[li] = {"class_type": "LoadImage", "inputs": {"image": image_name}}
+    wf[ag] = {"class_type": "MiniMaxH3AddGuide", "inputs": {"positive": [r2v, 0], "vae": wf[r2v]["inputs"]["vae"], "latent": [r2v, 1], "image": [li, 0], "frame_idx": int(frame_idx)}}
+    wf[guider]["inputs"]["conditioning"] = [ag, 0]
+    return wf
+
+
 LTX_ALPHA_FILES = dict(lora="ltx-2.5-22b-ic-lora-alpha-gen-0.9.safetensors", unet="ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors",
                        vae="ltx-2.5-video-vae-bf16.safetensors", avae="ltx-2.5-audio-vae-bf16.safetensors",
                        clip="gemma4-12b-with-proj-ltx-2.5-comfy-int8-convrot.safetensors")

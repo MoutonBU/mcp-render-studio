@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.112
+
+- Restyle with an approved preview frame: the clip is now built FROM that frame. The preview becomes the first frame of the MiniMax video (anchored in the model), and the clip's own edges carry its layout and camera motion through the rest. Before, the preview was only a loose reference next to your original (green) footage, so the clip stayed summery even when the preview was a perfect snow scene. In this mode the building is no longer pasted back from the original, so the house keeps the snow too.
+
 ## 1.0.111
 
 - Video Editor, Restyle: new button "Preview the new season on one frame...". It changes the season on the first frame only (about 20 s) with your picture-edit model (FLUX Klein from picture), which keeps the layout far better than a video model, and shows it in a window. Press "Use this for the whole clip" and the clip is then made to match that frame (it leads the reference pictures, with your footage, the edges and the kept building as before). Discard it to try another prompt. The preview is saved in your pictures folder and remembered on the card.

@@ -739,7 +739,10 @@ def run_vedit_local(c, g):
         wf_run = VW.set_references(wf_run, names_i)
         sname = cl.upload("rs_ve_%d_src.mp4" % stamp, open(sv, "rb").read())
         mname = "" if (subject or whole or restyle) else cl.upload("rs_ve_%d_mask.mp4" % stamp, open(mv, "rb").read())
-        if restyle:                                  # start from the clip (partial redraw) AND hold the kept subject: SAM 3 finds it, the engine is told to keep it, and it is pasted back pixel for pixel
+        if restyle and g.ref_frame and os.path.exists(g.ref_frame):     # the approved season frame is the first frame; the clip's own edges carry its layout and motion through the rest
+            wf_run = VW.h3_firstframe(wf_run, cl.upload("rs_ve_%d_ff.png" % stamp, open(g.ref_frame, "rb").read()))
+            wf_run = VW.h3_mask_edit(wf_run, sname, "", invert=False, whole=True) if wf_run else None
+        elif restyle:                                  # start from the clip (partial redraw) AND hold the kept subject: SAM 3 finds it, the engine is told to keep it, and it is pasted back pixel for pixel
             wf_run = VW.h3_vid2vid(wf_run, sname, (0.35, 0.5, 0.65)[g.amount.currentIndex()])
             wf_run = VW.h3_mask_edit(wf_run, sname, "", invert=True, subject=(typed or "building, wall, person, child, table, chair, pool"), edges=True) if wf_run else None
         else:
