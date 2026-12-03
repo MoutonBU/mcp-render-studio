@@ -713,6 +713,54 @@ def _is_fast(g):
     return g.fast.currentIndex() == 1 and g.mode.currentIndex() == 4 and bool(g.ref_frame)
 
 
+def _match_join(prev, cur, out, wd, ht, keep=24):
+    """The next piece starts from the last picture of the one before but is drawn again, so its light and colour can step at the join (a wobble in the middle).
+    The first picture of `cur` is matched to the last picture of `prev` (per colour channel: average and spread), and the correction fades to nothing over `keep` pictures."""
+    import subprocess
+    import numpy as np
+    import node_media
+    ff = node_media.ffmpeg_exe()
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    size = wd * ht * 3
+
+    def grab(path, args):
+        r = subprocess.run([ff, "-v", "error", "-i", path] + args + ["-vf", "scale=%d:%d,format=rgb24" % (wd, ht), "-frames:v", "1", "-f", "rawvideo", "-"], capture_output=True, creationflags=flags)
+        if len(r.stdout) < size:
+            return None
+        return np.frombuffer(r.stdout[:size], np.uint8).reshape(ht, wd, 3).astype(np.float32)
+    r = subprocess.run([ff, "-v", "error", "-i", prev, "-vf", "scale=%d:%d,format=rgb24" % (wd, ht), "-f", "rawvideo", "-"], capture_output=True, creationflags=flags)
+    nb = len(r.stdout) // size
+    if nb < 1:
+        return False
+    last = np.frombuffer(r.stdout[(nb - 1) * size:nb * size], np.uint8).reshape(ht, wd, 3).astype(np.float32)
+    first = grab(cur, [])
+    if first is None:
+        return False
+    m1, s1 = last.reshape(-1, 3).mean(0), last.reshape(-1, 3).std(0) + 1e-3
+    m2, s2 = first.reshape(-1, 3).mean(0), first.reshape(-1, 3).std(0) + 1e-3
+    gain = np.clip(s1 / s2, 0.85, 1.18)
+    off = m1 - m2 * gain
+    if float(np.abs(off).max()) < 1.5 and float(np.abs(gain - 1).max()) < 0.01:
+        return False
+    rd = subprocess.Popen([ff, "-v", "error", "-i", cur, "-vf", "scale=%d:%d,format=rgb24" % (wd, ht), "-f", "rawvideo", "-"], stdout=subprocess.PIPE, creationflags=flags)
+    wr = subprocess.Popen([ff, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % (wd, ht), "-r", "24", "-i", "-", "-i", cur, "-map", "0:v", "-map", "1:a?", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", "-c:a", "copy", out], stdin=subprocess.PIPE, creationflags=flags)
+    k = 0
+    while True:
+        buf = rd.stdout.read(size)
+        if len(buf) < size:
+            break
+        fr = np.frombuffer(buf, np.uint8).reshape(ht, wd, 3).astype(np.float32)
+        w = max(0.0, 1.0 - k / float(keep))
+        if w > 0:
+            fr = fr * (1 + (gain - 1) * w) + off * w
+        wr.stdin.write(np.clip(fr, 0, 255).astype(np.uint8).tobytes())
+        k += 1
+    wr.stdin.close()
+    rd.wait()
+    wr.wait()
+    return wr.returncode == 0
+
+
 def _run_anchored(c, g, prog, cl, wf_run, base, sv, n, wd, ht, tmp, stamp):
     """Restyle from the approved frame. A clip longer than one piece is made piece by piece: each piece starts from the last picture of the one before
     (so the new season carries on), follows its own part of your clip's edges, and the pieces are joined with your original sound."""
@@ -757,6 +805,13 @@ def _run_anchored(c, g, prog, cl, wf_run, base, sv, n, wd, ht, tmp, stamp):
         _note_speed("anchorfast" if _is_fast(g) else "anchor", ln, wd, ht, time.time() - t_run)
         out = os.path.join(tmp, "out%d.mp4" % i)
         open(out, "wb").write(cl.fetch_image(info))
+        if i > 0:
+            try:                                                   # no step in light or colour where the pieces meet
+                fixed = os.path.join(tmp, "fix%d.mp4" % i)
+                if _match_join(outs[-1], out, fixed, wd, ht):
+                    out = fixed
+            except Exception:
+                pass
         outs.append(out)
         if i + 1 < len(parts):                                   # the last picture of this piece starts the next one
             anchor = os.path.join(tmp, "last%d.png" % i)

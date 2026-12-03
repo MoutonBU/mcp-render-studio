@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.122
+
+- Fixed the jump in the middle of long clips. Where the parts of a 10 to 15 s clip meet, the new part was drawn again and came out a little darker and shifted in colour (on your 10 s clip: a step of about 6.5 brightness levels in one frame, twice the normal frame-to-frame change). The first picture of each later part is now matched to the last picture of the part before it (light and colour per channel), and the correction fades out over one second. On your clip the step drops from 7.2 to 4.2, which is about normal movement between two frames.
+
 ## 1.0.121
 
 - Fast Restyle is now called a draft, and it refines more gently: checked frame by frame against the original, a fast 10 s clip lost the two people, the pool and some plants, while the normal mode keeps them. The refine now starts lower (2 steps instead of 3) so less is redrawn. Use "Speed: normal" for the closest copy of your clip and fast for quick looks. Fast took about 2.5 minutes for the 10 s clip in two parts.
