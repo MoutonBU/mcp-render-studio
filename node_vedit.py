@@ -75,7 +75,7 @@ class VideoEditNode(SoundMixin, GenNode):
     out_type = "video"
     in_types = ("video", "image", "text")
     is_video = True
-    PANEL_H = 262
+    PANEL_H = 296
     show_value = video_show
     paint_body = video_paint
     mousePressEvent = VideoNode.mousePressEvent
@@ -102,23 +102,48 @@ class VideoEditNode(SoundMixin, GenNode):
         mr.addWidget(self.mask_btn)
         mr.addWidget(self.mask_lab, 1)
         self.vbox.insertLayout(2, mr)
+        self._h3_pref = ""
+        self.h3 = combo(["Automatic (the first MiniMax H3 reference model installed)"], t)
+        self.h3.setToolTip("Which MiniMax H3 model edits the clip on this computer. Only the reference models can edit a clip under a mask; add or change them on the Models page.")
+        self.vbox.insertWidget(3, self.h3)
+        self.fill_models([])
         self.matter = combo(["Find the subject with SAM 3 (fast, hard edge)", "LTX Alpha Gen matte (soft edges, slower, 40 GB of models)"], self._mode_changed)
         self.matter.setToolTip("How Auto finds the subject on this computer. SAM 3: type what to keep. LTX Alpha Gen: Lightricks' matte model, soft edges on hair, glass and motion blur; it works in pieces of 5 s at reduced size.")
-        self.vbox.insertWidget(3, self.matter)
+        self.vbox.insertWidget(4, self.matter)
         self.subject = QLineEdit()
         self.subject.setPlaceholderText("Subject to keep, e.g. person (SAM 3 finds it and follows it)")
         self.subject.setToolTip("Auto on this computer: the name of the subject that must stay as filmed. Several: separate with commas, e.g. person, dog. Up to 4 objects.")
         self.subject.setStyleSheet("QLineEdit{background:#0d0d0c;color:#eceef0;border:1px solid #2a2a26;border-radius:6px;padding:5px 8px;}")
         self.subject.textChanged.connect(lambda _=None: self.canvas.touch())
-        self.vbox.insertWidget(4, self.subject)
+        self.vbox.insertWidget(5, self.subject)
         self.add_sound_row()
         self._mode_changed()
 
     def port_enabled(self, t):
         return True
 
+    def h3_names(self):
+        """Installed MiniMax H3 reference models (the only kind that can edit under a mask)."""
+        import json
+        win = self.canvas.win
+        out = []
+        for nm in list(getattr(win, "local_video_names", lambda: [])()):
+            x = win.workflow_by_name(nm)
+            if x and "MiniMaxH3ReferenceToVideo" in json.dumps(x.get("wf") or {}):
+                out.append(nm)
+        return out
+
     def fill_models(self, names, keep=""):
-        pass
+        if not hasattr(self, "h3"):
+            return
+        cur = self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref
+        self.h3.blockSignals(True)
+        self.h3.clear()
+        self.h3.addItem("Automatic (the first MiniMax H3 reference model installed)")
+        self.h3.addItems(self.h3_names())
+        i = self.h3.findText(cur) if cur else 0
+        self.h3.setCurrentIndex(i if i >= 0 else 0)
+        self.h3.blockSignals(False)
 
     def empty_text(self):
         return "Connect a video, say what the setting should\nbecome, then press Edit video"
@@ -133,6 +158,7 @@ class VideoEditNode(SoundMixin, GenNode):
         sel = self.mode.currentIndex() >= 2
         self.mask_btn.setVisible(sel)
         self.mask_lab.setVisible(sel)
+        self.h3.setVisible(self.engine.currentIndex() == 0)
         auto = self.mode.currentIndex() == 0 and self.engine.currentIndex() == 0
         self.matter.setVisible(auto)
         self.subject.setVisible(auto and self.matter.currentIndex() == 0)
@@ -163,7 +189,7 @@ class VideoEditNode(SoundMixin, GenNode):
             self.status.setText("Nothing was painted.")
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), prompt_h=self.prompt_h,
+        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h,
                     prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
 
     def load_extra(self, d):
@@ -174,6 +200,8 @@ class VideoEditNode(SoundMixin, GenNode):
         self.mask_path = d.get("mask", "") or ""
         self.subject.setText(d.get("subject", "") or "")
         self.matter.setCurrentIndex(int(d.get("matter", 0)))
+        self._h3_pref = d.get("h3", "") or ""
+        self.fill_models([])
         self._mask_text()
         self.vol_sl.setValue(int(d.get("vol", 90)))
         self.mute_btn.setChecked(bool(d.get("muted", False)))
@@ -367,11 +395,14 @@ def run_vedit_local(c, g):
         g.status.setText("Paint the mask first (Paint mask...).")
         return False
     w = None
-    for nm in list(c.win.local_video_names()):
-        x = c.win.workflow_by_name(nm)
-        if x and "MiniMaxH3ReferenceToVideo" in json.dumps(x.get("wf") or {}):
-            w = x
-            break
+    names = g.h3_names()
+    pick = g.h3.currentText() if g.h3.currentIndex() > 0 else ""
+    if pick and pick not in names:
+        g.status.setText("The MiniMax H3 model you chose (%s) is not installed any more. Pick another one." % pick[:50])
+        return False
+    for nm in ([pick] if pick else names):
+        w = c.win.workflow_by_name(nm)
+        break
     if not w:
         g.status.setText("Install a MiniMax H3 reference model first (Models page: MiniMax H3 - reference to video).")
         return False
@@ -456,5 +487,29 @@ def run_vedit_local(c, g):
 
 NodeCanvas.TOOLS["vedit"] = (VideoEditNode, "Video Editor")
 RUNNERS["vedit"] = run_vedit
-COSTERS["vedit"] = lambda c, g: None
+_CLIP_SECS = {}
+
+
+def _vedit_cost(c, g):
+    """Free on this computer; SwitchX from the Comfy price list: 30.17 credits per 30 frames at 720p, 90.52 at 1080p (a clip is at most 240 frames)."""
+    if g.engine.currentIndex() == 0:
+        return "Free (this computer)"
+    vs = videos_in(c, g)
+    if not vs or not os.path.exists(vs[0].path):
+        return "connect a video to see the price"
+    import math
+    try:
+        key = (vs[0].path, os.path.getmtime(vs[0].path))
+        if key not in _CLIP_SECS:
+            _CLIP_SECS[key] = _clip_info(vs[0].path)[0]
+        secs = _CLIP_SECS[key]
+    except Exception:
+        return None
+    frames = min(MAX_FRAMES, max(1, int(math.ceil(secs * 24))))
+    rate = 90.52 if g.res.currentText() == "1080p" else 30.17
+    credits = math.ceil(frames / 30.0) * rate
+    return "about %s (%d frames at %s, %.2f credits per 30 frames)" % (c.money(credits), frames, g.res.currentText(), rate)
+
+
+COSTERS["vedit"] = _vedit_cost
 EXTRA_ENTRIES.append(("vedit", "Video editor (SwitchX)", "Changes the setting of a video (sunny to rainy, day to night, new background) and keeps the subject (cloud)", ("video", "image", "text")))

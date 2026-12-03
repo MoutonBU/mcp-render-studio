@@ -2,6 +2,11 @@
 
 Current version: 1.0.94
 
+## 1.0.97
+
+- Video Editor: choose which MiniMax H3 model edits the clip on this computer (the list shows the reference models you have installed; Automatic uses the first one).
+- Video Editor: the card now shows what a run costs. Free on this computer; for SwitchX the estimate from the Comfy price list (30.17 credits per 30 frames at 720p, 90.52 at 1080p), and what the run really used afterwards.
+
 ## 1.0.96
 
 - Video Editor (this computer), Auto mode: new "Matte from" choice. SAM 3 (fast, hard edge) or LTX Alpha Gen from Lightricks (soft edges on hair, glass and motion blur). Alpha Gen runs with ComfyUI's own LTX nodes, no extra node pack, in pieces of about 5 s at reduced size so it fits a 24 GB card. First use downloads about 40 GB (the LTX-2.5 distilled model, its text encoder and VAEs, and the Alpha Gen LoRA, which needs your Hugging Face sign-in and the LTX licence).
