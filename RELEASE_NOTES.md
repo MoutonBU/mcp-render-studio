@@ -2,6 +2,14 @@
 
 Current version: 1.0.94
 
+## 1.0.128
+
+- Video Timeline card can now **make video from references**, like the obvpm workflow:
+  - New action **Generate**: a new clip from your prompt plus references, with the shape (16:9, 9:16, 1:1, 4:3, 3:4, 21:9) and size you choose. The result is added to the row.
+  - Up to **9 reference pictures** (connect picture cards), up to **3 reference videos** (mark a clip with the **Ref** button; its look, motion and sound guide the footage, and it is not part of the finished video) and up to **3 audio references** (connect audio cards). In the prompt, call them @picturename, @ref1, @ref2, @audioname.
+  - The references go into every action, so Extend, Bridge, Loop and Prepend keep the same people and look.
+  - Works with any MiniMax H3 reference model you pick in the model list.
+
 ## 1.0.127
 
 - **Video Timeline card, built in (nothing extra to download).** Put clips in a row, then:

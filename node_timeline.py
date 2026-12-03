@@ -16,12 +16,12 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QListWidget, QPushButton
 
 import node_vedit
 from node_canvas import COSTERS, EXTRA_ENTRIES, RUNNERS, GenNode, NodeCanvas
-from node_media import SoundMixin, VideoNode, combo, has_audio, local_call, make_poster, new_video_path, pics_in, row2, run_ffmpeg, save_clip, video_paint, video_show, videos_in
+from node_media import has_audio, SoundMixin, VideoNode, audios_in, combo, has_audio, local_call, make_poster, new_video_path, pics_in, row2, run_ffmpeg, save_clip, video_paint, video_show, videos_in
 
 CTX = 22                                                    # frames shared with a neighbour (17 + 5: the length MiniMax H3 accepts for a clip anchor)
 EXT_TOTAL = (90, 141, 192)                                  # extend: frames of the new video, the first CTX of them are the clip it continues (about 2.8 / 5 / 7 s of new footage)
 BRG_TOTAL = (90, 124, 158)                                  # bridge: CTX at each end are the neighbours (about 1.9 / 3.4 / 5.7 s of new footage)
-ACTIONS = ("Extend: continue the selected clip", "Bridge: new footage between the selected clip and the next", "Loop: lead the last clip back into the first", "Join only: put the clips together", "Prepend: new footage before the selected clip", "Remake: redo the selected new clip at full quality (same seed)")
+ACTIONS = ("Extend: continue the selected clip", "Bridge: new footage between the selected clip and the next", "Loop: lead the last clip back into the first", "Join only: put the clips together", "Prepend: new footage before the selected clip", "Remake: redo the selected new clip at full quality (same seed)", "Generate: a new clip from your references (text, pictures, videos, audio)")
 LENGTHS = ("Short", "Medium", "Long")
 
 
@@ -118,7 +118,7 @@ class TimelineNode(SoundMixin, GenNode):
         br = QHBoxLayout()
         for txt, tip, fn in (("Add connected clips", "Adds the videos connected to this card to the end of the row", self.add_connected), ("Remove", "Takes the picked clip out of the row (the file stays on disk)", self.remove_one),
                              ("Up", "Moves the picked clip earlier", lambda: self.move(-1)), ("Down", "Moves the picked clip later", lambda: self.move(1)),
-                             ("Trim", "Cuts seconds off the start and end of the picked clip", self.trim_one), ("Split", "Splits the picked clip into two at a time you choose", self.split_one)):
+                             ("Ref", "Marks the picked clip as a reference video (up to 3, its look, motion and sound guide new footage; it is not part of the finished video). Press again to put it back in the row", self.toggle_ref), ("Trim", "Cuts seconds off the start and end of the picked clip", self.trim_one), ("Split", "Splits the picked clip into two at a time you choose", self.split_one)):
             b = QPushButton(txt)
             b.setToolTip(tip)
             b.clicked.connect(fn)
@@ -130,10 +130,13 @@ class TimelineNode(SoundMixin, GenNode):
         self.length.setCurrentIndex(1)
         self.length.setFixedWidth(96)
         self.length.setToolTip("How much new footage. Extend: about 3 / 5 / 7 seconds. Bridge and Loop: about 2 / 3.5 / 6 seconds.")
+        self.ratio = combo(["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"], t)
+        self.ratio.setFixedWidth(72)
+        self.ratio.setToolTip("Shape of the picture for Generate (clips you extend, bridge or loop keep their own shape)")
         self.res = combo(["720p", "540p (faster)", "480p (draft, fastest)"], t)
         self.res.setFixedWidth(132)
         self.res.setToolTip("Size of the new footage and of the finished video. Try 480p first, then the full size.")
-        row2(self, [self.action, self.length, self.res])
+        row2(self, [self.action, self.length, self.ratio, self.res])
         self.draft = combo(["Quality: direct (most faithful)", "Quality: draft + latent upscale (about 3x faster)"], t)
         self.draft.setToolTip("Draft: the new footage is made at half the size, enlarged inside MiniMax's own latent space by the H3 latent upscaler (downloaded the first time), then refined at full size with your clip frames anchored again. Direct is slower but keeps the most detail.")
         self.takes = combo(["Takes: 1", "Takes: 2", "Takes: 3", "Takes: 4"], t)
@@ -178,7 +181,7 @@ class TimelineNode(SoundMixin, GenNode):
         self.lst.blockSignals(True)
         self.lst.clear()
         for i, it in enumerate(self.items):
-            tag = "  (new: loop)" if it.get("loop") else ("  (new)" if it.get("gen") else "")
+            tag = "  (reference)" if it.get("ref") else ("  (new: loop)" if it.get("loop") else ("  (new)" if it.get("gen") else ""))
             self.lst.addItem("%d.  %s%s" % (i + 1, os.path.basename(it["path"]), tag))
         if self.items:
             self.lst.setCurrentRow(max(0, min(len(self.items) - 1, row if row >= 0 else len(self.items) - 1)))
@@ -271,6 +274,13 @@ class TimelineNode(SoundMixin, GenNode):
         self.refresh(r)
         self.info.setText("Swapped to the next take. Set the action to Join only and press Make it to export.")
 
+    def toggle_ref(self):
+        r, it = self._picked()
+        if it is None:
+            return
+        it["ref"] = not it.get("ref")
+        self.refresh(r)
+
     def _cut_secs(self, src, dst, t0, t1):
         run_ffmpeg(["-i", src, "-ss", "%.3f" % t0] + (["-to", "%.3f" % t1] if t1 else []) + ["-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", dst], 900)
 
@@ -320,9 +330,10 @@ class TimelineNode(SoundMixin, GenNode):
         a = self.action.currentIndex()
         self.length.setVisible(a not in (3, 5))
         self.prompt.setVisible(a not in (3, 5))
+        self.ratio.setVisible(a == 6)
         self.info.setText(("Pick a clip, say what happens next, then press Make it." if a == 0 else
                            "Pick the first of the two clips, say what happens in between, then press Make it." if a == 1 else
-                           "Say how the last clip leads back to the first, then press Make it." if a == 2 else "Pick a clip, say what happens just before it, then press Make it." if a == 4 else "Seed hunt: set Takes to 4 and Quality to draft, make them, press Next take until you like one, then pick it here and press Make it to remake that exact take at full quality." if a == 5 else "Press Make it to put the clips together, one after the other, with plain cuts."))
+                           "Say how the last clip leads back to the first, then press Make it." if a == 2 else "Pick a clip, say what happens just before it, then press Make it." if a == 4 else "Write the scene. Every connected picture (up to 9), every clip marked Ref (up to 3, with their sound) and every connected audio (up to 3) is a reference: call them @picturename, @ref1, @ref2 or @audioname in the prompt. The result is added to the row." if a == 6 else "Seed hunt: set Takes to 4 and Quality to draft, make them, press Next take until you like one, then pick it here and press Make it to remake that exact take at full quality." if a == 5 else "Press Make it to put the clips together, one after the other, with plain cuts."))
         self.canvas.touch()
 
     def empty_text(self):
@@ -335,12 +346,13 @@ class TimelineNode(SoundMixin, GenNode):
         return False
 
     def extra_json(self):
-        return dict(items=self.items, pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
+        return dict(items=self.items, ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
                     h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
 
     def load_extra(self, d):
         self.items = [dict(it) for it in (d.get("items") or []) if isinstance(it, dict) and it.get("path")]
         self.prompt.setPlainText(d.get("prompt", ""))
+        self.ratio.setCurrentIndex(int(d.get("ratio", 0)))
         self.pins = [dict(x) for x in (d.get("pins") or []) if isinstance(x, dict) and x.get("path")]
         self.draft.setCurrentIndex(int(d.get("draft", 0)))
         self.takes.setCurrentIndex(int(d.get("takes", 0)))
@@ -366,13 +378,17 @@ def run_timeline(c, g):
     from comfy_client import ComfyClient, ComfyError, fill_workflow
     if not g.items:
         g.add_connected()
-    items = [dict(it) for it in g.items if os.path.exists(it["path"])]
-    if not items:
-        g.status.setText("Connect your clips and press Add connected clips first.")
-        return False
+    allv = [dict(it) for it in g.items if os.path.exists(it["path"])]
+    refs = [it for it in allv if it.get("ref")][:3]
+    items = [it for it in allv if not it.get("ref")]
     act = g.action.currentIndex()
-    sel = g.lst.currentRow() if g.lst.currentRow() >= 0 else len(items) - 1
-    sel = max(0, min(len(items) - 1, sel))
+    if not items and act != 6:
+        g.status.setText("Connect your clips and press Add connected clips first (or choose Generate).")
+        return False
+    row = g.lst.currentRow()
+    pk = g.items[row]["path"] if 0 <= row < len(g.items) else ""
+    sel = next((i for i, it in enumerate(items) if it["path"] == pk), len(items) - 1)
+    sel = max(0, min(len(items) - 1, sel)) if items else 0
     if act == 1 and sel + 1 >= len(items):
         g.status.setText("Bridge needs a clip after the picked one. Pick an earlier clip.")
         return False
@@ -404,9 +420,15 @@ def run_timeline(c, g):
             return False
     texts, _l, _p = c._gather(g)
     base = "\n".join(texts + ([own] if own else [])).strip()
-    pics = pics_in(c, g)[:4]
-    if pics and act != 3:
-        base = VW.tag_prompt(base, pics, [], [])
+    pics = pics_in(c, g)[:9]
+    auds = audios_in(c, g)[:3]
+
+    class _R:
+        def __init__(self, t):
+            self.title = t
+    rvn = [_R("ref%d" % (i + 1)) for i in range(len(refs))]
+    if act != 3:
+        base = VW.tag_prompt(base, pics, rvn, auds)
     pngs = [c._png_of(p.path)[0] for p in pics]
     res = g.res.currentText()
     li = g.length.currentIndex()
@@ -416,12 +438,17 @@ def run_timeline(c, g):
     n_takes = g.takes.currentIndex() + 1
     n_chain = (g.steps.currentIndex() + 1) if act == 0 else 1
     pins = [dict(x) for x in g.pins if os.path.exists(x["path"])]
+    ratio = g.ratio.currentText()
 
     def work(prog):
         import node_media
         prog("Preparing the clips...")
-        secs0, w0, h0 = node_vedit._clip_info(items[0]["path"])
-        _n, wd, ht = node_vedit.h3_grid(secs0, w0, h0, res)
+        st = VW.video_settings(w["wf"]) if w else {"grid": 32, "fps": 24, "step": 17, "offset": 5}
+        if act == 6 or not items:
+            wd, ht = VW.sizes(ratio, res.split()[0], st["grid"])
+        else:
+            secs0, w0, h0 = node_vedit._clip_info(items[0]["path"])
+            _n, wd, ht = node_vedit.h3_grid(secs0, w0, h0, res)
         if draft:                                           # half of it must sit on the 32 grid
             wd, ht = max(64, wd // 64 * 64), max(64, ht // 64 * 64)
         tmp = tempfile.mkdtemp()
@@ -436,7 +463,7 @@ def run_timeline(c, g):
         new_items, new_norm = list(items), list(norm)
         recipe = dict(items[sel].get("recipe") or {}) if act == 5 else {}
         if act != 3:
-            a = None if act in (4, 5) else (len(items) - 1 if act == 2 else sel)
+            a = None if act in (4, 5, 6) else (len(items) - 1 if act == 2 else sel)
             b = sel if act == 4 else (0 if act == 2 else (sel + 1 if act == 1 else None))
             head = recipe.get("head") if act == 5 and recipe.get("head") and os.path.exists(recipe["head"]) else None
             if a is not None:
@@ -444,7 +471,7 @@ def run_timeline(c, g):
                 head = os.path.join(tmp, "head.mp4")
                 _cut(norm[a], head, max(0, nA - CTX), min(CTX, nA))
             tail = None
-            total = recipe.get("total", EXT_TOTAL[li]) if act == 5 else (EXT_TOTAL[li] if act in (0, 4) else BRG_TOTAL[li])
+            total = recipe.get("total", EXT_TOTAL[li]) if act == 5 else (VW.frames_for((5, 8, 12)[li], 24, st["step"], st.get("offset", 1)) if act == 6 else (EXT_TOTAL[li] if act in (0, 4) else BRG_TOTAL[li]))
             if act == 5 and recipe.get("tail") and os.path.exists(recipe["tail"]):
                 tail = recipe["tail"]
             if b is not None:
@@ -464,8 +491,14 @@ def run_timeline(c, g):
                 wf_run = VW.multigpu(wf_run, _eng.gpu_count())
             cl = ComfyClient(url)
             stamp = int(time.time())
-            if pngs:
-                wf_run = VW.set_references(wf_run, [cl.upload("rs_tl_%d_%d.png" % (stamp, k), png) for k, png in enumerate(pngs)])
+            names_v = []
+            for k, rv in enumerate(refs):
+                rt = os.path.join(tmp, "ref%d.mp4" % k)
+                run_ffmpeg(["-i", rv["path"], "-t", "15", "-r", "24", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", rt], 600)
+                names_v.append((cl.upload("rs_tl_%d_ref%d.mp4" % (stamp, k), open(rt, "rb").read()), has_audio(rt) is not False))
+            names_a = [cl.upload("rs_tl_%d_a%d%s" % (stamp, k, os.path.splitext(a_.path)[1] or ".mp3"), open(a_.path, "rb").read()) for k, a_ in enumerate(auds)]
+            if pngs or names_v or names_a:
+                wf_run = VW.set_references(wf_run, [cl.upload("rs_tl_%d_%d.png" % (stamp, k), png) for k, png in enumerate(pngs)], names_v, names_a)
             base_p = recipe.get("prompt", base) if act == 5 else base
             dr = draft and act != 5
             nt, nc = (1, 1) if act == 5 else (n_takes, n_chain)
@@ -485,7 +518,7 @@ def run_timeline(c, g):
             def gen_one(hd, tl, seed, label):
                 hname = cl.upload("rs_tl_%d_%s_head.mp4" % (stamp, label), open(hd, "rb").read()) if hd else None
                 tname = cl.upload("rs_tl_%d_%s_tail.mp4" % (stamp, label), open(tl, "rb").read()) if tl else None
-                wf = VW.h3_context(wf_run, hname, tname, CTX)
+                wf = VW.h3_context(wf_run, hname, tname, CTX) if (hname or tname) else json.loads(json.dumps(wf_run))
                 if wf is None:
                     raise RuntimeError("This MiniMax H3 workflow cannot be used for the timeline. Pick a MiniMax H3 reference model.")
                 wf = VW.h3_pins(wf, pin_names)
@@ -538,6 +571,10 @@ def run_timeline(c, g):
                 if act == 5:
                     new_items[sel] = item
                     new_norm[sel] = gn
+                elif act == 6:
+                    at = (sel + 1 if items else 0) + step
+                    new_items.insert(at, item)
+                    new_norm.insert(at, gn)
                 elif act == 2:
                     new_items.append(item)
                     new_norm.append(gn)
@@ -560,7 +597,7 @@ def run_timeline(c, g):
         out = new_video_path(c, "timeline")
         join_pieces(pieces, out, drop_end=(CTX if loop else 0))
         make_poster(out)
-        return dict(items=new_items, final=out)
+        return dict(items=new_items + refs, final=out)
 
     def done(r):
         g.items = r["items"]
