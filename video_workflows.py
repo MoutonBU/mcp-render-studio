@@ -707,13 +707,16 @@ def h3_mask_edit(wf, src, mask, invert, patch=H3_FUN_PATCH, strength=1.0, subjec
         if isinstance(x, dict) and x.get("class_type") == "CreateVideo":
             x["inputs"]["audio"] = [gv, 1]                    # keep the clip's own sound
             if not whole:                                     # the model only steers the redraw; the kept area is pasted back from the original, pixel for pixel
-                kp, gr, cp = str(n + 40), str(n + 41), str(n + 42)
+                kp, gr, cp, b1, b2, b3 = (str(n + 40 + i) for i in range(6))
                 keep = [im, 0]
                 if not invert:
                     wf[kp] = {"class_type": "InvertMask", "inputs": {"mask": keep}}
                     keep = [kp, 0]
-                wf[gr] = {"class_type": "GrowMask", "inputs": {"mask": keep, "expand": 3, "tapered_corners": True}}      # a hair wider, so no halo of redrawn edge shows
-                wf[cp] = {"class_type": "ImageCompositeMasked", "inputs": {"destination": x["inputs"]["images"], "source": [gv, 0], "x": 0, "y": 0, "resize_source": False, "mask": [gr, 0]}}
+                wf[gr] = {"class_type": "GrowMask", "inputs": {"mask": keep, "expand": -4, "tapered_corners": True}}      # a hair smaller, so the old sky at the edge is not pasted in as a bright halo
+                wf[b1] = {"class_type": "MaskToImage", "inputs": {"mask": [gr, 0]}}
+                wf[b2] = {"class_type": "ImageBlur", "inputs": {"image": [b1, 0], "blur_radius": 4, "sigma": 2.0}}      # soft edge, so the join does not show
+                wf[b3] = {"class_type": "ImageToMask", "inputs": {"image": [b2, 0], "channel": "red"}}
+                wf[cp] = {"class_type": "ImageCompositeMasked", "inputs": {"destination": x["inputs"]["images"], "source": [gv, 0], "x": 0, "y": 0, "resize_source": False, "mask": [b3, 0]}}
                 x["inputs"]["images"] = [cp, 0]
     used = json.dumps({k: x for k, x in wf.items() if x.get("class_type") != "VAEDecodeAudio"})
     for k in [k for k, x in wf.items() if x.get("class_type") == "VAEDecodeAudio" and '["%s", 0]' % k not in used]:

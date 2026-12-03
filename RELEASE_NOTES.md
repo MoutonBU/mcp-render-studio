@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.106
+
+- Video Editor: the kept area is pasted back a few pixels smaller and with a soft edge. Before, a bright outline of the old sky showed around the roof and edges, and the join looked cut out.
+
 ## 1.0.105
 
 - Video Editor, No-mask mode on this computer: with the subject box empty, only the sky (and the light) is redrawn now, and the building, trees, garden and ground stay exactly as filmed. Before, only the building was protected, so the garden and trees were repainted too. Type names in the box (e.g. building, trees) to keep just those and redraw the rest.
