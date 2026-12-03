@@ -165,10 +165,11 @@ def install(kit, roots, dest, progress=None, cancel=None, extra=()):
     import mot_studio_render as M
     os.makedirs(M.USER_WF_DIR, exist_ok=True)
     out = []
+    suggest = [kit["picks"].get(s, "") for s in ("lora", "lora_high")]       # only the model's own speed LoRA goes on the card at first (two speed LoRAs fight)
     for i2v in kit["modes"]:
         fn = VW.file_name(kit["label"], i2v)
         with open(os.path.join(M.USER_WF_DIR, fn), "w", encoding="utf-8") as f:
-            json.dump(VW.build(kit["fam"], kit["picks"], i2v), f, indent=1)
+            json.dump(VW.without_loras(VW.build(kit["fam"], kit["picks"], i2v), suggest), f, indent=1)
         out.append(fn)
     return out
 

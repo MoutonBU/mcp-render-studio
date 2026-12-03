@@ -245,7 +245,7 @@ class VideoBuilder(QDialog):
         v.addWidget(self.slot_host)
         self.slots = {}
 
-        v.addWidget(self._head("My own LoRAs (optional)"))
+        v.addWidget(self._head("LoRAs to suggest on the Video Generator card (optional; they are not built into the model)"))
         lr = [r["file"] for r in rows if r["folder"] == "loras"]
         self.my_loras = []
         for i in range(3):
@@ -735,7 +735,8 @@ class MyModelsWidget(QWidget):
         os.makedirs(M.USER_WF_DIR, exist_ok=True)
         wfs = []
         for i2v in s["modes"]:
-            wf = VW.customize(VW.build(s["family"], s["picks"], i2v), s["steps"], s["cfg"], s["fps"], s["loras"])
+            wf = VW.customize(VW.build(s["family"], s["picks"], i2v), s["steps"], s["cfg"], s["fps"], [])
+            wf = VW.without_loras(wf, [s["picks"].get("lora", ""), s["picks"].get("lora_high", "")] + [nm for nm, _w in s["loras"]])
             if not s.get("speed", True):
                 next(n for n in wf.values() if isinstance(n, dict)).setdefault("_meta", {})["rs_nospeed"] = True
             with open(os.path.join(M.USER_WF_DIR, VW.file_name(s["name"], i2v)), "w", encoding="utf-8") as f:

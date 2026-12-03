@@ -1,6 +1,11 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.63
+Current version: 1.0.64
+
+## 1.0.64
+- LoRAs live on the Video Generator card, not inside the model: models from "Get a video model" and "My own video model" are saved without any LoRA. On the card (models on this computer) press "+ Add LoRA" for up to 6 LoRAs, each with its own strength and an x to take it off. When you choose a model, its speed LoRA is put on the card for you, ready to change or remove. Your LoRAs are saved with the card.
+- Quality follows what is on the card: with a speed LoRA, Fast and Balanced use its few steps (MiniMax H3 8 / 12, Wan and LTX 4 / 8 without guidance); Best leaves speed LoRAs out and keeps your other LoRAs. Older saved models that still have a LoRA inside show it on the card instead.
+- For Wan 2.2 14B pairs pick the HIGH file; the LOW file goes on the second model by itself.
 
 ## 1.0.63
 - "Get a video model" sets up everything for you: pick for example MiniMax H3 Singularity v2, and it downloads the model, the text encoder, both VAEs, the speed LoRA its maker recommends, the H3 latent upscaler (for fast 1080p), and the best extra LoRAs for it, which are ticked already ("Included"). Nothing to search for. More LoRAs that go well with it are listed underneath to tick if you like.

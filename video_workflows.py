@@ -331,6 +331,22 @@ def quality(wf, level, sparse=True):
     lvl = {"low": 0, "fast": 0, "medium": 1, "balanced": 1, "high": 2, "best": 2}.get(str(level).split()[0].lower(), 0)
     if "MiniMaxH3" in json.dumps(wf):
         return _quality_h3(wf, lvl, sparse)
+    has_speed = any(isinstance(n, dict) and n.get("class_type") == "LoraLoaderModelOnly" and SPEED_LORA.search(str(n["inputs"].get("lora_name", ""))) for n in wf.values())
+    if has_speed and lvl < 2:                 # a speed LoRA on the card: its few steps without guidance (Fast 4, Balanced 8)
+        st = (4, 8)[lvl]
+        for n in wf.values():
+            if isinstance(n, dict) and n.get("class_type") == "KSampler":
+                n["inputs"]["steps"], n["inputs"]["cfg"] = st, 1.0
+        adv = sorted([n for n in wf.values() if isinstance(n, dict) and n.get("class_type") == "KSamplerAdvanced"], key=lambda n: n["inputs"].get("start_at_step", 0))
+        if len(adv) == 2:
+            for n in adv:
+                n["inputs"]["steps"], n["inputs"]["cfg"] = st, 1.0
+            adv[0]["inputs"]["end_at_step"] = st // 2
+            adv[1]["inputs"]["start_at_step"] = st // 2
+        for n in wf.values():
+            if isinstance(n, dict) and n.get("class_type") == "MiniMaxH3ReferenceToVideo" and lvl == 1:
+                n["inputs"]["ref_image_size"] = "max"
+        return speedup(wf) if sparse else wf
     if lvl == 0:
         return speedup(wf) if sparse else wf
     for n in wf.values():
@@ -557,4 +573,47 @@ def _quality_h3(wf, lvl, sparse=True):
             n["inputs"]["ref_image_size"] = "max"
     if lvl < 2 and sparse:
         wf = speedup(wf)                   # sparse attention on Fast and Balanced (you asked for it); Best stays dense
+    return wf
+
+
+def strip_loras(wf):
+    """The model without any LoRA inside it (the card adds its own)."""
+    wf = json.loads(json.dumps(wf))
+    for k in [k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "LoraLoaderModelOnly"]:
+        src = wf[k]["inputs"]["model"]
+        del wf[k]
+        for n in wf.values():
+            if isinstance(n, dict):
+                for ik, iv in (n.get("inputs") or {}).items():
+                    if iv == [k, 0]:
+                        n["inputs"][ik] = src
+    return wf
+
+
+def suggested_loras(wf):
+    """LoRAs to put on the card when this model is chosen: the ones saved as suggestions, plus any inside an older saved model
+    (of a HIGH / LOW pair only the HIGH file, the LOW one follows by itself)."""
+    out = []
+    for n in wf.values():
+        if isinstance(n, dict):
+            out += list((n.get("_meta") or {}).get("rs_loras") or [])
+    for n in wf.values():
+        if isinstance(n, dict) and n.get("class_type") == "LoraLoaderModelOnly":
+            out.append(n["inputs"].get("lora_name", ""))
+    seen, res = set(), []
+    for nm in out:
+        if not nm or nm in seen:
+            continue
+        if re.search(r"low", nm, re.I) and any(re.sub(r"low", "high", nm, flags=re.I).lower() == o.lower() for o in out):
+            continue
+        seen.add(nm)
+        res.append(nm)
+    return res
+
+
+def without_loras(wf, suggest):
+    """Saves a model with no LoRA inside, remembering which LoRAs to suggest on the card."""
+    wf = strip_loras(wf)
+    first = next(n for n in wf.values() if isinstance(n, dict))
+    first.setdefault("_meta", {})["rs_loras"] = [s for s in suggest if s]
     return wf
