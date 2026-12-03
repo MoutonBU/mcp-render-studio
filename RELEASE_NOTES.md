@@ -2,6 +2,17 @@
 
 Current version: 1.0.94
 
+## 1.0.124
+
+- New card: **Video Timeline**. Put clips in a row, then make new footage that joins them without a visible cut, all in one place:
+  - **Extend**: the picked clip carries on in a new scene you describe (about 3, 5 or 7 s).
+  - **Bridge**: new footage that leads from the picked clip into the next one (about 2, 3.5 or 6 s).
+  - **Loop**: new footage that leads the last clip back into the first, so the finished video repeats without a cut.
+  - **Join only**: the clips one after the other.
+  After every step the whole row is exported as one video (with the sound crossfaded), and you can keep extending or bridging.
+- How the joins work: MiniMax H3's own clip anchors. The last 22 frames of the clip before are anchored at the start of the new footage (and for a bridge the first 22 frames of the clip after at its end), so the new footage begins and ends inside frames that already exist and the two are dissolved over those shared frames. No extra ComfyUI add-ons are needed.
+- This is a first version inspired by the obvpm Timeline workflow. It does not save or reuse the model's internal latents the way that workflow does, so joins are made from pictures, not latents; there is also no trimming, splitting or one-pass upscale yet. Use the Finish setting on the Video Editor (or the Video Upscaler card) to enlarge the result.
+
 ## 1.0.123
 
 - Long clips (10 to 15 s) now dissolve from one part into the next instead of cutting. The parts share 12 frames (half a second): the next part starts 12 frames before the earlier one ends, from the picture at that point, and the two are cross-dissolved over those frames. This hides the small shift in vines and detail as well as the light step that 1.0.122 fixes. Tested the join on stand-ins: 243 frames in, 243 out, a smooth ramp over the 12 frames. Each later part is made 12 frames longer, a few seconds more per part.

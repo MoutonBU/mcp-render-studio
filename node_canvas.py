@@ -2567,5 +2567,6 @@ RUNNERS = {}                 # kind -> function(canvas, node) that starts the no
 EXTRA_ENTRIES = []           # (kind, title, description, input types) for the add menu and Spotlight (filled by node_media)
 import node_media  # noqa: E402,F401
 import node_vedit  # noqa: E402,F401  (the Video Editor)  (registers the video nodes and the picture-editing nodes)
+import node_timeline  # noqa: E402,F401  (the Video Timeline)
 import node_mark  # noqa: E402,F401  (Mark & Edit, Area Upscale, Video Frame)
 import ai_ui  # noqa: E402,F401  (Prompt Agent, voice)

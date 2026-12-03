@@ -780,6 +780,31 @@ def h3_vid2vid(wf, src, denoise=0.6):
     return wf
 
 
+def h3_context(wf, head=None, tail=None, ctx=22):
+    """Continues or bridges clips with MiniMax H3's own clip anchors: `head` (a clip of exactly `ctx` frames, the end of the clip before) is anchored at the start of the new
+    video, `tail` (the start of the clip after, also `ctx` frames) at its end. The new video begins and ends inside frames that already exist, so the join is made by dissolving
+    over those shared frames. Returns a new workflow, or None when `wf` is not a MiniMax H3 reference workflow."""
+    wf = json.loads(json.dumps(wf))
+    r2v = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "MiniMaxH3ReferenceToVideo"), None)
+    guider = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "BasicGuider"), None)
+    if not r2v or not guider or not (head or tail):
+        return None
+    vae = wf[r2v]["inputs"]["vae"]
+    n = max(int(k) for k in wf if k.isdigit()) + 1
+    pos = [r2v, 0]
+    for name, idx in ((head, 0), (tail, -int(ctx))):
+        if not name:
+            continue
+        lv, gv, ag = str(n), str(n + 1), str(n + 2)
+        n += 3
+        wf[lv] = {"class_type": "LoadVideo", "inputs": {"file": name}}
+        wf[gv] = {"class_type": "GetVideoComponents", "inputs": {"video": [lv, 0]}}
+        wf[ag] = {"class_type": "MiniMaxH3AddGuide", "inputs": {"positive": pos, "vae": vae, "latent": [r2v, 1], "image": [gv, 0], "frame_idx": int(idx)}}
+        pos = [ag, 0]
+    wf[guider]["inputs"]["conditioning"] = pos
+    return wf
+
+
 def h3_firstframe(wf, image_name, frame_idx=0):
     """Anchors a finished picture (the approved season frame) as the first frame of a MiniMax H3 video: the clip then grows from that picture, with the look it shows.
     Returns a new workflow, or None when `wf` is not a MiniMax H3 reference workflow."""
