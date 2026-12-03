@@ -684,7 +684,7 @@ def h3_mask_edit(wf, src, mask, invert, patch=H3_FUN_PATCH, strength=1.0, subjec
         wf[txt] = {"class_type": "CLIPTextEncode", "inputs": {"text": subject, "clip": [sam, 1]}}
         sm, tm, tb, tc = (str(n + 24 + i) for i in range(4))
         wf[sm] = {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": [gv, 0], "upscale_method": "area", "megapixels": 0.4, "resolution_steps": 1}}      # SAM 3 looks at a small picture anyway: track on a small copy
-        wf[trk] = {"class_type": "SAM3_VideoTrack", "inputs": {"images": [sm, 0], "model": [sam, 0], "conditioning": [txt, 0], "detection_threshold": 0.5, "max_objects": 4, "detect_interval": 6}}
+        wf[trk] = {"class_type": "SAM3_VideoTrack", "inputs": {"images": [sm, 0], "model": [sam, 0], "conditioning": [txt, 0], "detection_threshold": 0.5, "max_objects": 12, "detect_interval": 6}}
         wf[tm] = {"class_type": "SAM3_TrackToMask", "inputs": {"track_data": [trk, 0], "object_indices": ""}}
         wf[tb] = {"class_type": "MaskToImage", "inputs": {"mask": [tm, 0]}}
         wf[tc] = {"class_type": "ImageScale", "inputs": {"image": [tb, 0], "upscale_method": "bilinear", "width": "{{width}}", "height": "{{height}}", "crop": "disabled"}}

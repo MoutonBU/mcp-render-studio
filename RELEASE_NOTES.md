@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.110
+
+- Restyle: SAM 3 now tracks up to 12 objects (was 4) and the default keep list is building, wall, person, child, table, chair, pool, so the people, the patio furniture and the pool stay as filmed. Before, the boy and the table and chairs were replaced.
+
 ## 1.0.109
 
 - Restyle mode holds the whole scene, not just the main house: every line of your clip (side wings, curved walls, roofs, plants) now steers MiniMax as well, so structures are no longer moved, removed or invented. The kept area defaults to building, wall and person, so people stay as filmed too. Before, only the main block was kept, and the left wing, curved wall and the boy were replaced.
