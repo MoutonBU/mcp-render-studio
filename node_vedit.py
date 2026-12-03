@@ -224,8 +224,8 @@ class VideoEditNode(SoundMixin, GenNode):
         self.matter.setToolTip("How Auto finds the subject on this computer. SAM 3: type what to keep. LTX Alpha Gen: Lightricks' matte model, soft edges on hair, glass and motion blur; it works in pieces of 5 s at reduced size.")
         self.vbox.insertWidget(4, self.matter)
         self.subject = QLineEdit()
-        self.subject.setPlaceholderText("Subject to keep, e.g. building, person (empty = building, person)")
-        self.subject.setToolTip("Auto on this computer: the name of the subject that must stay as filmed. Several: separate with commas, e.g. person, dog. Up to 4 objects.")
+        self.subject.setPlaceholderText("Empty = only the sky and light change. Or name what to keep, e.g. building, trees")
+        self.subject.setToolTip("Auto on this computer: empty = only the sky and the light change, everything on the ground stays as filmed. Or type what must stay as filmed, and the rest is redrawn. Several: separate with commas, e.g. person, dog. Up to 4 objects.")
         self.subject.setStyleSheet("QLineEdit{background:#0d0d0c;color:#eceef0;border:1px solid #2a2a26;border-radius:6px;padding:5px 8px;}")
         self.subject.textChanged.connect(lambda _=None: self.canvas.touch())
         self.vbox.insertWidget(5, self.subject)
@@ -639,7 +639,9 @@ def run_vedit_local(c, g):
     matte = vs[1].path if (mi == 0 and len(vs) > 1) else ""
     whole = (mi == 1)
     use_ltx = bool(mi == 0 and not matte and g.matter.currentIndex() == 1)
-    subject = (g.subject.text().strip() or "building, person") if (mi == 0 and not matte and not use_ltx) else None
+    typed = g.subject.text().strip()
+    sky = (mi == 0 and not matte and not use_ltx and not typed)      # nothing typed: only the sky is redrawn, the buildings, trees and garden stay exactly as filmed
+    subject = ("sky" if sky else typed) if (mi == 0 and not matte and not use_ltx) else None
     if mi >= 2 and not (g.mask_path and os.path.exists(g.mask_path)):
         g.status.setText("Paint the mask first (Paint mask...).")
         return False
@@ -707,7 +709,7 @@ def run_vedit_local(c, g):
         wf_run = VW.set_references(wf_run, names_i)
         sname = cl.upload("rs_ve_%d_src.mp4" % stamp, open(sv, "rb").read())
         mname = "" if (subject or whole) else cl.upload("rs_ve_%d_mask.mp4" % stamp, open(mv, "rb").read())
-        wf_run = VW.h3_mask_edit(wf_run, sname, mname, invert=(keep_painted or bool(matte) or bool(subject) or use_ltx), subject=subject, whole=whole)
+        wf_run = VW.h3_mask_edit(wf_run, sname, mname, invert=(keep_painted or bool(matte) or (bool(subject) and not sky) or use_ltx), subject=subject, whole=whole)
         if wf_run is None:
             raise RuntimeError("This MiniMax H3 workflow cannot be used for editing.")
         missing = model_kits.ensure_files(wf_run, prog, lambda: c._stopped)

@@ -703,9 +703,18 @@ def h3_mask_edit(wf, src, mask, invert, patch=H3_FUN_PATCH, strength=1.0, subjec
     for k, x in wf.items():
         if isinstance(x, dict) and x.get("class_type") in ("BasicGuider", "BasicScheduler") and x["inputs"].get("model") == model:
             x["inputs"]["model"] = [ctl, 0]
-    for k, x in wf.items():
+    for k, x in list(wf.items()):
         if isinstance(x, dict) and x.get("class_type") == "CreateVideo":
             x["inputs"]["audio"] = [gv, 1]                    # keep the clip's own sound
+            if not whole:                                     # the model only steers the redraw; the kept area is pasted back from the original, pixel for pixel
+                kp, gr, cp = str(n + 40), str(n + 41), str(n + 42)
+                keep = [im, 0]
+                if not invert:
+                    wf[kp] = {"class_type": "InvertMask", "inputs": {"mask": keep}}
+                    keep = [kp, 0]
+                wf[gr] = {"class_type": "GrowMask", "inputs": {"mask": keep, "expand": 3, "tapered_corners": True}}      # a hair wider, so no halo of redrawn edge shows
+                wf[cp] = {"class_type": "ImageCompositeMasked", "inputs": {"destination": x["inputs"]["images"], "source": [gv, 0], "x": 0, "y": 0, "resize_source": False, "mask": [gr, 0]}}
+                x["inputs"]["images"] = [cp, 0]
     used = json.dumps({k: x for k, x in wf.items() if x.get("class_type") != "VAEDecodeAudio"})
     for k in [k for k, x in wf.items() if x.get("class_type") == "VAEDecodeAudio" and '["%s", 0]' % k not in used]:
         del wf[k]

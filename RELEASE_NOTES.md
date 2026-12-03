@@ -2,6 +2,11 @@
 
 Current version: 1.0.94
 
+## 1.0.105
+
+- Video Editor, No-mask mode on this computer: with the subject box empty, only the sky (and the light) is redrawn now, and the building, trees, garden and ground stay exactly as filmed. Before, only the building was protected, so the garden and trees were repainted too. Type names in the box (e.g. building, trees) to keep just those and redraw the rest.
+- The kept area is now pasted back from your original clip, pixel for pixel, with a hair of overlap so no halo shows. Applies to No-mask, Keep-what-I-paint and Change-only-what-I-paint. Whole frame still redraws everything on purpose.
+
 ## 1.0.104
 
 - Fixed: the Video Editor showed and saved your original clip as the result, so the edit looked like it did nothing. ComfyUI lists the clip you send in alongside the finished video, and the program picked the wrong one. It now takes only the finished video. This also affects the LTX matte, which would have returned the original clip too.
