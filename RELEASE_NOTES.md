@@ -1,6 +1,9 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.73
+Current version: 1.0.74
+
+## 1.0.74
+- Fixed buttons on the cards (Generate, Mic, the prompt builder and others) vanishing or jumping to another spot on the canvas when the mouse moves over them. This happened on scaled Windows screens; the cards no longer repaint single buttons on mouse-over (a button still lights up while pressed, and tooltips still show).
 
 ## 1.0.73
 - Every generator card (video, picture, upscale, assistant...) shows a time tab at the top, next to the cost: while it works "2 min 15 s so far", counting every second, and afterwards "took 2 min 15 s" for the result on show. Each result in the history keeps its own time, also after closing the program.

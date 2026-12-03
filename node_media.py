@@ -405,6 +405,8 @@ class VideoNode(GenNode):
         sp.valueChanged.connect(lambda _=0: self._lora_touch())
         x.clicked.connect(lambda _=False, r=row: self.remove_lora_row(r))
         self.lora_box.addWidget(w)
+        from node_canvas import calm_hover
+        calm_hover(w)
         self.lora_rows.append(row)
         self.add_lora_btn.setEnabled(len(self.lora_rows) < self.MAX_LORAS)
         self.set_local_row(True)

@@ -8,7 +8,7 @@ import re
 import shutil
 import time
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (QStyledItemDelegate, QStyle, QCheckBox, QApplication, QComboBox, QDialog, QFileDialog, QLineEdit, QListWidget, QListWidgetItem, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene,
                                QGraphicsView, QLabel, QMenu, QPlainTextEdit, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget, QHBoxLayout)
@@ -350,6 +350,13 @@ class ImageNode(Node):
         self.prepareGeometryChange()
 
 
+def calm_hover(root):
+    """Turns off the per-widget hover highlight inside a card's panel. On some Windows screens (scaled 125-175%) a hovered button inside the
+    canvas was painted somewhere else and vanished from its place; without hover repaints it stays put. Tooltips still work."""
+    for w in [root] + root.findChildren(QWidget):
+        w.setAttribute(Qt.WidgetAttribute.WA_Hover, False)
+
+
 def narrow_combo(cb):
     """A dropdown whose long entries (model and LoRA file names) never push the card's panel wider than the card: the text is cut
     with ... instead, and the open list still shows the whole name. A too-wide panel spills over the card and flickers when hovered."""
@@ -422,6 +429,7 @@ class GenNode(Node):
         v.addWidget(self.status)
         for cb in gw.findChildren(QComboBox):
             narrow_combo(cb)
+        calm_hover(gw)
         self.fit_panel()
         gw.resize(self.w, self.PANEL_H)
         self.proxy = QGraphicsProxyWidget(self)
@@ -603,7 +611,8 @@ class GenNode(Node):
                               "QListWidget{background:%(ed)s;border:1px solid %(bd)s;border-radius:8px;} QListWidget::item:selected{background:#b39a55;color:#1a1608;}"
                               "QComboBox,QSpinBox,QDoubleSpinBox{background:%(bt)s;border:1px solid %(bd)s;border-radius:8px;padding:3px 8px;}"
                               "QPushButton{background:%(bt)s;border:1px solid %(bd)s;border-radius:8px;padding:4px 10px;}"
-                              "QPushButton:hover{border-color:#b39a55;} QPushButton#run{background:#b39a55;border-color:#b39a55;font-weight:700;color:#1a1608;}" % c)
+                              "QPushButton#run{background:#b39a55;border-color:#b39a55;font-weight:700;color:#1a1608;}"
+                              "QPushButton:pressed{border-color:#b39a55;}" % c)
 
     def fill_models(self, names, keep=""):
         cur = keep or self.model.currentText()
