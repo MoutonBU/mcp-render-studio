@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.136
+
+- Video Editor, "Choose the new season": every picture (your original and the new ones) now has a **Full size** button under it. It opens the picture at its real size in a viewer with **Fit to window / 100%**, and the **left and right keys** (or the Previous / Next buttons) flip between your original and the new pictures in the same place, so you can compare details.
+
 ## 1.0.135
 
 - Video Editor, restyle from a frame: the FLUX Klein picture for "heavy snow" still came out exactly like the original. Starting from the picture and pointing the same picture at the model as a reference made it copy the picture. The **Change** setting now works like this: **strong** runs the model's own edit (nothing but the reference, the prompt wins; use this for snow, rain or night), **medium** starts from your picture and repaints 85%, **light** 65%. The instruction sent to the model is also shorter and plainer (long lists of rules made the model change nothing).

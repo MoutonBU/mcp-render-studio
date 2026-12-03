@@ -6,7 +6,7 @@ import time
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSlider, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSlider, QVBoxLayout, QWidget
 
 import cloud_client
 from markup_canvas import MarkupCanvas
@@ -1012,6 +1012,65 @@ def run_vedit_local(c, g):
     return local_call(c, g, work, lambda res, b=src: _show_result(g, res, b), "Done. Drag the divider to compare with your original.")
 
 
+def full_view(parent, items, start=0):
+    """Full size viewer: items = [(label, path)]. Fit or 100%, and the left/right keys (or the buttons) flip between the pictures so they can be compared in the same place."""
+    from PySide6.QtGui import QPixmap
+    from PySide6.QtWidgets import QScrollArea
+    dlg = QDialog(parent)
+    lay = QVBoxLayout(dlg)
+    top = QHBoxLayout()
+    prev_b, next_b, mode_b = QPushButton("< Previous"), QPushButton("Next >"), QPushButton("100%")
+    title = QLabel("")
+    top.addWidget(prev_b)
+    top.addWidget(next_b)
+    top.addWidget(title, 1)
+    top.addWidget(mode_b)
+    lay.addLayout(top)
+    sc = QScrollArea()
+    sc.setWidgetResizable(False)
+    lab = QLabel()
+    sc.setWidget(lab)
+    sc.setStyleSheet("background:#111;")
+    lay.addWidget(sc, 1)
+    st = {"i": start, "fit": True}
+    pix = [QPixmap(p) for _l, p in items]
+
+    def show():
+        pm = pix[st["i"]]
+        title.setText("%s    (%d x %d)" % (items[st["i"]][0], pm.width(), pm.height()))
+        if st["fit"]:
+            vp = sc.viewport().size()
+            pm = pm.scaled(max(100, vp.width() - 4), max(100, vp.height() - 4), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        lab.setPixmap(pm)
+        lab.resize(pm.size())
+        mode_b.setText("100%" if st["fit"] else "Fit to window")
+
+    def step(d):
+        st["i"] = (st["i"] + d) % len(items)
+        show()
+
+    def mode():
+        st["fit"] = not st["fit"]
+        show()
+    prev_b.clicked.connect(lambda: step(-1))
+    next_b.clicked.connect(lambda: step(1))
+    mode_b.clicked.connect(mode)
+    orig_key = dlg.keyPressEvent
+
+    def key(e):
+        if e.key() == Qt.Key.Key_Left:
+            step(-1)
+        elif e.key() in (Qt.Key.Key_Right, Qt.Key.Key_Space):
+            step(1)
+        else:
+            orig_key(e)
+    dlg.keyPressEvent = key
+    dlg.resize(1500, 900)
+    dlg.show()
+    show()
+    dlg.exec()
+
+
 def keep_layout(wf, denoise):
     """Picture-edit workflow that starts from your picture instead of from nothing: the (scaled) picture is encoded and the sampler runs only the last `denoise` part of its steps
     on it, so the layout, every tree and every window stay where they are and only the season, light and colours are repainted. Returns the workflow unchanged when it has
@@ -1147,7 +1206,16 @@ def run_frame_preview(c, g):
                     chosen["p"] = pp
                 b.clicked.connect(pick)
                 btns.append(b)
-            grid.addWidget(b, i // 3, i % 3)
+            fb = QPushButton("Full size")
+            fb.setToolTip("Open this picture at full size (use the left and right keys to flip between your original and the new ones)")
+            fb.clicked.connect(lambda _=False, k=i: full_view(dlg, cells, k))
+            cellw = QWidget()
+            cv_ = QVBoxLayout(cellw)
+            cv_.setContentsMargins(0, 0, 0, 0)
+            cv_.setSpacing(2)
+            cv_.addWidget(b)
+            cv_.addWidget(fb)
+            grid.addWidget(cellw, i // 3, i % 3)
         lay.addLayout(grid)
         row = QHBoxLayout()
         ok, no = QPushButton("Use the selected one for the whole clip"), QPushButton("Discard all")
