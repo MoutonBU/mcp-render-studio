@@ -12,7 +12,7 @@ import tempfile
 import time
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QListWidget, QPushButton
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QListWidget, QPushButton, QSpinBox, QVBoxLayout, QWidget
 
 import node_vedit
 from node_canvas import COSTERS, EXTRA_ENTRIES, RUNNERS, GenNode, NodeCanvas
@@ -102,7 +102,50 @@ class TimelineNode(SoundMixin, GenNode):
     show_value = video_show
     mouseDoubleClickEvent = VideoNode.mouseDoubleClickEvent
     h3_names = node_vedit.VideoEditNode.h3_names
-    fill_models = node_vedit.VideoEditNode.fill_models
+    _fill_models_base = node_vedit.VideoEditNode.fill_models
+    MAX_LORAS = 6
+    add_lora_row = VideoNode.add_lora_row                  # the same LoRA rows as the Video Generator
+    find_loras = VideoNode.find_loras
+    remove_lora_row = VideoNode.remove_lora_row
+    clear_lora_rows = VideoNode.clear_lora_rows
+
+    def local_extras(self):
+        return self.steps_sp.value(), [(cb.currentText(), sp.value()) for _w, cb, sp in self.lora_rows if cb.currentIndex() > 0]
+
+    def fill_models(self, names, keep=""):
+        self._fill_models_base(names, keep) if keep else self._fill_models_base(names)
+        if hasattr(self, "lora_box"):
+            self.sync_loras()
+
+    def _lora_touch(self):
+        self.canvas.touch()
+
+    def sync_loras(self):
+        """A newly picked model brings its suggested LoRAs (speed LoRA and the ones that came with it) onto the card, ready to change."""
+        import video_workflows as VW
+        names = self.h3_names()
+        name = self.h3.currentText() if self.h3.currentIndex() > 0 else (names[0] if names else "")
+        if name and name != self._lora_model:
+            changed = self._lora_model is not None
+            self._lora_model = name
+            if changed or not self.lora_rows:
+                self.clear_lora_rows()
+                w_ = self.canvas.win.workflow_by_name(name) or {}
+                for nm in VW.suggested_loras(w_.get("wf") or {})[:self.MAX_LORAS]:
+                    self.add_lora_row(nm, 1.0)
+        self.set_local_row(True)
+
+    def set_local_row(self, on=True):
+        want = 432 + 36 * len(self.lora_rows)
+        if self.PANEL_H == want:
+            return
+        grow = want - self.PANEL_H
+        self.PANEL_H = want
+        self.MIN_H = self.PANEL_H + 120
+        self.prepareGeometryChange()
+        self.h = max(self.h + grow, self.MIN_H)
+        self.on_resize()
+        self.update()
 
     def build_panel(self):
         t = self.canvas.touch
@@ -167,10 +210,39 @@ class TimelineNode(SoundMixin, GenNode):
         self._fill_presets()
         self.h3 = combo(["Automatic (the first MiniMax H3 reference model installed)"], t)
         self.vbox.insertWidget(5, self.h3)
+        self.lora_rows, self._lora_model = [], None
+        self.lrow = QWidget()                               # steps and up to 6 LoRAs, added on the card (not inside the model)
+        lv = QVBoxLayout(self.lrow)
+        lv.setContentsMargins(0, 0, 0, 0)
+        lv.setSpacing(4)
+        top = QHBoxLayout()
+        self.add_lora_btn = QPushButton("+ Add LoRA")
+        self.add_lora_btn.setToolTip("Add a LoRA (speed, style, camera, look). Up to 6. They are added for this card only, not inside the model.")
+        self.add_lora_btn.clicked.connect(lambda: (self.add_lora_row(), t()))
+        self.find_lora_btn = QPushButton("Find my LoRAs...")
+        self.find_lora_btn.setToolTip("Point to the folder where your LoRAs already are. They then show in every LoRA list.")
+        self.find_lora_btn.clicked.connect(self.find_loras)
+        self.steps_sp = QSpinBox()
+        self.steps_sp.setRange(0, 100)
+        self.steps_sp.setPrefix("Steps ")
+        self.steps_sp.setSpecialValueText("Steps auto")
+        self.steps_sp.setFixedWidth(110)
+        self.steps_sp.setToolTip("Number of steps. Auto follows the model's own setting; more steps give more detail and take longer.")
+        self.steps_sp.valueChanged.connect(lambda _=0: t())
+        top.addWidget(self.add_lora_btn)
+        top.addWidget(self.find_lora_btn)
+        top.addStretch(1)
+        top.addWidget(self.steps_sp)
+        lv.addLayout(top)
+        self.lora_box = QVBoxLayout()
+        self.lora_box.setSpacing(4)
+        lv.addLayout(self.lora_box)
+        self.vbox.insertWidget(6, self.lrow)
+        self.h3.currentIndexChanged.connect(lambda _=0: self.sync_loras())
         self.info = QLabel("")
         self.info.setStyleSheet("color:#9aa0a8;font-size:11px;")
         self.info.setWordWrap(True)
-        self.vbox.insertWidget(6, self.info)
+        self.vbox.insertWidget(7, self.info)
         self.add_sound_row()
         self._act_changed()
         self.refresh()
@@ -346,13 +418,18 @@ class TimelineNode(SoundMixin, GenNode):
         return False
 
     def extra_json(self):
-        return dict(items=self.items, ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
+        return dict(items=self.items, loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps_n=self.steps_sp.value(), ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
                     h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
 
     def load_extra(self, d):
         self.items = [dict(it) for it in (d.get("items") or []) if isinstance(it, dict) and it.get("path")]
         self.prompt.setPlainText(d.get("prompt", ""))
         self.ratio.setCurrentIndex(int(d.get("ratio", 0)))
+        self.clear_lora_rows()
+        self._lora_model = d.get("lora_model")
+        for nm, wt in (d.get("loras") or []):
+            self.add_lora_row(nm, wt)
+        self.steps_sp.setValue(int(d.get("steps_n", 0)))
         self.pins = [dict(x) for x in (d.get("pins") or []) if isinstance(x, dict) and x.get("path")]
         self.draft.setCurrentIndex(int(d.get("draft", 0)))
         self.takes.setCurrentIndex(int(d.get("takes", 0)))
@@ -439,6 +516,7 @@ def run_timeline(c, g):
     n_chain = (g.steps.currentIndex() + 1) if act == 0 else 1
     pins = [dict(x) for x in g.pins if os.path.exists(x["path"])]
     ratio = g.ratio.currentText()
+    steps_, loras_ = g.local_extras()
 
     def work(prog):
         import node_media
@@ -485,7 +563,13 @@ def run_timeline(c, g):
             wf_run = w["wf"]
             if "RenderStudio/" in wf_text:
                 wf_run = VW.strip_loras(wf_run)
+                if loras_:
+                    wf_run = VW.customize(wf_run, loras=loras_)
                 wf_run = VW.quality(wf_run, VW.QUALITIES[0], "rs_nospeed" not in wf_text)
+                if steps_:
+                    wf_run = VW.customize(wf_run, steps=steps_)
+            elif loras_ or steps_:
+                wf_run = VW.customize(wf_run, steps=steps_, loras=loras_)
             import engine as _eng
             if "RenderStudio/" in wf_text and not M.SETTINGS.get("one_gpu"):
                 wf_run = VW.multigpu(wf_run, _eng.gpu_count())

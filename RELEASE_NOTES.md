@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.129
+
+- Video Timeline card: **LoRAs and steps**, the same as the Video Generator. **+ Add LoRA** (up to 6, each with a strength), **Find my LoRAs...** and a **Steps** box (auto by default). A newly picked MiniMax H3 model brings its suggested LoRAs (the speed LoRA) onto the card, ready to change. They are added for this card only, not inside the model, and are saved with the card.
+
 ## 1.0.128
 
 - Video Timeline card can now **make video from references**, like the obvpm workflow:
