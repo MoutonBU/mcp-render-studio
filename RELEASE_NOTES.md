@@ -2,6 +2,11 @@
 
 Current version: 1.0.94
 
+## 1.0.95
+
+- Fixed: adding the Video Editor card to the workspace crashed the program as soon as you clicked it. The card now takes clicks, double-clicks, dragging and click-to-play safely.
+- Auto mode on this computer uses SAM 3 (built into ComfyUI) to find and follow the subject, no LTX needed.
+
 ## 1.0.94
 - Video generator cards: the prompt box can be made taller (drag the bar under it, double-click resets) and its text bigger or smaller (A- / A+, or Ctrl + mouse wheel in the box). Before, a video card forgot its box height when you reopened the project; now it is saved, along with the text size.
 - Video cards (generator and editor) have a mute button and a volume slider under the options. They change what you hear when you play the clip in the card; the video file itself keeps its sound.

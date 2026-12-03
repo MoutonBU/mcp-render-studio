@@ -266,17 +266,17 @@ class VideoNode(SoundMixin, GenNode):
                 a, b = self._arrow_rects()
                 if a.contains(pt) or b.contains(pt):
                     inline_player.stop_node(self)
-                    return super().mousePressEvent(e)
+                    return GenNode.mousePressEvent(self, e)
             if near or (playing and ir.contains(pt)):
                 inline_player.toggle(self, self.path)
                 e.accept()
                 return
-        super().mousePressEvent(e)
+        GenNode.mousePressEvent(self, e)
 
     def mouseDoubleClickEvent(self, e):
         if self.path:
             return                                       # single click plays here; the right-click menu can open the computer's player
-        super().mouseDoubleClickEvent(e)
+        GenNode.mouseDoubleClickEvent(self, e)
 
     def build_panel(self):
         t = self.canvas.touch
