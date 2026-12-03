@@ -656,7 +656,7 @@ SAM3_FILE = "sam3.1_multiplex_fp16.safetensors"
 H3_FUN_PATCH = "minimax_h3_fun_controlnet_union_pruned_int8_convrot.safetensors"
 
 
-def h3_mask_edit(wf, src, mask, invert, patch=H3_FUN_PATCH, strength=1.0, subject=None):
+def h3_mask_edit(wf, src, mask, invert, patch=H3_FUN_PATCH, strength=1.0, subject=None, whole=False):
     """MiniMax H3 video editing under a mask (ComfyUI's own Fun ControlNet node): the clip `src` stays as it is wherever the mask video is 0 and is
     made again from the prompt (and any reference picture) wherever it is 1. invert=True flips a mask video (white = keep -> keep). The clip's own sound is kept.
     wf: a MiniMax H3 reference workflow (API format). Returns a new workflow, or None when it is not one."""
@@ -673,7 +673,12 @@ def h3_mask_edit(wf, src, mask, invert, patch=H3_FUN_PATCH, strength=1.0, subjec
     wf[pl] = {"class_type": "ModelPatchLoader", "inputs": {"name": patch}}
     wf[lv] = {"class_type": "LoadVideo", "inputs": {"file": src}}
     wf[gv] = {"class_type": "GetVideoComponents", "inputs": {"video": [lv, 0]}}
-    if subject:                                              # SAM 3 (built into ComfyUI) finds the named subject and tracks it through the clip: white = the subject
+    if whole:                                                # whole frame: no mask. The clip's edges steer a full redraw, so the motion and layout stay and the look, weather and light change
+        wf[lm] = {"class_type": "Canny", "inputs": {"image": [gv, 0], "low_threshold": 0.4, "high_threshold": 0.8}}
+        wf[ctl] = {"class_type": "MiniMaxH3FunControlNetApply", "inputs": {"model": model, "model_patch": [pl, 0], "vae": vae, "strength": float(strength), "start_percent": 0.0,
+                                                                      "end_percent": 1.0, "control_video": [lm, 0]}}
+        m = None
+    elif subject:                                              # SAM 3 (built into ComfyUI) finds the named subject and tracks it through the clip: white = the subject
         sam, txt, trk = (str(n + 20 + i) for i in range(3))
         wf[sam] = {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": SAM3_FILE}}
         wf[txt] = {"class_type": "CLIPTextEncode", "inputs": {"text": subject, "clip": [sam, 1]}}
@@ -688,12 +693,13 @@ def h3_mask_edit(wf, src, mask, invert, patch=H3_FUN_PATCH, strength=1.0, subjec
         wf[lm] = {"class_type": "LoadVideo", "inputs": {"file": mask}}
         wf[gm] = {"class_type": "GetVideoComponents", "inputs": {"video": [lm, 0]}}
         wf[im] = {"class_type": "ImageToMask", "inputs": {"image": [gm, 0], "channel": "red"}}
-    m = [im, 0]
-    if invert:
-        wf[iv] = {"class_type": "InvertMask", "inputs": {"mask": m}}
-        m = [iv, 0]
-    wf[ctl] = {"class_type": "MiniMaxH3FunControlNetApply", "inputs": {"model": model, "model_patch": [pl, 0], "vae": vae, "strength": float(strength), "start_percent": 0.0,
-                                                                  "end_percent": 1.0, "mask": m, "source_video": [gv, 0]}}
+    if not whole:
+        m = [im, 0]
+        if invert:
+            wf[iv] = {"class_type": "InvertMask", "inputs": {"mask": m}}
+            m = [iv, 0]
+        wf[ctl] = {"class_type": "MiniMaxH3FunControlNetApply", "inputs": {"model": model, "model_patch": [pl, 0], "vae": vae, "strength": float(strength), "start_percent": 0.0,
+                                                                      "end_percent": 1.0, "mask": m, "source_video": [gv, 0]}}
     for k, x in wf.items():
         if isinstance(x, dict) and x.get("class_type") in ("BasicGuider", "BasicScheduler") and x["inputs"].get("model") == model:
             x["inputs"]["model"] = [ctl, 0]

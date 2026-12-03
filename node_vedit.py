@@ -418,10 +418,8 @@ def run_vedit_local(c, g):
         g.status.setText("Connect a video first.")
         return False
     mi = g.mode.currentIndex()
-    if mi == 1:
-        g.status.setText("Whole-frame restyle is not set up for MiniMax H3 here yet. Use a Video Generator in References mode with your clip, or the SwitchX engine.")
-        return False
     matte = vs[1].path if (mi == 0 and len(vs) > 1) else ""
+    whole = (mi == 1)
     use_ltx = bool(mi == 0 and not matte and g.matter.currentIndex() == 1)
     subject = (g.subject.text().strip() or "person") if (mi == 0 and not matte and not use_ltx) else None
     if mi >= 2 and not (g.mask_path and os.path.exists(g.mask_path)):
@@ -468,8 +466,8 @@ def run_vedit_local(c, g):
             run_ffmpeg(["-i", src, "-r", "24", "-frames:v", str(n), "-vf", vf, "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", sv], 900)
         except RuntimeError:
             run_ffmpeg(["-i", src, "-r", "24", "-frames:v", str(n), "-vf", vf, "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-an", sv], 900)
-        if subject:
-            mv = sv                                   # not used: SAM 3 makes the mask inside the engine
+        if whole or subject:
+            mv = sv                                   # not used: the clip's edges (whole frame) or SAM 3 (subject) steer the edit inside the engine
         elif matte or use_ltx:
             run_ffmpeg(["-i", matte or alpha_matte(c, src_ltx, n, wd, ht, tmp, prog, url, folder), "-r", "24", "-frames:v", str(n), "-vf", vf + ",format=gray,format=yuv420p", "-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", "-an", mv], 900)
         else:                                     # the painted frame, the same on every frame of the clip
@@ -490,8 +488,8 @@ def run_vedit_local(c, g):
         names_i = [cl.upload("rs_ve_%d_%d.png" % (stamp, k), c._png_of(p.path)[0]) for k, p in enumerate(pics)]
         wf_run = VW.set_references(wf_run, names_i)
         sname = cl.upload("rs_ve_%d_src.mp4" % stamp, open(sv, "rb").read())
-        mname = "" if subject else cl.upload("rs_ve_%d_mask.mp4" % stamp, open(mv, "rb").read())
-        wf_run = VW.h3_mask_edit(wf_run, sname, mname, invert=(keep_painted or bool(matte) or bool(subject) or use_ltx), subject=subject)
+        mname = "" if (subject or whole) else cl.upload("rs_ve_%d_mask.mp4" % stamp, open(mv, "rb").read())
+        wf_run = VW.h3_mask_edit(wf_run, sname, mname, invert=(keep_painted or bool(matte) or bool(subject) or use_ltx), subject=subject, whole=whole)
         if wf_run is None:
             raise RuntimeError("This MiniMax H3 workflow cannot be used for editing.")
         missing = model_kits.ensure_files(wf_run, prog, lambda: c._stopped)
