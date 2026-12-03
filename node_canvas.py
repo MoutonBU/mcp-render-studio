@@ -584,9 +584,14 @@ class GenNode(Node):
         self.q_preset.activated.connect(self._q_pick)
         self.q_steps.valueChanged.connect(self._q_edit)
         self.q_cfg.valueChanged.connect(self._q_edit)
+        self.refine_cb = QCheckBox("Detail 2x")
+        self.refine_cb.setToolTip("Second pass: the picture is enlarged 2x and redrawn lightly to add fine detail and texture. About twice as slow, needs more video memory.")
+        self.refine_cb.setVisible(False)
+        self.refine_cb.toggled.connect(lambda _=False: self.canvas.touch())
         ar = QHBoxLayout()
         ar.addWidget(self.auto_cb)
         ar.addStretch(1)
+        ar.addWidget(self.refine_cb)
         for wdg in (self.q_preset, self.q_steps, self.q_cfg):
             ar.addWidget(wdg)
             wdg.setVisible(False)
@@ -622,6 +627,7 @@ class GenNode(Node):
         self._q = q
         for wdg in (self.q_preset, self.q_steps, self.q_cfg):
             wdg.setVisible(bool(q))
+        self.refine_cb.setVisible(bool(q) and comfy_client.refine_workflow(w.get("wf")) is not None)
         if not q:
             self._q_for = None
             return
@@ -697,6 +703,8 @@ class GenNode(Node):
                  seed=int(t) if t.isdigit() else None)
         if self._q:
             d.update(steps=self.q_steps.value(), cfg=round(self.q_cfg.value(), 1))
+        if not self.refine_cb.isHidden() and self.refine_cb.isChecked():
+            d["refine"] = True
         return d
 
     # --- the parts a subclass changes
@@ -740,6 +748,8 @@ class GenNode(Node):
             self.set_prompt_h(d["prompt_h"], keep_card=True)         # the saved card height already includes it
         if hasattr(self, "auto_cb") and "autowrite" in d:
             self.auto_cb.setChecked(bool(d["autowrite"]))
+        if hasattr(self, "refine_cb"):
+            self.refine_cb.setChecked(bool((d.get("lopts") or {}).get("refine")))
 
     def img_rect(self):
         return QRectF(0, 0, self.w, self.IMG_H)

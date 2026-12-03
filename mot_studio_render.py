@@ -265,10 +265,37 @@ class RenderThread(QThread):
             self.progress.emit("Queued...")
             pid = c.queue(wf, key if self.wf["cloud"] else "")
             imgs = c.wait(pid, lambda s: self.progress.emit("Generating... %ds" % s))
-            self.done.emit([c.fetch_image(im) for im in imgs], "")
+            out = [c.fetch_image(im) for im in imgs]
+            if lo.get("refine") and out:
+                try:
+                    out = [self._detail_pass(c, out[0], stamp)] + out[1:]
+                except Exception as ex:                    # keep the first picture if the second pass fails
+                    self.progress.emit("Detail pass failed (%s): kept the first picture." % ex)
+            self.done.emit(out, "")
         except Exception as ex:
             self.credits = cloud_client.pop_credits()
             self.done.emit([], str(ex))
+
+    def _detail_pass(self, c, first_png, stamp):
+        """2x enlarge of the first result (Lanczos), then the same model again at low denoise so it adds fine detail and texture."""
+        from comfy_client import refine_workflow, DETAIL_PROMPT
+        from PIL import Image
+        import io
+        wf2 = refine_workflow(self.wf["wf"], 0.35)
+        if wf2 is None:
+            return first_png
+        im = Image.open(io.BytesIO(first_png)).convert("RGB")
+        w2, h2 = (im.width * 2) // 16 * 16, (im.height * 2) // 16 * 16
+        big = im.resize((w2, h2), Image.LANCZOS)
+        buf = io.BytesIO()
+        big.save(buf, "PNG")
+        name = c.upload("rs_%d_pass1.png" % stamp, buf.getvalue())
+        lo = self.job.get("local") or {}
+        self.progress.emit("Detail pass...")
+        f2 = fill_workflow(wf2, dict(prompt=DETAIL_PROMPT, seed=self.job["seed"], width=w2, height=h2, steps=lo.get("steps"), cfg=lo.get("cfg"), image=name))
+        pid = c.queue(f2, "")
+        out = c.wait(pid, lambda s: self.progress.emit("Detail pass... %ds" % s))
+        return c.fetch_image(out[0])
 
 
 # ---------------------------------------------------------------- main window
@@ -685,6 +712,9 @@ class MainWindow(QMainWindow):
         self.use_mask.setToolTip("Paint with the red brush: only that part is replaced by what you write; the rest of the picture stays exactly as it is.")
         self.use_mask.setChecked(True)
         l2.addWidget(self.use_mask)
+        self.refine_cb = QCheckBox("Detail pass (2x bigger, adds fine texture)")
+        self.refine_cb.setToolTip("Local models only: makes the picture, enlarges it 2x, then a light second pass adds fine detail and texture. Takes about twice as long and needs more video memory.")
+        l2.addWidget(self.refine_cb)
         pv.addWidget(g2)
         self.gen_btn = QPushButton("Generate")
         self.gen_btn.setProperty("accent", True)
@@ -795,6 +825,8 @@ class MainWindow(QMainWindow):
                 m = self.canvas.export_mask()
                 if m is not None:
                     job["mask"] = qimage_png(m)
+        if self.refine_cb.isChecked():
+            job["local"] = dict(refine=True)
         seed = self.seed_sp.value()
         job["seed"] = seed if seed >= 0 else random.randint(0, 2 ** 31 - 1)
         job["prompt"] = prompt

@@ -264,3 +264,25 @@ def _explain(text, status):
     except Exception:
         pass
     return "ComfyUI refused the job (%s): %s" % (status, text[:400])
+
+
+DETAIL_PROMPT = ("Keep the picture exactly as it is: same building, composition, camera, colours and light. Only add fine photographic detail: crisp material texture "
+                 "(brick, plaster, timber grain, stone, roof tiles, glass reflections), realistic foliage and grass, natural surface wear. Do not add or remove objects.")
+
+
+def refine_workflow(wf, denoise=0.35):
+    """A light second pass from a first result: the same model, but the (enlarged) result is also the starting latent, redrawn only a little (denoise).
+    Returns a new workflow, or None when this one has no sampler, VAE or picture input to build it from."""
+    import copy
+    w = copy.deepcopy(wf)
+    ks = [k for k, n in w.items() if isinstance(n, dict) and n.get("class_type") == "KSampler"]
+    dec = [n for n in w.values() if isinstance(n, dict) and n.get("class_type") == "VAEDecode"]
+    scale = [k for k, n in w.items() if isinstance(n, dict) and n.get("class_type") == "ImageScale"]
+    if len(ks) != 1 or not dec or not scale or not needs_image(wf):
+        return None
+    vae = dec[0]["inputs"].get("vae")
+    nid = str(max(int(k) for k in w if k.isdigit()) + 1)
+    w[nid] = {"class_type": "VAEEncode", "inputs": {"pixels": [scale[0], 0], "vae": vae}, "_meta": {"title": "Encode first result"}}
+    w[ks[0]]["inputs"]["latent_image"] = [nid, 0]
+    w[ks[0]]["inputs"]["denoise"] = float(denoise)
+    return w
