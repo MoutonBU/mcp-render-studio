@@ -176,7 +176,11 @@ def ensure_comfy(url, folder):
         fast = []
     for opts in fast + [[]]:
         try:
-            _COMFY["proc"] = subprocess.Popen(base + opts, cwd=main_dir, creationflags=0x08000000 if sys.platform == "win32" else 0, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                logf = open(os.path.join(DATA_DIR, "engine.log"), "w", encoding="utf-8", errors="replace")     # what the engine says, for when something is slow or fails
+            except OSError:
+                logf = subprocess.DEVNULL
+            _COMFY["proc"] = subprocess.Popen(base + opts, cwd=main_dir, creationflags=0x08000000 if sys.platform == "win32" else 0, stdout=logf, stderr=subprocess.STDOUT)
         except Exception as ex:
             return "ComfyUI could not be started: %s" % ex
         for _ in range(120):

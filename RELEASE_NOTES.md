@@ -1,6 +1,10 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.70
+Current version: 1.0.71
+
+## 1.0.71
+- The Video Generator says what the engine is doing while a clip is made on this computer: loading the video model, loading the text encoder, reading the prompt and references, making the clip (step x of y), refining at full size, turning it into frames, making the sound, saving. The time shows as minutes:seconds.
+- The engine writes what it does to MOT_Studio_Render\engine.log, so a slow or failed run can be checked.
 
 ## 1.0.70
 - Videos play inside the card, with sound: click the picture of a finished clip (cloud models such as Magi 2 or models on this computer) to play it right there; click again to pause, click the gold line at the bottom to jump. Reference video cards play the same way. Right-click > "Open in my video player" still opens the computer's own player.

@@ -152,6 +152,8 @@ class ComfyClient:
                                 j = json.loads(data.decode("utf-8"))
                                 if j.get("type") == "progress":
                                     on_step(j["data"].get("value", 0), j["data"].get("max", 0))
+                                elif j.get("type") == "executing" and j["data"].get("node"):
+                                    on_step(-1, str(j["data"]["node"]))          # which part of the job is running now
                             except Exception:
                                 pass
                 except Exception:

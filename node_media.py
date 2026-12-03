@@ -614,7 +614,24 @@ def run_local_video(c, g, w):
             prog(tag + "Queued in ComfyUI...")
             g._live = None
             g._live_step = (0, 0)
-            stop_watch = cl.watch_previews(lambda b: setattr(g, "_live", b), lambda v, mx: setattr(g, "_live_step", (v, mx)))
+            STAGE = {"UNETLoader": "Loading the video model (the first time takes a few minutes)", "CLIPLoader": "Loading the text encoder",
+                     "MiniMaxH3ReferenceToVideo": "Reading the prompt and references", "MiniMaxH3ImageToVideo": "Reading the prompt and picture",
+                     "VAELoader": "Loading the VAE", "VAEDecode": "Turning it into video frames", "VAEDecodeAudio": "Making the sound",
+                     "MiniMaxH3LatentUpscaleWithModel": "Enlarging to full size", "CreateVideo": "Saving the clip", "SaveVideo": "Saving the clip",
+                     "LoraLoaderModelOnly": "Adding the LoRAs", "LoadImage": "Loading the pictures", "LoadVideo": "Loading the reference videos"}
+            g._stage = ""
+            ref_pass = [k for k, x in wfx.items() if x.get("class_type") == "SamplerCustomAdvanced"]
+
+            def on_step(v, mx, wfx=wfx):
+                if v == -1:                                      # a new part of the job started
+                    ct = (wfx.get(mx) or {}).get("class_type", "")
+                    if ct in ("SamplerCustomAdvanced", "KSampler", "KSamplerAdvanced"):
+                        g._stage = "Refining at full size" if (len(ref_pass) > 1 and mx == ref_pass[-1]) else "Making the clip"
+                    elif ct in STAGE:
+                        g._stage = STAGE[ct]
+                    return
+                g._live_step = (v, mx)
+            stop_watch = cl.watch_previews(lambda b: setattr(g, "_live", b), on_step)
             pid = cl.queue(wfx)
 
             def tick(s, tag=tag):
@@ -622,7 +639,10 @@ def run_local_video(c, g, w):
                     cl.interrupt()
                     raise ComfyError("Stopped.")
                 st_, mx_ = getattr(g, "_live_step", (0, 0))
-                prog("%sMaking the clip... %d s%s" % (tag, s, ("   step %d of %d" % (st_, mx_)) if mx_ else ""))
+                stage = getattr(g, "_stage", "") or "Making the clip"
+                mm, ss = divmod(int(s), 60)
+                show = mx_ and stage in ("Making the clip", "Refining at full size")
+                prog("%s%s...  %d:%02d%s" % (tag, stage, mm, ss, ("   step %d of %d" % (st_, mx_)) if show else ""))
             try:
                 info = cl.wait(pid, tick, timeout=3600, want="video")[0]
             finally:
