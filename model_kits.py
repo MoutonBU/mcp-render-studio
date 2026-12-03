@@ -707,12 +707,29 @@ def plan(model_row, rows, force=""):
 TAEH3 = ("t8star/Taeh3-Comfy", "models/vae_approx/taeh3.safetensors")
 
 
+def disable_preview_decoder():
+    """A taeh3 file this engine cannot read makes every MiniMax job crash at its first step ('show_progress_bar'). Renamed so the engine uses plain colours for the preview instead. Returns how many files were turned off."""
+    n = 0
+    try:
+        for r in model_roots():
+            f = os.path.join(r, "vae_approx", "taeh3.safetensors")
+            if os.path.exists(f):
+                try:
+                    os.replace(f, f + ".disabled")
+                    n += 1
+                except OSError:
+                    pass
+    except Exception:
+        pass
+    return n
+
+
 def ensure_preview_decoder(progress=None):
     """The tiny MiniMax H3 preview decoder (taeh3) for the live preview while a clip is made. True when it was just downloaded."""
     roots = model_roots()
     for r in roots:
-        if os.path.exists(os.path.join(r, "vae_approx", "taeh3.safetensors")):
-            return False
+        if os.path.exists(os.path.join(r, "vae_approx", "taeh3.safetensors")) or os.path.exists(os.path.join(r, "vae_approx", "taeh3.safetensors.disabled")):
+            return False                              # there already (or turned off because this engine could not read it)
     dest = os.path.join(models_root(), "vae_approx", "taeh3.safetensors")
     try:
         if progress:

@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.120
+
+- Fixed: every MiniMax job stopping after about 20 seconds with "'NoneType' object has no attribute 'show_progress_bar'". An old live-preview file (taeh3.safetensors) that the current engine cannot read crashed the first step. The program now turns that file off by itself (renames it to .disabled; the preview then uses plain colours), says so, and the next press works. It also no longer downloads the file again once it has been turned off.
+
 ## 1.0.119
 
 - Fast mode for Restyle (new "Speed" setting on the Video Editor card, off by default): MiniMax makes the clip at exactly half the size, enlarges it inside its own latent space with the H3 latent upscaler, then refines it at full size with your approved frame anchored again. About a quarter of the work of making it at full size. The upscaler (about 0.7 GB) downloads the first time you use it.

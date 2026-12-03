@@ -316,7 +316,15 @@ class ComfyClient:
             if st.get("status_str") == "error":
                 for m in st.get("messages", []):
                     if m and m[0] == "execution_error":
-                        raise ComfyError(str(m[1].get("exception_message") or "ComfyUI execution error").strip())
+                        msg = str(m[1].get("exception_message") or "ComfyUI execution error").strip()
+                        if "show_progress_bar" in msg:             # an unreadable taeh3 preview file: turn it off, the next run works
+                            try:
+                                import model_kits
+                                model_kits.disable_preview_decoder()
+                            except Exception:
+                                pass
+                            raise ComfyError("The live-preview file for MiniMax could not be read by this engine, so I turned it off. Press the button again.")
+                        raise ComfyError(msg)
                 raise ComfyError("ComfyUI execution error")
             if want == "video":
                 vids = [im for node in (h.get("outputs") or {}).values() for k in ("images", "gifs", "videos") for im in node.get(k, [])
