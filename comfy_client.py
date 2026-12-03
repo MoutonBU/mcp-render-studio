@@ -204,9 +204,35 @@ class ComfyClient:
 
     VIDEO_EXT = (".mp4", ".webm", ".mov", ".mkv", ".webp", ".gif")
 
+    def _running(self):
+        """Number of prompts the engine is running or holding right now (None when it does not answer)."""
+        try:
+            with self._req("/queue", timeout=4) as r:
+                q = json.loads(r.read().decode("utf-8"))
+            return len(q.get("queue_running") or []) + len(q.get("queue_pending") or [])
+        except Exception:
+            return None
+
     def interrupt(self):
+        """Stops the running prompt and drops everything waiting behind it. When the engine is wedged (the prompt does not leave the queue within 15 s: stuck in a model load, nothing in the log),
+        the engine this program started is stopped so the next run starts a fresh one, instead of every new press piling another prompt behind the stuck one."""
+        try:
+            self._req("/queue", data=json.dumps({"clear": True}).encode("utf-8"), headers={"Content-Type": "application/json"}, timeout=5).close()
+        except Exception:
+            pass
         try:
             self._req("/interrupt", data=b"", timeout=5).close()
+        except Exception:
+            pass
+        t0 = time.time()
+        while time.time() - t0 < 15:
+            n = self._running()
+            if not n:
+                return
+            time.sleep(1.0)
+        try:
+            import mot_studio_render as M
+            M.restart_engine_later()
         except Exception:
             pass
 

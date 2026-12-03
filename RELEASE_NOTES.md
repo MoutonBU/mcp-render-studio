@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.138
+
+- Fix, the engine hanging: when a run got stuck inside the engine (no error, the log just stops after a model loads), pressing Stop or starting again only piled more jobs behind the stuck one (the log showed a dozen "got prompt" lines and nothing running). **Stop now empties the whole queue**, and if the stuck job does not leave within 15 seconds the engine this program started is stopped, so the next press starts a fresh engine on its own.
+
 ## 1.0.137
 
 - Video Editor, "Choose the new season": a **Change** slider-style retry. After you look at the choices, **Try again, stronger** repaints with a higher change, with no need to redo the settings.
