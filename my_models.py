@@ -78,8 +78,23 @@ def fmt_size(b):
     return "%.1f GB" % (b / 1073741824.0) if b >= 1073741824 else "%d MB" % (b / 1048576)
 
 
+def lora_folders():
+    """Folders of LoRAs you pointed the program at (for example your old ComfyUI's models\\loras)."""
+    import mot_studio_render as M
+    return [d for d in M.SETTINGS.get("lora_folders", []) if os.path.isdir(d)]
+
+
 def yaml_text(dirs):
     lines = ["# Written by MOT Studio Render. It tells ComfyUI where your own models are. Change the folders in the program (Models > My models)."]
+    try:
+        extra = lora_folders()
+    except Exception:
+        extra = []
+    for i, d in enumerate(extra):
+        lines.append("renderstudio_loras_%d:" % i)
+        lines.append("    base_path: \"%s\"" % d.replace("\\", "/"))
+        lines.append("    loras: |")
+        lines.append("        ./")
     for i, d in enumerate(dirs):
         lines.append("renderstudio_%d:" % i)
         lines.append("    base_path: \"%s\"" % d.replace("\\", "/"))
@@ -93,7 +108,11 @@ def yaml_text(dirs):
 
 def write_paths(path, dirs):
     """Writes the extra paths file for ComfyUI (removes it when there are no folders)."""
-    if not dirs:
+    try:
+        has_loras = bool(lora_folders())
+    except Exception:
+        has_loras = False
+    if not dirs and not has_loras:
         try:
             os.remove(path)
         except OSError:
@@ -167,7 +186,33 @@ def lora_files():
         for r in scan(d):
             if r["folder"] == "loras" and r["file"] not in seen:
                 seen.append(r["file"])
+    for d in lora_folders():
+        for root, _d, files in os.walk(d):
+            for f in files:
+                if f.lower().endswith((".safetensors", ".pt", ".ckpt", ".bin")):
+                    rel = os.path.relpath(os.path.join(root, f), d).replace("\\", "/")
+                    if rel not in seen:
+                        seen.append(rel)
     return sorted(seen, key=str.lower)
+
+
+def find_lora_folder(parent):
+    """Asks for the folder where your LoRAs are (your ComfyUI folder, its models folder or the loras folder itself) and adds it.
+    Returns the folder added, or ''."""
+    import mot_studio_render as M
+    p = QFileDialog.getExistingDirectory(parent, "Where are your LoRAs? (your ComfyUI folder, its models folder, or the loras folder)", os.path.expanduser("~"))
+    if not p:
+        return ""
+    cands = [os.path.join(p, "models", "loras"), os.path.join(p, "ComfyUI", "models", "loras"), os.path.join(p, "loras"), p]
+    d = next((c for c in cands if os.path.isdir(c)), p)
+    d = os.path.normpath(d)
+    lst = M.SETTINGS.setdefault("lora_folders", [])
+    if d not in lst:
+        lst.append(d)
+    M.save_settings()
+    write_paths(M.EXTRA_PATHS_FILE, [x for x in M.SETTINGS.get("model_folders", []) if os.path.isdir(x)])
+    M.restart_engine_later()                     # the engine sees the new LoRA folder when it starts again
+    return d
 
 
 def presets_dir():

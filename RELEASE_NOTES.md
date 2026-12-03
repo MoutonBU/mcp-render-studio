@@ -1,6 +1,10 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.66
+Current version: 1.0.67
+
+## 1.0.67
+- Models > "Where files are saved": shows where downloaded models, your own LoRA folders and finished pictures and videos are. "Change download folder..." picks a new place (for example another drive) and offers to move the models already downloaded there. "Open download folder" opens it.
+- Your existing LoRAs: "Add a LoRA folder..." (on the Models page) or "Find my LoRAs..." (on the Video Generator card) - point at your ComfyUI folder, its models folder or the loras folder. All those LoRAs, sub folders included, then show in every LoRA list on the card, and the engine uses them where they are (nothing is copied).
 
 ## 1.0.66
 - Downloads run in the background: the program stays fully usable while a model downloads. "Hide (keeps downloading)" or closing the download window only hides it; a gold button at the top shows the progress (percent, speed, time left) and opens the window again. Several downloads wait their turn and run one after another. When a model is ready a message says so and it appears in the Video Generator.

@@ -886,6 +886,21 @@ class MainWindow(QMainWindow):
         gl.addLayout(br)
         gl.addWidget(self._note("To add a model: in ComfyUI open its workflow, choose Save (API format), then Import it here. Put {{prompt}} where the text goes and {{markup}} where the screenshot goes (see the built-in ones)."))
         iv.addWidget(g)
+        gw, gwl = self.group("Where files are saved")
+        self.dl_dir_lbl = QLabel("")
+        self.dl_dir_lbl.setWordWrap(True)
+        self.dl_dir_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        gwl.addWidget(self.dl_dir_lbl)
+        wr = QHBoxLayout()
+        for txt, fn in (("Change download folder...", self.change_download_dir), ("Open download folder", self.open_download_dir),
+                        ("Add a LoRA folder...", self.add_lora_folder), ("Remove LoRA folders", self.clear_lora_folders)):
+            b = QPushButton(txt)
+            b.clicked.connect(lambda _=False, f=fn: f())
+            wr.addWidget(b)
+        wr.addStretch(1)
+        gwl.addLayout(wr)
+        iv.addWidget(gw)
+        self.refresh_where()
         ge, gel = self.group("Built-in engine (runs local image and video models inside this program)")
         import engine
         self.engine_msg = QLabel("")
@@ -1073,6 +1088,82 @@ class MainWindow(QMainWindow):
         save_settings()
         self.comfy_msg.setText("Saved.")
         self.refresh_comfy_state()
+
+    def refresh_where(self):
+        import model_kits
+        import my_models
+        lf = my_models.lora_folders()
+        self.dl_dir_lbl.setText("Downloaded models go to:  %s\nYour own LoRA folders:  %s\nFinished pictures and videos:  %s" % (
+            model_kits.models_root(), "; ".join(lf) if lf else "(none yet - add your ComfyUI LoRA folder to use those LoRAs)", OUT_DIR))
+
+    def open_download_dir(self):
+        import download_manager
+        import model_kits
+        download_manager.open_folder(model_kits.models_root())
+
+    def change_download_dir(self):
+        """Pick a new download folder; offers to move what is already downloaded there."""
+        import ai_ui
+        import download_manager
+        import model_kits
+        old = model_kits.models_root()
+        p = QFileDialog.getExistingDirectory(self, "Where should downloaded models be saved? (pick a drive with plenty of space)", old)
+        if not p or os.path.normpath(p) == os.path.normpath(old):
+            return
+        if download_manager.busy():
+            QMessageBox.information(self, "Download folder", "Wait for the running download to finish (or pause it) before changing the folder.")
+            return
+        new = os.path.normpath(p)
+        files = []
+        for root, _d, fs in os.walk(old):
+            for f in fs:
+                files.append(os.path.join(root, f))
+        size = sum(os.path.getsize(f) for f in files if os.path.exists(f))
+        move = bool(files) and QMessageBox.question(self, "Download folder", "Move the %d files already downloaded (%.1f GB) to the new folder too?" % (
+            len(files), size / 1e9)) == QMessageBox.StandardButton.Yes
+
+        def do_move(prog, cancel):
+            import shutil
+            done = 0
+            for f in files:
+                if cancel():
+                    raise ai_ui.local_ai.Cancelled()
+                rel = os.path.relpath(f, old)
+                dst = os.path.join(new, rel)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                prog(done / max(1, size), "Moving %s" % rel)
+                b = os.path.getsize(f)
+                shutil.move(f, dst)
+                done += b
+        if move:
+            _r, err = ai_ui.run_with_progress(self, "Moving your models", do_move)
+            if err:
+                QMessageBox.warning(self, "Download folder", err + "\nThe files that were moved are in the new folder; the rest stayed.")
+        SETTINGS["download_dir"] = new
+        lst = SETTINGS.setdefault("model_folders", [])
+        if new not in lst:
+            lst.append(new)
+        left = os.path.isdir(old) and any(fs for _r, _d, fs in os.walk(old))
+        if not left:                                  # nothing left in the old folder: stop looking there
+            SETTINGS["model_folders"] = [d for d in lst if os.path.normpath(d) != os.path.normpath(old)]
+        save_settings()
+        model_kits.models_root()
+        self.my_models.save()
+        self.my_models.reload()
+        restart_engine_later()
+        self.refresh_where()
+
+    def add_lora_folder(self):
+        import my_models
+        if my_models.find_lora_folder(self):
+            self.my_models.save()
+            self.refresh_where()
+
+    def clear_lora_folders(self):
+        SETTINGS["lora_folders"] = []
+        self.my_models.save()
+        restart_engine_later()
+        self.refresh_where()
 
     def refresh_engine_state(self):
         import engine

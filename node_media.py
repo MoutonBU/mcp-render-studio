@@ -220,7 +220,11 @@ class VideoNode(GenNode):
         self.steps.setFixedWidth(110)
         self.steps.setToolTip("Number of steps. Auto follows the quality choice; more steps give more detail and take longer.")
         self.steps.valueChanged.connect(lambda _=0: t())
+        self.find_lora_btn = QPushButton("Find my LoRAs...")
+        self.find_lora_btn.setToolTip("Point to the folder where your LoRAs already are (for example your ComfyUI folder). They then show in every LoRA list.")
+        self.find_lora_btn.clicked.connect(self.find_loras)
         top.addWidget(self.add_lora_btn)
+        top.addWidget(self.find_lora_btn)
         top.addStretch(1)
         top.addWidget(self.steps)
         lv.addLayout(top)
@@ -333,6 +337,25 @@ class VideoNode(GenNode):
         self.lora_rows.append(row)
         self.add_lora_btn.setEnabled(len(self.lora_rows) < self.MAX_LORAS)
         self.set_local_row(True)
+
+    def find_loras(self):
+        import my_models
+        d = my_models.find_lora_folder(self.canvas.win)
+        if not d:
+            return
+        names = my_models.lora_files()
+        for _w, cb, _s in self.lora_rows:               # every LoRA list on this card gets the new ones
+            keep = cb.currentText()
+            cb.blockSignals(True)
+            cb.clear()
+            cb.addItem("(choose a LoRA)")
+            cb.addItems(names)
+            i = cb.findText(keep)
+            cb.setCurrentIndex(i if i >= 0 else 0)
+            cb.blockSignals(False)
+        if not self.lora_rows:
+            self.add_lora_row()
+        self.status.setText("Found %d LoRAs. Folder added: %s" % (len(names), d))
 
     def remove_lora_row(self, row):
         if row in self.lora_rows:
