@@ -238,6 +238,9 @@ class VideoEditNode(SoundMixin, GenNode):
         self.finish = combo(["Finish: as made", "Finish: 1080p (smooth)", "Finish: 4K (smooth)", "Finish: 1080p (RTX, Visual Enhancer)", "Finish: 4K (RTX, Visual Enhancer)"], t)
         self.finish.setToolTip("Make the clip small and fast, then enlarge it at the end. RTX needs your own copy of Visual Enhancer (VE_CLI.exe) and an NVIDIA RTX card; set its location on the Video Upscaler card ('Find Visual Enhancer...'). If it is missing, the built-in smooth upscaler is used.")
         self.vbox.insertWidget(5, self.finish)
+        self.calm = combo(["Flicker: leave as made", "Flicker: calm (soft)", "Flicker: calm (strong, may soften fast motion)"], t)
+        self.calm.setToolTip("Leaves, grass and other fine detail can flicker or crawl from frame to frame. This smooths the picture over time, not across the frame, so the sharpness stays. Strong calms more but can leave a faint trail behind fast movement; try soft first.")
+        self.vbox.insertWidget(5, self.calm)
         self.fast = combo(["Speed: normal (most faithful)", "Speed: fast draft (half size, enlarged in the model; may lose small details)"], t)
         self.fast.setToolTip("Restyle from an approved frame: MiniMax makes the clip at half the size (about a quarter of the work), enlarges it in its own latent space with the H3 latent upscaler (about 0.7 GB, downloaded the first time), then refines it at full size with the approved frame anchored again. Off by default; if the new season drifts from your frame, switch it back to normal.")
         self.vbox.insertWidget(5, self.fast)
@@ -451,6 +454,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.season.setVisible(rs)
         self.prev_model.setVisible(rs)
         self.finish.setVisible(self.engine.currentIndex() == 0)
+        self.calm.setVisible(self.engine.currentIndex() == 0)
         self.fast.setVisible(rs and self.engine.currentIndex() == 0)
         self.whole.setVisible(rs and self.engine.currentIndex() == 0)
         self.prev_lab.setVisible(rs)
@@ -497,7 +501,7 @@ class VideoEditNode(SoundMixin, GenNode):
             self.status.setText("Nothing was painted.")
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, amount=self.amount.currentIndex(), ref_frame=self.ref_frame, prev_model=self.prev_model.currentIndex(), finish=self.finish.currentIndex(), fast=self.fast.currentIndex(), whole=self.whole.currentIndex(),
+        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, amount=self.amount.currentIndex(), ref_frame=self.ref_frame, prev_model=self.prev_model.currentIndex(), finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), fast=self.fast.currentIndex(), whole=self.whole.currentIndex(),
                     prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked(), befores=self.befores, cmp_on=self.cmp_btn.isChecked())
 
     def load_extra(self, d):
@@ -513,6 +517,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.prev_model.setCurrentIndex(int(d.get("prev_model", 0)))
         self.finish.setCurrentIndex(int(d.get("finish", 0)))
         self.fast.setCurrentIndex(int(d.get("fast", 0)))
+        self.calm.setCurrentIndex(int(d.get("calm", 0)))
         self.whole.setCurrentIndex(int(d.get("whole", 0)))
         self._h3_pref = d.get("h3", "") or ""
         self.befores = dict(d.get("befores") or {})
@@ -848,6 +853,19 @@ def _run_anchored(c, g, prog, cl, wf_run, base, sv, n, wd, ht, tmp, stamp):
 def _finish(c, g, path, prog):
     """Optional last step: enlarge the finished clip (1080p or 4K, smooth or RTX through Visual Enhancer). Returns the path to show."""
     k = g.finish.currentIndex()
+    lv = g.calm.currentIndex()
+    if lv:                                                  # flicker in leaves and grass: smooth the picture over time (not across the frame), then carry on
+        calm = new_video_path(c, "calm")
+        t = (6, 12)[lv - 1]
+        prog("Calming the flicker...")
+        try:
+            run_ffmpeg(["-i", path, "-vf", "hqdn3d=2:2:%d:%d" % (t, t), "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "copy", calm], 1800)
+        except RuntimeError:
+            run_ffmpeg(["-i", path, "-vf", "hqdn3d=2:2:%d:%d" % (t, t), "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-an", calm], 1800)
+        path = calm
+        if k == 0:
+            make_poster(path)
+            return path
     if k == 0:
         return path
     import video_enhance as VE
