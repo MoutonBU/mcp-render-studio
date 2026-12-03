@@ -293,6 +293,43 @@ KITS += [
 ]
 
 
+QE = "Comfy-Org/Qwen-Image-Edit_ComfyUI"
+
+
+def qwen_edit_wf(picks):
+    """Qwen-Image-Edit 2511, wired like ComfyUI's own template (your picture goes in as the reference and as the starting latent). Steps and cfg come from the card."""
+    return {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": picks["unet"], "weight_dtype": "default"}, "_meta": {"title": "Qwen-Image-Edit 2511"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": picks["clip"], "type": "qwen_image", "device": "default"}, "_meta": {"title": "Text encoder"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": picks["vae"]}, "_meta": {"title": "VAE"}},
+        "4": {"class_type": "LoadImage", "inputs": {"image": "{{image}}"}, "_meta": {"title": "Your picture"}},
+        "5": {"class_type": "ImageScale", "inputs": {"image": ["4", 0], "upscale_method": "lanczos", "width": "{{width}}", "height": "{{height}}", "crop": "center"}, "_meta": {"title": "Fit to size"}},
+        "6": {"class_type": "TextEncodeQwenImageEditPlus", "inputs": {"clip": ["2", 0], "prompt": "{{prompt}}", "vae": ["3", 0], "image1": ["5", 0]}, "_meta": {"title": "Prompt"}},
+        "7": {"class_type": "TextEncodeQwenImageEditPlus", "inputs": {"clip": ["2", 0], "prompt": "", "vae": ["3", 0], "image1": ["5", 0]}, "_meta": {"title": "Negative"}},
+        "8": {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": ["6", 0], "reference_latents_method": "index_timestep_zero"}, "_meta": {"title": "Reference method +"}},
+        "9": {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": ["7", 0], "reference_latents_method": "index_timestep_zero"}, "_meta": {"title": "Reference method -"}},
+        "10": {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": ["1", 0], "shift": 3.1}, "_meta": {"title": "Shift"}},
+        "11": {"class_type": "CFGNorm", "inputs": {"model": ["10", 0], "strength": 1.0}, "_meta": {"title": "CFG norm"}},
+        "12": {"class_type": "VAEEncode", "inputs": {"pixels": ["5", 0], "vae": ["3", 0]}, "_meta": {"title": "Encode picture"}},
+        "13": {"class_type": "KSampler", "inputs": {"model": ["11", 0], "positive": ["8", 0], "negative": ["9", 0], "latent_image": ["12", 0], "seed": "{{seed}}", "steps": "{{steps}}", "cfg": "{{cfg}}",
+                                                   "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0},
+               "_meta": {"title": "KSampler", "rs_defaults": picks["defaults"], "rs_presets": picks["presets"]}},
+        "14": {"class_type": "VAEDecode", "inputs": {"samples": ["13", 0], "vae": ["3", 0]}, "_meta": {"title": "Decode"}},
+        "15": {"class_type": "SaveImage", "inputs": {"images": ["14", 0], "filename_prefix": "RenderStudio/qwenedit"}, "_meta": {"title": "Save"}},
+    }
+
+
+QE_PRE = dict(defaults=dict(steps=40, cfg=3.0), presets={"Low": [25, 3.0], "Medium": [40, 3.0], "High": [50, 3.0]})      # 40 steps / cfg 3 are ComfyUI's own template values; Low and High are my picks
+for _q, _qn, _fn, _gb, _vr in (("fp8", "fp8", "qwen_image_edit_2511_fp8mixed.safetensors", 20.53, 26), ("int8", "int8", "qwen_image_edit_2511_int8_convrot.safetensors", 20.5, 26)):
+    KITS.append(dict(key="qwenedit2511_" + _q, name="Qwen-Image-Edit 2511 (%s)  -  edits your picture, strong at keeping the structure, heavy (image)" % _qn,
+         info="Alibaba's 20B picture-editing model, Apache 2.0 (commercial use allowed). Your picture is the reference; describe the change or the finished look. 24 GB of video memory is the "
+              "least: on a 24 GB card it runs tight (ComfyUI moves parts to memory, so it is slower). About 30 GB to download; the text encoder and VAE are shared with Qwen-Image 2512.",
+         fam="image", image=True, modes=(False,), vram=_vr,
+         files=[(QE, "split_files/diffusion_models/" + _fn, "diffusion_models", _gb), (QW, "split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors", "text_encoders", 9.38),
+                (QW, "split_files/vae/qwen_image_vae.safetensors", "vae", 0.25)],
+         picks=dict(unet=_fn, clip="qwen_2.5_vl_7b_fp8_scaled.safetensors", vae="qwen_image_vae.safetensors", **QE_PRE), build=qwen_edit_wf, label="Qwen-Image-Edit 2511 %s from picture" % _qn))
+
+
 def fit(kit):
     """(state, why) for the user's graphics cards: 'ok' (fits), 'tight', 'no', or '' when the kit has no size figure. One model runs on one card; a second card only takes
     the text encoder and VAE (Models > two cards), so the biggest single card decides."""

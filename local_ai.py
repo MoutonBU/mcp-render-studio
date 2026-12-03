@@ -502,6 +502,9 @@ STYLES = [
                           "picture, then names materials, vegetation, sky, light and mood. Natural sentences only, no keyword lists, no negative wording."),
     (("flux",), "FLUX. Write natural sentences of 50 to 90 words: the main subject first, then setting, materials, light, camera and lens, mood. No keyword lists, no quality tags, "
                 "no weights, and nothing about what should NOT appear (it has no negative prompt)."),
+    (("qwen-image-edit", "qwen image edit"), "Qwen-Image-Edit, editing a supplied picture. Write ONE imperative instruction of 40 to 90 words in clear sentences, e.g. \"Convert this "
+                                            "architectural render into a photorealistic photograph ...\" or \"Change the ... to ...\", and say to keep the building's massing, proportions, openings "
+                                            "and camera angle exactly as in the picture. Name materials, vegetation, sky and light. Put any text that must appear in double quotes. No keyword lists, no negative wording."),
     (("qwen",), "Qwen-Image. Write a rich, detailed description of 80 to 140 words in clear sentences: subject, layout, materials, colours, light, style. Put any text that must "
                 "appear in the picture in double quotes. No keyword lists and no negative wording."),
     (("z-image", "z image", "zimage"), "Z-Image. Write a compact, concrete description of 40 to 80 words in plain sentences: subject, setting, light, camera. Photographic detail works well. "
