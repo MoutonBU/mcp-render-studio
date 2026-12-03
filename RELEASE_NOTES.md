@@ -1,9 +1,12 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.90
+Current version: 1.0.91
+
+## 1.0.91
+- Gated models (FLUX 3 Image Klein) are now easy to download: when a model's maker asks for the licence to be accepted, the program shows a short three-step window (open licence page, open token page, paste the token), checks it, tells you in plain words what is still missing, and remembers the token (encrypted) so it is a one-time job.
 
 ## 1.0.90
-- FLUX 3 Image Klein (INT8) on the Models page: a local model that takes your ArchiCAD picture as the reference and makes a realistic photograph of it (8 GB card, about 11 GB download). It is a gated model: accept the licence on its Hugging Face page and sign in once with `hf auth login` (or set HF_TOKEN); the downloader then uses that login. The writing assistant has a prompt style for it.
+- FLUX 3 Image Klein (INT8) on the Models page: a local model that takes your ArchiCAD picture as the reference and makes a realistic photograph of it (8 GB card, about 11 GB download). It is a gated model, so the program walks you through a one-time free Hugging Face sign-in: a button opens the licence page, a second opens the token page, you paste the token once and it is checked and saved encrypted. Nothing to type in a command window. The writing assistant has a prompt style for it.
 - New one-click local image models on the Models page: FLUX.2 klein 4B (4 steps), Z-Image-Turbo (bf16 and int8) and Qwen-Image 2512 (fp8). All Apache 2.0, commercial use allowed. They use the same ratio, size and seed controls as MOSS Image, and the writing assistant knows their prompt styles. FLUX.2 klein also comes as a "from your picture" version that uses your connected screenshot as the reference (MOSS Image, Z-Image-Turbo and Qwen-Image 2512 are text only: they cannot read a picture). Z-Image and FLUX.2 klein share one text encoder, so it is only downloaded once.
 
 ## 1.0.89

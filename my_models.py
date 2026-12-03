@@ -222,6 +222,82 @@ def presets_dir():
     return d
 
 
+class GatedDialog(QDialog):
+    """One-time, three-step help for a model whose maker wants the licence accepted: open the licence page, make a free token, paste it. Checks it, saves it encrypted."""
+
+    def __init__(self, parent, gated, url, status):
+        super().__init__(parent)
+        self.g, self.url = gated, url
+        self.setWindowTitle("One-time setup for " + gated["name"])
+        self.setMinimumWidth(560)
+        self.setStyleSheet("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QLineEdit{background:#151412;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:6px;} "
+                           "QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:6px 12px;}")
+        v = QVBoxLayout(self)
+        intro = QLabel("<b>%s</b> is free to download, but its maker asks everyone to accept the licence first. This takes two minutes and you only do it once. "
+                       "You need a free Hugging Face account (the page offers to make one)." % gated["name"])
+        intro.setWordWrap(True)
+        v.addWidget(intro)
+        b1 = QPushButton("Step 1:  Open the licence page, sign in, and press the agree button")
+        b1.clicked.connect(lambda: self._open("https://huggingface.co/" + gated["repo"]))
+        b2 = QPushButton("Step 2:  Open the page that makes your free access token, press Create token, and copy it")
+        b2.clicked.connect(lambda: self._open("https://huggingface.co/settings/tokens/new?tokenType=read"))
+        v.addWidget(b1)
+        v.addWidget(b2)
+        v.addWidget(QLabel("Step 3:  Paste the token here (it starts with hf_):"))
+        self.ed = QLineEdit()
+        self.ed.setEchoMode(QLineEdit.EchoMode.Password)
+        self.ed.setPlaceholderText("hf_...")
+        v.addWidget(self.ed)
+        self.msg = QLabel(self._text(status))
+        self.msg.setWordWrap(True)
+        self.msg.setStyleSheet("color:#cdb675;")
+        v.addWidget(self.msg)
+        bt = QHBoxLayout()
+        bt.addStretch(1)
+        c = QPushButton("Cancel")
+        c.clicked.connect(self.reject)
+        self.ok = QPushButton("Save and check")
+        self.ok.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
+        self.ok.clicked.connect(self.check)
+        bt.addWidget(c)
+        bt.addWidget(self.ok)
+        v.addLayout(bt)
+
+    def _open(self, link):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        QDesktopServices.openUrl(QUrl(link))
+
+    @staticmethod
+    def _text(status):
+        return {"no_token": "Do the three steps below, then press Save and check.",
+                "bad_token": "That token was not accepted. Copy it again from the token page (the whole text, starting with hf_) and paste it here.",
+                "no_licence": "Your token works, but the licence is not accepted yet. Do step 1, press the agree button on that page, then press Save and check again.",
+                "offline": "Could not reach Hugging Face. Check your internet connection."}.get(status, "")
+
+    def check(self):
+        import local_ai
+        import mot_studio_render as M
+        import secrets_store
+        t = self.ed.text().strip()
+        if t:
+            local_ai.set_token(t)
+        if not local_ai.hf_token():
+            self.msg.setText(self._text("no_token"))
+            return
+        st = local_ai.check_access(self.url)
+        if st == "ok":
+            if t:
+                try:
+                    M.SETTINGS["hf_token_enc"] = secrets_store.protect(t)
+                    M.save_settings()
+                except Exception:
+                    pass                    # not saved for next time, but it works for this download
+            self.accept()
+            return
+        self.msg.setText(self._text(st))
+
+
 class VideoBuilder(QDialog):
     """Your own video model: pick the base model file, the kind is recognised (or chosen by you), the text encoder, VAE, vision encoder and speed LoRAs
     are filled in from your folders (missing ones download by themselves), and you can change every file, add your own LoRAs and set steps, guidance and
@@ -805,7 +881,27 @@ class MyModelsWidget(QWidget):
             box.setModal(False)
             box.show()
             self._ready_box = box
-        download_manager.start(self, "Getting " + kit["label"], K.downloads(kit, roots, dest, extra), dest, done)
+        items = K.downloads(kit, roots, dest, extra)
+        if kit.get("gated") and not self._gated_ok(kit, items):
+            return
+        download_manager.start(self, "Getting " + kit["label"], items, dest, done)
+
+    def _gated_ok(self, kit, items):
+        """Gated models (the maker wants the licence accepted): checks access and, when needed, walks the user through the one-time sign-in. True when the download can start."""
+        import local_ai
+        import mot_studio_render as M
+        g = kit["gated"]
+        todo = [d for d in items if not d["have"] and d["source"] == g["repo"]]
+        if not todo:
+            return True
+        status = local_ai.check_access(todo[0]["url"])
+        if status == "ok":
+            return True
+        if status == "offline":
+            QMessageBox.warning(self, "Get a model", "Could not reach Hugging Face. Check your internet connection and try again.")
+            return False
+        d = GatedDialog(self, g, todo[0]["url"], status)
+        return bool(d.exec())
 
     def build_video(self):
         import ai_ui

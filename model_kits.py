@@ -244,11 +244,11 @@ def flux3_wf(picks):
 F3 = "black-forest-labs/flux-3-image-klein-comfy"
 KITS.insert(0, dict(key="flux3_klein", name="FLUX 3 Image Klein (INT8)  -  turns your ArchiCAD picture into a photo, 8 GB card (image)",
          info="Black Forest Labs' 5.6B model, made to edit pictures: your screenshot is the reference, so the building, camera and layout carry over and it becomes a realistic photograph. "
-              "Gated model: accept the licence on its Hugging Face page and sign in once (hf auth login) before downloading. FLUX Kommunity License: commercial output only for businesses under US$5M a year. "
+              "Gated model: the program walks you through a one-time free Hugging Face sign-in when you download it. FLUX Kommunity License: commercial output only for businesses under US$5M a year. "
               "About 11 GB to download, runs on about 8 GB of video memory.", fam="image", image=True, modes=(False,),
          files=[(F3, "diffusion_models/flux3-image-klein-int8-convrot.safetensors", "diffusion_models", 5.8), (F3, "text_encoders/qwen3vl_4b_int8_convrot.safetensors", "text_encoders", 4.9),
                 (F3, "vae/flux2-vae.safetensors", "vae", 0.34)],
-         picks=dict(unet="flux3-image-klein-int8-convrot.safetensors", clip="qwen3vl_4b_int8_convrot.safetensors", vae="flux2-vae.safetensors"), build=flux3_wf, label="FLUX 3 Image Klein from picture"))
+         picks=dict(unet="flux3-image-klein-int8-convrot.safetensors", clip="qwen3vl_4b_int8_convrot.safetensors", vae="flux2-vae.safetensors"), build=flux3_wf, label="FLUX 3 Image Klein from picture", gated=dict(repo=F3, name="FLUX 3 Image Klein")))
 
 
 KL = "Comfy-Org/flux2-klein-4B"
@@ -308,8 +308,19 @@ def where(folder, name, roots):
     return ""
 
 
+def apply_token():
+    """Hands the Hugging Face token saved in the settings to the downloader (for gated models)."""
+    try:
+        import mot_studio_render as M
+        import secrets_store
+        local_ai.set_token(secrets_store.unprotect(M.SETTINGS.get("hf_token_enc", "")))
+    except Exception:
+        pass
+
+
 def downloads(kit, roots, dest, extra=()):
     """The files a kit needs: [dict(name, folder, url, path, gb, have)] (have = already in one of your folders)."""
+    apply_token()
     out = []
     for repo, path, folder, gb in list(kit["files"]) + [(r, p, "loras", g) for r, p, g in extra]:
         name = path.rsplit("/", 1)[-1]
@@ -472,6 +483,7 @@ def download_folder():
 
 def ensure_files(wf, progress=None, cancel=None):
     """Downloads the text encoder, VAE, vision encoder and LoRA files a workflow needs that are missing. Returns a list of files it could not find a source for."""
+    apply_token()
     roots = model_roots()
     dest = download_folder()
     known = _known_all()

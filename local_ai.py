@@ -33,9 +33,17 @@ class _DropAuthOnRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_DropAuthOnRedirect)
 
 
+_TOKEN = {"v": ""}
+
+
+def set_token(t):
+    """The token the user pasted in the program (kept encrypted in the settings, handed over here before a download)."""
+    _TOKEN["v"] = (t or "").strip()
+
+
 def hf_token():
-    """A Hugging Face login token for gated models: the HF_TOKEN setting of Windows, or the one 'hf auth login' saved."""
-    t = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN") or ""
+    """A Hugging Face login token for gated models: the one pasted in the program, else the HF_TOKEN setting of Windows, else the one 'hf auth login' saved."""
+    t = _TOKEN["v"] or os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN") or ""
     if not t:
         for f in (os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "token"), os.path.join(os.path.expanduser("~"), ".huggingface", "token")):
             try:
@@ -55,7 +63,23 @@ def _hdr(url, extra=None):
     return h
 
 
-GATED = "This model is gated: accept its licence on its Hugging Face page, then sign in once (run 'hf auth login' or set HF_TOKEN) and try again."
+def check_access(url):
+    """Can this download start? 'ok', 'no_token' (no login yet), 'bad_token' (login not accepted), 'no_licence' (logged in, but the licence is not accepted yet) or 'offline'."""
+    req = urllib.request.Request(url, headers=_hdr(url, {"Range": "bytes=0-0"}))
+    try:
+        with _OPENER.open(req, timeout=30):
+            return "ok"
+    except urllib.error.HTTPError as ex:
+        if ex.code == 401:
+            return "bad_token" if hf_token() else "no_token"
+        if ex.code == 403:
+            return "no_licence"
+        return "offline"
+    except Exception:
+        return "offline"
+
+
+GATED = "This model needs a one-time free Hugging Face sign-in. Open Models, press Get a model, pick it again and the program walks you through it."
 WHISPER = [("low", "Low (fastest)", "ggerganov/whisper.cpp", "ggml-base-q5_1.bin", 60),
            ("medium", "Medium (balanced)", "ggerganov/whisper.cpp", "ggml-small-q5_1.bin", 190),
            ("high", "High (most accurate)", "ggerganov/whisper.cpp", "ggml-large-v3-turbo-q5_0.bin", 574)]
