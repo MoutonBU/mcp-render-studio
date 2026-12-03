@@ -386,6 +386,15 @@ class MainWindow(QMainWindow):
         self.bal.clicked.connect(lambda: self.refresh_balance())
         self.bal.hide()
         lay.addWidget(self.bal, 0, Qt.AlignmentFlag.AlignTop)
+        import download_manager
+        self.dl_btn = QPushButton("")
+        self.dl_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.dl_btn.setToolTip("Downloads running in the background. Click to see them.")
+        self.dl_btn.setStyleSheet("QPushButton{background:#1e1c18;border:1px solid #b39a55;border-radius:14px;color:#e0cf94;font-weight:600;padding:5px 14px;}")
+        self.dl_btn.clicked.connect(download_manager.show_active)
+        self.dl_btn.hide()
+        lay.addWidget(self.dl_btn, 0, Qt.AlignmentFlag.AlignTop)
+        download_manager.hub.changed.connect(lambda t: (self.dl_btn.setText("\u2193  " + t), self.dl_btn.setVisible(bool(t))))
         self._bal_t = QTimer(self)
         self._bal_t.setSingleShot(True)
         self._bal_t.timeout.connect(self._balance_now)
@@ -1377,6 +1386,15 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(400, lambda: os._exit(0))
 
     def closeEvent(self, e):
+        import download_manager
+        if download_manager.busy():
+            if QMessageBox.question(self, "Downloads", "A download is still running. Close anyway? It carries on from the same point next time.") != QMessageBox.StandardButton.Yes:
+                e.ignore()
+                return
+            for j in list(download_manager.JOBS):
+                if j.worker and j.worker.isRunning():
+                    j.worker.mode = "pause"
+                    j.worker.wait(15000)
         p = _COMFY.get("proc")
         if p is not None and p.poll() is None:
             try:

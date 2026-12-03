@@ -731,16 +731,20 @@ class MyModelsWidget(QWidget):
             self.reload()
         roots = [x for x in lst if x != dest and os.path.isdir(x)]
         import download_manager
-        err = download_manager.run(self, "Getting " + kit["label"], K.downloads(kit, roots, dest, extra), dest)
-        self.rescan()
-        if err:
-            QMessageBox.information(self, "Get a video model", err)
-            return
-        K.finish(kit)
-        M.restart_engine_later()                 # the engine reads the models folders when it starts: it starts again on the next video
-        self.win.refresh_workflows()
-        QMessageBox.information(self, "Get a video model", "%s is ready. Open the Workspace, add a Video Generator and pick \"%s\" from the model list.%s" % (
-            kit["label"], VW.file_name(kit["label"], kit["modes"][0])[:-5], "\n\nThe LoRAs you ticked are in the card's LoRA list." if extra else ""))
+
+        def done(ok, msg, kit=kit, extra=extra):
+            self.rescan()
+            if not ok:
+                return
+            K.finish(kit)
+            M.restart_engine_later()             # the engine reads the models folders when it starts: it starts again on the next video
+            self.win.refresh_workflows()
+            box = QMessageBox(QMessageBox.Icon.Information, "Get a video model", "%s is ready. In a Video Generator pick \"%s\" from the model list.%s" % (
+                kit["label"], VW.file_name(kit["label"], kit["modes"][0])[:-5], "\n\nThe LoRAs you ticked are in the card's LoRA list." if extra else ""), parent=self.win)
+            box.setModal(False)
+            box.show()
+            self._ready_box = box
+        download_manager.start(self, "Getting " + kit["label"], K.downloads(kit, roots, dest, extra), dest, done)
 
     def build_video(self):
         import ai_ui

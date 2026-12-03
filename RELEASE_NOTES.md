@@ -1,6 +1,10 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.65
+Current version: 1.0.66
+
+## 1.0.66
+- Downloads run in the background: the program stays fully usable while a model downloads. "Hide (keeps downloading)" or closing the download window only hides it; a gold button at the top shows the progress (percent, speed, time left) and opens the window again. Several downloads wait their turn and run one after another. When a model is ready a message says so and it appears in the Video Generator.
+- Closing the program during a download asks first; the download carries on from the same point next time.
 
 ## 1.0.65
 - New download window: every file on its own line (file, what it is, size, its own progress bar, state), overall progress with GB done, speed in MB/s, time left and the number of connections. Pause, Resume and Cancel; a paused or cancelled download carries on where it stopped, also after closing the program.

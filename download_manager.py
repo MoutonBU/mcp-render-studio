@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from PySide6.QtCore import QThread, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QThread, Qt, QTimer, Signal
 from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QProgressBar, QPushButton, QTableWidget, QTableWidgetItem,
                                QVBoxLayout)
 
@@ -59,9 +59,21 @@ class _Worker(QThread):
         self.finished_all.emit("")
 
 
+class _Hub(QObject):
+    changed = Signal(str)             # short status for the header ("" = nothing downloading)
+
+
+hub = _Hub()
+JOBS = []                             # download windows, first one is running, the rest wait their turn
+
+
 class DownloadDialog(QDialog):
-    def __init__(self, parent, title, items, dest):
+    def __init__(self, parent, title, items, dest, on_done=None, autostart=True):
         super().__init__(parent)
+        self.on_done = on_done
+        self.title = title
+        self.setModal(False)
+        self.setWindowModality(Qt.WindowModality.NonModal)
         import mot_studio_render as M
         self.M = M
         self.items, self.dest, self.result_text = items, dest, ""
@@ -130,11 +142,14 @@ class DownloadDialog(QDialog):
         self.resume_b.clicked.connect(self.start)
         self.cancel_b = QPushButton("Cancel")
         self.cancel_b.clicked.connect(self.cancel)
+        self.hide_b = QPushButton("Hide (keeps downloading)")
+        self.hide_b.setToolTip("Go on working in the program. The download carries on; click the download button at the top to see this window again.")
+        self.hide_b.clicked.connect(self.hide)
         self.done_b = QPushButton("Close")
         self.done_b.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
         self.done_b.clicked.connect(self.accept)
         self.done_b.setVisible(False)
-        for b in (self.pause_b, self.resume_b, self.cancel_b, self.done_b):
+        for b in (self.hide_b, self.pause_b, self.resume_b, self.cancel_b, self.done_b):
             bt.addWidget(b)
         v.addLayout(bt)
         self._set_conns(self.conns.currentText())
@@ -143,7 +158,11 @@ class DownloadDialog(QDialog):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
         self.timer.start(300)
-        QTimer.singleShot(50, self.start)
+        if autostart:
+            QTimer.singleShot(50, self.start)
+        else:
+            self.info.setText("Waiting for the download before it to finish...")
+            self.pause_b.setEnabled(False)
 
     def _part(self, it):
         """How far a file got before (0..1000) from its partly downloaded pieces."""
@@ -185,13 +204,6 @@ class DownloadDialog(QDialog):
             self.pause_b.setEnabled(False)
             self.info.setText("Pausing...")
 
-    def cancel(self):
-        if self.worker and self.worker.isRunning():
-            self.worker.mode = "cancel"
-            self.info.setText("Stopping... (what is downloaded is kept; next time it carries on)")
-        else:
-            self.reject()
-
     def row_state(self, r, text):
         self.table.item(r, 4).setText(text)
         if text == "Done":
@@ -203,23 +215,37 @@ class DownloadDialog(QDialog):
             self.result_text = ""
             self.info.setText("All files are here.")
             self.total.setValue(1000)
-            self.resume_b.setVisible(False)
-            self.pause_b.setVisible(False)
-            self.cancel_b.setVisible(False)
+            for b in (self.resume_b, self.pause_b, self.cancel_b, self.hide_b):
+                b.setVisible(False)
             self.done_b.setVisible(True)
-            QTimer.singleShot(600, self.accept)
+            self._close_job(True, "")
+            QTimer.singleShot(1500, self.close)
         elif why == "paused":
-            self.info.setText("Paused. Press Resume to carry on (or close: it carries on next time from the same point).")
+            self.info.setText("Paused. Press Resume to carry on (closing the program keeps it: it carries on next time from the same point).")
             self.resume_b.setEnabled(True)
-            self.cancel_b.setText("Close")
+            hub.changed.emit("Download paused")
         elif why == "cancelled":
-            self.result_text = "Cancelled. What was downloaded is kept; press the button again to carry on."
-            self.reject()
+            self.result_text = "Cancelled. What was downloaded is kept; get the model again to carry on."
+            self._close_job(False, self.result_text)
+            self.close()
         else:
             self.result_text = why
             self.info.setText("Stopped: %s  - press Resume to try again." % why)
             self.resume_b.setEnabled(True)
-            self.cancel_b.setText("Close")
+            hub.changed.emit("Download stopped")
+
+    def _close_job(self, ok, msg):
+        if self in JOBS:
+            JOBS.remove(self)
+        hub.changed.emit("")
+        if self.on_done:
+            try:
+                self.on_done(ok, msg)
+            except Exception:
+                pass
+        if JOBS:                                  # the next download in line
+            JOBS[0].start()
+            hub.changed.emit("Downloading...")
 
     def tick(self):
         if not self.worker:
@@ -242,12 +268,49 @@ class DownloadDialog(QDialog):
             eta = ("%d h %02d min" % (left // 3600, (left % 3600) // 60)) if left >= 3600 else ("%d min %02d s" % (left // 60, left % 60)) if left else "..."
             name = self.items[self.worker.current]["name"] if hasattr(self.worker, "current") else ""
             self.info.setText("Downloading %s   %.1f MB/s   %d connections   about %s left" % (name, rate / 1e6, st.get("conns", 0), eta))
+            more = "  (+%d waiting)" % (len(JOBS) - 1) if len(JOBS) > 1 else ""
+            hub.changed.emit("Downloading %d%%  %.0f MB/s  %s%s" % (int(100 * done / total), rate / 1e6, eta, more))
 
     def closeEvent(self, e):
-        if self.worker and self.worker.isRunning():
-            self.worker.mode = "pause"
-            self.worker.wait(15000)
+        if self.worker and self.worker.isRunning():          # closing the window while downloading only hides it
+            e.ignore()
+            self.hide()
+            return
         super().closeEvent(e)
+
+    def cancel(self):
+        if self.worker and self.worker.isRunning():
+            self.worker.mode = "cancel"
+            self.info.setText("Stopping... (what is downloaded is kept; next time it carries on)")
+        else:
+            self.result_text = self.result_text or "Cancelled."
+            self._close_job(False, self.result_text)
+            self.close()
+
+
+def start(parent, title, items, dest, on_done=None):
+    """Starts a download in its own window and returns at once: the program stays usable. on_done(ok, message) runs when it ends.
+    Downloads run one after another (two at once would fight over the same files and the same line)."""
+    if all(it["have"] for it in items):
+        if on_done:
+            on_done(True, "")
+        return None
+    dlg = DownloadDialog(None, title, items, dest, on_done, autostart=not JOBS)
+    JOBS.append(dlg)
+    dlg.show()
+    hub.changed.emit("Downloading..." if len(JOBS) == 1 else "Downloading...  (+%d waiting)" % (len(JOBS) - 1))
+    return dlg
+
+
+def show_active():
+    for j in JOBS:
+        j.show()
+        j.raise_()
+        j.activateWindow()
+
+
+def busy():
+    return any(j.worker and j.worker.isRunning() for j in JOBS)
 
 
 def run(parent, title, items, dest):
