@@ -55,13 +55,15 @@ KW = "Kijai/WanVideo_comfy"
 H3_BASE = [(H3, "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "text_encoders", 15.69), (H3, "vae/minimax_h3_video_vae_int8_convrot.safetensors", "vae", 2.81),
            (H3, "vae/minimax_h3_audio_vae_fp32.safetensors", "vae", 0.61),
            ("LBH-123-AI/Minimax_h3_latent_Upscaler", "minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors", "latent_upscale_models", 0.69)]
+TF = "lightx2v/Minimax-H3-Turbo-Fusion"
+TF8_PRUNED = (TF, "pruned/minimax_h3_ref2v_turbo_fusion_8step_v1.0_lite_r32_pruned_comfyui.safetensors", "loras", 0.82)
 H3_PICKS = dict(clip="qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", vae="minimax_h3_video_vae_int8_convrot.safetensors", audio_vae="minimax_h3_audio_vae_fp32.safetensors")
 KITS += [
     dict(key="h3_ref", name="MiniMax H3 - reference to video, with sound (pruned int8)", info="MiniMax's own open model, made fit for ComfyUI by Comfy-Org. Your pictures are references; "
          "it makes the sound itself. Very heavy: 24 GB of video memory or more.", fam="minimax_h3_ref", modes=(True, False),
          files=[(H3, "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors", "diffusion_models", 20.97)] + H3_BASE +
-               [(H3, "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors", "loras", 1.96)],
-         picks=dict(H3_PICKS, unet="minimax_h3_ref2va_pruned_int8_convrot.safetensors", lora="minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors"), label="MiniMax H3 reference"),
+               [TF8_PRUNED],
+         picks=dict(H3_PICKS, unet="minimax_h3_ref2va_pruned_int8_convrot.safetensors", lora=TF8_PRUNED[1].rsplit("/", 1)[-1]), label="MiniMax H3 reference"),
     dict(key="h3_fl", name="MiniMax H3 - start frame to video, with sound (pruned int8)", info="The same model family, made to start from your picture. Makes the sound itself. "
          "24 GB of video memory or more.", fam="minimax_h3", modes=(True, False),
          files=[(H3, "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors", "diffusion_models", 20.97)] + H3_BASE +
@@ -73,6 +75,13 @@ KITS += [
                [(H3, "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors", "loras", 1.96)],
          picks=dict(H3_PICKS, unet="Minimax-h3_Singularity_ref2va_v2_pruned_int8_convrot_r2.safetensors", lora="minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors"),
          label="MiniMax H3 Singularity v2"),
+]
+
+KITS += [
+    dict(key="h3_fused", name="MiniMax H3 Fused Turbo - one file, 4 steps, with sound (MATLOWAI)", info="MiniMax H3 with the turbo and a motion-smoothing LoRA baked in: "
+         "text, picture and reference to video in 4 steps, no speed LoRA needed. 24 GB of video memory or more.", fam="minimax_h3_ref", modes=(True, False),
+         files=[("MATLOWAI/minimax-h3-fused-turbo-int8-convrot", "diffusion_models/minimax_h3_fused_refdelta_r1024_turbo8_mystic07_int8_convrot.safetensors", "diffusion_models", 20.98)] + H3_BASE,
+         picks=dict(H3_PICKS, unet="minimax_h3_fused_refdelta_r1024_turbo8_mystic07_int8_convrot.safetensors", lora=""), label="MiniMax H3 Fused Turbo"),
 ]
 
 # LoRAs worth having for each kind of model: (repo, path, size GB, what it is for). Pairs (HIGH + LOW) for Wan 2.2 14B are one entry with two files.
@@ -89,8 +98,12 @@ RECOMMENDED = {
         ([(H3, "loras/pika_h3_flex_fl2va_v1_bf16.safetensors", 1.96)], "Style: Pika H3 Flex (start frame). Comfy-Org."),
     ],
     "minimax_h3_ref": [
+        ([TF8_PRUNED[:2] + (0.82,)], "Speed: LightX2V Turbo Fusion 8 steps (lite, for pruned models) - turbo, Pika Flex and Turbo v4 in one LoRA. Use it alone.", True),
+        ([(TF, "pruned/minimax_h3_ref2v_turbo_fusion_4step_v1.0_lite_r32_pruned_comfyui.safetensors", 0.82)], "Speed: LightX2V Turbo Fusion 4 steps (lite, for pruned models)."),
+        ([(TF, "minimax_h3_ref2v_turbo_fusion_8step_v1.0_lite_r32_comfyui.safetensors", 0.81)], "Speed: LightX2V Turbo Fusion 8 steps (lite, for full, not pruned, H3 models)."),
+        ([(TF, "minimax_h3_ref2v_turbo_fusion_8step_v1.0_comfyui.safetensors", 5.21)], "Speed: LightX2V Turbo Fusion 8 steps, full (for full, not pruned, H3 models)."),
         ([(H3, "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors", 1.96)], "Speed: 4 steps (reference). Comfy-Org."),
-        ([(KJ, "loras/MiniMax-H3-Ref2VA-Acc-8Step_pruned_comfy.safetensors", 1.73)], "Speed: 8 steps, accelerated (reference, for pruned models). Kijai.", True),
+        ([(KJ, "loras/MiniMax-H3-Ref2VA-Acc-8Step_pruned_comfy.safetensors", 1.73)], "Speed: 8 steps, accelerated (reference, for pruned models). Kijai."),
         ([(KJ, "loras/minimax_h3_pdmd_4step_lora_avg_rank_57_bf16.safetensors", 0.56)], "Speed: 4 steps, PDMD distill, small file. Kijai, experimental."),
         ([(KJ, "loras/minimax_h3_singularity_v2_lora_avg_rank_351_bf16.safetensors", 3.3)], "Look: the Singularity v2 fine-tune as a LoRA, on top of the normal model. Kijai."),
         ([(KJ, "loras/minimax_h3_open_regenerate_2k_refiner_rank_16_bf16.safetensors", 0.16)], "Detail: 2K refiner. Kijai, experimental."),
@@ -346,8 +359,14 @@ def plan(model_row, rows, force=""):
         add("clip", te, r"qwen3vl.*minimax|minimax.*qwen3vl|qwen3vl_32b", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "Text encoder (Qwen3-VL)")
         add("vae", vae, r"minimax_h3_video_vae|h3.*video.*vae", "minimax_h3_video_vae_int8_convrot.safetensors", "Video VAE")
         add("audio_vae", vae, r"minimax_h3_audio_vae|h3.*audio.*vae", "minimax_h3_audio_vae_fp32.safetensors", "Audio VAE (for the sound)")
-        if key == "minimax_h3_ref":
-            add("lora", ("loras",), r"ref2v.*turbo|turbo.*ref2v", "minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors", "Speed LoRA (4 steps)")
+        if re.search(r"fused.*turbo|turbo.*fus|turbofusion|turbo_fusion", f, re.I):
+            picks["lora"] = ""                                   # the turbo is already inside this model: no speed LoRA on top
+            lines.append(("Speed LoRA", "none needed - the turbo is built into this model", True))
+        elif key == "minimax_h3_ref":
+            pr = "pruned" in f.lower()
+            add("lora", ("loras",), r"turbo[_-]?fusion_8step.*%s" % ("pruned" if pr else "comfyui"),
+                ("minimax_h3_ref2v_turbo_fusion_8step_v1.0_lite_r32_pruned_comfyui.safetensors" if pr else "minimax_h3_ref2v_turbo_fusion_8step_v1.0_lite_r32_comfyui.safetensors"),
+                "Speed LoRA (LightX2V Turbo Fusion, 8 steps)")
         else:
             add("lora", ("loras",), r"fl2v.*turbo.*8step|fl2v.*turbo", "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors", "Speed LoRA (8 steps)")
     elif key == "ltxv":

@@ -546,31 +546,58 @@ def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h):
     return wf
 
 
+def h3_profile(wf):
+    """How a MiniMax H3 job should be sampled, read from the model and LoRA names:
+    'fused'  - a model with the turbo baked in (for example MATLOWAI Fused Turbo): 4 steps, res_multistep, simple
+    'fusion' - LightX2V Turbo Fusion LoRA: its own 4 or 8 steps, euler, simple (video shift 12 / audio 3 = H3's own)
+    'turbo'  - other turbo LoRAs: 8 steps, euler, beta (steadier than 4)
+    ''       - no speed LoRA."""
+    unet = " ".join(str(n["inputs"].get("unet_name", "")) for n in wf.values() if isinstance(n, dict) and n.get("class_type") == "UNETLoader").lower()
+    loras = [str(n["inputs"].get("lora_name", "")) for n in wf.values() if isinstance(n, dict) and n.get("class_type") == "LoraLoaderModelOnly"]
+    if re.search(r"fused.*turbo|turbo.*fus|turbofusion|turbo_fusion", unet):
+        return "fused", 4
+    for nm in loras:
+        if re.search(r"turbo[_-]?fusion", nm, re.I):
+            m = re.search(r"(\d+)\s*step", nm, re.I)
+            return "fusion", int(m.group(1)) if m else 8
+    if any(SPEED_LORA.search(nm) for nm in loras):
+        return "turbo", 8
+    return "", 0
+
+
 def _quality_h3(wf, lvl, sparse=True):
-    """MiniMax H3 against flicker: the community-tested turbo setting is 8 steps with the euler sampler and the beta scheduler (4 steps and
-    res_multistep flicker), and no sparse attention (it costs steadiness from frame to frame). Balanced 12 steps, Best 30 without the turbo LoRA."""
-    speed = [k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "LoraLoaderModelOnly" and SPEED_LORA.search(str(n["inputs"].get("lora_name", "")))]
-    if lvl == 2:
+    """MiniMax H3: settings follow what the model is (fused turbo model, Turbo Fusion LoRA, other turbo LoRA, or plain). Best: no speed LoRA,
+    full steps; a fused turbo model keeps its turbo (it is inside) and gets 25 steps."""
+    kind, n = h3_profile(wf)
+    speed = [k for k, x in wf.items() if isinstance(x, dict) and x.get("class_type") == "LoraLoaderModelOnly" and SPEED_LORA.search(str(x["inputs"].get("lora_name", "")))]
+    if lvl == 2 and kind != "fused":
         for k in speed:
             src = wf[k]["inputs"]["model"]
             del wf[k]
-            for n in wf.values():
-                if isinstance(n, dict):
-                    for ik, iv in (n.get("inputs") or {}).items():
+            for x in wf.values():
+                if isinstance(x, dict):
+                    for ik, iv in (x.get("inputs") or {}).items():
                         if iv == [k, 0]:
-                            n["inputs"][ik] = src
-        speed = []
-    steps = (8, 12, 30)[lvl] if speed or lvl == 2 else (20, 24, 30)[lvl]
-    for n in wf.values():
-        if not isinstance(n, dict):
+                            x["inputs"][ik] = src
+        kind = ""
+    if kind == "fused":
+        steps, sampler, sched = (4, 6, 25)[lvl], "res_multistep", "simple"
+    elif kind == "fusion":
+        steps, sampler, sched = (n, int(round(n * 1.5)))[lvl], "euler", "simple"
+    elif kind == "turbo":
+        steps, sampler, sched = (8, 12)[lvl], "euler", "beta"
+    else:
+        steps, sampler, sched = (20, 24, 30)[lvl], "euler", "beta"
+    for x in wf.values():
+        if not isinstance(x, dict):
             continue
-        if n.get("class_type") == "BasicScheduler":
-            n["inputs"]["steps"] = steps
-            n["inputs"]["scheduler"] = "beta"
-        elif n.get("class_type") == "KSamplerSelect" and n["inputs"].get("sampler_name") == "res_multistep":
-            n["inputs"]["sampler_name"] = "euler"
-        elif n.get("class_type") == "MiniMaxH3ReferenceToVideo" and lvl >= 1:
-            n["inputs"]["ref_image_size"] = "max"
+        if x.get("class_type") == "BasicScheduler":
+            x["inputs"]["steps"] = steps
+            x["inputs"]["scheduler"] = sched
+        elif x.get("class_type") == "KSamplerSelect" and x["inputs"].get("sampler_name") in ("res_multistep", "euler"):
+            x["inputs"]["sampler_name"] = sampler
+        elif x.get("class_type") == "MiniMaxH3ReferenceToVideo" and lvl >= 1:
+            x["inputs"]["ref_image_size"] = "max"
     if lvl < 2 and sparse:
         wf = speedup(wf)                   # sparse attention on Fast and Balanced (you asked for it); Best stays dense
     return wf

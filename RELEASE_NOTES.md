@@ -1,6 +1,12 @@
 # MCP Render Studio - release notes
 
-Current version: 1.0.67
+Current version: 1.0.68
+
+## 1.0.68
+- MiniMax H3 Turbo Fusion support, set up by itself:
+  - LightX2V Turbo Fusion LoRA (turbo, Pika Flex and Turbo v4 in one LoRA, 4 or 8 steps): now the speed LoRA for "MiniMax H3 reference" downloads and for your own H3 reference models (the lite build matched to pruned or full models). The card reads its step count from the file and uses euler with the right schedule.
+  - MiniMax H3 Fused Turbo (MATLOWAI, one 21 GB file with the turbo baked in): new in "Get a video model". No speed LoRA is put on the card; Fast 4 steps, Balanced 6, Best 25, with the sampler its makers use.
+  - The Video Generator adjusts to whatever is chosen: a fused turbo model, the Turbo Fusion LoRA, another turbo LoRA, or no speed LoRA.
 
 ## 1.0.67
 - Models > "Where files are saved": shows where downloaded models, your own LoRA folders and finished pictures and videos are. "Change download folder..." picks a new place (for example another drive) and offers to move the models already downloaded there. "Open download folder" opens it.
