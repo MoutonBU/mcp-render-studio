@@ -2,6 +2,11 @@
 
 Current version: 1.0.94
 
+## 1.0.102
+
+- Video Editor: Whole frame keeps more of the clip's structure (denser edge guide), so facades, windows and roofs hold their shape better when the weather or light changes.
+- Video Editor: Auto with an empty subject box now keeps "building, person" (it was just "person"), which suits architectural clips. Type your own subject to change it.
+
 ## 1.0.101
 
 - Video Editor: real progress while it edits. The card shows "step 3 of 8, about 2:10 left" with a bar, read live from ComfyUI, instead of only a clock.

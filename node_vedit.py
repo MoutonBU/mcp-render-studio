@@ -146,7 +146,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.matter.setToolTip("How Auto finds the subject on this computer. SAM 3: type what to keep. LTX Alpha Gen: Lightricks' matte model, soft edges on hair, glass and motion blur; it works in pieces of 5 s at reduced size.")
         self.vbox.insertWidget(4, self.matter)
         self.subject = QLineEdit()
-        self.subject.setPlaceholderText("Subject to keep, e.g. person (SAM 3 finds it and follows it)")
+        self.subject.setPlaceholderText("Subject to keep, e.g. building, person (empty = building, person)")
         self.subject.setToolTip("Auto on this computer: the name of the subject that must stay as filmed. Several: separate with commas, e.g. person, dog. Up to 4 objects.")
         self.subject.setStyleSheet("QLineEdit{background:#0d0d0c;color:#eceef0;border:1px solid #2a2a26;border-radius:6px;padding:5px 8px;}")
         self.subject.textChanged.connect(lambda _=None: self.canvas.touch())
@@ -423,7 +423,7 @@ def run_vedit_local(c, g):
     matte = vs[1].path if (mi == 0 and len(vs) > 1) else ""
     whole = (mi == 1)
     use_ltx = bool(mi == 0 and not matte and g.matter.currentIndex() == 1)
-    subject = (g.subject.text().strip() or "person") if (mi == 0 and not matte and not use_ltx) else None
+    subject = (g.subject.text().strip() or "building, person") if (mi == 0 and not matte and not use_ltx) else None
     if mi >= 2 and not (g.mask_path and os.path.exists(g.mask_path)):
         g.status.setText("Paint the mask first (Paint mask...).")
         return False

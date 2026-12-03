@@ -674,7 +674,7 @@ def h3_mask_edit(wf, src, mask, invert, patch=H3_FUN_PATCH, strength=1.0, subjec
     wf[lv] = {"class_type": "LoadVideo", "inputs": {"file": src}}
     wf[gv] = {"class_type": "GetVideoComponents", "inputs": {"video": [lv, 0]}}
     if whole:                                                # whole frame: no mask. The clip's edges steer a full redraw, so the motion and layout stay and the look, weather and light change
-        wf[lm] = {"class_type": "Canny", "inputs": {"image": [gv, 0], "low_threshold": 0.4, "high_threshold": 0.8}}
+        wf[lm] = {"class_type": "Canny", "inputs": {"image": [gv, 0], "low_threshold": 0.15, "high_threshold": 0.45}}
         wf[ctl] = {"class_type": "MiniMaxH3FunControlNetApply", "inputs": {"model": model, "model_patch": [pl, 0], "vae": vae, "strength": float(strength), "start_percent": 0.0,
                                                                       "end_percent": 1.0, "control_video": [lm, 0]}}
         m = None
