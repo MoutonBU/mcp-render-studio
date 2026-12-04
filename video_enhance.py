@@ -154,3 +154,55 @@ def model_upscale(src, out, height, prog, stopped, run_ffmpeg, probe, fps=24, pi
     except RuntimeError:
         run_ffmpeg(["-i", joined, "-c", "copy", out], 600)
     return out
+
+
+# ---------------------------------------------------------------- Neural enhancer (pictures and clips), Visual Enhancer command line
+PIC_EXT = (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".avif", ".jxl")
+VID_EXT = (".mp4", ".mov", ".mkv", ".webm")
+NEURAL_MODES = {                              # label -> (VE_CLI command, extra arguments by kind)
+    "Neural rendering (DLSS 5)": ("render", {}),
+    "Ray reconstruction (cleaner light)": ("reconstruct", {}),
+}
+PIC_MODES = ["Neural rendering (DLSS 5)", "Ray reconstruction (cleaner light)", "Upscale, VisionNext (clean)", "Upscale, SharpNext (sharp detail)"]
+VID_MODES = ["Neural rendering (DLSS 5)", "Ray reconstruction (cleaner light)", "RTX Super Resolution (bigger)", "Smooth motion (more frames per second)"]
+SCALES = ["2x", "4x", "1x", "6x", "8x"]
+FPS = ["60 fps", "48 fps", "30 fps"]
+
+
+def ve_command(kind, mode, src, od, scale="2x", fps="60 fps"):
+    """The VE_CLI.exe command line for one job. kind: 'image' or 'video'. mode: an index into PIC_MODES or VID_MODES."""
+    if mode == 0:
+        return ["render", src, "-o", od]
+    if mode == 1:
+        return ["reconstruct", src, "-o", od]
+    n = re.match(r"\d+", scale).group()
+    if kind == "image":
+        return ["upscale", src, "--engine", "visionnext" if mode == 2 else "sharpnext", "--scale", n, "--tile", "auto", "-o", od]
+    if mode == 2:
+        return ["upscale", src, "--scale", n, "-o", od]
+    return ["interpolate", src, "--fps", re.match(r"\d+", fps).group(), "-o", od]
+
+
+def ve_run(args, prog, stopped, exts, label, workdir):
+    """Runs VE_CLI.exe with args. The output goes into its own new folder; returns the newest file in it with one of exts, or raises a plain sentence."""
+    cli = ve_cli_path()
+    if not cli:
+        raise RuntimeError("Visual Enhancer (VE_CLI.exe) was not found. Press 'Find Visual Enhancer...' once and pick it. Download it from github.com/Merserk/dlss5-visual-enhancer.")
+    od = os.path.join(workdir, "ve_out_%d" % int(time.time() * 1000))
+    os.makedirs(od, exist_ok=True)
+    args = [a if a != "@out" else od for a in args]
+    p = subprocess.Popen([cli] + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=_flags(), cwd=os.path.dirname(cli))
+    t0 = time.time()
+    while p.poll() is None:
+        if stopped():
+            p.kill()
+            raise RuntimeError("Stopped.")
+        s = int(time.time() - t0)
+        prog("%s (Visual Enhancer)...  %d:%02d" % (label, s // 60, s % 60))
+        time.sleep(0.5)
+    tail = (p.stdout.read() or b"").decode("utf-8", "replace").strip()[-300:] if p.stdout else ""
+    files = [f for f in glob.glob(os.path.join(od, "**", "*"), recursive=True) if f.lower().endswith(exts)]
+    if p.returncode != 0 or not files:
+        why = " It said: %s" % tail.splitlines()[-1][:160] if tail else ""
+        raise RuntimeError("Visual Enhancer gave no result. It needs an NVIDIA RTX card with an up-to-date driver (Neural rendering is checked on your card).%s" % why)
+    return max(files, key=os.path.getmtime)

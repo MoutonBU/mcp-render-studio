@@ -1314,6 +1314,7 @@ ENTRY_STYLE = {                       # title -> (icon, category)
     "Image generator": ("image", "Image"), "Image upscaler": ("search", "Image"), "Camera angles": ("eye", "Image"), "Assistant": ("star", "Text"),
     "Video generator": ("play", "Video"), "Video combiner": ("layers", "Video"), "Video upscaler": ("search", "Video"), "Variations": ("layers", "Image"),
     "Crop": ("ruler", "Image"), "Adjust": ("settings", "Image"), "Expand image": ("plan", "Image"), "Remove background": ("glass", "Image"),
+    "Neural enhancer": ("star", "Image"), "Neural enhancer (video)": ("star", "Video"),
     "Text": ("edit", "Text"), "List": ("clipboard", "Utilities"), "Sticky note": ("board", "Utilities"), "Upload picture": ("import", "Image"), "Capture screen": ("eye", "Image"), "Capture area": ("viewfinder", "Image"),
     "Upload video": ("import", "Video"), "Upload audio": ("import", "Audio"), "Media (my renders)": ("folder", "Image"), "Paste picture": ("copy", "Image"),
 }
@@ -1328,6 +1329,7 @@ NODE_COL = {                          # title -> (light end, deep end) of the ti
     "Variations": ("#ffa97a", "#e0527a"), "Crop": ("#86ccff", "#4a82e0"), "Adjust": ("#a6e07a", "#3ba46a"), "Expand image": ("#62dccd", "#2a8fb0"),
     "Remove background": ("#cf93ff", "#8650dc"), "Assistant": ("#b79bff", "#6a58e6"), "Text": ("#95b0ff", "#5671ea"),
     "Video generator": ("#55e6b8", "#1d9a88"), "Video combiner": ("#66ccef", "#2d82cc"), "Video upscaler": ("#78e8a8", "#27995f"),
+    "Neural enhancer": ("#9be36a", "#2f9e4a"), "Neural enhancer (video)": ("#6fe6c8", "#1f8f6f"),
     "List": ("#e6cb74", "#b8963f"), "Sticky note": ("#ffe08a", "#d9a92e"), "Upload picture": ("#8fc4e8", "#4f86b8"), "Capture screen": ("#ff9fa8", "#d6506a"), "Capture area": ("#ffb86b", "#e0553a"),
     "Upload video": ("#7fd8d0", "#3a9aa0"), "Upload audio": ("#88b8ff", "#4a76de"), "Media (my renders)": ("#ffc38a", "#d9803a"), "Paste picture": ("#9ad0f0", "#5a8fc0"),
 }
@@ -2913,6 +2915,7 @@ COSTERS = {}                 # kind -> function(canvas, node) giving (router mod
 RUNNERS = {}                 # kind -> function(canvas, node) that starts the node (filled by node_media)
 EXTRA_ENTRIES = []           # (kind, title, description, input types) for the add menu and Spotlight (filled by node_media)
 import node_media  # noqa: E402,F401
+import node_rtx  # noqa: E402,F401  (Neural Enhancer: DLSS through Visual Enhancer)
 import node_vedit  # noqa: E402,F401  (the Video Editor)  (registers the video nodes and the picture-editing nodes)
 import node_timeline  # noqa: E402,F401  (the Video Timeline)
 import node_mark  # noqa: E402,F401  (Mark & Edit, Area Upscale, Video Frame)

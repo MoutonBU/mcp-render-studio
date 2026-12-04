@@ -1,3 +1,10 @@
+## 1.0.151
+
+- New cards **Neural enhancer** (for a picture) and **Neural enhancer (video)** (for a clip). Put one after an image or video generator, an upload or a capture. They run NVIDIA DLSS 5 neural rendering, ray reconstruction and upscaling on this computer through Visual Enhancer (github.com/Merserk/dlss5-visual-enhancer), which you download yourself; it is not bundled.
+- Pictures: Neural rendering, Ray reconstruction, Upscale with VisionNext (clean) or SharpNext (sharp detail), at 1x to 8x. Videos: Neural rendering, Ray reconstruction, RTX Super Resolution, and Smooth motion (more frames per second, RTX 40 or 50 cards).
+- Press "Find Visual Enhancer..." on the card once if the program does not find VE_CLI.exe by itself (it looks in Desktop, Downloads and Documents). The result is a new picture or clip that you can connect onward. Free: it runs on your own card.
+- The Video Upscaler keeps its RTX Super Resolution choice as before.
+
 ## 1.0.150
 
 - Input ports grow with your connections: one picture shows one picture port, a second picture gets its own second port, a third its own, and the same for text, video and audio. Ports close up again when a wire is removed. The old number badge is gone.
