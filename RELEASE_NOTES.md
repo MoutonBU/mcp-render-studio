@@ -1,3 +1,9 @@
+## 1.0.150
+
+- Input ports grow with your connections: one picture shows one picture port, a second picture gets its own second port, a third its own, and the same for text, video and audio. Ports close up again when a wire is removed. The old number badge is gone.
+- The little gold corner marks now follow the card's rounded corners, and they stay visible on top of the controls (the bottom ones used to hide behind them).
+- Controls can no longer stick out of a card: the control area is clipped to the card's rounded outline, and a card never gets narrower than its controls need (the Video Upscaler and Timeline cards were too narrow before).
+
 ## 1.0.149
 
 - Cloud writing assistants: pick Claude, ChatGPT (OpenAI) or Gemini in Models > Voice and assistant, next to the local assistants. The local assistant stays the free, private default.

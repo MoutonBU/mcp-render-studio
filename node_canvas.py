@@ -9,7 +9,7 @@ import shutil
 import time
 
 from PySide6.QtCore import QObject, QRegularExpression, QEvent, QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QRegularExpressionValidator, QDesktopServices, QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QRadialGradient, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap, QPolygonF
+from PySide6.QtGui import QRegularExpressionValidator, QDesktopServices, QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QRadialGradient, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap, QPolygonF, QTransform
 from PySide6.QtWidgets import (QStyledItemDelegate, QStyle, QCheckBox, QApplication, QComboBox, QDialog, QFileDialog, QLineEdit, QListWidget, QListWidgetItem, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene,
                                QGraphicsView, QLabel, QMenu, QPlainTextEdit, QPushButton, QSpinBox, QDoubleSpinBox, QToolButton, QVBoxLayout, QWidget, QHBoxLayout)
 
@@ -135,6 +135,22 @@ def draw_port(p, pos, t, c, enabled, n):
 GRID = 28                                                     # the dots of the canvas; nodes and sizes snap to them
 
 
+class ClipProxy(QGraphicsProxyWidget):
+    """Holds a card's controls and cuts off anything that would stick out past the card's rounded outline."""
+    def __init__(self, node):
+        super().__init__(node)
+        self.node = node
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemClipsToShape, True)
+
+    def shape(self):
+        return self.mapFromParent(self.node.card_path()).intersected(self.boundingRect_path())
+
+    def boundingRect_path(self):
+        pth = QPainterPath()
+        pth.addRect(QGraphicsProxyWidget.boundingRect(self))
+        return pth
+
+
 class Grip(QGraphicsItem):
     """The resize handle at the bottom right of a node (drag it to make the node bigger or smaller)."""
     S = 28
@@ -195,6 +211,39 @@ class Grip(QGraphicsItem):
             e.accept()
 
 
+class Corners(QGraphicsItem):
+    """The little gold corner marks. They follow the card's rounded corners and sit above everything the card holds."""
+    R, O, L = 12, 5, 16
+
+    def __init__(self, node):
+        super().__init__(node)
+        self.node = node
+        self.setZValue(60)
+        self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+
+    def boundingRect(self):
+        return QRectF(0, 0, self.node.w, self.node.h)
+
+    def paint(self, p, opt, widget=None):
+        n = self.node
+        if look.light():
+            return
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(179, 154, 85, 235 if n.isSelected() else 150), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        R, O, L = self.R, self.O, self.L
+        ro = R - O
+        tl = QPainterPath(QPointF(O, R + L))                        # top left: down the edge, round the curve, along the top
+        tl.lineTo(O, R)
+        tl.arcTo(QRectF(O, O, 2 * ro, 2 * ro), 180, -90)
+        tl.lineTo(R + L, O)
+        for sx, sy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
+            tr = QTransform()
+            tr.translate(0 if sx > 0 else n.w, 0 if sy > 0 else n.h)
+            tr.scale(sx, sy)
+            p.drawPath(tr.map(tl))
+
+
 class Node(QGraphicsItem):
     W = 300
     kind = "node"
@@ -217,8 +266,15 @@ class Node(QGraphicsItem):
         self._rev = 1.0             # 0..1: how far the newest picture has faded in
         self._sample_rect = None
         self.grip = Grip(self)
+        self.corners = Corners(self)
 
     MIN_W, MIN_H = 160, 100
+
+    def card_path(self, item=None):
+        """The card's rounded outline, in the coordinates of a child item: what a child must never draw outside."""
+        pth = QPainterPath()
+        pth.addRoundedRect(QRectF(0, 0, self.w, self.h), 12, 12)
+        return pth if item is None else item.mapFromParent(pth)
 
     def apply_size(self, w, h, user=True):
         w, h = max(self.MIN_W, int(w)), max(self.MIN_H, int(h))
@@ -246,25 +302,42 @@ class Node(QGraphicsItem):
     PORT_ORDER = ("text", "image", "video", "audio")
 
     def boundingRect(self):
-        return QRectF(-52, -30, self.w + 104, max(self.h, 26 + 44 * len(self.in_types)) + 46)
+        return QRectF(-52, -30, self.w + 104, max(self.h, 26 + self.pitch() * max(1, len(self.slot_list()))) + 46)
 
     def in_ports(self):
         """The input ports, one per kind of media the node accepts (Magnific style): text, pictures, videos, audio."""
         return [t for t in self.PORT_ORDER if t in self.in_types]
 
+    def wires_in(self, t):
+        return [w for w in self.wires if w.dst is self and w.src.out_type == t]
+
+    def slot_list(self):
+        """Every input port that is shown: one per kind, and one more for each extra wire of that kind (a second picture gets a second picture port)."""
+        return [(t, i) for t in self.in_ports() for i in range(max(1, len(self.wires_in(t))))]
+
+    def slot_of(self, wire):
+        ws = self.wires_in(wire.src.out_type)
+        return ws.index(wire) if wire in ws else 0
+
+    def pitch(self):
+        """Distance between ports: 44, squeezed (never below 36) so many ports stay beside the card."""
+        n = len(self.slot_list())
+        return 44 if n < 2 else max(36, min(44, (self.h - 40) / (n - 1)))
+
     def port_enabled(self, t):
         return True
 
-    def port_point(self, t):
-        ps = self.in_ports()
-        return QPointF(-30, 26 + 44 * (ps.index(t) if t in ps else 0))
+    def port_point(self, t, i=0):
+        sl = self.slot_list()
+        k = sl.index((t, i)) if (t, i) in sl else 0
+        return QPointF(-30, 26 + self.pitch() * k)
 
     def out_pos(self):
         return self.mapToScene(self.w + 30, 26)
 
-    def in_pos(self, t=None):
+    def in_pos(self, t=None, i=0):
         ps = self.in_ports()
-        return self.mapToScene(self.port_point(t if t in ps else (ps[0] if ps else "image")))
+        return self.mapToScene(self.port_point(t if t in ps else (ps[0] if ps else "image"), i))
 
     def img_rect(self):
         return QRectF(0, 0, self.w, self.h)
@@ -331,12 +404,6 @@ class Node(QGraphicsItem):
             lg.setColorAt(1.0, QColor(179, 154, 85, 0))
             p.setPen(QPen(QBrush(lg), 1.5))
             p.drawLine(QPointF(12, -4), QPointF(self.w - 12, -4))
-            ca = 235 if sel else 150                                     # little gold corner marks
-            p.setPen(QPen(QColor(179, 154, 85, ca), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            L, o = 14, 5
-            for (x, y, dx, dy) in ((o, o, 1, 1), (self.w - o, o, -1, 1), (o, self.h - o, 1, -1), (self.w - o, self.h - o, -1, -1)):
-                p.drawLine(QPointF(x, y), QPointF(x + dx * L, y))
-                p.drawLine(QPointF(x, y), QPointF(x, y + dy * L))
         f = QFont(p.font())
         f.setPixelSize(12)
         f.setBold(True)
@@ -363,12 +430,8 @@ class Node(QGraphicsItem):
         p.drawText(QRectF(4, -24, self.w - 8 - cw, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, fm.elidedText(self.title, Qt.TextElideMode.ElideRight, int(self.w - 8 - cw)))
         if self.has_out:
             draw_port(p, QPointF(self.w + 30, 26), self.out_type, c, True, 0)
-        used = {}
-        for w in self.wires:
-            if w.dst is self:
-                used[w.src.out_type] = used.get(w.src.out_type, 0) + 1
-        for t in self.in_ports():
-            draw_port(p, self.port_point(t), t, c, self.port_enabled(t), used.get(t, 0))
+        for t, i in self.slot_list():
+            draw_port(p, self.port_point(t, i), t, c, self.port_enabled(t), 1 if i < len(self.wires_in(t)) else 0)
 
     def paint_body(self, p, ir, c):
         p.fillRect(ir, QColor(c["img"]))
@@ -632,7 +695,7 @@ class GenNode(Node):
             narrow_combo(cb)
         self.fit_panel()
         gw.resize(self.w, self.PANEL_H)
-        self.proxy = QGraphicsProxyWidget(self)
+        self.proxy = ClipProxy(self)
         self.proxy.setWidget(gw)
         self.proxy.setPos(0, self.IMG_H)
 
@@ -1215,7 +1278,7 @@ class TextNode(Node):
         self.edit.textChanged.connect(canvas.touch)
         self.edit.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.apply_theme()
-        self.proxy = QGraphicsProxyWidget(self)
+        self.proxy = ClipProxy(self)
         self.proxy.setWidget(self.edit)
         self.proxy.setPos(6, 6)
         self.edit.resize(self.w - 12, self.h - 12)
@@ -1357,7 +1420,7 @@ class Wire(QGraphicsPathItem):
         self.refresh()
 
     def refresh(self):
-        a, b = self.src.out_pos(), self.dst.in_pos(self.src.out_type)
+        a, b = self.src.out_pos(), self.dst.in_pos(self.src.out_type, self.dst.slot_of(self))
         d = max(60.0, abs(b.x() - a.x()) * 0.5)
         pth = QPainterPath(a)
         pth.cubicTo(a + QPointF(d, 0), b - QPointF(d, 0), b)
@@ -1706,6 +1769,11 @@ class NodeCanvas(QGraphicsView):
     def _register(self, n, pos):
         if isinstance(n, GenNode) and n.kind not in ("timeline", "vedit", "video"):
             n.fit_rows()                                       # a card whose options need more room than planned grows instead of squeezing them
+        if isinstance(n, GenNode):
+            n.gw.layout().activate()
+            n.MIN_W = max(n.MIN_W, n.gw.layout().minimumSize().width() + 2)      # the controls never get narrower than they need: nothing sticks out of the card
+            if n.w < n.MIN_W:
+                n.apply_size(n.MIN_W, n.h, False)
         n.setPos(pos)
         self.scene().addItem(n)
         self.nodes.append(n)
@@ -1926,8 +1994,8 @@ class NodeCanvas(QGraphicsView):
                 if pos is not None and (pos - sp).manhattanLength() < PORT_HIT * 1.5:
                     return n
             elif n.has_in:
-                for t in n.in_ports():
-                    if (n.in_pos(t) - sp).manhattanLength() < PORT_HIT * 1.5:
+                for t, i in n.slot_list():
+                    if (n.in_pos(t, i) - sp).manhattanLength() < PORT_HIT * 1.5:
                         self._hit_type = t
                         return n
         return None
