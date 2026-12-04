@@ -1,3 +1,7 @@
+## 1.0.180
+- Match Angle always sends the finished view to the image model in the normal method. Cards saved by earlier builds could have "Reference picture" switched off, which left the model with only a written description and made it invent materials such as the rock wall. That setting now only applies together with Planting boxes; with boxes off, the two extra tick boxes are greyed out and the finished view is always included.
+- Old cards that had it unticked are corrected the first time they load.
+
 ## 1.0.179
 - Match Angle now maps materials, not just colours. The capture's textures are treated as placeholders: for every stone, brick, render, timber, roof and paving surface, the comparison step names what it is in the finished view and describes that texture precisely (type, colour, coursing, block size, joints, finish), and the prompt tells the model to rebuild it with the reference's real material at real scale instead of tinting the capture's texture. Applies to the written and the planting-boxes methods.
 - The scene memory gains a MATERIALS section. Memories saved earlier are still used (the comparison step lists materials itself); right-click the card > Show / edit the scene memory > Forget it to rewrite yours with the materials list.

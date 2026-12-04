@@ -315,6 +315,18 @@ class AngleNode(GenNode):
                                   "On (experimental): numbered boxes showing where each plant stands are also drawn onto your capture.")
         self.boxes_btn.toggled.connect(lambda _=False: self.canvas.touch())
         self.row2.addWidget(self.boxes_btn)
+        self.boxes_btn.toggled.connect(lambda _=False: self._sync_boxes())
+        self._sync_boxes()
+
+    def _sync_boxes(self):
+        """The finished view is always sent in the normal method (it is where the real textures come from); the two extra tick boxes only mean something with the planting boxes."""
+        on = self.boxes_btn.isChecked()
+        self.plan_btn.setEnabled(on)
+        self.pic_btn.setEnabled(on)
+        if not on:
+            self.pic_btn.blockSignals(True)
+            self.pic_btn.setChecked(True)
+            self.pic_btn.blockSignals(False)
         self.row2.addStretch(1)
         self.extra_tip = "The planting-plan step before the picture costs a little extra (about 1 to 2 credits), not included above."
 
@@ -350,6 +362,7 @@ class AngleNode(GenNode):
         self.plan_btn.setChecked(bool(d.get("plan_first", True)))
         self.pic_btn.setChecked(bool(d.get("ref_pic", True)))
         self.boxes_btn.setChecked(bool(d.get("boxes", False)))
+        self._sync_boxes()
         self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
         if d.get("iopts"):
             self.sync_image_opts(d["iopts"])
@@ -462,7 +475,7 @@ def run_angle(c, g):
             prompt = pin_prompt(camera, items, unseen, extra, mem, with_pic)
         else:
             g.plan_path = ""
-            order = ordered if g.pic_btn.isChecked() else [ordered[0]]
+            order = ordered                                           # the written method always sends the finished view: it is what the real textures and planting are copied from
             prompt = PREAMBLE + ("\n" + text.strip() if text and text.strip() else "") + ("\n" + extra if extra else "")
             if not (text or "").strip():
                 g.status.setToolTip("The placing step failed (%s); the picture was made from the reference directly." % (err or "empty reply")[:100])
@@ -565,7 +578,7 @@ def _cost(c, g):
     if new is None or not w or not w.get("router"):
         return None
     _p, wd, ht = c._png_of(new.path)
-    n = 1 + (len(refs) if g.pic_btn.isChecked() else 0)
+    n = 1 + (len(refs) if (g.pic_btn.isChecked() or not g.boxes_btn.isChecked()) else 0)
     body = cloud_client.image_body(w["router"], "x", [tiny_png()] * min(n, 10), 1, cloud_client.size_for(wd, ht), g.image_opts())
     return w["router"], body, 1
 
