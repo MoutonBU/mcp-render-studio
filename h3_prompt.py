@@ -1,0 +1,151 @@
+"""MiniMax H3 prompt writer: you type what should happen in plain words; this turns it into the format H3 reads (the 'MiniMax H3 prompt' skill).
+
+The writing assistant (the local Gemma / Qwen model) only writes the creative parts: the visual style, the shot description, the sound and the music.
+The program builds everything strict around them itself (header lines, labels, the reference sections, retention lines, timestamps), so the format is right every time,
+even when a small model writes the words."""
+import re
+
+GUIDE = """You write the creative parts of a MiniMax H3 video prompt. The user types a few plain words (they may be misspelled, spoken, or in Afrikaans). Write in English; keep any dialogue,
+lyrics and on-screen text in their original language, and keep every line of dialogue the user supplied word for word.
+
+Answer with EXACTLY these four fields, each starting on its own line with its label, and nothing else:
+STYLE: one sentence of overall visual style and light (for example: realistic cinematic architectural film, soft overcast winter light).
+SHOTS: the video described chronologically, in the exact order things happen, like a visual script. Write ONE shot (plain sentences) unless the user asks for cuts. If there are cuts, write the
+ first shot without a marker and start each later shot on its own line as: [Shot 2] At 00:03.500, the camera cuts to ... (times strictly increasing and inside the length). Fewer, longer shots are better.
+SOUND: 1 to 4 complete sentences of the sounds of the world (ambience, footsteps, wind, rain, objects, breathing), never dialogue. N/A only if the user wants silence.
+MUSIC: a score only the audience hears: name instruments, tempo and how the volume moves. N/A when there should be none. Music a character can hear belongs in SHOTS instead.
+
+Rules for SHOTS:
+- Everything that acts must already be in frame, or visibly enter from a named edge, before it acts. Never open on an empty scene and then have the subject appear.
+- Write actions as processes (preparation, trigger, movement, contact, reaction, aftermath), not labels. Do less rather than more: the action must fit the length in seconds. Add small real life: blinking,
+  breathing, hair and fabric moving, weight shifts, background motion.
+- Camera moves use only these official names, with direction, amplitude (small / large) and speed (slow / fast), and what it ends on: Zoom In, Zoom Out, Push In, Pull Out, Pan Left, Pan Right,
+  Truck Left, Truck Right, Tilt Up, Tilt Down, Pedestal Up, Pedestal Down, Arc Shot, Tracking Shot, Static Shot, Shake Slightly, Shake Strongly, POV, Roll Clockwise, Roll Counterclockwise.
+  (orbit = Arc Shot, swoop or rush in = Push In at fast speed, handheld = Shake Slightly, crane = Pedestal Up / Down.)
+- Every effect has a cause and a physical consequence (snow that lands and settles, dust that falls, light that flickers on wet glass). Name the key light and how it falls on surfaces.
+- Show emotion by small actions, not adjectives.
+- Dialogue: give every speaking person an ID (S1), (S2) kept for the whole prompt. Describe who they are, their action and voice OUTSIDE the tag, and put only the language and the exact words
+  inside the tag, like: The tired young woman with a quiet voice (S1) looks toward the door and says: <d>[English] I get off at the next station.</d>
+  Voiceover: write 'says in an off-screen voiceover' and say that the visible lips stay closed.
+- Text that is visible in the scene goes in double quotes exactly as given.
+- No ad-copy words (premium, breathtaking, epic). Do not add jokes, glow effects or swelling music the user did not ask for.
+- If the brief names references (<Picture N>, <Video N>, <Audio N>), you may mention those labels where their role applies, but do not define them: the program does."""
+
+NEED = ("integrated_multimodal_description:", "subject_definitions:")
+
+
+def already_formatted(text):
+    t = text or ""
+    return any(k in t for k in NEED)
+
+
+def mmss(sec):
+    sec = max(0.0, float(sec))
+    return "%02d:%06.3f" % (int(sec // 60), sec - 60 * int(sec // 60))
+
+
+def brief(text, secs, mode, n_pics=0, n_vids=0, n_auds=0, camera_ref=False):
+    """The message the writing assistant gets."""
+    lines = ["Length of the video: %.2f seconds (every time stamp must be inside it)." % secs]
+    if mode == "image":
+        lines.append("The video starts from the picture <Picture 1>, which is the first frame; describe how it comes alive: what moves, how the camera moves, how it ends.")
+    elif mode == "ref":
+        if n_pics:
+            lines.append("Reference pictures: %s." % ", ".join("<Picture %d>" % (i + 1) for i in range(n_pics)))
+        if n_vids:
+            lines.append("Reference videos: %s." % ", ".join("<Video %d>" % (i + 1) for i in range(n_vids)))
+        if n_auds:
+            lines.append("Reference audio: %s." % ", ".join("<Audio %d>" % (i + 1) for i in range(n_auds)))
+    if camera_ref:
+        lines.append("The camera movement is taken from <Video 1> by the program (do not describe the camera path yourself; say the camera follows the movement of <Video 1> and describe only what "
+                     "happens in the scene: weather, people, light, small movements).")
+    lines.append("What the user wants: " + (text.strip() or "a natural, gentle movement of the scene."))
+    return "\n".join(lines)
+
+
+def parse(reply):
+    """STYLE / SHOTS / SOUND / MUSIC out of the assistant's reply (missing ones are empty)."""
+    out = {"STYLE": "", "SHOTS": "", "SOUND": "", "MUSIC": ""}
+    cur = None
+    for line in (reply or "").splitlines():
+        m = re.match(r"\s*\**\s*(STYLE|SHOTS|SOUND|MUSIC)\s*\**\s*:\s*(.*)$", line, re.I)
+        if m:
+            cur = m.group(1).upper()
+            out[cur] = m.group(2).strip()
+        elif cur:
+            out[cur] = (out[cur] + "\n" + line).strip()
+    if not out["SHOTS"] and (reply or "").strip() and not any(out.values()):
+        out["SHOTS"] = reply.strip()
+    return {k: v.strip().strip('"') for k, v in out.items()}
+
+
+def _shots(shots, lead):
+    """Shot text with [Shot 1] in front (no time) and `lead` right after it; later shots keep their own markers."""
+    s = shots.strip()
+    s = re.sub(r"^\[Shot 1\]\s*", "", s)
+    return "[Shot 1] " + (lead + " " if lead else "") + s
+
+
+def build(mode, f, secs, n_pics=0, n_vids=0, n_auds=0, camera_ref=False, first_frame=True):
+    """Assembles the finished prompt. mode: 'text', 'image' or 'ref'. f = parse() result."""
+    style = f.get("STYLE") or "Realistic cinematic style with natural light."
+    shots = f.get("SHOTS") or "The scene stays steady while small natural movements bring it to life."
+    sound = f.get("SOUND") or "Soft natural ambience of the place with quiet, gentle sounds of the movement in the scene."
+    music = f.get("MUSIC") or "N/A"
+    tail = "\n\noverall_soundscape: %s\n\nnon_diegetic_music: %s" % (sound, music)
+    if mode == "text":
+        return "integrated_multimodal_description: " + _shots(shots, style) + tail
+    if mode == "image":
+        head = "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n\n"
+        lead = (style + " Begin from the exact subject, style, composition, clothing, environment, lighting, objects and spatial relationships visible in <Picture 1>, all preserved.")
+        return head + "integrated_multimodal_description: " + _shots(shots, lead) + tail
+    # Full Reference Mode
+    defs, ret, labels = [], [], []
+    for i in range(n_pics):
+        sub = i + 1
+        if camera_ref and i == 0:
+            defs.append("<Subject 1> is the scene in <Picture 1>, preserving its building, materials, landscape, weather, light and composition exactly, and it is the first frame of the target video.")
+            ret.append("<Subject 1> (appears in [Shot 1]): fully_preserved - The scene, its building, materials, weather and light stay exactly as in <Picture 1> from the first frame on.")
+        else:
+            defs.append("<Subject %d> is the subject shown in <Picture %d>, preserving its identity, shape, colours, materials and details." % (sub, i + 1))
+            ret.append("<Subject %d> (appears in [Shot 1]): fully_preserved - Its identity, shape, colours and details stay consistent." % sub)
+        labels.append("<Subject %d>" % sub)
+    for j in range(n_vids):
+        v = j + 1
+        if camera_ref and j == 0:
+            defs.append("<Video 1> provides only the camera trajectory: its movement path, speed, framing changes and timing. Its content, season, colours, people and objects are not reused.")
+            ret.append("<Video 1> (camera trajectory and timing): reference - The camera path and pacing of <Video 1> guide the target video; nothing from its picture is copied.")
+        else:
+            defs.append("<Video %d> provides the body movement, shot timing and camera movement to follow." % v)
+            ret.append("<Video %d> (movement and camera): reference - Its movement and timing guide the target video without editing the source video." % v)
+    for k in range(n_auds):
+        a = k + 1
+        defs.append("<Audio %d> is the audio reference (voice timbre, music or rhythm) for the target video." % a)
+        ret.append("<Audio %d>: reference - Its sound guides the target without copying the original signal." % a)
+    kinds = ["reference generation"]
+    if n_auds:
+        kinds.append("audio reference")
+    subj = labels[0] if labels else "the scene"
+    cam = (" following the camera trajectory referenced from <Video 1>" if (camera_ref and n_vids) else (" following the movement referenced from <Video 1>" if n_vids else ""))
+    summary = "[%s] The target video, %.2f seconds long, shows %s%s." % (" + ".join(kinds), secs, subj, cam)
+    lead = (style + " ")
+    if camera_ref and n_pics:
+        lead += "<Subject 1> is in frame from the first instant, exactly as in <Picture 1>. The camera follows the camera trajectory and timing referenced from <Video 1>, as one continuous shot with the same subject kept in frame."
+    elif n_pics:
+        lead += "%s is in frame from the first instant, its details consistent with the reference." % labels[0]
+    desc = _shots(shots, lead.strip())
+    return ("subject_definitions:\n" + "\n".join(defs) + "\n\nsummary: " + summary + "\n\nretention_analysis:\n" + "\n".join(ret) + "\n\ndetailed_description: " + desc + tail)
+
+
+def mode_for(is_ref, n_pics, n_vids, n_auds, camera_ref, needs_pic):
+    if camera_ref or n_vids or n_auds:
+        return "ref"
+    if is_ref:
+        return "ref" if n_pics else "text"
+    return "image" if (needs_pic and n_pics) else "text"
+
+
+def write(chat, key, text, secs, mode, n_pics=0, n_vids=0, n_auds=0, camera_ref=False, progress=None):
+    """Plain words in, finished MiniMax H3 prompt out. chat(key, system, user, max_tokens, temperature, progress) is local_ai.Llm.chat."""
+    reply = chat(key, GUIDE, brief(text, secs, mode, n_pics, n_vids, n_auds, camera_ref), max_tokens=900, temperature=0.5, progress=progress)
+    return build(mode, parse(reply), secs, n_pics, n_vids, n_auds, camera_ref)

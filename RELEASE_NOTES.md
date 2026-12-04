@@ -2,6 +2,12 @@
 
 Current version: 1.0.94
 
+## 1.0.141
+
+- **Video Editor on hold.** The card is taken out of the Add menu and search, and old Video Editor cards in saved workspaces are skipped when the workspace opens (your finished clips stay on disk). Its code stays in the program because the Video Timeline card is built on it. We pick it up again another day.
+- **MiniMax H3 prompt writer** in the Video Generator (models on this computer that use MiniMax H3): tick **Write my words in MiniMax format** (on by default) and type plain words. The writing assistant writes the style, the shots, the camera moves (official names), the sound and the music, and the program builds the strict parts around them itself: Text to Video, Image to Video (the connected picture is the first frame) or Full Reference Mode (labelled subjects, videos and audio, with the retention lines). A prompt you already wrote in that format is sent untouched. Hover the prompt box after a run to see what was sent. If the assistant is not installed, your words are put into the format as they are.
+- **Camera from a video:** tick **Camera from the connected video (same length)**, connect the old animation and the new still picture (for example the snowy version). The new clip starts exactly on the picture, follows the camera movement of the old video, and is as long as it (up to 15 s). Nothing else from the old video (season, colours, people) is used. Type what should happen in the scene (snow falling, a person walking) or leave it empty.
+
 ## 1.0.140
 
 - Video Editor, restyle with an approved picture: the camera jiggled and the people did not move like in your clip, because the model invented the motion from outlines only (measured: the camera shake was 7x your original's and the whole view drifted). New **Motion** choice, on by default: **keep the original's** starts the engine from your clip itself (70% redrawn, also in the fast draft), so the camera move and what the people do carry over, with the approved picture still setting the first frame and the look. **Motion: new** is the old way.

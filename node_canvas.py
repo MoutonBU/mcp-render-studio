@@ -2543,6 +2543,8 @@ class NodeCanvas(QGraphicsView):
     def _make_(self, d, pos, nid=None):
         """Build a node from its saved data (used when loading and when duplicating)."""
         k = d.get("kind")
+        if k == "vedit":                                   # the Video editor is on hold: old saved cards are left out
+            return None
         if k in MAKERS:
             return MAKERS[k](self, d, pos, nid)
         if k in self.TOOLS:

@@ -1424,4 +1424,4 @@ def _vedit_cost(c, g):
 
 
 COSTERS["vedit"] = _vedit_cost
-EXTRA_ENTRIES.append(("vedit", "Video editor (SwitchX)", "Changes the setting of a video (sunny to rainy, day to night, new background) and keeps the subject (cloud)", ("video", "image", "text")))
+# The Video editor card is on hold (taken out of the menus; old saved cards are skipped on load). Its code stays: the Video Timeline card builds on it.

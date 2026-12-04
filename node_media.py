@@ -331,6 +331,20 @@ class VideoNode(SoundMixin, GenNode):
         top.addStretch(1)
         top.addWidget(self.steps)
         lv.addLayout(top)
+        self.h3row = QWidget()                    # MiniMax H3 only: plain words become an H3 prompt, and a camera taken from another clip
+        hr = QHBoxLayout(self.h3row)
+        hr.setContentsMargins(0, 0, 0, 0)
+        self.h3fmt = QCheckBox("Write my words in MiniMax format")
+        self.h3fmt.setToolTip("Type what you want in plain words. The writing assistant turns it into the prompt format MiniMax H3 reads (shots, camera moves, sound, references). Needs the writing assistant (Models > Voice and assistant). A prompt you already wrote in that format is sent as it is.")
+        self.h3fmt.setChecked(True)
+        self.camref = QCheckBox("Camera from the connected video (same length)")
+        self.camref.setToolTip("Connect the old animation (video) and the new still picture. The new clip uses the picture as its first frame and follows the camera movement of the video, for the same length. Nothing else from the video is used (not its season, colours or people).")
+        for cb_ in (self.h3fmt, self.camref):
+            cb_.toggled.connect(lambda _=False: t())
+            hr.addWidget(cb_)
+        hr.addStretch(1)
+        lv.addWidget(self.h3row)
+        self.h3row.setVisible(False)
         self.lora_box = QVBoxLayout()
         self.lora_box.setSpacing(4)
         lv.addLayout(self.lora_box)
@@ -496,7 +510,9 @@ class VideoNode(SoundMixin, GenNode):
                     w_ = self.canvas.win.workflow_by_name(name) or {}
                     for nm in VW.suggested_loras(w_.get("wf") or {})[:self.MAX_LORAS]:
                         self.add_lora_row(nm, 1.0)
-        want = (172 + 40 + 36 * len(self.lora_rows)) if on else 172
+        h3 = bool(on and self._is_h3())
+        self.h3row.setVisible(h3)
+        want = (172 + 40 + 36 * len(self.lora_rows) + (28 if h3 else 0)) if on else 172
         if self.lrow.isVisible() == on and self.PANEL_H == want:
             return
         self.lrow.setVisible(on)
@@ -511,6 +527,10 @@ class VideoNode(SoundMixin, GenNode):
     def local_extras(self):
         """(steps, [(lora, strength)]) chosen on the card for a model on this computer."""
         return self.steps.value(), [(cb.currentText(), sp.value()) for _w, cb, sp in self.lora_rows if cb.currentIndex() > 0]
+
+    def _is_h3(self):
+        w = self.canvas.win.workflow_by_name(self.model.currentText()) if self.model.count() else None
+        return bool(w and w.get("video") and "MiniMaxH3" in json.dumps(w.get("wf") or {}))
 
     def is_local(self):
         w = self.canvas.win.workflow_by_name(self.model.currentText()) if self.model.count() else None
@@ -539,12 +559,14 @@ class VideoNode(SoundMixin, GenNode):
     def extra_json(self):
         return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), n=self.count.value(), use=self.use.currentIndex(),
                     ratio_t=self.ratio.currentText(), dur_t=self.dur.currentText(), res_t=self.res.currentText(), sound=self.sound.isChecked(), qual=self.qual.currentIndex(),
-                    loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps=self.steps.value(), prompt_h=self.prompt_h, prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
+                    loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps=self.steps.value(), prompt_h=self.prompt_h, prompt_pt=self.prompt_pt, h3fmt=self.h3fmt.isChecked(), camref=self.camref.isChecked(), vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
 
     def load_extra(self, d):
         super().load_extra(d)
         self.vol_sl.setValue(int(d.get("vol", 90)))
         self.mute_btn.setChecked(bool(d.get("muted", False)))
+        self.h3fmt.setChecked(bool(d.get("h3fmt", True)))
+        self.camref.setChecked(bool(d.get("camref", False)))
         self.use.setCurrentIndex(int(d.get("use", 0)))
         self.sync_opts(dict(ratio=d.get("ratio_t"), dur=d.get("dur_t"), res=d.get("res_t")))
         self.sound.setChecked(bool(d.get("sound", False)))
@@ -587,22 +609,71 @@ def run_local_video(c, g, w):
     ref_vids = videos_in(c, g)[:3] if is_ref else []
     ref_auds = audios_in(c, g)[:3] if is_ref else []
     ref_pics = ordered[:9] if is_ref else []
+    h3 = "MiniMaxH3" in wf_text and hasattr(g, "h3fmt")
+    camref = bool(h3 and is_ref and g.camref.isChecked())
+    if camref:
+        if not ref_vids or not ref_pics:
+            g.status.setText("Camera from a video: connect the old animation (a video) and the new still picture.")
+            return False
+        ref_vids = ref_vids[:1]                              # one video gives the camera; the picture is the first frame
     if is_ref:
         base = VW.tag_prompt(base, ref_pics, ref_vids, ref_auds)
     if needs_pic and not ordered:
         g.status.setText("This model starts from a picture: connect one.")
         return False
-    if not base and not lists:
+    if not base and not lists and not camref:
         g.status.setText("Write a prompt first (or connect a Text node).")
         return False
     st = VW.video_settings(w["wf"])
     wd, ht = VW.sizes(g.ratio.currentText(), g.res.currentText(), st["grid"])
-    frames = VW.frames_for(int(g.dur.currentText().split()[0]), st["fps"], st["step"], st.get("offset", 1))
+    secs_sel = float(g.dur.currentText().split()[0])
+    if camref:                                               # the new clip is as long as the camera clip
+        try:
+            import node_vedit
+            secs_sel = max(1.0, min(15.0, float(node_vedit._clip_info(ref_vids[0].path)[0] or secs_sel)))
+        except Exception:
+            pass
+    frames = VW.frames_for(secs_sel, st["fps"], st["step"], st.get("offset", 1))
+    use_fmt = bool(h3 and g.h3fmt.isChecked() and base.strip())
+    wkey = None
+    if use_fmt:
+        import h3_prompt
+        if h3_prompt.already_formatted(base):
+            use_fmt = False                                  # already in MiniMax format: send it as it is
+        else:
+            import ai_ui
+            import local_ai
+            wkey = ai_ui.llm_key()
+            if not local_ai.llm_ready(wkey) and not ai_ui.ensure_llm(c.window(), c.win):
+                use_fmt, wkey = False, None
+                g.status.setText("Writing assistant not installed: your words are sent as they are.")
+    h3_mode = None
+    if h3 and (use_fmt or camref):
+        import h3_prompt
+        h3_mode = h3_prompt.mode_for(is_ref, len(ref_pics), len(ref_vids), len(ref_auds), camref, needs_pic)
     png = c._png_of(ordered[0].path)[0] if (needs_pic and ordered) else None
     items = [it for it in (lists[0] if lists else [""]) for _ in range(g.count.value())]
     url, folder = M.comfy_target()
 
     def work(prog):
+        prompt_text = base
+        if h3_mode:
+            import h3_prompt
+            real_secs = max(1.0, (frames - st.get("offset", 1)) / float(st["fps"]))
+            counts = (len(ref_pics) if h3_mode == "ref" else (1 if h3_mode == "image" else 0), len(ref_vids), len(ref_auds))
+            try:
+                if not use_fmt:
+                    raise RuntimeError("plain")
+                import local_ai
+                prog("Writing the prompt in MiniMax format...")
+                prompt_text = h3_prompt.write(local_ai.Llm.chat, wkey, base, real_secs, h3_mode, counts[0], counts[1], counts[2], camref, prog)
+                local_ai.Llm.stop()                              # gives the graphics card back before the video model loads
+            except Exception as ex:
+                if str(ex) != "plain":
+                    prog("Could not write the MiniMax prompt (%s): using a plain version." % str(ex)[:70])
+                prompt_text = h3_prompt.build(h3_mode, {"SHOTS": base}, real_secs, counts[0], counts[1], counts[2], camref)
+            g.last_prompt = prompt_text
+            g.prompt.setToolTip("Prompt sent to MiniMax for the last clip:\n\n" + prompt_text)
         if "MiniMaxH3" in wf_text:
             import model_kits
             if model_kits.ensure_preview_decoder(prog):     # the small H3 preview decoder (taeh3), downloaded once; the engine restarts to see it
@@ -653,13 +724,15 @@ def run_local_video(c, g, w):
             for k, an in enumerate(ref_auds):
                 names_a.append(cl.upload("rs_ref_%d_a%d%s" % (stamp, k, os.path.splitext(an.path)[1] or ".mp3"), open(an.path, "rb").read()))
             wf_run = VW.set_references(wf_run, names_i, names_v, names_a)
+            if camref and names_i:                                   # the still picture is exactly the first frame
+                wf_run = VW.h3_firstframe(wf_run, names_i[0]) or wf_run
         done = []
         for i, it in enumerate(items):
             if c._stopped:
                 break
             tag = "" if len(items) == 1 else "Clip %d of %d: " % (i + 1, len(items))
             name = cl.upload("rs_vid_%d.png" % int(time.time()), png) if png else ""
-            wfx = json.loads(json.dumps(fill_workflow(wf_run, dict(prompt=(base + ("\n" if base and it else "") + it).strip(), seed=random.randint(0, 2 ** 31 - 1), width=wd, height=ht,
+            wfx = json.loads(json.dumps(fill_workflow(wf_run, dict(prompt=(prompt_text + ("\n" if prompt_text and it else "") + it).strip(), seed=random.randint(0, 2 ** 31 - 1), width=wd, height=ht,
                                                                     frames=frames, fps=st["fps"], image=name))))
             prog(tag + "Queued in ComfyUI...")
             g._live = None
