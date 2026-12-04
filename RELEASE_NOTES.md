@@ -2,6 +2,7 @@
 - New card: Match Angle. Connect the finished view and a new ArchiCAD capture from another camera position, press Match angle. The plants, trees, lawn, paving, materials and light of the finished view are carried onto the new angle, in the same places around the house. Nothing to set up in ArchiCAD.
 - It works in two automatic steps: a vision model compares both pictures and works out where each planted element sits relative to the house and where it now falls; then the image model builds the new angle from the capture with the finished view beside it. If the comparison step fails, it still runs from the pictures alone.
 - The generated view counts as the reference and the captured one as the new angle, whatever order you connect them (Swap reverses them). Extra reference views can be added.
+- Scene memory: the first time a finished view is used, the program writes down every plant, tree, path and surface, anchored to fixed parts of the house, and keeps it. Every later angle (even in later sessions) is built from that same saved list, so all views agree with each other. Right-click the card: Show / edit the scene memory to correct it.
 - Defaults to Nano Banana Pro. Found under "Add node" as Match angle, and in the "..." menu under Starter looks and Sample boards.
 
 ## 1.0.161
