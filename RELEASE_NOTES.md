@@ -1,3 +1,8 @@
+## 1.0.178
+- Match Angle has the planting-boxes option back, as a tick box on the card (off by default). Ticked, the program senses every tree, bush and plant on your new capture, draws a numbered box for each where it falls from the new angle, and the image model fills the boxes. "Plan first" then lets you look at the plan and approve it before the picture is made; "Reference picture" turns the finished view's picture on or off.
+- The default method is unchanged (written scene memory, locked layout, same planting density).
+- All the box-method wording is now general (buildings, interiors, landscapes, sets, VFX environments) and asks for the same richness and density as the reference.
+
 ## 1.0.177
 - Match Angle remembers the finished view again. The first time, it writes a numbered scene memory of every tree, plant, shrub group, path, wall, prop and so on (kind, size, fullness, density and position against the scene's fixed landmarks) and saves it. Every later new angle from the same finished view reuses it, so the planting stays the same, costs one fewer call and stays consistent between angles.
 - Right-click the Match Angle card > Show / edit the scene memory: correct it by hand (add a missing tree, fix a species) or Forget it so it is rewritten next time.
