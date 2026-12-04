@@ -1,3 +1,9 @@
+## 1.0.156
+
+- Fix: the **Assistant card cut its answer off** in the middle of a sentence. The model's own thinking used up the small answer limit. The limit is now much larger, and if a model ever uses it all on thinking the card says so and suggests Low.
+- Fix: with the instruction box empty, the Assistant now writes a **finished render prompt** (no "here is a prompt for..." introduction, no tool names) from the connected picture and text. It also reads the notes drawn with the mark-up tool and treats red or green marks as instructions, not as part of the design. Typing only a request, with nothing connected, works too.
+- The Assistant card now has a **model choice** (Claude Sonnet 5.5, Sonnet 5, ChatGPT GPT-6 Sol or Luna, Gemini 3.5 Flash or 3.1 Pro) and **Thinking: Low, Medium or High**, all through your Comfy key and credits. New cards start on Claude Sonnet 5.5, Medium; cards saved earlier keep Gemini 3.5 Flash.
+
 ## 1.0.155
 
 - The picture cards and the video cards are back to their earlier layout: the controls sit under the picture again (not floating over it), with the normal Generate button. The round + and thumbnails row, the stack under the card and the arrows at the top are gone with it.

@@ -1694,7 +1694,9 @@ def cost_upscale(c, g):
 
 
 def cost_assistant(c, g):
-    return cloud_client.ASSISTANT, cloud_client.assistant_body(g.prompt.toPlainText() or "x", "x", []), 1
+    import cloud_llm
+    mid = g.brain.currentData()
+    return mid, cloud_llm.comfy_body(mid, g.prompt.toPlainText() or "x", "x", 3000, 0.7, [], g.think.currentData()), 1
 
 
 def cost_removebg(c, g):

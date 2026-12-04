@@ -124,6 +124,14 @@ def _b64(b):
     return base64.b64encode(b).decode("ascii")
 
 
+def _mime(b):
+    return "image/png" if bytes(b[:4]) == b"\x89PNG" else "image/jpeg"
+
+
+MODEL_LABELS = {"anthropic/claude-sonnet-5-5": "Claude Sonnet 5.5", "anthropic/claude-sonnet-5": "Claude Sonnet 5", "openai/gpt-6-sol": "ChatGPT GPT-6 Sol",
+                "openai/gpt-6-luna": "ChatGPT GPT-6 Luna (cheaper)", "vertexai/gemini-3.5-flash": "Gemini 3.5 Flash (fast, cheap)", "vertexai/gemini-3.1-pro-preview": "Gemini 3.1 Pro"}
+
+
 def _clean(t):
     return (t or "").strip()
 
@@ -154,7 +162,7 @@ def _ask(prov, k, system, user, max_tokens, temperature, images, eff, who):
     if prov == "comfy":
         return _ask_comfy(k, model, system, user, max_tokens, temperature, images, eff)
     if prov == "anthropic":
-        content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": _b64(b)}} for b in images] + [{"type": "text", "text": user}]
+        content = [{"type": "image", "source": {"type": "base64", "media_type": _mime(b), "data": _b64(b)}} for b in images] + [{"type": "text", "text": user}]
         body = {"model": model, "max_tokens": max_tokens + (2000 if eff else 0), "system": system, "messages": [{"role": "user", "content": content}]}
         if eff:
             body["output_config"] = {"effort": eff}
@@ -163,13 +171,13 @@ def _ask(prov, k, system, user, max_tokens, temperature, images, eff, who):
         d = _post("https://api.anthropic.com/v1/messages", {"x-api-key": k, "anthropic-version": "2023-06-01"}, body, who)
         return _clean("".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text"))
     if prov == "openai":
-        content = user if not images else [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + _b64(b)}} for b in images] + [{"type": "text", "text": user}]
+        content = user if not images else [{"type": "image_url", "image_url": {"url": "data:" + _mime(b) + ";base64," + _b64(b)}} for b in images] + [{"type": "text", "text": user}]
         body = {"model": model, "max_completion_tokens": max(1500, max_tokens * 4), "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}]}
         if eff:
             body["reasoning_effort"] = eff
         d = _post("https://api.openai.com/v1/chat/completions", {"Authorization": "Bearer " + k}, body, who)     # thinking models spend some of the budget on thinking
         return _clean(d["choices"][0]["message"].get("content"))
-    parts = [{"inline_data": {"mime_type": "image/jpeg", "data": _b64(b)}} for b in images] + [{"text": user}]
+    parts = [{"inline_data": {"mime_type": _mime(b), "data": _b64(b)}} for b in images] + [{"text": user}]
     cfg = {"maxOutputTokens": max(1500, max_tokens * 4), "temperature": temperature}
     if eff:
         cfg["thinkingConfig"] = {"thinkingLevel": eff}
@@ -181,39 +189,54 @@ def _ask(prov, k, system, user, max_tokens, temperature, images, eff, who):
 def _gemini_text(d, who):
     d = d.get("data", d) if isinstance(d, dict) and "candidates" not in d else d
     try:
-        return _clean("".join(p.get("text", "") for p in d["candidates"][0]["content"]["parts"]))
+        txt = _clean("".join(p.get("text", "") for p in d["candidates"][0]["content"]["parts"]))
     except (KeyError, IndexError, TypeError):
         raise RuntimeError("%s sent no answer (it may have blocked the request)." % who)
+    if not txt:
+        raise RuntimeError("%s used up its room thinking and wrote nothing. Set Thinking to Low and try again." % who)
+    return txt
+
+
+def comfy_body(model, system, user, max_tokens, temperature, images, eff):
+    """The request body for one Comfy Router text model; the id says whose format it is."""
+    if model.startswith("anthropic/"):
+        content = [{"type": "image", "source": {"type": "base64", "media_type": _mime(b), "data": _b64(b)}} for b in images] + [{"type": "text", "text": user}]
+        body = {"max_tokens": max_tokens + (2000 if eff else 0), "system": system, "messages": [{"role": "user", "content": content}]}
+        if eff:
+            body["output_config"] = {"effort": eff}
+        return body
+    if model.startswith("openai/"):
+        inp = user if not images else [{"role": "user", "content": [{"type": "input_image", "image_url": "data:" + _mime(b) + ";base64," + _b64(b)} for b in images] + [{"type": "input_text", "text": user}]}]
+        body = {"input": inp, "instructions": system, "max_output_tokens": max(2000, max_tokens * 4)}
+        if eff:
+            body["reasoning"] = {"effort": eff}
+        return body
+    parts = [{"inlineData": {"mimeType": _mime(b), "data": _b64(b)}} for b in images] + [{"text": user}]
+    cfg = {"maxOutputTokens": max(4000, max_tokens * 4), "temperature": temperature}
+    if eff:
+        cfg["thinkingConfig"] = {"thinkingLevel": eff}
+    return {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": parts}], "generationConfig": cfg}
+
+
+def parse_comfy(model, d):
+    """The text out of a Router answer."""
+    if model.startswith("anthropic/"):
+        d = d.get("data", d) if isinstance(d, dict) and "content" not in d else d
+        return _clean("".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text"))
+    if model.startswith("openai/"):
+        d = d.get("data", d) if isinstance(d, dict) and "output" not in d and "output_text" not in d else d
+        if d.get("output_text"):
+            return _clean(d["output_text"])
+        return _clean("".join(c.get("text", "") for o in d.get("output", []) if o.get("type") == "message" for c in o.get("content", []) if c.get("type") == "output_text"))
+    return _gemini_text(d, "Gemini")
 
 
 def _ask_comfy(k, model, system, user, max_tokens, temperature, images, eff):
-    """The Comfy Router: one Comfy key and Comfy credits for Claude, ChatGPT and Gemini. The body follows each maker's own format (the id says which)."""
+    """The Comfy Router: one Comfy key and Comfy credits for Claude, ChatGPT and Gemini."""
     import cloud_client
     try:
-        if model.startswith("anthropic/"):
-            content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": _b64(b)}} for b in images] + [{"type": "text", "text": user}]
-            body = {"max_tokens": max_tokens + (2000 if eff else 0), "system": system, "messages": [{"role": "user", "content": content}]}
-            if eff:
-                body["output_config"] = {"effort": eff}
-            d = cloud_client._post(k, model, body)
-            d = d.get("data", d) if isinstance(d, dict) and "content" not in d else d
-            return _clean("".join(b.get("text", "") for b in d.get("content", []) if b.get("type") == "text"))
-        if model.startswith("openai/"):
-            inp = user if not images else [{"role": "user", "content": [{"type": "input_image", "image_url": "data:image/jpeg;base64," + _b64(b)} for b in images] + [{"type": "input_text", "text": user}]}]
-            body = {"input": inp, "instructions": system, "max_output_tokens": max(2000, max_tokens * 4)}
-            if eff:
-                body["reasoning"] = {"effort": eff}
-            d = cloud_client._post(k, model, body)
-            d = d.get("data", d) if isinstance(d, dict) and "output" not in d and "output_text" not in d else d
-            if d.get("output_text"):
-                return _clean(d["output_text"])
-            return _clean("".join(c.get("text", "") for o in d.get("output", []) if o.get("type") == "message" for c in o.get("content", []) if c.get("type") == "output_text"))
-        parts = [{"inlineData": {"mimeType": "image/jpeg", "data": _b64(b)}} for b in images] + [{"text": user}]
-        cfg = {"maxOutputTokens": max(2000, max_tokens * 4), "temperature": temperature}
-        if eff:
-            cfg["thinkingConfig"] = {"thinkingLevel": eff}
-        d = cloud_client._post(k, model, {"systemInstruction": {"parts": [{"text": system}]}, "contents": [{"role": "user", "parts": parts}], "generationConfig": cfg})
-        return _gemini_text(d, "Gemini")
+        d = cloud_client._post(k, model, comfy_body(model, system, user, max_tokens, temperature, images, eff))
+        return parse_comfy(model, d)
     except cloud_client.CloudError as ex:
         raise RuntimeError(str(ex))
 

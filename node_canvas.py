@@ -1210,14 +1210,45 @@ class CameraNode(GenNode):
         self.angle.setCurrentIndex(int(d.get("angle", 0)))
 
 
+ASSIST_DEFAULT = ("You write prompts for AI image generators for an architecture and interior design studio in South Africa. Write ONE finished English prompt of 80 to 140 words that can be pasted "
+                  "straight into the generator: the subject and layout, materials and colours, planting and surroundings, light and time of day, camera view, mood. Photorealistic unless asked otherwise. "
+                  "Keep the building's shape, roof lines, openings and camera angle exactly as in any picture you are given. Hand-drawn marks on a picture (red or green scribbles, arrows, notes) are "
+                  "instructions for what to add and where, not part of the design: describe what they stand for. Output only the prompt: no introduction, no title, no markdown, no list of tools.")
+
+
+def assistant_texts(own, text, has_pics, notes=""):
+    """(system, user) for the Assistant card. What you typed is the instruction when something is connected; typed alone it is the request; empty gets the standard prompt-writer."""
+    user = text
+    if notes:
+        user = (user + "\n" if user else "") + "Notes drawn on the picture (what and where): " + notes
+    if own and (user or has_pics):
+        return own, user or "Do it for the connected picture."
+    if own:
+        return ASSIST_DEFAULT, own
+    return ASSIST_DEFAULT, user or "Write the prompt for the connected picture."
+
+
 class AssistantNode(GenNode):
     kind = "assistant"
     out_type = "text"
     in_types = ("image", "text")
 
     def build_panel(self):
-        self.prompt.setPlaceholderText("What should it do? For example: describe this picture as a render prompt.")
+        import cloud_llm
+        self.prompt.setPlaceholderText("What should it do? Leave empty to write a finished render prompt from the connected picture or text.")
         self.model.hide()
+        self.brain = QComboBox()
+        for mid, lab in cloud_llm.MODEL_LABELS.items():
+            self.brain.addItem(lab, mid)
+        self.brain.setToolTip("Which model answers. All run through your Comfy key and cost Comfy credits (the estimate shows above the card).")
+        self.think = QComboBox()
+        for lab, val in cloud_llm.EFFORTS[:3]:
+            self.think.addItem("Thinking: " + lab.split(" (")[0], val)
+        self.think.setToolTip("How hard it thinks before answering: Low is quick and cheapest, High thinks longer and costs more.")
+        for w_ in (self.brain, self.think):
+            w_.currentIndexChanged.connect(lambda _=0: self.canvas.touch())
+        self.row.insertWidget(0, self.brain, 1)
+        self.row.insertWidget(1, self.think)
 
     def empty_text(self):
         return "Connect text or pictures, say what you want,\nthen press Ask"
@@ -1251,10 +1282,13 @@ class AssistantNode(GenNode):
         super().mouseDoubleClickEvent(e)
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText())
+        return dict(prompt=self.prompt.toPlainText(), brain=self.brain.currentData(), think=self.think.currentData())
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
+        i = self.brain.findData(d.get("brain") or "vertexai/gemini-3.5-flash")         # cards saved before the choice existed keep the model they used
+        self.brain.setCurrentIndex(max(0, i))
+        self.think.setCurrentIndex(max(0, self.think.findData(d.get("think") or "medium")))
 
     def fill_models(self, names, keep=""):
         pass
@@ -2585,7 +2619,20 @@ class NodeCanvas(QGraphicsView):
             n.status.setText("Say what you want, or connect text or pictures.")
             return False
         pngs = [self._png_of(p.path)[0] for p in pics[:6]]
-        return self._cloud_call(n, lambda key, prog: cloud_client.assistant(key, own, text, pngs, prog), n.add_result, "Done. Double-click the text to copy it.")
+        notes = "; ".join(x for p in pics for x in getattr(p, "mark_legend", ()))
+        system, user = assistant_texts(own, text, bool(pics), notes)
+        model, eff = n.brain.currentData(), n.think.currentData()
+        import cloud_llm
+
+        def call(key, prog):
+            prog("Asking %s..." % n.brain.currentText().split(" (")[0])
+            try:
+                return cloud_llm._ask_comfy(key, model, system, user, 3000, 0.7, pngs, eff)
+            except RuntimeError as ex:
+                if eff and any(w in str(ex).lower() for w in ("effort", "reasoning", "thinking", "output_config", "rejected")):
+                    return cloud_llm._ask_comfy(key, model, system, user, 3000, 0.7, pngs, "")      # the model does not take the thinking setting: ask without it
+                raise
+        return self._cloud_call(n, call, n.add_result, "Done. Double-click the text to copy it.")
 
     # ---------- what things cost (the Router's /estimate before a run, X-Comfy-Credits-Used after it)
     @staticmethod
