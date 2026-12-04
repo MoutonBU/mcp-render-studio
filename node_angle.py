@@ -20,7 +20,8 @@ PREAMBLE = ("Picture 1 is the NEW CAMERA ANGLE: a plain, untextured model view o
             "same materials, colours, sky or backdrop, time of day, lighting, atmosphere and style, and the same surroundings. Everything that surrounds or dresses the main subject in the reference "
             "(plants, trees, ground, paving, water, rocks, props, furniture, vehicles, characters, effects and set dressing) must stand in the SAME PLACE relative to the fixed structures, now seen "
             "from the new angle: the same kind, the same size relative to the main subject and the same distance from it. Do not move, add, remove or swap them. "
-            "Parts of the surroundings that the reference never showed continue in the same style. Do not copy the reference's camera angle or composition. Keep the reference's rendering style "
+            "KEEP THE SAME RICHNESS AND DENSITY: the new image must be as fully planted and dressed as the reference. Do not simplify, thin out or tidy the landscaping or set dressing. Every tree, shrub cluster, hedge, flower bed, grass and ground cover that would be visible from the new angle must be present, with the same count, size, fullness and spacing as in the reference; keep the tall trees at the edges and the dense planting along the paving, walls and boundaries. "
+            "Parts of the surroundings that the reference never showed continue in the same style, equally dense. Do not copy the reference's camera angle or composition. Keep the reference's rendering style "
             "(photorealistic if it is photorealistic).")
 
 SYSTEM = ("You compare two or more pictures of the same scene (a building, interior, landscape, set or any designed environment). Picture 1 is a plain model view from a NEW camera position. The remaining picture(s) are a finished, rendered reference "
@@ -29,7 +30,7 @@ SYSTEM = ("You compare two or more pictures of the same scene (a building, inter
           "(plants, trees, ground cover, paving, water, rocks, walls, fences, vehicles, furniture, props, characters, effects, sky or backdrop), giving its kind or material, its size relative to the main subject and its position relative to FIXED parts of the "
           "scene (for example 'two tall palms at the corner nearest the entrance, a low hedge along the left side of the driveway'); (2) for each, say where it now appears in picture 1 "
           "(left, centre, right, foreground, background, beside which structure or opening) or that it is hidden or out of frame; (3) say what the unseen parts of picture 1's surroundings should contain, "
-          "continuing the reference's style. Write plain sentences, 150 to 260 words, no headings, no lists, no markdown. Output only that text.")
+          "continuing the reference's style. Be exhaustive: name every individual tree and every shrub, hedge or planting group with its count, size, fullness and density, and never summarise several groups as 'some planting' or 'various plants'. Write plain sentences, 220 to 380 words, no headings, no lists, no markdown. Output only that text.")
 
 
 def roles(c, g):

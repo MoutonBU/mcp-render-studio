@@ -1,3 +1,6 @@
+## 1.0.176
+- Match Angle keeps the landscaping rich: the prompt now requires the same planting density, count, size and fullness as the reference (nothing thinned or tidied), and the comparison step lists every tree and planting group individually with counts and density.
+
 ## 1.0.175
 - Match Angle wording made fully general: it now works for any scene (buildings, interiors, landscapes, sets, VFX environments), not just houses. The capture is still a locked layout, and everything that dresses the scene (plants, ground, water, rocks, props, furniture, vehicles, characters, effects, sky or backdrop) is carried over to the same places seen from the new angle, in the reference's rendering style.
 
