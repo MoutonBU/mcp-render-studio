@@ -868,6 +868,23 @@ def _run_anchored(c, g, prog, cl, wf_run, base, sv, n, wd, ht, tmp, stamp):
     return open(final, "rb").read()
 
 
+def _restore_shape(path, wd0, ht0, prog=lambda s: None):
+    """The engine works on sizes that are multiples of 32 or 64, so its clip can be a few percent narrower or wider than the original (the house looks squeezed). Put the original's
+    proportions back, keeping the height. Returns the path to use."""
+    import node_media
+    w, h = node_media.video_size(path)
+    if not (wd0 and ht0 and w and h) or abs((w / float(h)) / (wd0 / float(ht0)) - 1.0) < 0.012:
+        return path
+    nw = int(round(h * wd0 / float(ht0) / 2.0)) * 2
+    out = os.path.splitext(path)[0] + "_shape.mp4"
+    prog("Putting the original proportions back...")
+    try:
+        run_ffmpeg(["-i", path, "-vf", "scale=%d:%d:flags=lanczos" % (nw, h), "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", "-c:a", "copy", out], 1800)
+    except RuntimeError:
+        return path
+    return out
+
+
 def _finish(c, g, path, prog):
     """Optional last step: enlarge the finished clip (1080p or 4K, smooth or RTX through Visual Enhancer). Returns the path to show."""
     k = g.finish.currentIndex()
@@ -1020,7 +1037,7 @@ def run_vedit_local(c, g):
             if missing:
                 raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
             data = _run_anchored(c, g, prog, cl, wf_run, base, sv, n, wd, ht, tmp, stamp)
-            return _finish(c, g, save_clip(c, data, None), prog)
+            return _finish(c, g, _restore_shape(save_clip(c, data, None), wd0, ht0, prog), prog)
         elif restyle:                                  # start from the clip (partial redraw) AND hold the kept subject: SAM 3 finds it, the engine is told to keep it, and it is pasted back pixel for pixel
             wf_run = VW.h3_vid2vid(wf_run, sname, (0.35, 0.5, 0.65)[g.amount.currentIndex()])
             wf_run = VW.h3_mask_edit(wf_run, sname, "", invert=True, subject=(typed or "building, wall, person, child, table, chair, pool"), edges=True) if wf_run else None
@@ -1050,7 +1067,7 @@ def run_vedit_local(c, g):
             open(src2, "wb").write(data)
             run_ffmpeg(["-i", src2, "-pix_fmt", "yuv420p", dst2], 600)
             data = open(dst2, "rb").read()
-        return _finish(c, g, save_clip(c, data, None), prog)
+        return _finish(c, g, _restore_shape(save_clip(c, data, None), wd0, ht0, prog), prog)
     return local_call(c, g, work, lambda res, b=src: _show_result(g, res, b), "Done. Drag the divider to compare with your original.")
 
 

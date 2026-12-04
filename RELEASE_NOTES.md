@@ -4,6 +4,7 @@ Current version: 1.0.94
 
 ## 1.0.139
 
+- Fix, restyle (fast draft): the new clip came out a few percent **narrower** than your original (832x512 against 1920x1088), so the house looked squeezed. The original proportions are now put back before the finish.
 - Every run now writes its steps to **last_run.log** (next to engine.log in the MOT_Studio_Render folder). If a run seems to hang, the last line says where it stood.
 - Fix: **Finish: AI picture model** did nothing and quietly used the smooth upscaler. It asked a picture library (cv2) that the program does not carry for the clip's size and length; it now reads them with the program's own ffmpeg. The Real-ESRGAN model is then fetched on first use.
 
