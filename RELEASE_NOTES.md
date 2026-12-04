@@ -1,3 +1,10 @@
+## 1.0.152
+
+- New look for the picture cards (Image Generator, Image Upscaler, Camera Angles, Expand, Variations, Remove Background, Neural Enhancer): the picture fills the whole card and the controls float over its lower part on a soft dark fade, with flat rounded controls and a round white run button (the words are in its tooltip).
+- The Image Generator has a round + at the top of the controls and small copies of the connected pictures next to it. The + adds pictures and connects them for you.
+- A card you have not resized takes the shape of its picture, so it fills the card. Earlier results show as a stack peeking out under the card, and the arrows to browse them moved to the top of the picture.
+- The Video Generator and the other cards keep their old layout for now.
+
 ## 1.0.151
 
 - New cards **Neural enhancer** (for a picture) and **Neural enhancer (video)** (for a clip). Put one after an image or video generator, an upload or a capture. They run NVIDIA DLSS 5 neural rendering, ray reconstruction and upscaling on this computer through Visual Enhancer (github.com/Merserk/dlss5-visual-enhancer), which you download yourself; it is not bundled.
