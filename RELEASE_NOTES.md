@@ -1,3 +1,6 @@
+## 1.0.167
+- New Match Angle cards start at size 1K instead of 2K. On Seedream 5.0 Pro, 2K costs about twice 1K (the reason a run cost 19 credits). Change the size on a card any time; existing cards keep their saved size.
+
 ## 1.0.166
 - Match Angle fixed: the image model was copying the finished view's camera angle and ignoring your new capture. Now only your new capture (with the planting plan drawn on it) goes to the image model, and the finished view is described in words from the scene memory. That follows the new angle strictly and halves the picture price (the old run sent two pictures; the estimate was about 19 cr, now about 9.5 on Seedream 5.0 Pro) and is faster. The old behaviour is a switch: Reference picture.
 - Match Angle card now has the same Aspect ratio and Size controls as the Image Generator, saved with the card. Default model is Seedream 5.0 Pro.

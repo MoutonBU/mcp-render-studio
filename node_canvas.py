@@ -889,7 +889,7 @@ class GenNode(Node):
         i = self.ratio_cb.findText(keep.get("ratio") or "Auto")
         self.ratio_cb.setCurrentIndex(max(0, i))
         j = self.tier.findText(keep.get("tier") or "")
-        pref = "1K" if self._local else "2K"
+        pref = "1K" if (self._local or self.kind == "angle") else "2K"          # Match Angle starts at 1K: on some models 2K costs double
         self.tier.setCurrentIndex(j if j >= 0 else max(0, self.tier.findText(pref) if pref in caps["tiers"] else 0))
         self.ratio_cb.blockSignals(False)
         self.tier.blockSignals(False)
