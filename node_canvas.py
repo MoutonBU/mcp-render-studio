@@ -17,6 +17,7 @@ import cloud_client
 import cloud_models
 import brands
 import look
+import polish
 import window_capture
 
 ACCENT = "#b39a55"
@@ -213,6 +214,8 @@ class Node(QGraphicsItem):
         self.wires = []
         self.cost_text = ""         # what a run costs (price quote) and what it used, drawn at the right of the title
         self.user_size = False      # set once the node was resized by hand
+        self._rev = 1.0             # 0..1: how far the newest picture has faded in
+        self._sample_rect = None
         self.grip = Grip(self)
 
     MIN_W, MIN_H = 160, 100
@@ -272,8 +275,10 @@ class Node(QGraphicsItem):
         if img.isNull():
             return False
         self.path = path
-        self.pix = QPixmap.fromImage(img.scaled(720, 720, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation) if max(img.width(), img.height()) > 720 else img)
+        self.pix = QPixmap.fromImage(img.scaled(1280, 1280, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation) if max(img.width(), img.height()) > 1280 else img)
         self.after_picture(img)
+        if not getattr(self.canvas, "_loading", False) and self.scene() is not None:
+            polish.reveal(self)
         self.update()
         return True
 
@@ -281,6 +286,8 @@ class Node(QGraphicsItem):
         pass
 
     def itemChange(self, change, value):
+        if change == QGraphicsItem.GraphicsItemChange.ItemSceneHasChanged and value is not None and not getattr(self.canvas, "_loading", True):
+            polish.fade_in(self)                                    # a new card fades in
         if change == QGraphicsItem.GraphicsItemChange.ItemPositionChange and self.canvas.snap and not self.canvas._loading \
                 and QApplication.mouseButtons() & Qt.MouseButton.LeftButton:
             return QPointF(round(value.x() / GRID) * GRID, round(value.y() / GRID) * GRID)
@@ -296,6 +303,7 @@ class Node(QGraphicsItem):
     def paint(self, p, opt, widget=None):
         c = pal()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         sel = self.isSelected()
         r = QRectF(0, 0, self.w, self.h)
         if not look.light():
@@ -366,17 +374,43 @@ class Node(QGraphicsItem):
         p.fillRect(ir, QColor(c["img"]))
         if self.pix is not None:
             s = self.pix.size().scaled(ir.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio)
+            if self._rev < 1.0:
+                p.setOpacity(max(0.0, self._rev))
             p.drawPixmap(QRectF(ir.x() + (ir.width() - s.width()) / 2, ir.y() + (ir.height() - s.height()) / 2, s.width(), s.height()).toRect(), self.pix)
+            p.setOpacity(1.0)
+        elif self.empty_text():
+            polish.paint_empty(p, ir, c, self)
         else:
-            p.setPen(QColor(c["sub"]))
-            p.drawText(ir, Qt.AlignmentFlag.AlignCenter, self.empty_text())
+            self._sample_rect = None
 
     def empty_text(self):
         return ""
 
+    def sample_text(self):
+        """An example prompt for the empty card's button (cards with a prompt box only, and only while the box is empty)."""
+        pr = getattr(self, "prompt", None)
+        if pr is None or pr.toPlainText().strip() or self.pix is not None:
+            return ""
+        return polish.SAMPLES.get(self.kind, "")
+
+    def use_sample(self):
+        t = self.sample_text()
+        if t:
+            self.prompt.setPlainText(t)
+            self.canvas.touch()
+            self.update()
+
+    def mousePressEvent(self, e):
+        r = getattr(self, "_sample_rect", None)
+        if e.button() == Qt.MouseButton.LeftButton and r is not None and self.pix is None and r.contains(e.pos()):
+            self.use_sample()
+            e.accept()
+            return
+        super().mousePressEvent(e)
+
     def mouseDoubleClickEvent(self, e):
         if self.path:
-            self.canvas.preview(self.path)
+            self.canvas.preview_node(self)
             return
         super().mouseDoubleClickEvent(e)
 
@@ -540,12 +574,13 @@ class GenNode(Node):
         self.build_panel()
         self.run_btn = QPushButton("Generate")
         self.run_btn.setObjectName("run")
+        self.run_btn.setToolTip("Run this card (Ctrl+Enter). While it works the button says Stop (Esc).")
         self.run_btn.clicked.connect(lambda: canvas.run_or_stop(self))
         self.row.addWidget(self.run_btn)
         v.addLayout(self.row)
         if self.kind == "gen":
             self.build_image_opts()
-        self.status = QLabel("")
+        self.status = polish.StatusLine("")
         self.status.setStyleSheet("color:#9aa0a8;font-size:11px;")
         self.status.setWordWrap(True)
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -938,13 +973,49 @@ class GenNode(Node):
         elif not b and getattr(self, "_clock", None) is not None:
             self._clock.stop()
             QTimer.singleShot(0, lambda: setattr(self, "_t_start", None) if not self.busy else None)
+        was = self.busy
         self.busy = b
         self.run_btn.setText("Stop" if b else self.run_label())
+        self.run_btn.setToolTip("Stop (Esc)" if b else "Run this card (Ctrl+Enter)")
+        self.status.set_active(b)
         self.status.setText(text if len(text) < 170 else text[:167] + "...")
         self.status.setToolTip(text)
+        if was and not b and text and not text.startswith(("Stopped", "Error")) and not getattr(self.canvas, "_stopped", False):
+            polish.notify_done(self.canvas.window(), "MOT Studio Render", "%s is ready." % self.title, time.time() - (getattr(self, "_t_start", None) or time.time()))
 
     def run_label(self):
         return "Generate"
+
+    def fit_rows(self):
+        """Makes the panel (and the card with it, so the picture keeps its size) as tall as its rows need."""
+        try:
+            self.gw.layout().activate()
+            need = self.gw.layout().minimumSize().height() + 4
+        except Exception:
+            return
+        if need > self.PANEL_H:
+            grow = need - self.PANEL_H
+            self.PANEL_H = need
+            self.MIN_H = self.PANEL_H + 120
+            self.prepareGeometryChange()
+            self.h += grow
+            self.on_resize()
+
+    def reset_card(self):
+        """Puts the prompt and every option of this card back to the start values (the results stay). Ctrl+Z brings the old settings back."""
+        from PySide6.QtWidgets import QMessageBox
+        if self.busy:
+            return
+        if QMessageBox.question(self.canvas.window(), "Reset this card", "Put the prompt and all options of %s back to the start settings?\nYour results stay. Ctrl+Z undoes it." % self.title) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.prompt.setPlainText("")
+            self.load_extra({})
+            self.status.setText("Card reset.")
+        except Exception as ex:
+            self.status.setText("Could not reset every option (%s)." % ex)
+        self.canvas.touch()
+        self.update()
 
     def post_process(self, imgs):
         return imgs
@@ -1282,6 +1353,11 @@ class NodeCanvas(QGraphicsView):
         self.total_lab.setStyleSheet("color:#c7cbd1;font-size:12px;background:transparent;")
         self.total_lab.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         window_capture.shared().hit.connect(self.hotkey_capture)
+        from PySide6.QtGui import QShortcut
+        for key in ("Ctrl+Return", "Ctrl+Enter"):
+            sc = QShortcut(QKeySequence(key), self)
+            sc.setContext(Qt.ShortcutContext.ApplicationShortcut)
+            sc.activated.connect(self.run_shortcut)
 
     # ---------- floating toolbar (left, like the reference)
     def _build_bar(self):
@@ -1383,7 +1459,9 @@ class NodeCanvas(QGraphicsView):
                 if it.is_video:
                     import inline_player
                     m.addAction("Play here", lambda n=it: inline_player.toggle(n, n.path))
-                    m.addAction("Open full size", lambda n=it: __import__("video_viewer").open_full(n.path, self.window()))
+                    m.addAction("Open full size", lambda n=it: self.open_video_full(n))
+                    if self.input_media(it, "video"):
+                        m.addAction("Compare with the connected video (divider)", lambda n=it: self.open_video_full(n, True))
                     m.addAction("Open in my video player", lambda n=it: QDesktopServices.openUrl(QUrl.fromLocalFile(n.path)))
                 else:
                     m.addAction("Open preview", lambda n=it: self.preview(n.path))
@@ -1397,7 +1475,9 @@ class NodeCanvas(QGraphicsView):
                         m.addAction("Draw on this picture...", lambda n=it: self.draw_on(n))
                         if getattr(it, "orig_path", ""):
                             m.addAction("Remove my drawing (back to the original)", lambda n=it: self.undraw(n))
-            m.addAction("Duplicate", self.duplicate_selected)
+            if isinstance(it, GenNode) and it.kind in ("gen", "video", "upscale", "camera"):
+                m.addAction("Reset this card to its start settings", lambda n=it: n.reset_card())
+            m.addAction("Duplicate\tCtrl+D", self.duplicate_selected)
             m.addAction("Delete", self.delete_selected)
             if isinstance(it, GenNode) and it.history:
                 m.addAction("Reset (clear its results)", lambda n=it: self.reset_node(n))
@@ -1480,22 +1560,31 @@ class NodeCanvas(QGraphicsView):
         ed.setFocus()
         d.exec()
 
-    def preview(self, path):
+    def preview(self, path, items=None):
+        """Full size viewer. Pictures open in the viewer with Fit / 100% and the arrow keys, which flip between the picture and the ones it came from (to compare)."""
         if path.lower().endswith((".mp4", ".mov", ".webm", ".m4v")):
-            QDesktopServices.openUrl(QUrl.fromLocalFile(path))         # videos play in the computer's own player
+            import video_viewer
+            video_viewer.open_full(path, self.window())
             return
-        pm = QPixmap(path)
-        if pm.isNull():
+        its = [(l, p) for l, p in (items or [(os.path.basename(path), path)]) if p and os.path.exists(p)]
+        if not its:
             return
-        d = QDialog(self)
-        d.setWindowTitle(os.path.basename(path))
-        lay = QVBoxLayout(d)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lab = QLabel()
-        sc = self.screen().availableGeometry()
-        lab.setPixmap(pm.scaled(int(sc.width() * 0.85), int(sc.height() * 0.85), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
-        lay.addWidget(lab)
-        d.exec()
+        import node_vedit
+        node_vedit.full_view(self.window(), its, 0)
+
+    def input_media(self, n, kind):
+        """Paths of the connected pictures or videos that feed this card, with their card titles."""
+        return [(x.title, x.path) for x in self.inputs_of(n) if x.out_type == kind and x.path and os.path.exists(x.path)]
+
+    def preview_node(self, n):
+        """Double-click on a result: the viewer, with what went into it one arrow key away."""
+        ins = self.input_media(n, "image")
+        self.preview(n.path, [("This result", n.path)] + [("Input: " + t, p) for t, p in ins if p != n.path])
+
+    def open_video_full(self, n, compare=False):
+        import video_viewer
+        src = self.input_media(n, "video")
+        video_viewer.open_full(n.path, self.window(), other=src[0][1] if (compare and src) else None, names=("New", "Original"))
 
     def draw_on(self, n):
         """Opens the drawing window for a picture card; the marked-up copy replaces the card's picture (the original is kept and can be restored)."""
@@ -1532,6 +1621,8 @@ class NodeCanvas(QGraphicsView):
         return n
 
     def _register(self, n, pos):
+        if isinstance(n, GenNode) and n.kind not in ("timeline", "vedit", "video"):
+            n.fit_rows()                                       # a card whose options need more room than planned grows instead of squeezing them
         n.setPos(pos)
         self.scene().addItem(n)
         self.nodes.append(n)
@@ -1552,6 +1643,8 @@ class NodeCanvas(QGraphicsView):
         nid = nid or self._new_id()
         n = cls(self, nid, title or "%s #%d" % (base, sum(isinstance(x, cls) and x.kind == kind for x in self.nodes) + 1))
         n.fill_models(self.win.model_names(), "")
+        if nid is None and not self._loading:
+            self._apply_remembered(n)                          # a new card starts with the options you used last
         return self._register(n, pos)
 
     def add_gen(self, pos, nid=None, title=None):
@@ -1832,6 +1925,25 @@ class NodeCanvas(QGraphicsView):
             return
         super().mouseReleaseEvent(e)
 
+    def _node_in_focus(self):
+        """The card the keyboard is working in: the one whose box has the cursor, else the selected generator."""
+        w = QApplication.focusWidget()
+        while w is not None:
+            pw = w.graphicsProxyWidget() if hasattr(w, "graphicsProxyWidget") else None
+            if pw is not None and isinstance(pw.parentItem(), Node):
+                return pw.parentItem()
+            w = w.parentWidget()
+        sel = [n for n in self.scene().selectedItems() if isinstance(n, GenNode)]
+        return sel[0] if sel else None
+
+    def run_shortcut(self):
+        """Ctrl+Enter: run the card you are working in (works inside the prompt box too)."""
+        if not self.isVisible() or QApplication.activeWindow() is not self.window():
+            return
+        n = self._node_in_focus()
+        if isinstance(n, GenNode) and not n.busy:
+            self.run_or_stop(n)
+
     def _typing(self):
         fi = self.scene().focusItem()
         return isinstance(fi, QGraphicsProxyWidget) or isinstance(QApplication.focusWidget(), QPlainTextEdit)
@@ -1944,6 +2056,11 @@ class NodeCanvas(QGraphicsView):
         if e.key() == Qt.Key.Key_Escape and getattr(self, "_knife", False):
             self.knife_on(False)
             return
+        if e.key() == Qt.Key.Key_Escape and any(getattr(n, "busy", False) for n in self.nodes):
+            self.stop()                                                # Esc stops what is running
+            return
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            return self.run_shortcut()
         if e.key() == Qt.Key.Key_Space and not e.isAutoRepeat():
             self.spotlight()
             return
@@ -2103,7 +2220,29 @@ class NodeCanvas(QGraphicsView):
         ok = fn(n) if fn else False
         if not ok:
             self._chain = []
+        elif isinstance(n, GenNode):
+            self._remember(n)
         return bool(ok)
+
+    def _remember(self, n):
+        """The options used on a run become the start options of the next new card of that kind (model, size, quality ...), never the prompt."""
+        try:
+            import mot_studio_render as M
+            d = {k: v for k, v in n.extra_json().items() if k not in ("prompt", "prompt_h", "prompt_pt", "history", "hi", "took")}
+            json.dumps(d)
+            M.SETTINGS.setdefault("card_start", {})[n.kind] = d
+            M.save_settings()
+        except Exception:
+            pass
+
+    def _apply_remembered(self, n):
+        try:
+            import mot_studio_render as M
+            d = (M.SETTINGS.get("card_start") or {}).get(n.kind)
+            if d:
+                n.load_extra(dict(d))
+        except Exception:
+            pass
 
     def _run_gen(self, g):
         w = self.win.workflow_by_name(g.model.currentText())

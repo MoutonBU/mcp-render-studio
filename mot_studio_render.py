@@ -910,11 +910,8 @@ class MainWindow(QMainWindow):
         rec = SETTINGS.setdefault("recent", [])
         out = []
         for i, data in enumerate(imgs):
-            p = os.path.join(OUT_DIR, "render_%s_%d.png" % (stamp, i + 1))
-            k = 1
-            while os.path.exists(p):
-                k += 1
-                p = os.path.join(OUT_DIR, "render_%s_%d_%d.png" % (stamp, i + 1, k))
+            import polish
+            p = polish.tidy_path(OUT_DIR, wf_name or "Render", ".png")
             with open(p, "wb") as f:
                 f.write(data)
             rec.insert(0, {"path": p, "when": time.time(), "wf": wf_name})

@@ -2,6 +2,24 @@
 
 Current version: 1.0.94
 
+## 1.0.146
+
+Look, feel and small details:
+
+- **Quiet progress bar:** a thin gold line along the status text fills as a step counter advances (a soft light sweeps when there is no number). The words stay short: stage, time and time left. Finished runs ease out instead of stopping dead.
+- **Plain messages:** technical errors (connection refused, out of memory, timeouts, 401/402/429/5xx, missing or locked files) become one clear sentence saying what to do. The original text is in the tooltip.
+- **Gentle motion:** new cards and new results fade in.
+- **Helpful empty cards:** a dotted outline, a small picture, a short hint and a **Try an example** button that fills the prompt.
+- **Video Generator card:** options grouped under small headings (Clip, Preview sound, Model options). The panel is now exactly as tall as its rows need. Six other cards (Camera angles, Assistant, Expand, Remove background, Variations, Prompt agent) and the Timeline had option rows that did not fit their panel; they now grow so nothing is squeezed.
+- **While it works:** the live preview is smoother and has a progress line along the bottom. A sound and a pop-up tell you when a run that took 45 s or more is ready (only while the program is not in front).
+- **Viewers:** double-click a picture for the full-size viewer (Fit / 100%, left / right keys flip between the result and the pictures that went into it). Videos get **Compare with the connected video** with a before / after divider (right-click).
+- **Gallery:** clips show a small play badge, and resting the mouse on one plays a few frames. Double-click plays it large.
+- **File names:** results are saved as "FLUX Klein 2026-12-04 v03.png" and "Video 2026-12-04 v03.mp4" (what made it, the day, a version that counts up) instead of long numbers.
+- **Shortcuts:** Ctrl+Enter runs the card you are in (also inside the prompt box), Esc stops, Ctrl+D duplicates, Ctrl+Z undoes. Shown in tooltips.
+- **Per card:** right-click > Reset this card to its start settings. A new card starts with the options you used last on that kind of card.
+- **Dialogs:** message and input boxes got a gold default button, a bold message line, a softer detail line and more room, in both dark and light themes.
+- **Sharper:** pictures on cards keep up to 1280 px (was 720), icons are drawn for your screen's scale.
+
 ## 1.0.145
 
 - **Time left:** while a clip is made on this computer, the status line now says "about 2 min 10 s left" next to the step counter (worked out from how long the steps are taking).

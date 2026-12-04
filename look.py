@@ -98,7 +98,18 @@ def icon_svg(name, color="#eceef0", stroke=1.8):
 _ICON_CACHE = {}
 
 
+def _screen_scale():
+    """How many device pixels a screen has per point (a big 4K screen at 150 % has 1.5: icons are drawn for the next whole number so they stay sharp)."""
+    try:
+        import math
+        from PySide6.QtGui import QGuiApplication
+        return max(r for r in [math.ceil(s.devicePixelRatio() - 0.01) for s in QGuiApplication.screens()] + [2])
+    except Exception:
+        return 2
+
+
 def icon_pixmap(name, color="#eceef0", size=18, scale=2):
+    scale = min(4, max(scale, _screen_scale()))
     key = (name, color, size, light(), scale)
     if key in _ICON_CACHE:
         return _ICON_CACHE[key]
@@ -181,6 +192,13 @@ QPushButton[accent="true"] { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, st
     font-weight: 700; padding: 10px 22px; font-size: 14px; }
 QPushButton[accent="true"]:hover { background: #cdb675; border: 1px solid #cdb675; }
 QPushButton[flag="true"] { background: #4a3a1c; border: 1px solid #c8932f; color: #ffd98a; }
+QDialogButtonBox { padding-top: 12px; }
+QDialogButtonBox QPushButton { min-width: 88px; }
+QDialogButtonBox QPushButton:default { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #cdb675, stop:1 #b39a55); border: 1px solid #b39a55; color: #1a1608; font-weight: 700; }
+QDialogButtonBox QPushButton:default:hover { background: #cdb675; border: 1px solid #cdb675; }
+QMessageBox QLabel#qt_msgbox_label { font-size: 14px; font-weight: 600; min-width: 340px; padding: 4px 6px 2px 6px; }
+QMessageBox QLabel#qt_msgbox_informativelabel { color: #b0b6be; min-width: 340px; padding: 0 6px; }
+QInputDialog QLabel, QProgressDialog QLabel { padding: 2px 4px; }
 
 QTableWidget { background: #121110; alternate-background-color: #151412; gridline-color: transparent;
     border: 1px solid #3a352b; border-radius: 12px; selection-background-color: transparent;

@@ -7,8 +7,8 @@ import shutil
 import sys
 import time
 
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QImageReader, QKeySequence, QPixmap, QShortcut
+from PySide6.QtCore import QEvent, QObject, QProcess, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QImageReader, QKeySequence, QPainter, QPixmap, QPolygonF, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QVBoxLayout, QWidget)
 
 import look
@@ -16,6 +16,126 @@ import look
 EXTS = (".png", ".jpg", ".jpeg", ".webp")
 MAX_SHOWN = 400
 ROLE_PATH, ROLE_KIND = Qt.ItemDataRole.UserRole, Qt.ItemDataRole.UserRole + 1          # kind: "pic", "dir" or "up"
+
+
+VIDEO_EXTS = (".mp4", ".mov", ".webm", ".m4v")
+
+
+def video_of(png):
+    """The clip a still belongs to (a clip's poster picture sits beside it with the same name), or ''."""
+    base = os.path.splitext(png)[0]
+    for e in VIDEO_EXTS:
+        if os.path.exists(base + e):
+            return base + e
+    return ""
+
+
+class HoverPlay(QObject):
+    """Rest the mouse on a clip's thumbnail and it plays a few frames (ffmpeg cuts them once, they are kept in a cache folder)."""
+
+    def __init__(self, lst, cache_dir):
+        super().__init__(lst)
+        self.lst, self.cache = lst, cache_dir
+        self.item, self.frames, self.i, self.proc, self.orig = None, [], 0, None, None
+        self.timer = QTimer(self)
+        self.timer.setInterval(260)
+        self.timer.timeout.connect(self._next)
+        self.wait = QTimer(self)                                   # a short rest first, so moving across the list does not start work
+        self.wait.setSingleShot(True)
+        self.wait.setInterval(350)
+        self.wait.timeout.connect(self._start)
+        lst.setMouseTracking(True)
+        lst.viewport().installEventFilter(self)
+
+    def eventFilter(self, obj, ev):
+        t = ev.type()
+        if t == QEvent.Type.MouseMove:
+            it = self.lst.itemAt(ev.position().toPoint())
+            if it is not self.item:
+                self._stop()
+                if it is not None and it.data(ROLE_KIND) == "pic" and video_of(it.data(ROLE_PATH)):
+                    self.item, self.orig = it, it.icon()
+                    self.wait.start()
+        elif t in (QEvent.Type.Leave, QEvent.Type.Hide):
+            self._stop()
+        return False
+
+    def _stop(self):
+        self.wait.stop()
+        self.timer.stop()
+        if self.proc is not None:
+            try:
+                self.proc.finished.disconnect()
+            except Exception:
+                pass
+            self.proc.kill()
+            self.proc = None
+        try:
+            if self.item is not None and self.orig is not None:
+                self.item.setIcon(self.orig)
+        except RuntimeError:
+            pass                                                   # the list was rebuilt meanwhile
+        self.item, self.orig, self.frames, self.i = None, None, [], 0
+
+    def _start(self):
+        if self.item is None:
+            return
+        v = video_of(self.item.data(ROLE_PATH))
+        key = "%s_%d" % (abs(hash(v)) % 10 ** 8, int(os.path.getmtime(v)))
+        d = os.path.join(self.cache, key)
+        if os.path.isdir(d) and len([f for f in os.listdir(d) if f.endswith(".jpg")]) >= 3:
+            return self._play(d)
+        exe = None
+        try:
+            import imageio_ffmpeg
+            exe = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception:
+            pass
+        exe = exe if exe and os.path.exists(exe) else shutil.which("ffmpeg")
+        if not exe:
+            return
+        os.makedirs(d, exist_ok=True)
+        self.proc = QProcess(self)
+        self.proc.setProgram(exe)
+        self.proc.setArguments(["-y", "-v", "error", "-i", v, "-vf", "fps=3,scale=220:-2", "-frames:v", "14", os.path.join(d, "f%02d.jpg")])
+        it = self.item
+        self.proc.finished.connect(lambda *_a, d=d, it=it: self._play(d) if self.item is it else None)
+        self.proc.start()
+
+    def _play(self, d):
+        if self.item is None:
+            return
+        self.frames = [QPixmap(os.path.join(d, f)) for f in sorted(os.listdir(d)) if f.endswith(".jpg")]
+        self.frames = [p for p in self.frames if not p.isNull()]
+        if len(self.frames) >= 2:
+            self.i = 0
+            self.timer.start()
+
+    def _next(self):
+        if self.item is None or not self.frames:
+            return self.timer.stop()
+        self.i = (self.i + 1) % len(self.frames)
+        try:
+            self.item.setIcon(QIcon(self.frames[self.i]))
+        except RuntimeError:
+            self._stop()
+
+
+def play_badge(pm):
+    """A small play triangle on a clip's thumbnail, so clips and pictures can be told apart."""
+    pm = QPixmap(pm)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    r = 11
+    cx, cy = pm.width() - r - 6, pm.height() - r - 6
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(0, 0, 0, 170))
+    p.drawEllipse(cx - r, cy - r, 2 * r, 2 * r)
+    p.setBrush(QColor("#eceef0"))
+    from PySide6.QtCore import QPointF
+    p.drawPolygon(QPolygonF([QPointF(cx - 3.5, cy - 5.5), QPointF(cx - 3.5, cy + 5.5), QPointF(cx + 6, cy)]))
+    p.end()
+    return pm
 
 
 def recycle(paths):
@@ -132,6 +252,7 @@ class GalleryWidget(QWidget):
         self.list.itemDoubleClicked.connect(self._open_item)
         self.list.customContextMenuRequested.connect(self._menu)
         self.list.dropped.connect(self._dropped)
+        self.hover = HoverPlay(self.list, os.path.join(root, ".hover"))                  # frames for the hover play (a hidden folder, skipped by the folder list)
         self.list.itemSelectionChanged.connect(self._count)
         v.addWidget(self.list, 1)
         self.info = QLabel("")
@@ -175,10 +296,11 @@ class GalleryWidget(QWidget):
             it.setToolTip("Double-click to open. Drop pictures here to put them in this folder.")
             self.list.addItem(it)
         for f in pics[:MAX_SHOWN]:
-            it = QListWidgetItem(QIcon(self._thumb(f)), time.strftime("%d %b %H:%M", time.localtime(os.path.getmtime(f))))
+            vid = video_of(f)
+            it = QListWidgetItem(QIcon(play_badge(self._thumb(f)) if vid else self._thumb(f)), time.strftime("%d %b %H:%M", time.localtime(os.path.getmtime(f))))
             it.setData(ROLE_PATH, f)
             it.setData(ROLE_KIND, "pic")
-            it.setToolTip(os.path.basename(f))
+            it.setToolTip(os.path.basename(f) + ("\nA clip: rest the mouse on it to see it move, double-click to play it large." if vid else ""))
             self.list.addItem(it)
         rel = os.path.relpath(self.cur, self.root)
         self.where.setText("All pictures" if rel == "." else "All pictures  ›  " + rel.replace(os.sep, "  ›  "))
@@ -215,7 +337,12 @@ class GalleryWidget(QWidget):
             self.cur = p
             self.refresh(True)
         elif k == "pic":
-            self.on_edit(p)
+            v = video_of(p)
+            if v:
+                import video_viewer
+                video_viewer.open_full(v, self.window())                     # a clip: plays large
+            else:
+                self.on_edit(p)
 
     def open_here(self):
         self.win._open_folder(self.cur)

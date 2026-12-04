@@ -18,6 +18,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPixmap, QPolygonF, Q
 from PySide6.QtWidgets import QDoubleSpinBox, QFileDialog, QWidget, QVBoxLayout, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QListWidget, QPushButton, QSlider, QSpinBox
 
 import cloud_client
+import polish
 from node_canvas import COSTERS, EXTRA_ENTRIES, MAKERS, RUNNERS, GenNode, Node, NodeCanvas, _png, _Work
 
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".m4v")
@@ -64,14 +65,7 @@ def video_size(path):
 
 
 def new_video_path(canvas, tag="video"):
-    d = canvas.win.outputs_dir()
-    stamp = time.strftime("%Y%m%d_%H%M%S")
-    k = 0
-    while True:
-        p = os.path.join(d, "%s_%s_%d.mp4" % (tag, stamp, k))
-        if not os.path.exists(p):
-            return p
-        k += 1
+    return polish.tidy_path(canvas.win.outputs_dir(), tag, ".mp4")
 
 
 def make_poster(video, last=True):
@@ -153,8 +147,12 @@ def live_paint(self, p, ir, c):
         return False
     s = img.size().scaled(ir.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio)
     p.fillRect(ir, QColor(0, 0, 0))
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
     p.drawImage(QRectF(ir.x() + (ir.width() - s.width()) / 2, ir.y() + (ir.height() - s.height()) / 2, s.width(), s.height()), img)
     st, mx = getattr(self, "_live_step", (0, 0))
+    if mx:                                                       # a thin gold line along the bottom grows as the clip forms
+        p.fillRect(QRectF(ir.x(), ir.bottom() - 3, ir.width(), 3), QColor(255, 255, 255, 40))
+        p.fillRect(QRectF(ir.x(), ir.bottom() - 3, ir.width() * min(1.0, st / float(mx)), 3), QColor("#b39a55"))
     tag = "Live preview" + ("  -  step %d of %d" % (st, mx) if mx else "")
     f = QFont(p.font())
     f.setPixelSize(12)
@@ -191,7 +189,10 @@ def video_show(self, v):
     if os.path.exists(self.poster):
         img = QImage(self.poster)
         if not img.isNull():
-            self.pix = QPixmap.fromImage(img.scaled(720, 720, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            self.pix = QPixmap.fromImage(img.scaled(1280, 1280, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            if not getattr(self.canvas, "_loading", False) and self.scene() is not None:
+                import polish
+                polish.reveal(self)
     else:
         self.poster = ""
     self.update()
@@ -238,7 +239,7 @@ class VideoNode(SoundMixin, GenNode):
     out_type = "video"
     in_types = ("image", "text", "video", "audio")
     is_video = True
-    PANEL_H = 204
+    PANEL_H = 238
     USES = ("Start frame", "Start + end frame", "References")
     RATIOS = ("16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "9:21", "adaptive")
     DURS = ("4", "5", "8", "10")
@@ -278,7 +279,7 @@ class VideoNode(SoundMixin, GenNode):
             import inline_player
             import video_viewer
             inline_player.stop_node(self)
-            video_viewer.open_full(self.path, self.canvas.window())       # double-click: the clip in a large window
+            self.canvas.open_video_full(self)                              # double-click: the clip in a large window
             e.accept()
             return
         if self.path:
@@ -312,8 +313,10 @@ class VideoNode(SoundMixin, GenNode):
         self.qual = combo(list(_VW.QUALITIES), t)
         self.qual.setToolTip("Quality (models on this computer). Fast: speed LoRA (MiniMax H3: 8 steps, steady motion; others with sparse attention). Balanced: twice the steps, full attention, sharper references. Best: full steps without the speed LoRA, best detail (Wan and LTX skip near-identical steps with EasyCache to save time).")
         self.qual.setVisible(False)
-        row2(self, [self.use, self.ratio, self.dur, self.res, self.qual, self.sound])
+        r2_ = row2(self, [self.use, self.ratio, self.dur, self.res, self.qual, self.sound])
+        self.vbox.insertWidget(1, polish.heading("Clip"))
         self.add_sound_row()
+        self.vbox.insertWidget(self.vbox.count() - 2, polish.heading("Preview sound"))   # just above the sound row, which sits above the status line
         # models on this computer: an extra LoRA and the number of steps
         self.lrow = QWidget()                     # models on this computer: steps, and up to 6 LoRAs added on the card (not inside the model)
         lv = QVBoxLayout(self.lrow)
@@ -363,6 +366,7 @@ class VideoNode(SoundMixin, GenNode):
             hr.addWidget(cb_)
         hr.addStretch(1)
         lv.insertWidget(0, self.h3row)           # the MiniMax choices come first: they are the ones people need
+        lv.insertWidget(0, polish.heading("Model options"))
         self.h3row.setVisible(False)
         self.lora_box = QVBoxLayout()
         self.lora_box.setSpacing(4)
@@ -536,10 +540,12 @@ class VideoNode(SoundMixin, GenNode):
         self.more_btn.setVisible(bool(on))
         k_ = len(self.lora_rows)
         self.more_btn.setText(("Fewer options  -" if self._more else "More options  +") + (("   (%d LoRA%s on)" % (k_, "" if k_ == 1 else "s")) if k_ and not self._more else ""))
-        want = (172 + 30 + (40 + 36 * len(self.lora_rows) if self._more else 0) + (28 if h3 else 0)) if on else 172
-        if self.lrow.isVisible() == on and self.PANEL_H == want:
-            return
+        shown = self.lrow.isVisible()
         self.lrow.setVisible(on)
+        self.gw.layout().activate()
+        want = self.gw.layout().minimumSize().height() + 4       # the panel is as tall as its rows need: nothing is squeezed or cut off
+        if shown == on and self.PANEL_H == want:
+            return
         grow = want - self.PANEL_H                       # the card grows with its panel, so the picture keeps its size
         self.PANEL_H = want
         self.MIN_H = self.PANEL_H + 120

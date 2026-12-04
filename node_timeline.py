@@ -136,7 +136,8 @@ class TimelineNode(SoundMixin, GenNode):
         self.set_local_row(True)
 
     def set_local_row(self, on=True):
-        want = 432 + 36 * len(self.lora_rows)
+        self.gw.layout().activate()
+        want = max(432 + 36 * len(self.lora_rows), self.gw.layout().minimumSize().height() + 4)      # never shorter than its rows need
         if self.PANEL_H == want:
             return
         grow = want - self.PANEL_H
