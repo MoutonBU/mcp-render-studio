@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.139
+
+- Fix: **Finish: AI picture model** did nothing and quietly used the smooth upscaler. It asked a picture library (cv2) that the program does not carry for the clip's size and length; it now reads them with the program's own ffmpeg. The Real-ESRGAN model is then fetched on first use.
+
 ## 1.0.138
 
 - Fix, the engine hanging: when a run got stuck inside the engine (no error, the log just stops after a model loads), pressing Stop or starting again only piled more jobs behind the stuck one (the log showed a dozen "got prompt" lines and nothing running). **Stop now empties the whole queue**, and if the stuck job does not leave within 15 seconds the engine this program started is stopped, so the next press starts a fresh engine on its own.

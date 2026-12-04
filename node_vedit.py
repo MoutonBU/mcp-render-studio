@@ -890,11 +890,15 @@ def _finish(c, g, path, prog):
     out = new_video_path(c, "finished")
     if k >= 5:                                              # ESRGAN-type model through the engine, in small pieces
         def _probe(p_):
-            import cv2
-            cap = cv2.VideoCapture(p_)
-            r = (int(cap.get(3)), int(cap.get(4)), int(cap.get(7)))
-            cap.release()
-            return r
+            import re
+            import subprocess
+            import sys
+            import node_media
+            w_, h_ = node_media.video_size(p_)
+            r = subprocess.run([node_media.ffmpeg_exe(), "-hide_banner", "-i", p_, "-map", "0:v:0", "-f", "null", "-"], capture_output=True, text=True,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0)
+            m = re.findall(r"frame=\s*(\d+)", r.stderr or "")
+            return (w_, h_, int(m[-1]) if m else 0)
         try:
             VE.model_upscale(path, out, 1080 if k == 5 else 2160, prog, lambda: c._stopped, run_ffmpeg, _probe)
             make_poster(out)
