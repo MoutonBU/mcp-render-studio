@@ -1,3 +1,9 @@
+## 1.0.154
+
+- **One Neural enhancer card for pictures and videos.** Connect a picture and it gives a picture; connect a video and it gives a video. The choices follow what is connected: Neural rendering (DLSS 5) and Ray reconstruction for both, Upscale (VisionNext or SharpNext) for pictures, Upscale (RTX Super Resolution) and Smooth motion for videos. Cards saved with the earlier two Neural enhancer cards still open.
+- **No more finding Visual Enhancer.** The first time you press Enhance, the program asks once and fetches Visual Enhancer itself from its author's Releases page (about 0.8 GB), unpacks it in its own folder and uses it from then on. The Find button is gone from this card; the Video Upscaler's RTX choice uses the same copy.
+- Visual Enhancer is not packed inside the installer: its license asks for the author's written permission before anyone redistributes or repackages it, so each computer fetches its own copy.
+
 ## 1.0.153
 
 - New writing-assistant choice **Comfy credits**: Claude, ChatGPT or Gemini through the Comfy key you already use for the cloud picture and video models, paid with Comfy credits. No separate Anthropic, OpenAI or Google account is needed. Pick the model by its Comfy name (Claude Sonnet 5.5 is the default; Sonnet 5, GPT-6 Sol, GPT-6 Luna and Gemini 3.5 / 3.1 Pro are listed, and any other Comfy model name can be typed in).

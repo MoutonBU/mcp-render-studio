@@ -13,12 +13,69 @@ def _flags():
     return getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
 
+REPO = "Merserk/dlss5-visual-enhancer"
+
+
+def ve_dir():
+    import local_ai
+    return os.path.join(local_ai.ai_dir(), "visual_enhancer")
+
+
+def pick_ve_asset(assets):
+    """The release file to take: the plain Windows ZIP ('Visual.Enhancer.v27.6.zip'), not the installer, the 7-Zip variant or sources. assets: {name: url}. Returns the name or ''."""
+    plain = [n for n in assets if re.match(r"^Visual\.Enhancer\.v[\d.]+\.zip$", n, re.I)]
+    if plain:
+        return plain[0]
+    other = [n for n in assets if n.lower().endswith(".zip") and "ultra" not in n.lower() and "source" not in n.lower()]
+    return other[0] if other else ""
+
+
+def install_ve(progress=None, cancel=None):
+    """Fetches Visual Enhancer from its author's own Releases page into this program's folder (once) and remembers VE_CLI.exe. About 0.8 GB. Not bundled with the program:
+    its license asks for the author's written permission to redistribute it, so every computer fetches its own copy."""
+    import zipfile
+    import local_ai
+    if os.name != "nt":
+        raise RuntimeError("Visual Enhancer and DLSS run on Windows with an NVIDIA RTX card.")
+    rels = local_ai._github_json("https://api.github.com/repos/%s/releases?per_page=8" % REPO)
+    name, url = "", ""
+    for rel in rels:
+        if rel.get("draft") or rel.get("prerelease"):
+            continue
+        assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
+        name = pick_ve_asset(assets)
+        if name:
+            url = assets[name]
+            break
+    if not name:
+        raise RuntimeError("No Windows download was found on the Releases page of github.com/%s." % REPO)
+    dest = ve_dir()
+    os.makedirs(dest, exist_ok=True)
+    z = os.path.join(dest, name)
+    local_ai.download(url, z, (lambda f, t: progress(f * 0.85, t)) if progress else None, cancel, "Visual Enhancer")
+    if progress:
+        progress(0.9, "Unpacking Visual Enhancer...")
+    with zipfile.ZipFile(z) as zf:
+        zf.extractall(dest)
+    os.remove(z)
+    hit = glob.glob(os.path.join(dest, "**", "VE_CLI.exe"), recursive=True)
+    if not hit:
+        raise RuntimeError("The download did not contain VE_CLI.exe.")
+    remember_cli(hit[0])
+    return hit[0]
+
+
 def ve_cli_path():
     """VE_CLI.exe: the saved path, else a short look in the usual places."""
     import mot_studio_render as M
     p = M.SETTINGS.get("ve_cli", "")
     if p and os.path.isfile(p):
         return p
+    own = glob.glob(os.path.join(ve_dir(), "**", "VE_CLI.exe"), recursive=True)           # the copy this program fetched itself
+    if own:
+        M.SETTINGS["ve_cli"] = own[0]
+        M.save_settings()
+        return own[0]
     home = os.path.expanduser("~")
     for base in (home + "/Desktop", home + "/Downloads", home + "/Documents", home + "/MOT_Studio_Render", "C:/Program Files", "C:/Visual Enhancer", "D:/Visual Enhancer"):
         for pat in ("VE_CLI.exe", "*/VE_CLI.exe", "*/*/VE_CLI.exe"):
@@ -159,35 +216,32 @@ def model_upscale(src, out, height, prog, stopped, run_ffmpeg, probe, fps=24, pi
 # ---------------------------------------------------------------- Neural enhancer (pictures and clips), Visual Enhancer command line
 PIC_EXT = (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".avif", ".jxl")
 VID_EXT = (".mp4", ".mov", ".mkv", ".webm")
-NEURAL_MODES = {                              # label -> (VE_CLI command, extra arguments by kind)
-    "Neural rendering (DLSS 5)": ("render", {}),
-    "Ray reconstruction (cleaner light)": ("reconstruct", {}),
-}
-PIC_MODES = ["Neural rendering (DLSS 5)", "Ray reconstruction (cleaner light)", "Upscale, VisionNext (clean)", "Upscale, SharpNext (sharp detail)"]
-VID_MODES = ["Neural rendering (DLSS 5)", "Ray reconstruction (cleaner light)", "RTX Super Resolution (bigger)", "Smooth motion (more frames per second)"]
+# mode codes: 0 neural rendering, 1 ray reconstruction, 2 upscale (pictures: VisionNext, clips: RTX Super Resolution), 3 upscale with SharpNext (pictures), 4 smooth motion (clips)
+PIC_MODES = [("Neural rendering (DLSS 5)", 0), ("Ray reconstruction (cleaner light)", 1), ("Upscale, clean (VisionNext)", 2), ("Upscale, sharp detail (SharpNext)", 3)]
+VID_MODES = [("Neural rendering (DLSS 5)", 0), ("Ray reconstruction (cleaner light)", 1), ("Upscale (RTX Super Resolution)", 2), ("Smooth motion (more frames per second)", 4)]
 SCALES = ["2x", "4x", "1x", "6x", "8x"]
 FPS = ["60 fps", "48 fps", "30 fps"]
 
 
 def ve_command(kind, mode, src, od, scale="2x", fps="60 fps"):
-    """The VE_CLI.exe command line for one job. kind: 'image' or 'video'. mode: an index into PIC_MODES or VID_MODES."""
+    """The VE_CLI.exe command line for one job. kind: 'image' or 'video'. mode: a code from PIC_MODES / VID_MODES."""
     if mode == 0:
         return ["render", src, "-o", od]
     if mode == 1:
         return ["reconstruct", src, "-o", od]
     n = re.match(r"\d+", scale).group()
+    if mode == 4:
+        return ["interpolate", src, "--fps", re.match(r"\d+", fps).group(), "-o", od]
     if kind == "image":
         return ["upscale", src, "--engine", "visionnext" if mode == 2 else "sharpnext", "--scale", n, "--tile", "auto", "-o", od]
-    if mode == 2:
-        return ["upscale", src, "--scale", n, "-o", od]
-    return ["interpolate", src, "--fps", re.match(r"\d+", fps).group(), "-o", od]
+    return ["upscale", src, "--scale", n, "-o", od]
 
 
 def ve_run(args, prog, stopped, exts, label, workdir):
     """Runs VE_CLI.exe with args. The output goes into its own new folder; returns the newest file in it with one of exts, or raises a plain sentence."""
     cli = ve_cli_path()
     if not cli:
-        raise RuntimeError("Visual Enhancer (VE_CLI.exe) was not found. Press 'Find Visual Enhancer...' once and pick it. Download it from github.com/Merserk/dlss5-visual-enhancer.")
+        raise RuntimeError("Visual Enhancer is not on this computer yet. Run the card again and say yes to the one-time download.")
     od = os.path.join(workdir, "ve_out_%d" % int(time.time() * 1000))
     os.makedirs(od, exist_ok=True)
     args = [a if a != "@out" else od for a in args]
