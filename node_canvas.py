@@ -424,11 +424,54 @@ class Node(QGraphicsItem):
 class ImageNode(Node):
     kind = "image"
     out_type = "image"
+    mark_legend = ()
+
+    def _mark_rect(self):
+        return QRectF(self.w - 112, 8, 104, 26)
+
+    def paint_body(self, p, ir, c):
+        super().paint_body(p, ir, c)
+        if self.pix is not None and (self.isSelected() or getattr(self, "_hov", False)):          # a visible way into the drawing tools
+            r = self._mark_rect()
+            p.save()
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(QPen(QColor(255, 255, 255, 90), 1))
+            p.setBrush(QColor(20, 18, 14, 215))
+            p.drawRoundedRect(r, 13, 13)
+            p.setPen(QColor("#e0cf94"))
+            f = QFont(p.font())
+            f.setPixelSize(12)
+            f.setBold(True)
+            p.setFont(f)
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, "\u270E  Mark up")
+            p.restore()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton and self.pix is not None and (self.isSelected() or getattr(self, "_hov", False)) and self._mark_rect().contains(e.pos()):
+            e.accept()
+            QTimer.singleShot(0, lambda: self.canvas.draw_on(self))
+            return
+        super().mousePressEvent(e)
+
+    def hoverEnterEvent(self, e):
+        self._hov = True
+        self.update()
+
+    def hoverLeaveEvent(self, e):
+        self._hov = False
+        self.update()
 
     def after_picture(self, img):
         if not self.user_size:
             self.h = max(120, min(380, int(self.w * img.height() / max(1, img.width()))))
+        self.setAcceptHoverEvents(True)
         self.prepareGeometryChange()
+
+    def to_json(self):
+        d = super().to_json()
+        if self.mark_legend:
+            d["mark_legend"] = list(self.mark_legend)
+        return d
 
 
 def calm_hover(root):
@@ -1217,23 +1260,48 @@ def entry_style(title):
     return ENTRY_STYLE.get(title) or ("cube", "Utilities")
 
 
+NODE_COL = {                          # title -> (light end, deep end) of the tile gradient: every node has its own colour, grouped by family
+    "Image generator": ("#ffc15a", "#ee6f2d"), "Image upscaler": ("#ffd166", "#e2862a"), "Camera angles": ("#ff94a3", "#d9486f"),
+    "Variations": ("#ffa97a", "#e0527a"), "Crop": ("#86ccff", "#4a82e0"), "Adjust": ("#a6e07a", "#3ba46a"), "Expand image": ("#62dccd", "#2a8fb0"),
+    "Remove background": ("#cf93ff", "#8650dc"), "Assistant": ("#b79bff", "#6a58e6"), "Text": ("#95b0ff", "#5671ea"),
+    "Video generator": ("#55e6b8", "#1d9a88"), "Video combiner": ("#66ccef", "#2d82cc"), "Video upscaler": ("#78e8a8", "#27995f"),
+    "List": ("#e6cb74", "#b8963f"), "Sticky note": ("#ffe08a", "#d9a92e"), "Upload picture": ("#8fc4e8", "#4f86b8"), "Capture screen": ("#ff9fa8", "#d6506a"),
+    "Upload video": ("#7fd8d0", "#3a9aa0"), "Upload audio": ("#88b8ff", "#4a76de"), "Media (my renders)": ("#ffc38a", "#d9803a"), "Paste picture": ("#9ad0f0", "#5a8fc0"),
+}
+CAT_GRAD = {"Image": ("#ffc15a", "#ee6f2d"), "Video": ("#55e6b8", "#1d9a88"), "Text": ("#b79bff", "#6a58e6"), "Audio": ("#88b8ff", "#4a76de"), "Utilities": ("#e6cb74", "#b8963f")}
+
+
 def entry_tile(title, size=40):
-    """A rounded tile tinted with the node's category colour and a line icon on it."""
+    """A rounded tile with the node's own colour gradient, a soft gloss and a white line icon."""
+    from PySide6.QtGui import QLinearGradient
     icon, cat = entry_style(title)
-    col = QColor(CAT_COL.get(cat, "#9aa0a6"))
-    pm = QPixmap(size * 2, size * 2)
+    c1, c2 = NODE_COL.get(title) or CAT_GRAD.get(cat, ("#aab0b8", "#6c727a"))
+    pm = QPixmap(size * 3, size * 3)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    bg = QColor(col)
-    bg.setAlpha(60)
+    S = size * 3
+    rr = QRectF(1.5, 1.5, S - 3, S - 3)
+    g = QLinearGradient(0, 0, S, S)
+    g.setColorAt(0.0, QColor(c1))
+    g.setColorAt(1.0, QColor(c2))
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(bg)
-    p.drawRoundedRect(QRectF(0, 0, size * 2, size * 2), size * 0.5, size * 0.5)
-    g = look.icon_pixmap(icon, col.name(), int(size * 0.7), 2)
-    p.drawPixmap(int(size - g.width() / 2), int(size - g.height() / 2), g)
+    p.setBrush(g)
+    p.drawRoundedRect(rr, S * 0.28, S * 0.28)
+    gl = QLinearGradient(0, 0, 0, S * 0.55)                                 # gloss on the upper half
+    gl.setColorAt(0.0, QColor(255, 255, 255, 80))
+    gl.setColorAt(1.0, QColor(255, 255, 255, 0))
+    p.setBrush(gl)
+    p.drawRoundedRect(rr.adjusted(0, 0, 0, -S * 0.45), S * 0.28, S * 0.28)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QColor(255, 255, 255, 70), 2))
+    p.drawRoundedRect(rr, S * 0.28, S * 0.28)
+    ic = look.icon_pixmap(icon, "#ffffff", int(size * 0.62), 3)
+    d = S * 0.56                                                              # the icon fills a bit over half of the tile
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    p.drawPixmap(QRectF((S - d) / 2, (S - d) / 2, d, d), ic, QRectF(0, 0, ic.width(), ic.height()))
     p.end()
-    pm.setDevicePixelRatio(2)
+    pm.setDevicePixelRatio(3)
     return pm
 
 
@@ -1254,17 +1322,27 @@ class EntryDelegate(QStyledItemDelegate):
             p.drawRoundedRect(r.adjusted(4, 2, -4, -2), 10, 10)
         title = idx.data(Qt.ItemDataRole.UserRole + 1) or ""
         cat = entry_style(title)[1]
+        if sel:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(ACCENT))
+            p.drawRoundedRect(QRectF(r.left() + 4, r.top() + 12, 3, r.height() - 24), 1.5, 1.5)
         p.drawPixmap(int(r.left() + 12), int(r.top() + 8), entry_tile(title))
         fg = QColor("#eceef0") if not look.light() else QColor("#24262b")
         f = QFont(p.font())
         f.setPointSizeF(10.5)
+        f.setWeight(QFont.Weight.DemiBold)
         p.setFont(f)
         p.setPen(fg)
         p.drawText(QRectF(r.left() + 62, r.top() + 8, r.width() - 70, 22), Qt.AlignmentFlag.AlignVCenter, title)
         f.setPointSizeF(8.5)
+        f.setWeight(QFont.Weight.Normal)
         p.setFont(f)
+        dot = QColor((NODE_COL.get(title) or CAT_GRAD.get(cat, ("#8b9097",)))[0])
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(dot)
+        p.drawEllipse(QPointF(r.left() + 66, r.top() + 38), 3.5, 3.5)
         p.setPen(QColor("#8b9097"))
-        p.drawText(QRectF(r.left() + 62, r.top() + 29, r.width() - 70, 18), Qt.AlignmentFlag.AlignVCenter, cat)
+        p.drawText(QRectF(r.left() + 76, r.top() + 29, r.width() - 84, 18), Qt.AlignmentFlag.AlignVCenter, cat)
         p.restore()
 
 
@@ -1472,7 +1550,7 @@ class NodeCanvas(QGraphicsView):
                 else:
                     m.addAction("Mark up in the Render page", lambda n=it: self._markup(n))
                     if isinstance(it, ImageNode):
-                        m.addAction("Draw on this picture...", lambda n=it: self.draw_on(n))
+                        m.addAction("Mark up this picture (pens, text, stamps)...", lambda n=it: self.draw_on(n))
                         if getattr(it, "orig_path", ""):
                             m.addAction("Remove my drawing (back to the original)", lambda n=it: self.undraw(n))
             if isinstance(it, GenNode) and it.kind in ("gen", "video", "upscale", "camera"):
@@ -1596,6 +1674,7 @@ class NodeCanvas(QGraphicsView):
         out = os.path.join(self.win.outputs_dir(), "%s_marked_%d.png" % (os.path.splitext(os.path.basename(src))[0][:40], int(time.time())))
         dlg.result_image.save(out, "PNG")
         n.orig_path = src
+        n.mark_legend = list(getattr(n, "mark_legend", ()) or ()) + list(dlg.legend)      # what each note and stamp says and where it is: told to the model
         n.set_picture(out)
         n.update()
         self.touch()
@@ -1604,6 +1683,7 @@ class NodeCanvas(QGraphicsView):
         if getattr(n, "orig_path", "") and os.path.exists(n.orig_path):
             n.set_picture(n.orig_path)
             n.orig_path = ""
+            n.mark_legend = ()
             n.update()
             self.touch()
 
@@ -2316,8 +2396,11 @@ class NodeCanvas(QGraphicsView):
         if lo:
             job["local"] = lo
         if ordered and any(getattr(o, "orig_path", "") for o in ordered):
-            base = (base + "\n" if base else "") + ("The picture has hand-drawn annotations (coloured lines, highlights, arrows, boxes, written notes). Treat them as instructions for what to change and where; "
-                                                    "do not draw the annotations themselves in the result.")
+            leg = [t for o in ordered if getattr(o, "orig_path", "") for t in (getattr(o, "mark_legend", None) or [])]
+            base = (base + "\n" if base else "") + ("The first picture has hand-drawn annotations (coloured lines, highlights, arrows, boxes, circles, labelled pointers, written notes). "
+                                                    "Treat them as instructions for what to add or change and where, and keep everything else exactly as it is; "
+                                                    "do not draw the annotations, labels or pointers themselves in the result." +
+                                                    (" The notes say, with where each one is in the picture: " + "; ".join(leg) + "." if leg else ""))
         if ordered:
             png, wd, ht = self._png_of(ordered[0].path)
             job.update(width=wd, height=ht, image=png, markup=png)
@@ -2707,6 +2790,7 @@ class NodeCanvas(QGraphicsView):
             n = self.add_image(d["path"], pos, nid, d.get("title"))
             if n is not None and d.get("orig_path"):
                 n.orig_path = d["orig_path"]
+                n.mark_legend = list(d.get("mark_legend") or [])
             return n
         return None
 

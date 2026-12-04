@@ -2,6 +2,14 @@
 
 Current version: 1.0.94
 
+## 1.0.147
+
+- **Mark up a picture for FLUX and Seedream:** every picture card now shows a **Mark up** button when you hover or select it (also right-click > Mark up). The new drawing window has Pen, Highlighter, Line, Arrow, Box, Circle, Text, Eraser and Move, 10 colours plus any colour, a brush **radius** slider with a ring on the picture that shows the exact size, a "Solid" slider for see-through marks and "Fill shapes".
+- **Stamps:** place a pointer labelled Person, Car, Tree, Dog, Bicycle, Furniture, Plant, Light, Door, Window or your own words ("woman with a pram") to say "a person here, a car there".
+- **Text:** choose the font, size, bold and italic, optionally on a coloured label. Notes can be moved, restyled after placing and deleted.
+- **The model is told what you meant:** each note and stamp is sent in the prompt with where it sits ("Person (lower left); Car (lower right)"), with the instruction to follow the marks and not draw them. This now works for every model, including FLUX 3 from-picture and Seedream, not only the Render page.
+- **Livelier add-node list:** every node has its own colour gradient tile with a larger white icon; the selected row gets a gold marker.
+
 ## 1.0.146
 
 Look, feel and small details:
