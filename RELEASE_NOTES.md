@@ -1,3 +1,8 @@
+## 1.0.164
+- Match Angle now pinpoints every plant on your new house-only capture. Using the saved scene memory and the finished view, a vision model decides where each tree, bush, hedge, lawn, path and paving item stands in the new angle (anchored to the house's corners, walls and the ground in perspective) and draws a numbered planting plan onto the capture. The image model is told to put each item inside its box and never draw the boxes. Nothing to place in ArchiCAD.
+- Right-click the card: "Show where it placed everything" shows the plan used; "Place everything again" makes a fresh one. The plan is remembered for the same capture, so re-running with another seed costs no extra comparison step.
+- If the plan can't be read, it falls back to a written description, and then to the plain two-picture method.
+
 ## 1.0.163
 - Start-up splash now shows the new gold MOT logo (it still had the old one), has rounded corners, and stays about 1.8 seconds longer.
 - Cloud account page: new buttons "Open my Comfy account (add credits)" and "Get or manage API keys" that open platform.comfy.org in your browser.

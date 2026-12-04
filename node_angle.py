@@ -5,7 +5,11 @@ Step 2: the image model makes the new angle from the new capture (geometry) with
 import hashlib
 import json
 import os
+import re
+import tempfile
 
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout
 
 import cloud_client
@@ -107,6 +111,106 @@ def show_memory(c, g):
     return d
 
 
+PIN_SYSTEM = ("You place a finished scene onto a new camera angle. Picture 1 is a plain model view of the house from the NEW camera position, with no landscaping. The other picture(s) are the finished render of the same house from another angle. "
+              "You are also given the SCENE MEMORY: the list of every planted item and surface of the finished scene, anchored to fixed parts of the house. Work out how the camera moved, then for EVERY item in the memory decide where it stands in picture 1. "
+              "Use the house itself to anchor each position: the corner, wall, opening, driveway edge or step it is next to, and the ground plane in perspective (items further away are smaller and higher in the picture; the bottom edge of an item's box sits on the ground where it is rooted). "
+              "Answer with ONLY a JSON object, no markdown, no commentary: "
+              '{"camera": "one sentence on how the camera moved", "items": [{"id": 1, "name": "short name", "kind": "tree|shrub|hedge|bed|lawn|path|paving|vehicle|other", "visible": true, '
+              '"box_2d": [ymin, xmin, ymax, xmax], "note": "species/material and size relative to the house"}], "unseen": "what the parts of picture 1 that the reference never showed should contain, continuing its style"}. '
+              "box_2d uses whole numbers from 0 to 1000 across the picture (0,0 is the top-left). The box must enclose the whole item as it should appear in picture 1. If an item is out of frame or hidden behind the house, set visible to false and give box_2d [0,0,0,0]. "
+              "Keep the same ids and order as the memory.")
+
+KIND_COLOUR = {"tree": "#2f9e44", "shrub": "#74b816", "hedge": "#099268", "bed": "#e8590c", "lawn": "#37b24d", "path": "#868e96", "paving": "#868e96", "vehicle": "#1c7ed6", "other": "#be4bdb"}
+GROUND = ("lawn", "path", "paving")
+
+PIN_PREAMBLE = ("Picture 1 is the NEW CAMERA ANGLE of a building, with a PLANTING PLAN drawn on it: numbered, coloured boxes show exactly where every planted item and surface must be. "
+                "Keep picture 1's building geometry, proportions, openings, roof, camera position and framing exactly. The other picture(s) are the FINISHED REFERENCE render of the same place from a different camera position: "
+                "copy its materials, colours, sky, time of day and lighting, and the look, species and size of every plant. "
+                "For every numbered box, draw that item inside its box, filling the box, with its base on the ground at the bottom edge of the box (lawn, path and paving boxes are areas to cover with that surface). "
+                "Do not move, resize, add or remove items, and do not put planting anywhere the plan has no box, except continuing the same ground and lawn style. "
+                "NEVER draw the boxes, numbers, outlines or labels themselves. Photorealistic.")
+
+
+def parse_pins(text):
+    """The JSON the pinning step returns -> (camera sentence, items with boxes in 0..1, unseen text). Tolerates code fences and stray text; returns None when nothing usable."""
+    if not text:
+        return None
+    m = re.search(r"\{.*\}", text, re.S)
+    try:
+        d = json.loads(m.group(0)) if m else None
+    except Exception:
+        return None
+    if not isinstance(d, dict) or not isinstance(d.get("items"), list):
+        return None
+    items = []
+    for i, it in enumerate(d["items"]):
+        try:
+            b = [float(x) / 1000.0 for x in it.get("box_2d", [])]
+            vis = bool(it.get("visible", True)) and len(b) == 4 and b[2] > b[0] and b[3] > b[1]
+            items.append(dict(id=int(it.get("id", i + 1)), name=str(it.get("name", "item"))[:40], kind=str(it.get("kind", "other")), visible=vis,
+                              box=[min(1.0, max(0.0, x)) for x in b] if vis else None, note=str(it.get("note", ""))[:160]))
+        except Exception:
+            continue
+    return (str(d.get("camera", ""))[:240], items, str(d.get("unseen", ""))[:400]) if items else None
+
+
+def draw_pins(src_png, items):
+    """The new capture with the planting plan drawn on it (translucent boxes, a number tag on each). Returns PNG bytes."""
+    img = QImage.fromData(src_png).convertToFormat(QImage.Format.Format_ARGB32)
+    W, H = img.width(), img.height()
+    p = QPainter(img)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    f = QFont()
+    f.setPixelSize(max(16, int(H / 38)))
+    f.setBold(True)
+    p.setFont(f)
+    for it in items:
+        if not it["visible"]:
+            continue
+        y0, x0, y1, x1 = it["box"]
+        r = QRectF(x0 * W, y0 * H, (x1 - x0) * W, (y1 - y0) * H)
+        col = QColor(KIND_COLOUR.get(it["kind"], KIND_COLOUR["other"]))
+        fill = QColor(col)
+        fill.setAlpha(55)
+        pen = QPen(col, max(3, W // 400))
+        if it["kind"] in GROUND:
+            pen.setStyle(Qt.PenStyle.DashLine)
+        p.setPen(pen)
+        p.setBrush(fill)
+        p.drawRect(r)
+        tag = "%d %s" % (it["id"], it["name"])
+        tw = p.fontMetrics().horizontalAdvance(tag) + 14
+        th = p.fontMetrics().height() + 4
+        chip = QRectF(r.left(), max(0.0, r.top() - th) if r.top() > th else r.top(), tw, th)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(col)
+        p.drawRect(chip)
+        p.setPen(QColor("white"))
+        p.drawText(chip, Qt.AlignmentFlag.AlignCenter, tag)
+    p.end()
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    ba = QByteArray()
+    buf = QBuffer(ba)
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    img.save(buf, "PNG")
+    return bytes(ba)
+
+
+def pin_prompt(camera, items, unseen, extra=""):
+    legend = "; ".join("%d = %s (%s)" % (it["id"], it["name"], it["note"] or it["kind"]) for it in items if it["visible"])
+    hidden = ", ".join("%d %s" % (it["id"], it["name"]) for it in items if not it["visible"])
+    return (PIN_PREAMBLE + (" Camera: " + camera if camera else "") + (" The plan: " + legend + "." if legend else "")
+            + (" Out of frame or hidden in this view, so do not draw them: " + hidden + "." if hidden else "")
+            + (" Unseen surroundings: " + unseen if unseen else "") + (" " + extra if extra else ""))
+
+
+def pins_dir():
+    import mot_studio_render as M
+    d = os.path.join(M.DATA_DIR, "pins")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
 def roles(c, g):
     """(references, new_angle) among the pictures connected to this card. A picture made by a generator counts as the reference, a captured or loaded one as the new angle; "Swap" reverses them."""
     ins = [n for n in c.inputs_of(g) if n.out_type == "image" and getattr(n, "path", "") and os.path.exists(n.path)]
@@ -193,7 +297,8 @@ def run_angle(c, g):
     mkey = memory_key([r.path for r in refs])
     memory = load_memory(mkey)
     ref_pngs = pngs[1:]
-    g.set_busy(True, "Comparing the two views..." if memory else "Remembering the finished view...")
+    new_png = pngs[0]
+    g.set_busy(True, "Placing everything on the new angle..." if memory else "Remembering the finished view...")
     g.used = None
 
     def work(prog):
@@ -201,9 +306,26 @@ def run_angle(c, g):
         if not mem:
             prog("Remembering where everything stands in the finished view...")
             mem = (cloud_llm._ask_comfy(key, ANALYSE_MODEL, MEMORY_SYSTEM, "Write the scene memory of the finished view.", 6000, 0.2, ref_pngs, "") or "").strip()
-        prog("Working out where everything now falls...")
-        u = user + ("\nSCENE MEMORY of the finished view (fixed and authoritative, the same for every angle):\n" + mem if mem else "")
-        return mem, cloud_llm._ask_comfy(key, ANALYSE_MODEL, SYSTEM, u, 6000, 0.3, pngs, "")
+        pk = "pin:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore")).hexdigest()[:16]
+        cached = load_memory(pk)
+        raw = cached
+        if not raw:
+            prog("Pinpointing every plant on the new angle...")
+            u = user + "\nSCENE MEMORY (fixed and authoritative):\n" + mem
+            try:
+                raw = cloud_llm._ask_comfy(key, ANALYSE_MODEL, PIN_SYSTEM, u, 8000, 0.2, pngs, "") or ""
+            except RuntimeError:
+                raw = ""
+        pins = parse_pins(raw)
+        if pins and not cached:
+            save_memory(pk, raw)
+        text = ""
+        if not pins:                                         # the pins could not be read: fall back to a written description of where things go
+            prog("Describing where everything goes...")
+            u = user + ("\nSCENE MEMORY of the finished view (fixed and authoritative, the same for every angle):\n" + mem if mem else "")
+            text = cloud_llm._ask_comfy(key, ANALYSE_MODEL, SYSTEM, u, 6000, 0.3, pngs, "")
+        return mem, pins, text, pk
+
     th = _Work(work, c)
     th.progress.connect(g.status.setText)
 
@@ -213,16 +335,28 @@ def run_angle(c, g):
         if c._stopped:
             c._finish(g, False, "Stopped.")
             return
-        mem, text = (res if res and not err else ("", ""))
-        text = (text or "").strip()
+        mem, pins, text, pk = res if res and not err else ("", None, "", "")
         if mem and mem != memory:
             save_memory(mkey, mem)
-        prompt = PREAMBLE + ("\n" + text if text else "") + ("\n" + extra if extra else "")
+        order = ordered
+        if pins:
+            camera, items, unseen = pins
+            marked = draw_pins(new_png, items)
+            mp = os.path.join(pins_dir(), "plan_%s.png" % pk[4:])
+            with open(mp, "wb") as f:
+                f.write(marked)
+            g.plan_path = mp
+            from node_media import _Pic
+            order = [_Pic(mp)] + refs                        # the picture with the plan on it goes in as picture 1
+            prompt = pin_prompt(camera, items, unseen, extra)
+        else:
+            g.plan_path = ""
+            prompt = PREAMBLE + ("\n" + text.strip() if text and text.strip() else "") + ("\n" + extra if extra else "")
+            if not (text or "").strip():
+                g.status.setToolTip("The placing step failed (%s); the picture was made from the reference directly." % (err or "empty reply")[:100])
         g.last_prompt = prompt
         g.prompt.setToolTip("Prompt used for the last picture:\n\n" + prompt)
-        if not text:
-            g.status.setToolTip("The comparison step failed (%s); the picture was made from the reference directly." % (err or "empty reply")[:100])
-        c._start_batch(g, w, ordered, prompt, [""])
+        c._start_batch(g, w, order, prompt, [""])
     th.done.connect(fin)
     th.finished.connect(th.deleteLater)
     c._threads.append(th)
@@ -230,10 +364,40 @@ def run_angle(c, g):
     return True
 
 
+def show_plan(c, g):
+    p = getattr(g, "plan_path", "")
+    if not p or not os.path.exists(p):
+        g.status.setText("No planting plan yet: press Match angle first.")
+        return None
+    from PySide6.QtGui import QPixmap
+    d = QDialog(c.window())
+    d.setWindowTitle("Planting plan used for the last picture")
+    v = QVBoxLayout(d)
+    lab = QLabel()
+    lab.setPixmap(QPixmap(p).scaledToWidth(900, Qt.TransformationMode.SmoothTransformation))
+    v.addWidget(lab)
+    v.addWidget(QLabel("Boxes show where each item was told to stand. If one is wrong, use Place everything again, or correct the scene memory."))
+    d.show()
+    c._plan_dlg = d
+    return d
+
+
+def forget_pins(c, g):
+    refs, new = roles(c, g)
+    if new is None:
+        return
+    mem = load_memory(memory_key([r.path for r in refs]))
+    png = c._png_of(new.path)[0]
+    save_memory("pin:" + hashlib.sha1(png + mem.encode("utf-8", "ignore")).hexdigest()[:16], "")
+    g.status.setText("It will pinpoint everything again on the next run.")
+
+
 def menu_hook(c, m, it):
     if isinstance(it, AngleNode):
         m.addSeparator()
         m.addAction("Show / edit the scene memory", lambda: show_memory(c, it))
+        m.addAction("Show where it placed everything (planting plan)", lambda: show_plan(c, it))
+        m.addAction("Place everything again (new planting plan next run)", lambda: forget_pins(c, it))
 
 
 def _cost(c, g):
