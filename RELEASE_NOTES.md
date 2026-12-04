@@ -1,3 +1,7 @@
+## 1.0.174
+- Match Angle: stricter instruction to treat your capture as a locked layout (every wall, roof plane, gable, window and box beside the house keeps its outline, size and position; only the grey model surfaces are replaced with the reference's real materials).
+- Tip: for the best geometry, set the card's model to Nano Banana Pro or Gemini 3.1 Flash Image; Seedream tends to reshape the building.
+
 ## 1.0.173
 - Match Angle goes back to its very first version (1.0.162): one comparison call, the original prompt, Nano Banana Pro first, no scene memory, no planting boxes, no plan-first step. This is a fresh start to compare against; the later versions stay in the project history.
 

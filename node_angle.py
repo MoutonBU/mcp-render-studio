@@ -13,7 +13,7 @@ from node_canvas import COSTERS, EXTRA_ENTRIES, RUNNERS, GenNode, NodeCanvas, _W
 ANALYSE_MODEL = "vertexai/gemini-3.5-flash"
 PREFERRED = ("Nano Banana Pro", "Gemini 3.1 Flash Image", "Seedream 5.5", "Seedream 5.0 Pro", "FLUX.2 Max")
 
-PREAMBLE = ("Picture 1 is the NEW CAMERA ANGLE: a plain model view of a building. Keep its building geometry, proportions, openings, roof, camera position and framing exactly as they are. "
+PREAMBLE = ("Picture 1 is the NEW CAMERA ANGLE: a plain model view of a building. TREAT PICTURE 1 AS A LOCKED LAYOUT: trace it. Every wall, roof plane, ridge, gable, window, door, chimney and the boxes and walls beside the house must keep exactly the same outline, size and position in the frame as in picture 1, with nothing added, removed or reshaped, and the camera position and framing identical. Only replace the flat grey model surfaces with the real materials of the finished reference. "
             "The other picture(s) are the FINISHED REFERENCE render of the same building from a different camera position. Make picture 1 look like a finished photograph of that same place: "
             "same materials, colours, sky, time of day and lighting, and the same surroundings. Every tree, bush, hedge, flower bed, lawn area, path, paving, driveway, fence, parked car and "
             "outdoor furniture in the reference must stand in the SAME PLACE around the building, now seen from the new angle: the same species, the same size relative to the house and the "
