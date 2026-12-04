@@ -63,6 +63,7 @@ def nearest(ratio, options, sep=":"):
 IMAGE_MODELS = {                                    # name shown -> (Router model id, family)
     "Seedream 5.5 (cloud)": ("byteplus/seedream-5-5-261028", "seedream"),
     "Seedream 5.0 Pro (cloud)": ("byteplus/seedream-5-0-pro-260628", "seedream"),
+    "Seedream 5.0 Flash (cloud)": ("byteplus/seedream-5-0-flash-260915", "seedream"),
     "Seedream 4.5 (cloud)": ("byteplus/seedream-4-5-251128", "seedream"),
     "FLUX.2 Pro (cloud)": ("bfl/flux-2-pro", "bfl"),
     "FLUX.2 Max (cloud)": ("bfl/flux-2-max", "bfl"),

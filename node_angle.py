@@ -17,7 +17,7 @@ import cloud_llm
 from node_canvas import COSTERS, EXTRA_ENTRIES, RUNNERS, GenNode, NodeCanvas, _Work
 
 ANALYSE_MODEL = "vertexai/gemini-3.5-flash"
-PREFERRED = ("Seedream 5.0 Pro", "Seedream 5.5", "Nano Banana Pro", "Gemini 3.1 Flash Image", "FLUX.2 Max")
+PREFERRED = ("Seedream 5.0 Pro", "Seedream 5.0 Flash", "Seedream 5.5", "Nano Banana Pro", "Gemini 3.1 Flash Image", "FLUX.2 Max")
 
 PREAMBLE = ("Picture 1 is the NEW CAMERA ANGLE: a plain model view of a building. Keep its building geometry, proportions, openings, roof, camera position and framing exactly as they are. "
             "The other picture(s) are the FINISHED REFERENCE render of the same building from a different camera position. Make picture 1 look like a finished photograph of that same place: "

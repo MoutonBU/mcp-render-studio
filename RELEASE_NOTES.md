@@ -1,3 +1,6 @@
+## 1.0.168
+- Seedream 5.0 Flash added to the cloud model list (Image Generator and Match Angle). Comfy lists it at a flat price at every size, the cheapest of the Seedream models.
+
 ## 1.0.167
 - New Match Angle cards start at size 1K instead of 2K. On Seedream 5.0 Pro, 2K costs about twice 1K (the reason a run cost 19 credits). Change the size on a card any time; existing cards keep their saved size.
 
