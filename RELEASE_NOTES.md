@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.144
+
+- Fix: the MiniMax prompt writer made up a scene (a man in a room) that had nothing to do with your picture. It now **looks at the connected pictures** (up to two, shrunk to small JPEGs): it describes what is really in them (building, materials, people, light), writes the subject lines from that, and only adds the movement and camera you asked for. Gemma 3 4B / 12B and Gemma 4 can see; the first time, the small picture-reader file (a few hundred MB) is fetched next to the model. Models that cannot see (Qwen, Gemma 1B) are told not to invent a subject.
+
 ## 1.0.143
 
 - **Gemma 4 12B** added to the writing assistant list (7.1 GB, same size as Gemma 3 12B) and recommended for cards with 16 GB or more. It needs the newer llama.cpp engine that 1.0.142 downloads.

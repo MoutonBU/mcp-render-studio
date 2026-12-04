@@ -8,7 +8,11 @@ import re
 GUIDE = """You write the creative parts of a MiniMax H3 video prompt. The user types a few plain words (they may be misspelled, spoken, or in Afrikaans). Write in English; keep any dialogue,
 lyrics and on-screen text in their original language, and keep every line of dialogue the user supplied word for word.
 
-Answer with EXACTLY these four fields, each starting on its own line with its label, and nothing else:
+If pictures are attached, LOOK AT THEM FIRST. The video is about what is in those pictures: describe exactly the building, objects, people, materials, surroundings, weather and light you can see,
+and never invent a different subject, room or story. Everything you write must fit what the picture shows; add only the movement and the camera the user asked for.
+
+Answer with EXACTLY these fields, each starting on its own line with its label, and nothing else:
+SUBJECTS: (only when pictures are attached) one line per picture, like: 1: a two-storey contemporary house with a pergola, a glass balcony and a green lawn, seen from the garden at sunset
 STYLE: one sentence of overall visual style and light (for example: realistic cinematic architectural film, soft overcast winter light).
 SHOTS: the video described chronologically, in the exact order things happen, like a visual script. Write ONE shot (plain sentences) unless the user asks for cuts. If there are cuts, write the
  first shot without a marker and start each later shot on its own line as: [Shot 2] At 00:03.500, the camera cuts to ... (times strictly increasing and inside the length). Fewer, longer shots are better.
@@ -44,9 +48,11 @@ def mmss(sec):
     return "%02d:%06.3f" % (int(sec // 60), sec - 60 * int(sec // 60))
 
 
-def brief(text, secs, mode, n_pics=0, n_vids=0, n_auds=0, camera_ref=False):
-    """The message the writing assistant gets."""
+def brief(text, secs, mode, n_pics=0, n_vids=0, n_auds=0, camera_ref=False, seen=0):
+    """The message the writing assistant gets. seen = how many of the pictures are attached for it to look at."""
     lines = ["Length of the video: %.2f seconds (every time stamp must be inside it)." % secs]
+    if seen:
+        lines.append("%d picture(s) are attached, in the order <Picture 1>%s. Look at them and describe what is really in them." % (seen, ", <Picture 2>" if seen > 1 else ""))
     if mode == "image":
         lines.append("The video starts from the picture <Picture 1>, which is the first frame; describe how it comes alive: what moves, how the camera moves, how it ends.")
     elif mode == "ref":
@@ -56,6 +62,8 @@ def brief(text, secs, mode, n_pics=0, n_vids=0, n_auds=0, camera_ref=False):
             lines.append("Reference videos: %s." % ", ".join("<Video %d>" % (i + 1) for i in range(n_vids)))
         if n_auds:
             lines.append("Reference audio: %s." % ", ".join("<Audio %d>" % (i + 1) for i in range(n_auds)))
+    if (n_pics or mode == "image") and not seen:
+        lines.append("You cannot see the pictures. Do NOT invent any subject, room, person or story: write only the movement, the camera and the light the user asked for, in general terms that fit any scene.")
     if camera_ref:
         lines.append("The camera movement is taken from <Video 1> by the program (do not describe the camera path yourself; say the camera follows the movement of <Video 1> and describe only what "
                      "happens in the scene: weather, people, light, small movements).")
@@ -65,10 +73,10 @@ def brief(text, secs, mode, n_pics=0, n_vids=0, n_auds=0, camera_ref=False):
 
 def parse(reply):
     """STYLE / SHOTS / SOUND / MUSIC out of the assistant's reply (missing ones are empty)."""
-    out = {"STYLE": "", "SHOTS": "", "SOUND": "", "MUSIC": ""}
+    out = {"SUBJECTS": "", "STYLE": "", "SHOTS": "", "SOUND": "", "MUSIC": ""}
     cur = None
     for line in (reply or "").splitlines():
-        m = re.match(r"\s*\**\s*(STYLE|SHOTS|SOUND|MUSIC)\s*\**\s*:\s*(.*)$", line, re.I)
+        m = re.match(r"\s*\**\s*(SUBJECTS|STYLE|SHOTS|SOUND|MUSIC)\s*\**\s*:\s*(.*)$", line, re.I)
         if m:
             cur = m.group(1).upper()
             out[cur] = m.group(2).strip()
@@ -86,6 +94,16 @@ def _shots(shots, lead):
     return "[Shot 1] " + (lead + " " if lead else "") + s
 
 
+def _subject_lines(text):
+    """{picture number: description} from the SUBJECTS field."""
+    d = {}
+    for line in (text or "").splitlines():
+        m = re.match(r"\s*(?:<?Picture\s*)?(\d+)\s*>?\s*[:.)-]\s*(.+)$", line.strip(), re.I)
+        if m:
+            d[int(m.group(1))] = m.group(2).strip().rstrip(".")
+    return d
+
+
 def build(mode, f, secs, n_pics=0, n_vids=0, n_auds=0, camera_ref=False, first_frame=True):
     """Assembles the finished prompt. mode: 'text', 'image' or 'ref'. f = parse() result."""
     style = f.get("STYLE") or "Realistic cinematic style with natural light."
@@ -97,17 +115,20 @@ def build(mode, f, secs, n_pics=0, n_vids=0, n_auds=0, camera_ref=False, first_f
         return "integrated_multimodal_description: " + _shots(shots, style) + tail
     if mode == "image":
         head = "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n\n"
-        lead = (style + " Begin from the exact subject, style, composition, clothing, environment, lighting, objects and spatial relationships visible in <Picture 1>, all preserved.")
+        what1 = _subject_lines(f.get("SUBJECTS")).get(1)
+        lead = (style + (" <Picture 1> shows %s." % what1 if what1 else "") + " Begin from the exact subject, style, composition, clothing, environment, lighting, objects and spatial relationships visible in <Picture 1>, all preserved.")
         return head + "integrated_multimodal_description: " + _shots(shots, lead) + tail
     # Full Reference Mode
     defs, ret, labels = [], [], []
+    seen = _subject_lines(f.get("SUBJECTS"))
     for i in range(n_pics):
         sub = i + 1
+        what = seen.get(i + 1)
         if camera_ref and i == 0:
-            defs.append("<Subject 1> is the scene in <Picture 1>, preserving its building, materials, landscape, weather, light and composition exactly, and it is the first frame of the target video.")
+            defs.append("<Subject 1> is the scene in <Picture 1>%s, preserving its building, materials, landscape, weather, light and composition exactly, and it is the first frame of the target video." % ((" (" + what + ")") if what else ""))
             ret.append("<Subject 1> (appears in [Shot 1]): fully_preserved - The scene, its building, materials, weather and light stay exactly as in <Picture 1> from the first frame on.")
         else:
-            defs.append("<Subject %d> is the subject shown in <Picture %d>, preserving its identity, shape, colours, materials and details." % (sub, i + 1))
+            defs.append("<Subject %d> is %s in <Picture %d>, preserving its identity, shape, colours, materials and details." % (sub, ("the subject shown" if not what else what), i + 1))
             ret.append("<Subject %d> (appears in [Shot 1]): fully_preserved - Its identity, shape, colours and details stay consistent." % sub)
         labels.append("<Subject %d>" % sub)
     for j in range(n_vids):
@@ -145,7 +166,8 @@ def mode_for(is_ref, n_pics, n_vids, n_auds, camera_ref, needs_pic):
     return "image" if (needs_pic and n_pics) else "text"
 
 
-def write(chat, key, text, secs, mode, n_pics=0, n_vids=0, n_auds=0, camera_ref=False, progress=None):
+def write(chat, key, text, secs, mode, n_pics=0, n_vids=0, n_auds=0, camera_ref=False, progress=None, images=None):
     """Plain words in, finished MiniMax H3 prompt out. chat(key, system, user, max_tokens, temperature, progress) is local_ai.Llm.chat."""
-    reply = chat(key, GUIDE, brief(text, secs, mode, n_pics, n_vids, n_auds, camera_ref), max_tokens=900, temperature=0.5, progress=progress)
+    images = images or []
+    reply = chat(key, GUIDE, brief(text, secs, mode, n_pics, n_vids, n_auds, camera_ref, len(images)), max_tokens=1100, temperature=0.5, progress=progress, images=images or None)
     return build(mode, parse(reply), secs, n_pics, n_vids, n_auds, camera_ref)

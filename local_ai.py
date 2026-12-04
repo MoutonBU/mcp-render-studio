@@ -125,6 +125,26 @@ def llm_path(key):
     return os.path.join(models_dir(), llm_item(key)[3])
 
 
+def can_see(key):
+    """Gemma 3 (4B, 12B) and Gemma 4 read pictures when a small companion file (mmproj) is next to them."""
+    m = llm_item(key)
+    return m[0].startswith("gemma") and "1b" not in m[0]
+
+
+def mmproj_path(key):
+    return llm_path(key) + ".mmproj.gguf"
+
+
+def ensure_mmproj(key, progress=None, cancel=None):
+    """The companion file that lets the writing assistant look at pictures (about 175 to 850 MB, downloaded once). Returns its path or '' when this model cannot see."""
+    if not can_see(key):
+        return ""
+    p = mmproj_path(key)
+    if not os.path.exists(p):
+        download(HF % (llm_item(key)[2], "mmproj-F16.gguf"), p, progress, cancel, "Picture reader")
+    return p
+
+
 def recommend_llm(gpu_gb):
     if gpu_gb >= 12:
         return "gemma4_12b" if gpu_gb >= 16 else "gemma4b"
@@ -428,6 +448,7 @@ class Llm:
     """The language model server on this computer: starts when needed, stops when idle or when the program closes."""
     proc = None
     key = ""
+    vision = False
     lock = threading.Lock()
     idle = None
 
@@ -440,15 +461,18 @@ class Llm:
             return False
 
     @classmethod
-    def start(cls, key, progress=None):
+    def start(cls, key, progress=None, vision=False):
         with cls.lock:
-            if cls.proc and cls.proc.poll() is None and cls.key == key and cls.alive():
+            if cls.proc and cls.proc.poll() is None and cls.key == key and (cls.vision or not vision) and cls.alive():
                 return
             cls.stop()
             exe, model = llama_exe(), llm_path(key)
             if not exe or not os.path.exists(model):
                 raise RuntimeError("The writing assistant is not installed yet (Models > Voice and assistant).")
-            args = [exe, "-m", model, "--host", "127.0.0.1", "--port", str(PORT), "-c", "4096", "-ngl", "99"]
+            args = [exe, "-m", model, "--host", "127.0.0.1", "--port", str(PORT), "-c", "8192" if vision else "4096", "-ngl", "99"]
+            if vision and os.path.exists(mmproj_path(key)):
+                args += ["--mmproj", mmproj_path(key)]
+            cls.vision = bool(vision and os.path.exists(mmproj_path(key)))
             cls.proc = subprocess.Popen(args, cwd=os.path.dirname(exe), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                         creationflags=0x08000000 if sys.platform == "win32" else 0)
             cls.key = key
@@ -484,11 +508,20 @@ class Llm:
         cls.idle.start()
 
     @classmethod
-    def chat(cls, key, system, user, max_tokens=500, temperature=0.7, progress=None):
-        cls.start(key, progress)
+    def chat(cls, key, system, user, max_tokens=500, temperature=0.7, progress=None, images=None):
+        """images: JPEG bytes of pictures the assistant should look at (needs a Gemma model and its picture reader, fetched here once)."""
+        import base64
+        if images and can_see(key):
+            if progress and not os.path.exists(mmproj_path(key)):
+                progress("Getting the picture reader (once)...")
+            ensure_mmproj(key, (lambda f, t: progress(t)) if progress else None)
+        else:
+            images = None
+        cls.start(key, progress, vision=bool(images))
         if key.startswith("qwen"):
             user = user + " /no_think"
-        body = {"messages": [{"role": "system", "content": system}, {"role": "user", "content": user}], "max_tokens": max_tokens, "temperature": temperature, "stream": False}
+        content = user if not images else [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(b).decode("ascii")}} for b in images] + [{"type": "text", "text": user}]
+        body = {"messages": [{"role": "system", "content": system}, {"role": "user", "content": content}], "max_tokens": max_tokens, "temperature": temperature, "stream": False}
         req = urllib.request.Request("http://127.0.0.1:%d/v1/chat/completions" % PORT, data=json.dumps(body).encode("utf-8"), headers={"Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=300) as r:

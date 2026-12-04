@@ -13,7 +13,7 @@ import time
 import zlib
 import brands
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPixmap, QPolygonF, QTransform
 from PySide6.QtWidgets import QDoubleSpinBox, QFileDialog, QWidget, QVBoxLayout, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QListWidget, QPushButton, QSlider, QSpinBox
 
@@ -666,7 +666,21 @@ def run_local_video(c, g, w):
                     raise RuntimeError("plain")
                 import local_ai
                 prog("Writing the prompt in MiniMax format...")
-                prompt_text = h3_prompt.write(local_ai.Llm.chat, wkey, base, real_secs, h3_mode, counts[0], counts[1], counts[2], camref, prog)
+                imgs = []
+                for pn in (ref_pics or ordered)[:2]:                  # the writer looks at the connected pictures (small JPEGs), so the prompt is about what is really in them
+                    try:
+                        im = QImage.fromData(c._png_of(pn.path)[0])
+                        if im.width() > 768 or im.height() > 768:
+                            im = im.scaled(768, 768, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                        ba, bf = QByteArray(), QBuffer()
+                        bf.setBuffer(ba)
+                        bf.open(QIODevice.OpenModeFlag.WriteOnly)
+                        im.save(bf, "JPEG", 88)
+                        bf.close()
+                        imgs.append(bytes(ba))
+                    except Exception:
+                        pass
+                prompt_text = h3_prompt.write(local_ai.Llm.chat, wkey, base, real_secs, h3_mode, counts[0], counts[1], counts[2], camref, prog, imgs)
                 local_ai.Llm.stop()                              # gives the graphics card back before the video model loads
             except Exception as ex:
                 if str(ex) != "plain":
