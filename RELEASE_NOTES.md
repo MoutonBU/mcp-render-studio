@@ -1,3 +1,7 @@
+## 1.0.163
+- Start-up splash now shows the new gold MOT logo (it still had the old one), has rounded corners, and stays about 1.8 seconds longer.
+- Cloud account page: new buttons "Open my Comfy account (add credits)" and "Get or manage API keys" that open platform.comfy.org in your browser.
+
 ## 1.0.162
 - New card: Match Angle. Connect the finished view and a new ArchiCAD capture from another camera position, press Match angle. The plants, trees, lawn, paving, materials and light of the finished view are carried onto the new angle, in the same places around the house. Nothing to set up in ArchiCAD.
 - It works in two automatic steps: a vision model compares both pictures and works out where each planted element sits relative to the house and where it now falls; then the image model builds the new angle from the capture with the finished view beside it. If the comparison step fails, it still runs from the pictures alone.

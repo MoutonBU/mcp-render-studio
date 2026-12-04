@@ -11,8 +11,8 @@ import sys
 import tempfile
 import time
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QProcess, QSize, Qt, QThread, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import QAction, QColor, QFont, QIcon, QImage, QImageReader, QKeySequence, QPixmap
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QProcess, QSize, Qt, QThread, QTimer, QUrl, QVariantAnimation, Signal
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QFont, QIcon, QImage, QImageReader, QKeySequence, QPixmap
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QScrollArea,
                                QSizePolicy, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
@@ -1183,6 +1183,15 @@ class MainWindow(QMainWindow):
         self.key_msg = QLabel("")
         self.key_msg.setObjectName("xaSub")
         l2.addWidget(self.key_msg)
+        row4 = QHBoxLayout()
+        for txt, tip in (("Open my Comfy account (add credits)", "Opens platform.comfy.org in your browser: sign in, then use your profile menu > Manage plan to add credits and see your credit history."),
+                         ("Get or manage API keys", "Opens platform.comfy.org in your browser, where API keys are made and removed.")):
+            b = QPushButton(txt)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False: QDesktopServices.openUrl(QUrl("https://platform.comfy.org/")))
+            row4.addWidget(b)
+        row4.addStretch(1)
+        l2.addLayout(row4)
         v.addWidget(g2)
         g3, l3 = self.group("Updates")
         b = QPushButton("Check for updates")
@@ -1702,7 +1711,7 @@ def main():
             an.start()
             spl._fade = an
     if spl is not None and hasattr(spl, "t"):
-        QTimer.singleShot(max(0, 3000 - spl.t.elapsed()), reveal)      # the splash stays long enough for its animation to finish
+        QTimer.singleShot(max(0, 4800 - spl.t.elapsed()), reveal)      # the splash stays long enough to enjoy the animation
     else:
         reveal()
     if FROZEN:
