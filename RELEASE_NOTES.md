@@ -1,3 +1,10 @@
+## 1.0.153
+
+- New writing-assistant choice **Comfy credits**: Claude, ChatGPT or Gemini through the Comfy key you already use for the cloud picture and video models, paid with Comfy credits. No separate Anthropic, OpenAI or Google account is needed. Pick the model by its Comfy name (Claude Sonnet 5.5 is the default; Sonnet 5, GPT-6 Sol, GPT-6 Luna and Gemini 3.5 / 3.1 Pro are listed, and any other Comfy model name can be typed in).
+- **Thinking: Low, Medium or High** for every cloud assistant (Comfy, Claude, ChatGPT, Gemini). Medium is the default on Comfy. If a model refuses the setting, the question is asked again without it, so it never gets stuck.
+- The credits a question used are shown on the card, like the cloud picture models.
+- Your own Claude, OpenAI and Gemini keys still work as before (Models > Voice and assistant).
+
 ## 1.0.152
 
 - New look for the picture cards (Image Generator, Image Upscaler, Camera Angles, Expand, Variations, Remove Background, Neural Enhancer): the picture fills the whole card and the controls float over its lower part on a soft dark fade, with flat rounded controls and a round white run button (the words are in its tooltip).
