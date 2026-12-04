@@ -1,3 +1,8 @@
+## 1.0.177
+- Match Angle remembers the finished view again. The first time, it writes a numbered scene memory of every tree, plant, shrub group, path, wall, prop and so on (kind, size, fullness, density and position against the scene's fixed landmarks) and saves it. Every later new angle from the same finished view reuses it, so the planting stays the same, costs one fewer call and stays consistent between angles.
+- Right-click the Match Angle card > Show / edit the scene memory: correct it by hand (add a missing tree, fix a species) or Forget it so it is rewritten next time.
+- The memory wording is general, so it works for buildings, interiors, landscapes, sets and VFX environments.
+
 ## 1.0.176
 - Match Angle keeps the landscaping rich: the prompt now requires the same planting density, count, size and fullness as the reference (nothing thinned or tidied), and the comparison step lists every tree and planting group individually with counts and density.
 

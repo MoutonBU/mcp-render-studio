@@ -2,9 +2,11 @@
 The plants, trees, lawn, paving, materials and light of the reference are carried onto the new angle, in the same places around the house.
 Step 1 (automatic): a vision model compares both pictures and works out where every planted element sits relative to the house and where it now falls.
 Step 2: the image model makes the new angle from the new capture (geometry) with the reference beside it (look and surroundings)."""
+import hashlib
+import json
 import os
 
-from PySide6.QtWidgets import QPushButton
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout
 
 import cloud_client
 import cloud_llm
@@ -31,6 +33,82 @@ SYSTEM = ("You compare two or more pictures of the same scene (a building, inter
           "scene (for example 'two tall palms at the corner nearest the entrance, a low hedge along the left side of the driveway'); (2) for each, say where it now appears in picture 1 "
           "(left, centre, right, foreground, background, beside which structure or opening) or that it is hidden or out of frame; (3) say what the unseen parts of picture 1's surroundings should contain, "
           "continuing the reference's style. Be exhaustive: name every individual tree and every shrub, hedge or planting group with its count, size, fullness and density, and never summarise several groups as 'some planting' or 'various plants'. Write plain sentences, 220 to 380 words, no headings, no lists, no markdown. Output only that text.")
+
+
+MEMORY_SYSTEM = ("You study a finished render of any kind of scene (a building, interior, landscape, set or designed environment) and write down its SCENE MEMORY, so the same scene can later be redrawn from any other camera angle with everything in the same place. "
+                 "First fix the scene's own frame: name its main structure's sides and corners, or its fixed landmarks, from what is visible (for example 'the entrance side', 'the far end', 'front-left corner as seen in this picture', 'the side with the large sliding doors'). "
+                 "Then list EVERY individual tree, plant, shrub group, hedge, flower bed, lawn or ground-cover area, path, paving, water, rock, wall, fence, vehicle, prop, piece of furniture, character and effect. For each give a number, what it is (species, kind or material), its size "
+                 "relative to the main structure, its fullness and density, and its position anchored to the scene frame: which side or corner, how far from the structure in wall-widths or metres, and what it stands next to. Never group things as 'some planting': count and place them. "
+                 "Also note the sky or backdrop, time of day, light direction and the main materials and colours. Plain numbered lines, no headings, no markdown, 200 to 500 words. Output only the memory.")
+
+
+def _memory_file():
+    import mot_studio_render as M
+    return os.path.join(M.DATA_DIR, "scene_memory.json")
+
+
+def memory_key(paths):
+    h = hashlib.sha1()
+    for p in paths:
+        try:
+            with open(p, "rb") as f:
+                h.update(f.read())
+        except OSError:
+            h.update(p.encode())
+    return h.hexdigest()[:16]
+
+
+def _mem_all():
+    try:
+        with open(_memory_file(), encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def load_memory(key):
+    return _mem_all().get(key, "")
+
+
+def save_memory(key, text):
+    d = _mem_all()
+    if text:
+        d[key] = text
+    else:
+        d.pop(key, None)
+    try:
+        with open(_memory_file(), "w", encoding="utf-8") as f:
+            json.dump(d, f)
+    except OSError:
+        pass
+
+
+def show_memory(c, g):
+    """Shows the remembered scene for this card's reference view; it can be corrected by hand and is used for every new angle."""
+    refs, _new = roles(c, g)
+    if not refs:
+        return None
+    key = memory_key([r.path for r in refs])
+    d = QDialog(c.window())
+    d.setWindowTitle("Scene memory")
+    d.resize(620, 520)
+    v = QVBoxLayout(d)
+    v.addWidget(QLabel("What the program remembers about the finished view: every new angle is built from this list. Correct anything that is wrong, then Save."))
+    v.itemAt(0).widget().setWordWrap(True)
+    box = QPlainTextEdit(load_memory(key) or "Nothing remembered yet. It is written the first time you press Match angle.")
+    v.addWidget(box, 1)
+    r = QHBoxLayout()
+    sv, fg, cl = QPushButton("Save"), QPushButton("Forget it (rewrite next time)"), QPushButton("Close")
+    sv.clicked.connect(lambda: (save_memory(key, box.toPlainText().strip()), d.accept()))
+    fg.clicked.connect(lambda: (save_memory(key, ""), d.accept()))
+    cl.clicked.connect(d.reject)
+    r.addStretch(1)
+    for b in (fg, cl, sv):
+        r.addWidget(b)
+    v.addLayout(r)
+    d.show()
+    c._memory_dlg = d
+    return d
 
 
 def roles(c, g):
@@ -116,13 +194,21 @@ def run_angle(c, g):
     ordered = [new] + refs
     pngs = [c._png_of(n.path)[0] for n in ordered[:6]]
     user = "Picture 1 is the new camera angle. " + ("Picture 2 is" if len(refs) == 1 else "Pictures 2 to %d are" % (len(refs) + 1)) + " the finished reference render." + (" Note: " + extra if extra else "")
-    g.set_busy(True, "Comparing the two views...")
+    mkey = memory_key([r.path for r in refs])
+    memory = load_memory(mkey)
+    ref_pngs = pngs[1:]
+    g.set_busy(True, "Comparing the two views..." if memory else "Remembering the finished view...")
     g.used = None
 
-    def call(k, prog):
-        prog("Working out where everything goes...")
-        return cloud_llm._ask_comfy(k, ANALYSE_MODEL, SYSTEM, user, 6000, 0.3, pngs, "")
-    th = _Work(lambda prog: call(key, prog), c)
+    def work(prog):
+        mem = memory
+        if not mem:
+            prog("Remembering where everything stands in the finished view...")
+            mem = (cloud_llm._ask_comfy(key, ANALYSE_MODEL, MEMORY_SYSTEM, "Write the scene memory of the finished view.", 6000, 0.2, ref_pngs, "") or "").strip()
+        prog("Working out where everything now falls...")
+        u = user + ("\nSCENE MEMORY of the finished view (fixed and authoritative, the same for every angle):\n" + mem if mem else "")
+        return mem, cloud_llm._ask_comfy(key, ANALYSE_MODEL, SYSTEM, u, 6000, 0.3, pngs, "")
+    th = _Work(work, c)
     th.progress.connect(g.status.setText)
 
     def fin(res, err, g=g):
@@ -131,7 +217,10 @@ def run_angle(c, g):
         if c._stopped:
             c._finish(g, False, "Stopped.")
             return
-        text = (res or "").strip() if not err else ""
+        mem, text = (res if res and not err else ("", ""))
+        text = (text or "").strip()
+        if mem and mem != memory:
+            save_memory(mkey, mem)
         prompt = PREAMBLE + ("\n" + text if text else "") + ("\n" + extra if extra else "")
         g.last_prompt = prompt
         g.prompt.setToolTip("Prompt used for the last picture:\n\n" + prompt)
@@ -143,6 +232,12 @@ def run_angle(c, g):
     c._threads.append(th)
     th.start()
     return True
+
+
+def menu_hook(c, m, it):
+    if isinstance(it, AngleNode):
+        m.addSeparator()
+        m.addAction("Show / edit the scene memory", lambda: show_memory(c, it))
 
 
 def _cost(c, g):
@@ -164,6 +259,8 @@ def install():
             if isinstance(n, AngleNode):
                 n.update_roles()
     NodeCanvas.refresh_costs = refresh_costs
+    import node_canvas
+    node_canvas.MENU_HOOKS.append(menu_hook)
 
 
 install()
