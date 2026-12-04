@@ -10,14 +10,14 @@ import tempfile
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout
 
 import cloud_client
 import cloud_llm
 from node_canvas import COSTERS, EXTRA_ENTRIES, RUNNERS, GenNode, NodeCanvas, _Work
 
 ANALYSE_MODEL = "vertexai/gemini-3.5-flash"
-PREFERRED = ("Nano Banana Pro", "Gemini 3.1 Flash Image", "Seedream 5.5", "Seedream 5.0 Pro", "FLUX.2 Max")
+PREFERRED = ("Seedream 5.0 Pro", "Seedream 5.5", "Nano Banana Pro", "Gemini 3.1 Flash Image", "FLUX.2 Max")
 
 PREAMBLE = ("Picture 1 is the NEW CAMERA ANGLE: a plain model view of a building. Keep its building geometry, proportions, openings, roof, camera position and framing exactly as they are. "
             "The other picture(s) are the FINISHED REFERENCE render of the same building from a different camera position. Make picture 1 look like a finished photograph of that same place: "
@@ -165,6 +165,13 @@ def ask(key, system, user, max_tokens, pngs):
         raise
 
 
+WORDS_PREAMBLE = ("Picture 1 is the NEW CAMERA ANGLE of a building, with a PLANTING PLAN drawn on it: numbered, coloured boxes show exactly where every planted item and surface must be. "
+                  "Draw THIS view and no other: the camera position, framing, building shape, walls, roof and openings of picture 1 are exact and must not change. "
+                  "Make it a finished, photorealistic photograph of the place described below. For every numbered box, draw that item inside its box, filling the box, with its base on the ground at the bottom edge of the box "
+                  "(lawn, path and paving boxes are areas to cover with that surface). Do not move, resize, add or remove items, and put no planting where the plan has no box, except continuing the same ground and lawn. "
+                  "NEVER draw the boxes, numbers, outlines or labels themselves.")
+
+
 def parse_pins(text):
     """The JSON the pinning step returns -> (camera sentence, items with boxes in 0..1, unseen text). Tolerates code fences and stray text; returns None when nothing usable."""
     if not text:
@@ -239,10 +246,12 @@ def draw_pins(src_png, items):
     return bytes(ba)
 
 
-def pin_prompt(camera, items, unseen, extra=""):
+def pin_prompt(camera, items, unseen, extra="", memory="", with_picture=False):
     legend = "; ".join("%d = %s (%s)" % (it["id"], it["name"], it["note"] or it["kind"]) for it in items if it["visible"])
     hidden = ", ".join("%d %s" % (it["id"], it["name"]) for it in items if not it["visible"])
-    return (PIN_PREAMBLE + (" Camera: " + camera if camera else "") + (" The plan: " + legend + "." if legend else "")
+    head = PIN_PREAMBLE + " IMPORTANT: do not copy the reference's camera angle or composition; the angle is that of picture 1 only." if with_picture else WORDS_PREAMBLE
+    look = "" if with_picture or not memory else "\nTHE PLACE TO MATCH (materials, colours, sky, light and every planted item, as built in the finished version): " + memory[:2500]
+    return (head + look + (" Camera: " + camera if camera else "") + (" The plan: " + legend + "." if legend else "")
             + (" Out of frame or hidden in this view, so do not draw them: " + hidden + "." if hidden else "")
             + (" Unseen surroundings: " + unseen if unseen else "") + (" " + extra if extra else ""))
 
@@ -278,12 +287,19 @@ class AngleNode(GenNode):
         self.swap_btn.setToolTip("Swap which picture is the finished reference and which is the new angle.")
         self.swap_btn.clicked.connect(self._swap)
         self.row.insertWidget(0, self.swap_btn)
-        self.plan_btn = QPushButton("Plan first")
-        self.plan_btn.setCheckable(True)
+        self.row2 = QHBoxLayout()
+        self.plan_btn = QCheckBox("Plan first")
         self.plan_btn.setChecked(True)
         self.plan_btn.setToolTip("On: it shows you the planting plan before it makes the picture, so you only spend the picture's credits when the plan looks right. Off: it goes straight on.")
         self.plan_btn.toggled.connect(lambda _=False: self.canvas.touch())
-        self.row.insertWidget(1, self.plan_btn)
+        self.row2.addWidget(self.plan_btn)
+        self.pic_btn = QCheckBox("Reference picture")
+        self.pic_btn.setChecked(False)
+        self.pic_btn.setToolTip("Off (cheaper and faster): the finished view is described in words and only your new capture goes to the image model, so it follows the new angle strictly. "
+                                "On: the finished view is also sent as a picture. It can match looks more closely, but some models then copy the old camera angle, and the price is higher.")
+        self.pic_btn.toggled.connect(lambda _=False: self.canvas.touch())
+        self.row2.addWidget(self.pic_btn)
+        self.row2.addStretch(1)
         self.extra_tip = "The planting-plan step before the picture costs a little extra (about 1 to 2 credits), not included above."
 
     def empty_text(self):
@@ -310,13 +326,16 @@ class AngleNode(GenNode):
             self.status.setText("Reference: %s  ·  New angle: %s" % (", ".join(r.title for r in refs), new.title))
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped, plan_first=self.plan_btn.isChecked())
+        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped, plan_first=self.plan_btn.isChecked(), ref_pic=self.pic_btn.isChecked(), iopts=self.image_opts())
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
         self.swapped = bool(d.get("swapped", False))
         self.plan_btn.setChecked(bool(d.get("plan_first", True)))
+        self.pic_btn.setChecked(bool(d.get("ref_pic", False)))
         self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
+        if d.get("iopts"):
+            self.sync_image_opts(d["iopts"])
 
     def fill_models(self, names, keep=""):
         usable = [n for n in names if n in cloud_client.MODELS and "text only" not in n]          # several pictures go in: cloud models that take them
@@ -405,10 +424,12 @@ def run_angle(c, g):
                 f.write(marked)
             g.plan_path = mp
             from node_media import _Pic
-            order = [_Pic(mp)] + refs                        # the picture with the plan on it goes in as picture 1
-            prompt = pin_prompt(camera, items, unseen, extra)
+            with_pic = g.pic_btn.isChecked()
+            order = [_Pic(mp)] + (refs if with_pic else [])           # the picture with the plan on it is picture 1; the finished view goes in only when asked
+            prompt = pin_prompt(camera, items, unseen, extra, mem, with_pic)
         else:
             g.plan_path = ""
+            order = ordered if g.pic_btn.isChecked() else [ordered[0]]
             prompt = PREAMBLE + ("\n" + text.strip() if text and text.strip() else "") + ("\n" + extra if extra else "")
             if not (text or "").strip():
                 g.status.setToolTip("The placing step failed (%s); the picture was made from the reference directly." % (err or "empty reply")[:100])
@@ -503,9 +524,17 @@ def menu_hook(c, m, it):
 
 
 def _cost(c, g):
-    from node_media import _img_cost
+    """The picture step only: your capture alone, or the capture plus the finished view(s) when "Reference picture" is on."""
+    import cloud_client
+    from node_media import tiny_png
     refs, new = roles(c, g)
-    return _img_cost(c, g, runs=1) if new is not None else None
+    w = c.win.workflow_by_name(g.model.currentText())
+    if new is None or not w or not w.get("router"):
+        return None
+    _p, wd, ht = c._png_of(new.path)
+    n = 1 + (len(refs) if g.pic_btn.isChecked() else 0)
+    body = cloud_client.image_body(w["router"], "x", [tiny_png()] * min(n, 10), 1, cloud_client.size_for(wd, ht), g.image_opts())
+    return w["router"], body, 1
 
 
 def install():

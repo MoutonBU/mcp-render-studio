@@ -1,3 +1,9 @@
+## 1.0.166
+- Match Angle fixed: the image model was copying the finished view's camera angle and ignoring your new capture. Now only your new capture (with the planting plan drawn on it) goes to the image model, and the finished view is described in words from the scene memory. That follows the new angle strictly and halves the picture price (the old run sent two pictures; the estimate was about 19 cr, now about 9.5 on Seedream 5.0 Pro) and is faster. The old behaviour is a switch: Reference picture.
+- Match Angle card now has the same Aspect ratio and Size controls as the Image Generator, saved with the card. Default model is Seedream 5.0 Pro.
+- Sizes 0.5K, 1.5K and 3K added next to 1K, 2K and 4K for the Image Generator and Match Angle, offered up to what each model can do. Models without an exact setting for a size are asked for the next size up and the picture is brought down to the chosen size.
+- If the plan can't be read, the fallback also sends only your capture.
+
 ## 1.0.165
 - Match Angle costs less. Measured on your log, each vision step cost about 2.3 credits and the picture about 9 to 11. Now: pictures sent to the vision step are shrunk to 1024 px, it thinks at Low, and the first run for a new finished view is ONE call instead of two (the memory is written in the same call as the plan). A repeat on the same capture costs no vision credits.
 - New "Plan first" switch on the card (on by default): it shows you the planting plan and waits. The picture's credits are only spent when you press Make the picture; Cancel spends nothing more.

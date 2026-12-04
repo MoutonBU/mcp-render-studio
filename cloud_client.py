@@ -10,7 +10,7 @@ import urllib.request
 import uuid
 
 BASE = "https://api.comfy.org/v2/models/"
-from cloud_models import (MAX_IMAGES, MODELS, VIDEO_MODELS, CloudError, find_b64, first_url, image_body, ref_caps, size_for, video_body)  # noqa: E402,F401
+from cloud_models import (MAX_IMAGES, MODELS, VIDEO_MODELS, CloudError, find_b64, first_url, fit_tier, image_body, ref_caps, size_for, video_body)  # noqa: E402,F401
 
 REMOVE_BG = "bria/image-edit-remove-background"
 CREDITS_PER_USD = 211.0
@@ -150,7 +150,7 @@ def generate(key, model_id, prompt, images_png, seed, size, progress=None, opts=
     out = images_from(data)
     if not out:
         raise CloudError("The cloud finished but sent no picture.")
-    return out
+    return fit_tier(out, opts, model_id)
 
 
 def estimate(key, model_id, body):

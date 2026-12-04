@@ -85,7 +85,7 @@ IDEOGRAM_RATIOS = ("1x1", "4x3", "3x4", "16x9", "9x16", "3x2", "2x3")
 RECRAFT_SIZES = ("1024x1024", "1365x1024", "1024x1365", "1536x1024", "1024x1536", "1820x1024", "1024x1820")
 
 
-TIER_MP = {"1K": 1.0, "1.5K": 2.25, "2K": 4.0, "4K": 16.0}
+TIER_MP = {"0.5K": 0.25, "1K": 1.0, "1.5K": 2.25, "2K": 4.0, "3K": 9.0, "4K": 16.0}
 FAM_MAX_TIER = {"seedream": "2K", "bfl": "2K", "openai": "1K", "gemini": "4K", "grok": "2K", "ideogram": "1K", "recraft": "1K", "auto": "2K"}
 SEEDREAM_TRANSPARENT = ("seedream-5-5", "seedream-5-0-pro", "seedream-5-0-flash")        # their schema documents background: transparent
 IMAGE_RATIOS = ("Auto", "1:1", "4:3", "3:2", "16:9", "21:9", "3:4", "2:3", "9:16")
@@ -94,9 +94,9 @@ IMAGE_RATIOS = ("Auto", "1:1", "4:3", "3:2", "16:9", "21:9", "3:4", "2:3", "9:16
 def image_caps(model_id):
     """What the picture settings of a model offer: sizes (1K..4K), shapes, and whether it can make a see-through (transparent) picture."""
     fam = FAMILY.get(model_id, "auto")
-    order = ["1K", "1.5K", "2K", "4K"]
+    order = ["0.5K", "1K", "1.5K", "2K", "3K", "4K"]
     top = FAM_MAX_TIER.get(fam, "2K")
-    tiers = [t for t in order if order.index(t) <= order.index(top) and t != "1.5K"] if fam != "gemini" else ["1K", "2K", "4K"]
+    tiers = [t for t in order if order.index(t) <= order.index(top)]          # sizes the model has no exact setting for are made at the next size up and brought down (see fit_tier)
     ratios = list(IMAGE_RATIOS)
     pf = IMAGE_AUTO.get(model_id)
     if pf:                                                  # a model found through the API key: offer what its own schema lists
@@ -121,7 +121,7 @@ def opts_size(opts, w, h, cap_mp=None):
         ar = float(a) / float(b)
     else:
         ar = (w / float(h)) if w and h else 1.0
-    mp = TIER_MP.get((opts or {}).get("tier") or "2K", 4.0)
+    mp = max(1.0, TIER_MP.get((opts or {}).get("tier") or "2K", 4.0))         # a model is never asked for less than 1K; 0.5K is brought down afterwards
     if cap_mp:
         mp = min(mp, cap_mp)
     ww = int(round(math.sqrt(mp * 1e6 * ar) / 16.0)) * 16
@@ -153,7 +153,7 @@ def image_body(model_id, prompt, pngs, seed, size, opts=None):
             body["image"] = [uri(p) for p in pngs]
         return body
     if fam == "bfl":
-        ww, hh = wh_for(size, 2.0 if not opts.get("tier") else min(4.0, TIER_MP.get(opts["tier"], 2.0)))
+        ww, hh = wh_for(size, 2.0 if not opts.get("tier") else max(1.0, min(4.0, TIER_MP.get(opts["tier"], 2.0))))
         body = {"prompt": prompt, "width": ww, "height": hh, "output_format": "png"}
         if seed is not None and seed >= 0:
             body["seed"] = int(seed)
@@ -171,9 +171,9 @@ def image_body(model_id, prompt, pngs, seed, size, opts=None):
     if fam == "gemini":
         parts = [{"text": prompt}] + [{"inlineData": {"mimeType": "image/png", "data": b64(p)}} for p in pngs[:10]]
         return {"contents": [{"role": "user", "parts": parts}],
-                "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": dict({"aspectRatio": nearest(ratio, GEMINI_RATIOS)}, **({"imageSize": opts["tier"]} if opts.get("tier") in ("2K", "4K") and "gemini-3" in model_id else {}))}}
+                "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": dict({"aspectRatio": nearest(ratio, GEMINI_RATIOS)}, **({"imageSize": {"1.5K": "2K", "2K": "2K", "3K": "4K", "4K": "4K"}[opts["tier"]]} if opts.get("tier") in ("1.5K", "2K", "3K", "4K") and "gemini-3" in model_id else {}))}}
     if fam == "grok":
-        body = {"prompt": prompt, "n": 1, "aspect_ratio": nearest(ratio, GROK_RATIOS), "resolution": "1k" if opts.get("tier") == "1K" else "2k", "response_format": "b64_json"}
+        body = {"prompt": prompt, "n": 1, "aspect_ratio": nearest(ratio, GROK_RATIOS), "resolution": "1k" if opts.get("tier") in ("0.5K", "1K") else "2k", "response_format": "b64_json"}
         if pngs:
             body["images"] = [{"type": "image_url", "url": uri(p)} for p in pngs[:5]]
         return body
@@ -503,3 +503,38 @@ def auto_image_body(pf, prompt, pngs, seed, w, h, opts=None):
         if x["n"] not in body:
             _put(body, x, x["v"])
     return body
+
+
+def fit_tier(imgs, opts, model_id):
+    """Brings a picture down to the chosen size when the model could not make exactly that size: 0.5K for every model, and 1.5K / 3K for models that only have fixed settings
+    (they were asked for the next size up). Only ever makes a picture smaller."""
+    tier = (opts or {}).get("tier")
+    if tier not in ("0.5K", "1.5K", "3K"):
+        return imgs
+    fam = FAMILY.get(model_id, "seedream")
+    if tier != "0.5K" and fam not in ("gemini", "grok", "openai"):
+        return imgs                                          # the other families were asked for exactly this many pixels
+    try:
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
+        from PySide6.QtGui import QImage
+    except Exception:
+        return imgs
+    target = TIER_MP[tier] * 1e6
+    out = []
+    for data in imgs:
+        try:
+            im = QImage.fromData(data)
+            px = im.width() * im.height()
+            if im.isNull() or px <= target * 1.05:
+                out.append(data)
+                continue
+            k = math.sqrt(target / px)
+            im = im.scaled(max(16, int(im.width() * k)), max(16, int(im.height() * k)), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            ba = QByteArray()
+            buf = QBuffer(ba)
+            buf.open(QIODevice.OpenModeFlag.WriteOnly)
+            im.save(buf, "PNG")
+            out.append(bytes(ba))
+        except Exception:
+            out.append(data)
+    return out

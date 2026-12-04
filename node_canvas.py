@@ -568,7 +568,7 @@ def fmt_took(s):
 
 def local_size(ratio, tier, picture=None, grid=16):
     """Width and height for a ratio like 16:9 and a size 0.5K..4K (megapixels: 0.25, 1, 4, 16), on a grid of 16. Auto = the connected picture's shape (1:1 with no picture)."""
-    mp = {"0.5K": 0.25, "1K": 1.0, "2K": 4.0, "4K": 16.0}.get(tier, 1.0) * 1048576
+    mp = {"0.5K": 0.25, "1K": 1.0, "1.5K": 2.25, "2K": 4.0, "3K": 9.0, "4K": 16.0}.get(tier, 1.0) * 1048576
     try:
         a, b = [float(x) for x in ratio.split(":")]
     except Exception:
@@ -635,8 +635,8 @@ class GenNode(Node):
     def __init__(self, canvas, nid, title):
         super().__init__(canvas, nid, title)
         self.w = 420
-        if self.kind == "gen":
-            self.PANEL_H = 222                              # room for the size / shape / seed row, the prompt handle and the write-prompt tick
+        if self.kind in ("gen", "angle"):
+            self.PANEL_H = 222 if self.kind == "gen" else 248                              # room for the size / shape / seed row, the prompt handle and the write-prompt tick
         self.MIN_W = 380
         self.MIN_H = self.PANEL_H + 120
         self.h = self.IMG_H + self.PANEL_H
@@ -692,7 +692,7 @@ class GenNode(Node):
         v.addLayout(self.row)
         if getattr(self, "row2", None) is not None:
             v.addLayout(self.row2)
-        if self.kind == "gen":
+        if self.kind in ("gen", "angle"):
             self.build_image_opts()
         self.status = polish.StatusLine("")
         self.status.setStyleSheet("color:#9aa0a8;font-size:11px;")
@@ -755,7 +755,7 @@ class GenNode(Node):
         self.ratio_cb = QComboBox()
         self.ratio_cb.setToolTip("Shape of the picture (Auto follows the first connected picture)")
         self.tier = QComboBox()
-        self.tier.setToolTip("Size of the picture: 1K is about 1 megapixel, 2K about 4, 4K about 16")
+        self.tier.setToolTip("Size of the picture: 0.5K is about 0.25 megapixel, 1K about 1, 1.5K about 2, 2K about 4, 3K about 9, 4K about 16. Bigger costs more and takes longer.")
         self.transp = QCheckBox("Transparent")
         self.transp.setToolTip("See-through background (only models that can do it)")
         self.seed_ed = QLineEdit()
@@ -857,7 +857,7 @@ class GenNode(Node):
         self._q_for = name
 
     LOCAL_RATIOS = ["Auto", "1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "21:9"]
-    LOCAL_TIERS = ["0.5K", "1K", "2K", "4K"]
+    LOCAL_TIERS = ["0.5K", "1K", "1.5K", "2K", "3K", "4K"]
 
     def sync_image_opts(self, keep=None):
         """Offer the sizes and shapes the chosen cloud model really supports. A local model gets the standard ratios, 0.5K to 4K, and a seed."""
