@@ -299,6 +299,12 @@ class AngleNode(GenNode):
                                 "this follows the new angle strictly, but the look can differ more.")
         self.pic_btn.toggled.connect(lambda _=False: self.canvas.touch())
         self.row2.addWidget(self.pic_btn)
+        self.boxes_btn = QCheckBox("Planting boxes")
+        self.boxes_btn.setChecked(False)
+        self.boxes_btn.setToolTip("Off (the method that worked best so far): your new capture and the finished view go to the image model with a written description of where every plant goes. "
+                                  "On (experimental): numbered boxes showing where each plant stands are also drawn onto your capture.")
+        self.boxes_btn.toggled.connect(lambda _=False: self.canvas.touch())
+        self.row2.addWidget(self.boxes_btn)
         self.row2.addStretch(1)
         self.extra_tip = "The planting-plan step before the picture costs a little extra (about 1 to 2 credits), not included above."
 
@@ -326,13 +332,14 @@ class AngleNode(GenNode):
             self.status.setText("Reference: %s  ·  New angle: %s" % (", ".join(r.title for r in refs), new.title))
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped, plan_first=self.plan_btn.isChecked(), ref_pic=self.pic_btn.isChecked(), iopts=self.image_opts())
+        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped, plan_first=self.plan_btn.isChecked(), ref_pic=self.pic_btn.isChecked(), boxes=self.boxes_btn.isChecked(), iopts=self.image_opts())
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
         self.swapped = bool(d.get("swapped", False))
         self.plan_btn.setChecked(bool(d.get("plan_first", True)))
         self.pic_btn.setChecked(bool(d.get("ref_pic", True)))
+        self.boxes_btn.setChecked(bool(d.get("boxes", False)))
         self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
         if d.get("iopts"):
             self.sync_image_opts(d["iopts"])
@@ -368,12 +375,26 @@ def run_angle(c, g):
     memory = load_memory(mkey)
     ref_pngs = pngs[1:]
     new_png = pngs[0]
-    g.set_busy(True, "Placing everything on the new angle..." if memory else "Remembering the finished view...")
+    g.set_busy(True, "Comparing the two views..." if memory else "Remembering the finished view...")
     g.used = None
+
+    boxes = g.boxes_btn.isChecked()
 
     def work(prog):
         mem = memory
         small_pngs = [small(p) for p in pngs]
+        if not boxes:                                         # the written method: memory of the finished view, then a description of where everything goes in the new angle
+            if not mem:
+                prog("Remembering where everything stands in the finished view...")
+                mem = ask(key, MEMORY_SYSTEM, "Write the scene memory of the finished view.", 3500, small_pngs[1:]).strip()
+            ck = "txt:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore")).hexdigest()[:16]
+            text = load_memory(ck)
+            if not text:
+                prog("Working out where everything now falls...")
+                text = ask(key, SYSTEM, user + ("\nSCENE MEMORY of the finished view (fixed and authoritative, the same for every angle):\n" + mem if mem else ""), 3500, small_pngs)
+                if (text or "").strip():
+                    save_memory(ck, text.strip())
+            return mem, None, text, ck
         pk = "pin:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore")).hexdigest()[:16]
         cached = load_memory(pk) if mem else ""
         raw = cached

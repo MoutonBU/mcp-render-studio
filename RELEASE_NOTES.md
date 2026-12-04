@@ -1,3 +1,7 @@
+## 1.0.170
+- Match Angle goes back to the method that worked in 1.0.163: your new capture and the finished view go to the image model together, with a written description of where every plant goes in the new angle (made from the saved scene memory). The planting-plan boxes are now an optional switch, "Planting boxes", off by default.
+- The description is remembered for the same capture, so a repeat costs no vision credits. The vision steps keep the cost savings from 1.0.165 (smaller pictures, low thinking).
+
 ## 1.0.169
 - Match Angle: "Reference picture" is back ON by default (the finished view goes to the image model as a picture again, as in earlier versions, which gave better matches). Switch it off for the cheaper words-only mode. Cards that already saved a choice keep it.
 
