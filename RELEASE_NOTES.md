@@ -1,3 +1,11 @@
+## 1.0.149
+
+- Cloud writing assistants: pick Claude, ChatGPT (OpenAI) or Gemini in Models > Voice and assistant, next to the local assistants. The local assistant stays the free, private default.
+- Paste your key once and press Save key. It is stored encrypted for your Windows user and is only sent to the company you chose. Test sends one tiny request to check the key and the model name; the model name can be changed when a newer one comes out.
+- Every place that uses the assistant (Prompt Agent, Assistant card, voice-to-prompt, the video prompt writer, picture reading) uses your choice. Cloud models read pictures too.
+- A cloud assistant sends your words, and pictures when a card sends them, to that company and costs a little per use. The settings say so next to the choice.
+- Problems are explained plainly: wrong key, no credit, busy, no internet, unknown model name.
+
 # MCP Render Studio - release notes
 
 Current version: 1.0.94

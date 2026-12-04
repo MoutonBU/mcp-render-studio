@@ -89,6 +89,10 @@ def ensure_llm(parent, win=None):
     k = llm_key()
     if local_ai.llm_ready(k):
         return True
+    if k.startswith("cloud:"):
+        import cloud_llm
+        QMessageBox.information(parent, "Writing assistant", "%s needs your key first. Open Models > Voice and assistant, paste the key and press Save key." % cloud_llm.label(k))
+        return False
     m = local_ai.llm_item(k)
     need_engine = not local_ai.llama_exe()
     gb = (m[4] + (150 if need_engine else 0)) / 1024.0
@@ -224,7 +228,8 @@ class AssistantSetup(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(8)
-        note = QLabel("Speak what you want and let the assistant write the prompt. Both run on this computer: nothing is sent anywhere. Each is downloaded once, only when you ask.")
+        note = QLabel("Speak what you want and let the assistant write the prompt. The voice model and the local assistants run on this computer and are downloaded once, only when you ask. "
+                      "A cloud assistant (Claude, ChatGPT or Gemini) gives better wording and reads pictures well, but your words, and pictures when a card sends them, go to that company and it costs a little per use.")
         note.setWordWrap(True)
         v.addWidget(note)
         r1 = QHBoxLayout()
@@ -244,6 +249,9 @@ class AssistantSetup(QWidget):
         self.l_cb = QComboBox()
         for k, lab, _r, _f, mb, _v in local_ai.LLMS:
             self.l_cb.addItem("%s  -  %.1f GB" % (lab, mb / 1024.0), k)
+        import cloud_llm
+        for pk, pv in cloud_llm.PROVIDERS.items():
+            self.l_cb.addItem("%s  -  cloud (needs a key)" % pv["label"], cloud_llm.PREFIX + pk)
         self.l_cb.setCurrentIndex(max(0, self.l_cb.findData(llm_key())))
         self.l_cb.currentIndexChanged.connect(self._l_changed)
         self.l_btn = QPushButton("")
@@ -251,6 +259,28 @@ class AssistantSetup(QWidget):
         r2.addWidget(self.l_cb, 1)
         r2.addWidget(self.l_btn)
         v.addLayout(r2)
+        self.cloud_row = QWidget()                     # only for a cloud assistant: key, model name and a test
+        cr = QHBoxLayout(self.cloud_row)
+        cr.setContentsMargins(0, 0, 0, 0)
+        self.key_ed = QLineEdit()
+        self.key_ed.setEchoMode(QLineEdit.EchoMode.Password)
+        self.key_ed.setPlaceholderText("Paste your key here")
+        self.key_ed.setToolTip("Stored encrypted for this Windows user. It is only sent to the company you chose.")
+        self.model_cb = QComboBox()
+        self.model_cb.setEditable(True)
+        self.model_cb.setMinimumWidth(170)
+        self.model_cb.setToolTip("Model name. Pick one or type a newer one from the company's model list.")
+        save_b = QPushButton("Save key")
+        save_b.clicked.connect(self._save_cloud)
+        test_b = QPushButton("Test")
+        test_b.setToolTip("Sends one tiny request to check the key and the model name")
+        test_b.clicked.connect(self._test_cloud)
+        self.get_key = QLabel("")
+        self.get_key.setOpenExternalLinks(True)
+        for w_ in (self.key_ed, self.model_cb, save_b, test_b):
+            cr.addWidget(w_, 1 if w_ is self.key_ed else 0)
+        v.addWidget(self.cloud_row)
+        v.addWidget(self.get_key)
         self.polish = QCheckBox("Turn spoken words into a finished prompt")
         self.polish.setChecked(settings().get("voice_polish", True))
         self.polish.toggled.connect(lambda on: (settings().__setitem__("voice_polish", on), save()))
@@ -273,11 +303,51 @@ class AssistantSetup(QWidget):
         self.refresh()
 
     def refresh(self):
+        import cloud_llm
         wk, lk = self.w_cb.currentData(), self.l_cb.currentData()
         self.w_btn.setText("Installed" if local_ai.whisper_ready(wk) else "Download")
         self.w_btn.setEnabled(not local_ai.whisper_ready(wk))
+        cloud = cloud_llm.is_cloud(lk)
+        self.cloud_row.setVisible(cloud)
+        self.get_key.setVisible(cloud)
+        if cloud:
+            pv = cloud_llm.PROVIDERS[cloud_llm.provider_of(lk)]
+            self.l_btn.setText("Key saved" if cloud_llm.has_key(lk) else "No key yet")
+            self.l_btn.setEnabled(False)
+            self.model_cb.blockSignals(True)
+            self.model_cb.clear()
+            self.model_cb.addItems(list(pv["models"]))
+            self.model_cb.setCurrentText(cloud_llm.model_of(cloud_llm.provider_of(lk)))
+            self.model_cb.blockSignals(False)
+            self.key_ed.setPlaceholderText("Key saved (paste a new one to replace it)" if cloud_llm.has_key(lk) else "Paste your key here")
+            self.get_key.setText('Get a key: <a href="%s">%s</a>. Your words, and pictures when a card sends them, are sent to %s.' % (pv["url"], pv["url"].split("/")[2], pv["short"]))
+            return
         self.l_btn.setText("Installed" if local_ai.llm_ready(lk) else "Download")
         self.l_btn.setEnabled(not local_ai.llm_ready(lk))
+
+    def _save_cloud(self):
+        import cloud_llm
+        pk = cloud_llm.provider_of(self.l_cb.currentData())
+        if self.key_ed.text().strip():
+            cloud_llm.set_api_key(pk, self.key_ed.text())
+            self.key_ed.clear()
+        cloud_llm.set_model(pk, self.model_cb.currentText())
+        self.out.setText("Saved.")
+        self.refresh()
+
+    def _test_cloud(self):
+        import cloud_llm
+        self._save_cloud()
+        k = self.l_cb.currentData()
+        if not cloud_llm.has_key(k):
+            self.out.setText("Paste your key first.")
+            return
+        self.out.setText("Testing...")
+        th = Job(lambda prog, cancel: cloud_llm.test(k), self)
+        th.done.connect(lambda r, e: self.out.setText(("It works: %s answered." % cloud_llm.PROVIDERS[cloud_llm.provider_of(k)]["short"]) if r else e))
+        th.finished.connect(th.deleteLater)
+        self._th = th
+        th.start()
 
     def _w_changed(self):
         settings()["voice_tier"] = self.w_cb.currentData()

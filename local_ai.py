@@ -126,7 +126,9 @@ def llm_path(key):
 
 
 def can_see(key):
-    """Gemma 3 (4B, 12B) and Gemma 4 read pictures when a small companion file (mmproj) is next to them."""
+    """Gemma 3 (4B, 12B) and Gemma 4 read pictures when a small companion file (mmproj) is next to them. Cloud models (Claude, ChatGPT, Gemini) all read pictures."""
+    if str(key).startswith("cloud:"):
+        return True
     m = llm_item(key)
     return m[0].startswith("gemma") and "1b" not in m[0]
 
@@ -346,6 +348,9 @@ def whisper_ready(key):
 
 
 def llm_ready(key):
+    if str(key).startswith("cloud:"):                       # a cloud assistant is ready once its key is saved
+        import cloud_llm
+        return cloud_llm.has_key(key)
     return os.path.exists(llm_path(key)) and bool(llama_exe())
 
 
@@ -511,6 +516,9 @@ class Llm:
     def chat(cls, key, system, user, max_tokens=500, temperature=0.7, progress=None, images=None):
         """images: JPEG bytes of pictures the assistant should look at (needs a Gemma model and its picture reader, fetched here once)."""
         import base64
+        if str(key).startswith("cloud:"):
+            import cloud_llm
+            return clean_reply(cloud_llm.chat(key, system, user, max_tokens, temperature, progress, images))
         if images and can_see(key):
             if progress and not os.path.exists(mmproj_path(key)):
                 progress("Getting the picture reader (once)...")
