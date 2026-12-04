@@ -319,9 +319,10 @@ def ve_command(kind, mode, src, od, scale="2x", fps="60 fps", opts=None, preset=
     opts: the Controls window's values (style, strength, DLSS mode ...); preset: path of a JSON preset file for the sliders the command line has no flag for."""
     o = merged_opts(opts)
     pre = ["--preset", preset] if preset else []
-    if mode in (0, 5):
-        a = ["render", src] + pre + ["--style", str(o["nr_style"]), "--strength", "%.2f" % o["nr_strength"]]
-        return a + ["-o", od]
+    if mode == 5:                                                    # the preset carries style and strength; the flags would be refused when Neural Rendering is switched off in it
+        return ["render", src] + pre + ["-o", od]
+    if mode == 0:
+        return ["render", src] + pre + ["--style", str(o["nr_style"]), "--strength", "%.2f" % o["nr_strength"], "-o", od]
     if mode == 1:
         return ["reconstruct", src, "-o", od]
     n = re.match(r"\d+", scale).group()
@@ -353,9 +354,10 @@ def ve_run(args, prog, stopped, exts, label, workdir):
         s = int(time.time() - t0)
         prog("%s (Visual Enhancer)...  %d:%02d" % (label, s // 60, s % 60))
         time.sleep(0.5)
-    tail = (p.stdout.read() or b"").decode("utf-8", "replace").strip()[-300:] if p.stdout else ""
+    tail = (p.stdout.read() or b"").decode("utf-8", "replace").strip()[-800:] if p.stdout else ""
     files = [f for f in glob.glob(os.path.join(od, "**", "*"), recursive=True) if f.lower().endswith(exts)]
     if p.returncode != 0 or not files:
-        why = " It said: %s" % tail.splitlines()[-1][:160] if tail else ""
+        lines = [ln.strip() for ln in tail.splitlines() if ln.strip() and not ln.strip().startswith("Run VE_CLI.exe")]
+        why = " It said: %s" % " / ".join(lines[-3:])[:300] if lines else ""
         raise RuntimeError("Visual Enhancer gave no result. It needs an NVIDIA RTX card with an up-to-date driver (Neural rendering is checked on your card).%s" % why)
     return max(files, key=os.path.getmtime)

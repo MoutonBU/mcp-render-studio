@@ -1,3 +1,8 @@
+## 1.0.159
+
+- Fix: **Custom pipeline** still failed with "Run VE_CLI.exe COMMAND --help for usage". Visual Enhancer refuses the style and strength options when Neural Rendering is switched off in the settings, and the program sent them anyway. Custom pipeline now takes everything from the settings file, so any mix of sections works.
+- When Visual Enhancer refuses a job, the card now shows what it said (up to three lines) instead of only its "see --help" line.
+
 ## 1.0.158
 
 - Fix: **Custom pipeline** (and the fine Neural Rendering sliders) failed straight away because Visual Enhancer rejected the settings file. The program now writes it in Visual Enhancer's own preset format (read from the installed version), with each setting in the type it expects. Style, intensity, DLSS mode and RTX scale still go as plain command-line options.
