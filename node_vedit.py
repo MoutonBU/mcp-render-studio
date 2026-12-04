@@ -249,6 +249,9 @@ class VideoEditNode(SoundMixin, GenNode):
         self.upk = combo(["Upscaler: 3D (default)", "Upscaler: 2D (newer, sharper)"], t)
         self.upk.setToolTip("Fast draft only: which H3 latent upscaler enlarges the clip inside the model. 3D is tuned for 2x. 2D is the newer one by the same author (any size from 1.1x to 4x, sharper). The 2D node comes with the program and is added to the engine the first time (the engine restarts once).")
         self.vbox.insertWidget(6, self.upk)
+        self.motion = combo(["Motion: keep the original's (people, camera)", "Motion: new (follows the outlines only)"], t)
+        self.motion.setToolTip("Restyle with an approved picture: 'keep' starts the engine from your clip (70% redrawn), so the camera move and what the people do stay as they were. 'New' lets the model invent the motion from the outlines only, which can jiggle the camera and freeze people.")
+        self.vbox.insertWidget(6, self.motion)
         self.whole = combo(["Pieces: automatic (about 6.6 s each, joined)", "Pieces: none, the whole clip in one go (no joins; needs a lot of memory, try 480p)"], t)
         self.whole.setToolTip("Long clips are normally made in pieces of about 6.6 seconds that are dissolved into each other. One go has no joins at all, so nothing can shift or shimmer where pieces meet, but the card needs enough memory for the whole clip. If it runs out of memory, use 480p or the fast draft, or go back to automatic.")
         self.vbox.insertWidget(6, self.whole)
@@ -463,6 +466,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.fast.setVisible(rs and self.engine.currentIndex() == 0)
         self.whole.setVisible(rs and self.engine.currentIndex() == 0)
         self.upk.setVisible(rs and self.engine.currentIndex() == 0 and self.fast.currentIndex() == 1)
+        self.motion.setVisible(rs and self.engine.currentIndex() == 0)
         self.prev_lab.setVisible(rs)
         okf = bool(self.ref_frame and os.path.exists(self.ref_frame))
         self.prev_lab.setText("1 Preview  >  2 Approved  >  3 Press Edit video to make the clip" if okf else "1 Preview  >  2 Approve  >  3 Make the clip")
@@ -513,7 +517,7 @@ class VideoEditNode(SoundMixin, GenNode):
             self.status.setText("Nothing was painted.")
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, amount=self.amount.currentIndex(), ref_frame=self.ref_frame, prev_model=self.prev_model.currentIndex(), prev_v=2, finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), fast=self.fast.currentIndex(), upk=self.upk.currentIndex(), whole=self.whole.currentIndex(),
+        return dict(prompt=self.prompt.toPlainText(), mode=self.mode.currentIndex(), engine=self.engine.currentIndex(), res=self.res.currentIndex(), mask=self.mask_path, subject=self.subject.text(), matter=self.matter.currentIndex(), h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, amount=self.amount.currentIndex(), ref_frame=self.ref_frame, prev_model=self.prev_model.currentIndex(), prev_v=2, finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), fast=self.fast.currentIndex(), upk=self.upk.currentIndex(), motion=self.motion.currentIndex(), whole=self.whole.currentIndex(),
                     prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked(), befores=self.befores, cmp_on=self.cmp_btn.isChecked())
 
     def load_extra(self, d):
@@ -532,6 +536,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.calm.setCurrentIndex(int(d.get("calm", 0)))
         self.whole.setCurrentIndex(int(d.get("whole", 0)))
         self.upk.setCurrentIndex(int(d.get("upk", 0)))
+        self.motion.setCurrentIndex(int(d.get("motion", 0)))
         self._h3_pref = d.get("h3", "") or ""
         self.befores = dict(d.get("befores") or {})
         self.fill_models([])
@@ -818,6 +823,13 @@ def _run_anchored(c, g, prog, cl, wf_run, base, sv, n, wd, ht, tmp, stamp):
         wf = VW.h3_mask_edit(wf, sname, "", invert=False, whole=True) if wf else None
         if wf is None:
             raise RuntimeError("This MiniMax H3 workflow cannot be used for editing.")
+        if g.motion.currentIndex() == 0:                          # start from the clip itself so the camera move and the people's movement carry over
+            sn2 = sname
+            if _is_fast(g):
+                lo = os.path.join(tmp, "seglo%d.mp4" % i)
+                run_ffmpeg(["-i", seg, "-vf", "scale=%d:%d:flags=area" % _fast_sizes(wd, ht), "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", "-an", lo], 900)
+                sn2 = cl.upload("rs_ve_%d_lo%d.mp4" % (stamp, i), open(lo, "rb").read())
+            wf = VW.h3_vid2vid(wf, sn2, 0.7) or wf
         if _is_fast(g):
             lw, lh = _fast_sizes(wd, ht)
             wf = VW.h3_upscale(wf, lw, lh, wd, ht, reanchor=True, up2d=g.upk.currentIndex() == 1)
