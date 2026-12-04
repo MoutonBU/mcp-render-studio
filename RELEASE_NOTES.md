@@ -1,3 +1,8 @@
+## 1.0.171
+- Match Angle (written method) looks at the pictures more closely again: the vision step now gets pictures up to 1800 px and the model's normal thinking, as in 1.0.163, instead of the shrunk, low-thinking version added in 1.0.165 to save credits. The planting-boxes method keeps the cheaper settings.
+- The prompt now opens with a firm rule that the environment must not be invented: ground, lawn, paving, walls, every plant, neighbouring land, hills and sky are copied from the finished view, and anywhere both views show the same part of the site it must look identical.
+- If an older scene memory or description was made with the cheaper settings, right-click the card > Show / edit the scene memory > Forget it, so both are rewritten.
+
 ## 1.0.170
 - Match Angle goes back to the method that worked in 1.0.163: your new capture and the finished view go to the image model together, with a written description of where every plant goes in the new angle (made from the saved scene memory). The planting-plan boxes are now an optional switch, "Planting boxes", off by default.
 - The description is remembered for the same capture, so a repeat costs no vision credits. The vision steps keep the cost savings from 1.0.165 (smaller pictures, low thinking).

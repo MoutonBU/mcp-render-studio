@@ -19,7 +19,8 @@ from node_canvas import COSTERS, EXTRA_ENTRIES, RUNNERS, GenNode, NodeCanvas, _W
 ANALYSE_MODEL = "vertexai/gemini-3.5-flash"
 PREFERRED = ("Seedream 5.0 Pro", "Seedream 5.0 Flash", "Seedream 5.5", "Nano Banana Pro", "Gemini 3.1 Flash Image", "FLUX.2 Max")
 
-PREAMBLE = ("Picture 1 is the NEW CAMERA ANGLE: a plain model view of a building. Keep its building geometry, proportions, openings, roof, camera position and framing exactly as they are. "
+PREAMBLE = ("THE ENVIRONMENT MUST NOT BE INVENTED. Copy the reference's real surroundings exactly as they appear in it: the ground, lawn, paving and driveway pattern, boundary walls, every plant and tree, the neighbouring land, the distant hills and the sky. "
+            "Wherever picture 1 shows a part of the site that the reference also shows, it must look identical to the reference there. Picture 1 is the NEW CAMERA ANGLE: a plain model view of a building. Keep its building geometry, proportions, openings, roof, camera position and framing exactly as they are. "
             "The other picture(s) are the FINISHED REFERENCE render of the same building from a different camera position. Make picture 1 look like a finished photograph of that same place: "
             "same materials, colours, sky, time of day and lighting, and the same surroundings. Every tree, bush, hedge, flower bed, lawn area, path, paving, driveway, fence, parked car and "
             "outdoor furniture in the reference must stand in the SAME PLACE around the building, now seen from the new angle: the same species, the same size relative to the house and the "
@@ -155,8 +156,10 @@ def small(png, edge=1024):
     return bytes(ba)
 
 
-def ask(key, system, user, max_tokens, pngs):
-    """One vision call at low thinking (cheap and plenty for this); asks again without the thinking setting if the model refuses it."""
+def ask(key, system, user, max_tokens, pngs, low=True):
+    """One vision call, at low thinking by default (cheap); low=False asks with the model's normal thinking, which looks harder at the pictures. Asks again without the setting if the model refuses it."""
+    if not low:
+        return cloud_llm._ask_comfy(key, ANALYSE_MODEL, system, user, max_tokens, 0.3, pngs, "") or ""
     try:
         return cloud_llm._ask_comfy(key, ANALYSE_MODEL, system, user, max_tokens, 0.2, pngs, "low") or ""
     except RuntimeError as ex:
@@ -383,15 +386,17 @@ def run_angle(c, g):
     def work(prog):
         mem = memory
         small_pngs = [small(p) for p in pngs]
+        if not boxes:
+            small_pngs = [small(p, 1800) for p in pngs]       # the written method looks closely: bigger pictures and the model's normal thinking
         if not boxes:                                         # the written method: memory of the finished view, then a description of where everything goes in the new angle
             if not mem:
                 prog("Remembering where everything stands in the finished view...")
-                mem = ask(key, MEMORY_SYSTEM, "Write the scene memory of the finished view.", 3500, small_pngs[1:]).strip()
+                mem = ask(key, MEMORY_SYSTEM, "Write the scene memory of the finished view.", 6000, small_pngs[1:], low=False).strip()
             ck = "txt:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore")).hexdigest()[:16]
             text = load_memory(ck)
             if not text:
                 prog("Working out where everything now falls...")
-                text = ask(key, SYSTEM, user + ("\nSCENE MEMORY of the finished view (fixed and authoritative, the same for every angle):\n" + mem if mem else ""), 3500, small_pngs)
+                text = ask(key, SYSTEM, user + ("\nSCENE MEMORY of the finished view (fixed and authoritative, the same for every angle):\n" + mem if mem else ""), 6000, small_pngs, low=False)
                 if (text or "").strip():
                     save_memory(ck, text.strip())
             return mem, None, text, ck
