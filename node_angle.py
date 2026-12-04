@@ -17,10 +17,9 @@ import cloud_llm
 from node_canvas import COSTERS, EXTRA_ENTRIES, RUNNERS, GenNode, NodeCanvas, _Work
 
 ANALYSE_MODEL = "vertexai/gemini-3.5-flash"
-PREFERRED = ("Seedream 5.0 Pro", "Seedream 5.0 Flash", "Seedream 5.5", "Nano Banana Pro", "Gemini 3.1 Flash Image", "FLUX.2 Max")
+PREFERRED = ("Nano Banana Pro", "Gemini 3.1 Flash Image", "Seedream 5.5", "Seedream 5.0 Pro", "FLUX.2 Max")
 
-PREAMBLE = ("THE ENVIRONMENT MUST NOT BE INVENTED. Copy the reference's real surroundings exactly as they appear in it: the ground, lawn, paving and driveway pattern, boundary walls, every plant and tree, the neighbouring land, the distant hills and the sky. "
-            "Wherever picture 1 shows a part of the site that the reference also shows, it must look identical to the reference there. Picture 1 is the NEW CAMERA ANGLE: a plain model view of a building. Keep its building geometry, proportions, openings, roof, camera position and framing exactly as they are. "
+PREAMBLE = ("Picture 1 is the NEW CAMERA ANGLE: a plain model view of a building. Keep its building geometry, proportions, openings, roof, camera position and framing exactly as they are. "
             "The other picture(s) are the FINISHED REFERENCE render of the same building from a different camera position. Make picture 1 look like a finished photograph of that same place: "
             "same materials, colours, sky, time of day and lighting, and the same surroundings. Every tree, bush, hedge, flower bed, lawn area, path, paving, driveway, fence, parked car and "
             "outdoor furniture in the reference must stand in the SAME PLACE around the building, now seen from the new angle: the same species, the same size relative to the house and the "
@@ -387,7 +386,7 @@ def run_angle(c, g):
         mem = memory
         small_pngs = [small(p) for p in pngs]
         if not boxes:
-            small_pngs = [small(p, 1800) for p in pngs]       # the written method looks closely: bigger pictures and the model's normal thinking
+            small_pngs = list(pngs)       # the written method looks closely: bigger pictures and the model's normal thinking
         if not boxes:                                         # the written method: memory of the finished view, then a description of where everything goes in the new angle
             if not mem:
                 prog("Remembering where everything stands in the finished view...")

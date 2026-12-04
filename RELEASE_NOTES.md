@@ -1,3 +1,7 @@
+## 1.0.172
+- Match Angle is back to the 1.0.163 recipe, the build that worked best: Nano Banana Pro first in the default model order (then Gemini 3.1 Flash Image, Seedream 5.5, Seedream 5.0 Pro, FLUX.2 Max), the original prompt wording, and the pictures sent at full size to the vision step.
+- Your saved model choice on a card is still respected; change it on the card if you want a cheaper model.
+
 ## 1.0.171
 - Match Angle (written method) looks at the pictures more closely again: the vision step now gets pictures up to 1800 px and the model's normal thinking, as in 1.0.163, instead of the shrunk, low-thinking version added in 1.0.165 to save credits. The planting-boxes method keeps the cheaper settings.
 - The prompt now opens with a firm rule that the environment must not be invented: ground, lawn, paving, walls, every plant, neighbouring land, hills and sky are copied from the finished view, and anywhere both views show the same part of the site it must look identical.
