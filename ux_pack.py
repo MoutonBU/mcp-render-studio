@@ -40,6 +40,10 @@ def _data_dir():
 
 # ================================================================ sample pictures (drawn here, so no files ship with the program)
 def make_sample_image(path, kind="exterior"):
+    if kind == "exterior_b":                                   # the same drawn house seen from the other side: the first drawing, mirrored and without the sky glow
+        src = make_sample_image(os.path.join(os.path.dirname(path), "sample_exterior.png"), "exterior")
+        QImage(src).mirrored(True, False).save(path)
+        return path
     W, H = 1280, 800
     img = QImage(W, H, QImage.Format.Format_RGB32)
     p = QPainter(img)
@@ -100,6 +104,8 @@ LOOKS = {
     "Three evening options": dict(note="Connect your picture to the Assistant and to the Generator. You get three prompts and one picture each.",
                                   nodes=[("assistant", 0, 0, dict(count=3, style="Style: exterior at dusk, deep blue sky, warm light glowing from every window and outdoor light, long soft reflections on glass and paving.")),
                                          ("gen", 560, 0, {})], wires=[(0, 1)]),
+    "Match another angle": dict(note="Connect the finished view and the new ArchiCAD capture to the Match Angle card, then press Match angle. Plants, trees and surroundings stay in the same places.",
+                                nodes=[("angle", 0, 0, {})], wires=[]),
     "Clean up and enlarge": dict(note="Connect a picture to the upscaler. The neural enhancer then adds realism.",
                                  nodes=[("upscale", 0, 0, {}), ("rtx", 560, 0, {})], wires=[(0, 1)]),
 }
@@ -109,6 +115,7 @@ SAMPLES = {
                                                              ("gen", 900, 0, {})], wires=[("img", 0), ("img", 1), (0, 1)]),
     "Interior variations": dict(image="interior", nodes=[("assistant", 360, -140, dict(count=3, style="Style: photorealistic interior lit by daylight through the openings, lived-in styling, believable textures and soft depth of field.")),
                                                          ("gen", 900, 0, {})], wires=[("img", 0), ("img", 1), (0, 1)]),
+    "Match another angle": dict(image="exterior", image2="exterior_b", nodes=[("angle", 360, 0, {})], wires=[("img", 0), ("img2", 0)]),
     "Enlarge and compare": dict(image="exterior", nodes=[("upscale", 360, 0, {}), ("rtx", 900, 0, {})], wires=[("img", 0), (0, 1)]),
 }
 
@@ -117,12 +124,13 @@ def _centre(c):
     return c._view_center()
 
 
-def _spawn(c, spec, anchor, img_path=None):
+def _spawn(c, spec, anchor, img_path=None, img2_path=None):
     """Builds the nodes of a look or sample board at anchor. Returns the list of nodes (the picture node, when there is one, first)."""
     made = []
     img = None
     if img_path:
         img = c.add_image(img_path, anchor + QPointF(-460, 0))
+    img2 = c.add_image(img2_path, anchor + QPointF(-460, 260)) if img2_path else None
     for kind, dx, dy, extra in spec["nodes"]:
         n = c.add_tool(kind, anchor + QPointF(dx, dy))
         if extra:
@@ -134,13 +142,15 @@ def _spawn(c, spec, anchor, img_path=None):
                 pass
         made.append(n)
     for a, b in spec["wires"]:
-        src = img if a == "img" else made[a]
+        src = img if a == "img" else (img2 if a == "img2" else made[a])
         if src is not None:
             c.connect_nodes(src, made[b])
     if spec.get("note"):
         t = c.add_text(anchor + QPointF(0, -230), "note")
         t.edit.setPlainText(spec["note"])
         made.append(t)
+    if img2 is not None:
+        made.insert(0, img2)
     if img is not None:
         made.insert(0, img)
     _clear_space(c, made)
@@ -172,7 +182,8 @@ def add_look(c, name):
 def build_sample(c, name="Exterior in three steps"):
     spec = SAMPLES[name]
     path = make_sample_image(os.path.join(_data_dir(), "samples", "sample_%s.png" % spec["image"]), spec["image"])
-    return _spawn(c, spec, _centre(c) + QPointF(-300, 0), path)
+    p2 = make_sample_image(os.path.join(_data_dir(), "samples", "sample_%s.png" % spec["image2"]), spec["image2"]) if spec.get("image2") else None
+    return _spawn(c, spec, _centre(c) + QPointF(-300, 0), path, p2)
 
 
 # ================================================================ guided start
