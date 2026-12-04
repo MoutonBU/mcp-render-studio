@@ -294,9 +294,9 @@ class AngleNode(GenNode):
         self.plan_btn.toggled.connect(lambda _=False: self.canvas.touch())
         self.row2.addWidget(self.plan_btn)
         self.pic_btn = QCheckBox("Reference picture")
-        self.pic_btn.setChecked(False)
-        self.pic_btn.setToolTip("Off (cheaper and faster): the finished view is described in words and only your new capture goes to the image model, so it follows the new angle strictly. "
-                                "On: the finished view is also sent as a picture. It can match looks more closely, but some models then copy the old camera angle, and the price is higher.")
+        self.pic_btn.setChecked(True)
+        self.pic_btn.setToolTip("On: the finished view is sent as a picture too, which matches the look most closely. Off (cheaper and faster): it is described in words and only your new capture is sent; "
+                                "this follows the new angle strictly, but the look can differ more.")
         self.pic_btn.toggled.connect(lambda _=False: self.canvas.touch())
         self.row2.addWidget(self.pic_btn)
         self.row2.addStretch(1)
@@ -332,7 +332,7 @@ class AngleNode(GenNode):
         self.prompt.setPlainText(d.get("prompt", ""))
         self.swapped = bool(d.get("swapped", False))
         self.plan_btn.setChecked(bool(d.get("plan_first", True)))
-        self.pic_btn.setChecked(bool(d.get("ref_pic", False)))
+        self.pic_btn.setChecked(bool(d.get("ref_pic", True)))
         self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
         if d.get("iopts"):
             self.sync_image_opts(d["iopts"])

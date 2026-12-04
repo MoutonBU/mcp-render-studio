@@ -1,3 +1,6 @@
+## 1.0.169
+- Match Angle: "Reference picture" is back ON by default (the finished view goes to the image model as a picture again, as in earlier versions, which gave better matches). Switch it off for the cheaper words-only mode. Cards that already saved a choice keep it.
+
 ## 1.0.168
 - Seedream 5.0 Flash added to the cloud model list (Image Generator and Match Angle). Comfy lists it at a flat price at every size, the cheapest of the Seedream models.
 
