@@ -1608,9 +1608,13 @@ class NodeCanvas(QGraphicsView):
 
     def _flow_tick(self):
         if any(getattr(w.dst, "busy", False) for w in self.wires):
+            if self._flow.interval() != 60:
+                self._flow.setInterval(60)
             for w in self.wires:
                 if getattr(w.dst, "busy", False):
                     w.update()
+        elif self._flow.interval() != 600:
+            self._flow.setInterval(600)                       # nothing running: the animation timer wakes the program ten times less often
 
     def restyle(self):
         c = pal()

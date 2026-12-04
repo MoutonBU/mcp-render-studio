@@ -487,8 +487,41 @@ def _more_menu(c):
     m.addAction("Credit limit before a run asks... (now %s)" % c.money(limit(c)) if limit(c) else "Credit limit before a run asks... (off)", lambda: set_limit(c))
     m.addAction("Reset this project's credit total", lambda: (json.dump({"total": 0.0}, open(tally_file(c), "w")), c.credit_lab.setText(tally_text(c)), c.credit_lab.adjustSize()))
     m.addSeparator()
+    m.addSeparator()
+    m.addAction("Free the graphics card now (stop the local engine)", lambda: free_gpu_now(c))
+    m.addAction("Graphics card: free after %d min idle, stop the engine after %d min..." % (_idle_mins()), lambda: set_idle(c))
     m.addAction("Self-check (key, cloud, enhancer, disk)", lambda: run_self_check(c))
     return m
+
+
+def _idle_mins():
+    M = _settings()
+    return int(M.SETTINGS.get("engine_free_min", 1)), int(M.SETTINGS.get("engine_stop_min", 3))
+
+
+def set_idle(c):
+    M = _settings()
+    a, b = _idle_mins()
+    a, ok = QInputDialog.getInt(c, "Graphics card", "Give the graphics card memory back after this many idle minutes (0 = never; the default is 1):", a, 0, 600)
+    if not ok:
+        return
+    b, ok = QInputDialog.getInt(c, "Graphics card", "Stop the local engine after this many idle minutes (0 = never; the default is 3). It starts again by itself when a local run needs it:", max(b, a) if a else b, 0, 1440)
+    if ok:
+        M.SETTINGS["engine_free_min"], M.SETTINGS["engine_stop_min"] = a, b
+        M.save_settings()
+
+
+def free_gpu_now(c):
+    M = _settings()
+    th = _Work(lambda prog: M.free_gpu(stop=True), c)
+
+    def fin(res, err, th=th):
+        c._threads = [t for t in c._threads if t.isRunning()]
+        QMessageBox.information(c, "Graphics card", err or res)
+    th.done.connect(fin)
+    c._threads.append(th)
+    th.start()
+    return th
 
 
 def set_limit(c):

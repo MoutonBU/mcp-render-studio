@@ -144,15 +144,50 @@ def list_workflows():
 _COMFY = {"proc": None}
 
 
+def stop_engine():
+    """Stops the engine this program started, helpers included. It starts again by itself on the next local run."""
+    import engine_guard
+    p = _COMFY.get("proc")
+    engine_guard.kill_proc(p)
+    _COMFY["proc"] = None
+    engine_guard.forget(DATA_DIR)
+
+
 def restart_engine_later():
     """Stops the engine this program started, so it starts again (and sees new model folders) on the next local video."""
+    stop_engine()
+
+
+def free_gpu(stop=False):
+    """Gives the graphics card back: the engine drops its models (stop=False) or is stopped altogether (stop=True). Returns a plain sentence."""
+    import engine_guard
     p = _COMFY.get("proc")
-    if p is not None and p.poll() is None:
-        try:
-            p.terminate()
-        except Exception:
-            pass
-    _COMFY["proc"] = None
+    mine = p is not None and p.poll() is None
+    url = comfy_target()[0]
+    if stop and mine:
+        stop_engine()
+        return "The local engine is stopped and the graphics card is free. It starts again by itself when a local run needs it."
+    if ComfyClient(url).alive():
+        return "The engine gave its models back." if engine_guard.free_memory(url) else "The engine did not answer the request to free memory."
+    return "The local engine is not running." if not mine else "The engine did not answer."
+
+
+def engine_idle_tick():
+    """About once a minute (off the window thread): an idle engine frees the graphics card, a long-idle one is stopped."""
+    import engine_guard
+    p = _COMFY.get("proc")
+    if p is None or p.poll() is not None:
+        return ""
+    idle = _COMFY.setdefault("idle", engine_guard.Idle())
+    idle.free_min = int(SETTINGS.get("engine_free_min", 1))
+    idle.stop_min = int(SETTINGS.get("engine_stop_min", 3))
+    busy = ComfyClient(comfy_target()[0])._running()
+    act = idle.tick(busy)
+    if act == "free":
+        engine_guard.free_memory(comfy_target()[0])
+    elif act == "stop":
+        stop_engine()
+    return act
 
 
 def comfy_target():
@@ -166,6 +201,8 @@ def comfy_target():
 def ensure_comfy(url, folder):
     """Make sure ComfyUI answers. Starts it from the chosen folder when it is not running. Returns '' or a plain message."""
     c = ComfyClient(url)
+    if _COMFY.get("idle") is not None:
+        _COMFY["idle"].touch()                              # a local run is starting: the idle clock starts again
     if c.alive():
         return ""
     if not folder or not os.path.isdir(folder):
@@ -194,6 +231,9 @@ def ensure_comfy(url, folder):
             except OSError:
                 logf = subprocess.DEVNULL
             _COMFY["proc"] = subprocess.Popen(base + opts, cwd=main_dir, creationflags=0x08000000 if sys.platform == "win32" else 0, stdout=logf, stderr=subprocess.STDOUT)
+            import engine_guard
+            engine_guard.adopt(_COMFY["proc"], DATA_DIR)          # it ends with this program, whatever way that happens
+            _COMFY["idle"] = engine_guard.Idle()
         except Exception as ex:
             return "ComfyUI could not be started: %s" % ex
         for _ in range(120):
@@ -474,6 +514,9 @@ class MainWindow(QMainWindow):
         self._bal_every = QTimer(self)
         self._bal_every.timeout.connect(self._balance_now)
         self._bal_every.start(60000)
+        self._idle_every = QTimer(self)                     # an idle local engine gives the graphics card back
+        self._idle_every.timeout.connect(self._engine_idle)
+        self._idle_every.start(20000)
         self.pill = QPushButton()
         self.pill.setCursor(Qt.CursorShape.PointingHandCursor)
         self.pill.clicked.connect(lambda: self.show_page(self.account_page))
@@ -1317,6 +1360,16 @@ class MainWindow(QMainWindow):
             pass
         self.key_msg.setText("A key is saved. Cloud models are ready." if SETTINGS.get("key_enc") else "No key saved yet. Paste one above to use cloud models.")
 
+    def _engine_idle(self):
+        if getattr(self, "_idle_busy", False) or _COMFY.get("proc") is None:
+            return
+        self._idle_busy = True
+        th = _Bg(engine_idle_tick, self)
+        th.got.connect(lambda _r: setattr(self, "_idle_busy", False))
+        th.finished.connect(lambda: setattr(self, "_idle_busy", False))
+        self._idle_th = th
+        th.start()
+
     def refresh_balance(self, delay=300):
         """Live balance: now, a moment after every run, and once a minute."""
         self._bal_t.start(delay)
@@ -1587,12 +1640,7 @@ class MainWindow(QMainWindow):
                 if j.worker and j.worker.isRunning():
                     j.worker.mode = "pause"
                     j.worker.wait(15000)
-        p = _COMFY.get("proc")
-        if p is not None and p.poll() is None:
-            try:
-                p.terminate()
-            except Exception:
-                pass
+        stop_engine()
         super().closeEvent(e)
 
 
@@ -1604,6 +1652,12 @@ def main():
         pass
     app = QApplication.instance() or QApplication(sys.argv)
     load_settings()
+    try:
+        import engine_guard
+        engine_guard.clear_orphan(DATA_DIR)                # an engine left running by an earlier run (crash, forced close) is stopped
+        engine_guard.register_exit(lambda: _COMFY.get("proc"))
+    except Exception:
+        pass
     try:
         import button_fx
         button_fx.install(app)                        # the same soft glow on every button as the Practice Suite

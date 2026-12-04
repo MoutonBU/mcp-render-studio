@@ -1,3 +1,11 @@
+## 1.0.160
+
+- Fix: the local ComfyUI engine could keep running after MOT Studio Render was closed, holding gigabytes of memory and the graphics card, which slowed ArchiCAD, AutoCAD and everything else. Now:
+  - The engine is tied to the program (a Windows job object), so it ends with the program however the program ends: closed, crashed or killed from Task Manager. Closing also stops its helper processes, not just the first one.
+  - If an engine from an earlier run is still alive when the program starts, it is stopped (only if it is still the same program that was recorded, so nothing else is ever touched).
+  - An idle engine uses almost nothing: one minute after a local run finishes it drops its models and gives the graphics card back, and after three minutes it is stopped altogether (no memory, no graphics card, no processor). It starts again by itself the moment you run something local. The program also wakes up less often while nothing is running. Both times are set under the "..." button, where there is also **Free the graphics card now**.
+- Cloud runs are not affected: they never use the engine.
+
 ## 1.0.159
 
 - Fix: **Custom pipeline** still failed with "Run VE_CLI.exe COMMAND --help for usage". Visual Enhancer refuses the style and strength options when Neural Rendering is switched off in the settings, and the program sent them anyway. Custom pipeline now takes everything from the settings file, so any mix of sections works.
