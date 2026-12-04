@@ -83,7 +83,8 @@ GATED = "This model needs a one-time free Hugging Face sign-in. Open Models, pre
 WHISPER = [("low", "Low (fastest)", "ggerganov/whisper.cpp", "ggml-base-q5_1.bin", 60),
            ("medium", "Medium (balanced)", "ggerganov/whisper.cpp", "ggml-small-q5_1.bin", 190),
            ("high", "High (most accurate)", "ggerganov/whisper.cpp", "ggml-large-v3-turbo-q5_0.bin", 574)]
-LLMS = [("gemma4b", "Gemma 3 4B (recommended)", "unsloth/gemma-3-4b-it-GGUF", "gemma-3-4b-it-Q4_K_M.gguf", 2490, 4),
+LLMS = [("gemma4_12b", "Gemma 4 12B (best wording, 12 GB card)", "unsloth/gemma-4-12b-it-GGUF", "gemma-4-12b-it-Q4_K_M.gguf", 7290, 10),
+        ("gemma4b", "Gemma 3 4B (recommended)", "unsloth/gemma-3-4b-it-GGUF", "gemma-3-4b-it-Q4_K_M.gguf", 2490, 4),
         ("gemma12b", "Gemma 3 12B (best wording, 12 GB card)", "unsloth/gemma-3-12b-it-GGUF", "gemma-3-12b-it-Q4_K_M.gguf", 7301, 10),
         ("gemma1b", "Gemma 3 1B (very small, any computer)", "unsloth/gemma-3-1b-it-GGUF", "gemma-3-1b-it-Q4_K_M.gguf", 806, 0),
         ("qwen4b", "Qwen3 4B", "unsloth/Qwen3-4B-GGUF", "Qwen3-4B-Q4_K_M.gguf", 2497, 4),
@@ -126,7 +127,7 @@ def llm_path(key):
 
 def recommend_llm(gpu_gb):
     if gpu_gb >= 12:
-        return "gemma12b" if gpu_gb >= 16 else "gemma4b"
+        return "gemma4_12b" if gpu_gb >= 16 else "gemma4b"
     if gpu_gb >= 4:
         return "gemma4b"
     return "gemma1b"

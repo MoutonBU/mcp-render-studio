@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.143
+
+- **Gemma 4 12B** added to the writing assistant list (7.1 GB, same size as Gemma 3 12B) and recommended for cards with 16 GB or more. It needs the newer llama.cpp engine that 1.0.142 downloads.
+
 ## 1.0.142
 
 - Fix: the **writing assistant** download stopped with "No Windows build was found in the latest llama.cpp release". llama.cpp marks all its builds as pre-releases, so GitHub's "latest" now points at an empty tag. The program now looks through the newest releases for the first one that has the Windows programs, and on NVIDIA cards takes the CUDA 12 build (it runs on every current driver).
