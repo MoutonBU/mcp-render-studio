@@ -1,3 +1,6 @@
+## 1.0.175
+- Match Angle wording made fully general: it now works for any scene (buildings, interiors, landscapes, sets, VFX environments), not just houses. The capture is still a locked layout, and everything that dresses the scene (plants, ground, water, rocks, props, furniture, vehicles, characters, effects, sky or backdrop) is carried over to the same places seen from the new angle, in the reference's rendering style.
+
 ## 1.0.174
 - Match Angle: stricter instruction to treat your capture as a locked layout (every wall, roof plane, gable, window and box beside the house keeps its outline, size and position; only the grey model surfaces are replaced with the reference's real materials).
 - Tip: for the best geometry, set the card's model to Nano Banana Pro or Gemini 3.1 Flash Image; Seedream tends to reshape the building.

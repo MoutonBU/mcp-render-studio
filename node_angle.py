@@ -13,19 +13,22 @@ from node_canvas import COSTERS, EXTRA_ENTRIES, RUNNERS, GenNode, NodeCanvas, _W
 ANALYSE_MODEL = "vertexai/gemini-3.5-flash"
 PREFERRED = ("Nano Banana Pro", "Gemini 3.1 Flash Image", "Seedream 5.5", "Seedream 5.0 Pro", "FLUX.2 Max")
 
-PREAMBLE = ("Picture 1 is the NEW CAMERA ANGLE: a plain model view of a building. TREAT PICTURE 1 AS A LOCKED LAYOUT: trace it. Every wall, roof plane, ridge, gable, window, door, chimney and the boxes and walls beside the house must keep exactly the same outline, size and position in the frame as in picture 1, with nothing added, removed or reshaped, and the camera position and framing identical. Only replace the flat grey model surfaces with the real materials of the finished reference. "
-            "The other picture(s) are the FINISHED REFERENCE render of the same building from a different camera position. Make picture 1 look like a finished photograph of that same place: "
-            "same materials, colours, sky, time of day and lighting, and the same surroundings. Every tree, bush, hedge, flower bed, lawn area, path, paving, driveway, fence, parked car and "
-            "outdoor furniture in the reference must stand in the SAME PLACE around the building, now seen from the new angle: the same species, the same size relative to the house and the "
-            "same distance from it. Do not move, add, remove or swap them. Parts of the surroundings that the reference never showed continue in the same style and species. "
-            "Do not copy the reference's camera angle or composition. Photorealistic.")
+PREAMBLE = ("Picture 1 is the NEW CAMERA ANGLE: a plain, untextured model view of a scene (it may be a building, an interior, a landscape, a set or any designed environment). "
+            "TREAT PICTURE 1 AS A LOCKED LAYOUT: trace it. Every structure, surface, edge, opening, object and volume in it must keep exactly the same outline, size and position in the frame, "
+            "with nothing added, removed or reshaped, and the camera position and framing identical. Only replace the flat model surfaces with the real materials of the finished reference. "
+            "The other picture(s) are the FINISHED REFERENCE render of the same scene from a different camera position. Make picture 1 look like a finished image of that same place: "
+            "same materials, colours, sky or backdrop, time of day, lighting, atmosphere and style, and the same surroundings. Everything that surrounds or dresses the main subject in the reference "
+            "(plants, trees, ground, paving, water, rocks, props, furniture, vehicles, characters, effects and set dressing) must stand in the SAME PLACE relative to the fixed structures, now seen "
+            "from the new angle: the same kind, the same size relative to the main subject and the same distance from it. Do not move, add, remove or swap them. "
+            "Parts of the surroundings that the reference never showed continue in the same style. Do not copy the reference's camera angle or composition. Keep the reference's rendering style "
+            "(photorealistic if it is photorealistic).")
 
-SYSTEM = ("You compare two or more pictures of the same building. Picture 1 is a plain model view from a NEW camera position. The remaining picture(s) are a finished, rendered reference "
-          "from another position. Work out how the camera moved (which side of the building picture 1 shows compared to the reference, and whether it is left or right of the reference view). "
-          "Then write the part of an image-generation prompt that places the reference's surroundings correctly in picture 1. Do this: (1) list every plant, tree, hedge, lawn, planting bed, path, "
-          "paving, driveway, wall, fence, vehicle and outdoor item in the reference, giving its species or material, its size relative to the house and its position relative to FIXED parts of the "
-          "building (for example 'two tall palms at the corner nearest the entrance, a low hedge along the left side of the driveway'); (2) for each, say where it now appears in picture 1 "
-          "(left, centre, right, foreground, background, beside which wall or opening) or that it is hidden or out of frame; (3) say what the unseen parts of picture 1's surroundings should contain, "
+SYSTEM = ("You compare two or more pictures of the same scene (a building, interior, landscape, set or any designed environment). Picture 1 is a plain model view from a NEW camera position. The remaining picture(s) are a finished, rendered reference "
+          "from another position. Work out how the camera moved (which side of the scene picture 1 shows compared to the reference, and whether it is left or right of the reference view). "
+          "Then write the part of an image-generation prompt that places the reference's surroundings correctly in picture 1. Do this: (1) list every element that dresses the scene in the reference "
+          "(plants, trees, ground cover, paving, water, rocks, walls, fences, vehicles, furniture, props, characters, effects, sky or backdrop), giving its kind or material, its size relative to the main subject and its position relative to FIXED parts of the "
+          "scene (for example 'two tall palms at the corner nearest the entrance, a low hedge along the left side of the driveway'); (2) for each, say where it now appears in picture 1 "
+          "(left, centre, right, foreground, background, beside which structure or opening) or that it is hidden or out of frame; (3) say what the unseen parts of picture 1's surroundings should contain, "
           "continuing the reference's style. Write plain sentences, 150 to 260 words, no headings, no lists, no markdown. Output only that text.")
 
 
