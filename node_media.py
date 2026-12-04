@@ -274,6 +274,13 @@ class VideoNode(SoundMixin, GenNode):
         GenNode.mousePressEvent(self, e)
 
     def mouseDoubleClickEvent(self, e):
+        if self.path and self.path.lower().endswith((".mp4", ".mov", ".webm", ".m4v")) and os.path.exists(self.path):
+            import inline_player
+            import video_viewer
+            inline_player.stop_node(self)
+            video_viewer.open_full(self.path, self.canvas.window())       # double-click: the clip in a large window
+            e.accept()
+            return
         if self.path:
             return                                       # single click plays here; the right-click menu can open the computer's player
         GenNode.mouseDoubleClickEvent(self, e)
@@ -330,7 +337,19 @@ class VideoNode(SoundMixin, GenNode):
         top.addWidget(self.find_lora_btn)
         top.addStretch(1)
         top.addWidget(self.steps)
-        lv.addLayout(top)
+        self.adv = QWidget()                     # expert options (steps, LoRAs) fold away behind "More options"
+        av = QVBoxLayout(self.adv)
+        av.setContentsMargins(0, 0, 0, 0)
+        av.setSpacing(4)
+        av.addLayout(top)
+        self.more_btn = QPushButton("More options  +")
+        self.more_btn.setFlat(True)
+        self.more_btn.setToolTip("Steps and LoRAs. The defaults are good for most clips.")
+        self.more_btn.setStyleSheet("text-align:left;padding:2px 4px;")
+        self._more = False
+        self.more_btn.clicked.connect(self._toggle_more)
+        lv.addWidget(self.more_btn)
+        lv.addWidget(self.adv)
         self.h3row = QWidget()                    # MiniMax H3 only: plain words become an H3 prompt, and a camera taken from another clip
         hr = QHBoxLayout(self.h3row)
         hr.setContentsMargins(0, 0, 0, 0)
@@ -343,11 +362,12 @@ class VideoNode(SoundMixin, GenNode):
             cb_.toggled.connect(lambda _=False: t())
             hr.addWidget(cb_)
         hr.addStretch(1)
-        lv.addWidget(self.h3row)
+        lv.insertWidget(0, self.h3row)           # the MiniMax choices come first: they are the ones people need
         self.h3row.setVisible(False)
         self.lora_box = QVBoxLayout()
         self.lora_box.setSpacing(4)
-        lv.addLayout(self.lora_box)
+        av.addLayout(self.lora_box)
+        self.adv.setVisible(False)
         self.lora_rows = []
         self._lora_model = None
         self._lora_touch = t
@@ -512,7 +532,11 @@ class VideoNode(SoundMixin, GenNode):
                         self.add_lora_row(nm, 1.0)
         h3 = bool(on and self._is_h3())
         self.h3row.setVisible(h3)
-        want = (172 + 40 + 36 * len(self.lora_rows) + (28 if h3 else 0)) if on else 172
+        self.adv.setVisible(bool(on and self._more))
+        self.more_btn.setVisible(bool(on))
+        k_ = len(self.lora_rows)
+        self.more_btn.setText(("Fewer options  -" if self._more else "More options  +") + (("   (%d LoRA%s on)" % (k_, "" if k_ == 1 else "s")) if k_ and not self._more else ""))
+        want = (172 + 30 + (40 + 36 * len(self.lora_rows) if self._more else 0) + (28 if h3 else 0)) if on else 172
         if self.lrow.isVisible() == on and self.PANEL_H == want:
             return
         self.lrow.setVisible(on)
@@ -527,6 +551,10 @@ class VideoNode(SoundMixin, GenNode):
     def local_extras(self):
         """(steps, [(lora, strength)]) chosen on the card for a model on this computer."""
         return self.steps.value(), [(cb.currentText(), sp.value()) for _w, cb, sp in self.lora_rows if cb.currentIndex() > 0]
+
+    def _toggle_more(self):
+        self._more = not self._more
+        self.set_local_row(True)
 
     def _is_h3(self):
         w = self.canvas.win.workflow_by_name(self.model.currentText()) if self.model.count() else None
@@ -757,6 +785,7 @@ def run_local_video(c, g, w):
                      "MiniMaxH3LatentUpscaleWithModel": "Enlarging to full size", "CreateVideo": "Saving the clip", "SaveVideo": "Saving the clip",
                      "LoraLoaderModelOnly": "Adding the LoRAs", "LoadImage": "Loading the pictures", "LoadVideo": "Loading the reference videos"}
             g._stage = ""
+            g._stage_t0, g._stage_name = None, ""
             ref_pass = [k for k, x in wfx.items() if x.get("class_type") == "SamplerCustomAdvanced"]
 
             def on_step(v, mx, wfx=wfx):
@@ -779,7 +808,16 @@ def run_local_video(c, g, w):
                 stage = getattr(g, "_stage", "") or "Making the clip"
                 mm, ss = divmod(int(s), 60)
                 show = mx_ and stage in ("Making the clip", "Refining at full size")
-                prog("%s%s...  %d:%02d%s" % (tag, stage, mm, ss, ("   step %d of %d" % (st_, mx_)) if show else ""))
+                left = ""
+                if show and st_ >= 2:                            # time left from how long the steps took so far in this stage
+                    t0 = getattr(g, "_stage_t0", None)
+                    if t0 is None or getattr(g, "_stage_name", "") != stage:
+                        g._stage_name, g._stage_t0, g._stage_s0 = stage, time.time(), st_
+                    elif st_ > getattr(g, "_stage_s0", st_):
+                        per = (time.time() - t0) / float(st_ - g._stage_s0)
+                        rem = int(per * (mx_ - st_)) + (30 if stage == "Making the clip" and len(ref_pass) > 1 else 0)
+                        left = "  -  about %s left" % ("%d min %02d s" % divmod(rem, 60) if rem >= 60 else "%d s" % max(5, rem))
+                prog("%s%s...  %d:%02d%s%s" % (tag, stage, mm, ss, ("   step %d of %d" % (st_, mx_)) if show else "", left))
             try:
                 info = cl.wait(pid, tick, timeout=3600, want="video")[0]
             finally:

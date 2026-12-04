@@ -2,6 +2,12 @@
 
 Current version: 1.0.94
 
+## 1.0.145
+
+- **Time left:** while a clip is made on this computer, the status line now says "about 2 min 10 s left" next to the step counter (worked out from how long the steps are taking).
+- **Tidier Video Generator card:** the MiniMax choices (write my words in MiniMax format, camera from a video) come first. Steps and LoRAs fold away behind **More options +** (it says how many LoRAs are on), so a new user sees fewer boxes.
+- **Full size video viewer:** double-click a clip (or right-click > Open full size) to play it in a large window with sound, a scrub bar, space to play / pause and the left / right keys to jump a second. If Qt cannot play the file, your computer's own player opens instead.
+
 ## 1.0.144
 
 - Fix: the MiniMax prompt writer made up a scene (a man in a room) that had nothing to do with your picture. It now **looks at the connected pictures** (up to two, shrunk to small JPEGs): it describes what is really in them (building, materials, people, light), writes the subject lines from that, and only adds the movement and camera you asked for. Gemma 3 4B / 12B and Gemma 4 can see; the first time, the small picture-reader file (a few hundred MB) is fetched next to the model. Models that cannot see (Qwen, Gemma 1B) are told not to invent a subject.

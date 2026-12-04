@@ -1383,6 +1383,7 @@ class NodeCanvas(QGraphicsView):
                 if it.is_video:
                     import inline_player
                     m.addAction("Play here", lambda n=it: inline_player.toggle(n, n.path))
+                    m.addAction("Open full size", lambda n=it: __import__("video_viewer").open_full(n.path, self.window()))
                     m.addAction("Open in my video player", lambda n=it: QDesktopServices.openUrl(QUrl.fromLocalFile(n.path)))
                 else:
                     m.addAction("Open preview", lambda n=it: self.preview(n.path))
