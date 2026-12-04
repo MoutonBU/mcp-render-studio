@@ -1,3 +1,8 @@
+## 1.0.165
+- Match Angle costs less. Measured on your log, each vision step cost about 2.3 credits and the picture about 9 to 11. Now: pictures sent to the vision step are shrunk to 1024 px, it thinks at Low, and the first run for a new finished view is ONE call instead of two (the memory is written in the same call as the plan). A repeat on the same capture costs no vision credits.
+- New "Plan first" switch on the card (on by default): it shows you the planting plan and waits. The picture's credits are only spent when you press Make the picture; Cancel spends nothing more.
+- The Run button tooltip notes the small extra for the planning step.
+
 ## 1.0.164
 - Match Angle now pinpoints every plant on your new house-only capture. Using the saved scene memory and the finished view, a vision model decides where each tree, bush, hedge, lawn, path and paving item stands in the new angle (anchored to the house's corners, walls and the ground in perspective) and draws a numbered planting plan onto the capture. The image model is told to put each item inside its box and never draw the boxes. Nothing to place in ArchiCAD.
 - Right-click the card: "Show where it placed everything" shows the plan used; "Place everything again" makes a fresh one. The plan is remembered for the same capture, so re-running with another seed costs no extra comparison step.

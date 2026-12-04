@@ -483,6 +483,8 @@ def update_run_tip(n):
         base += "\nEstimated cost: " + est
     elif n.kind in ("rtx", "upscale") and not est:
         base += "\nCost: shown here once the price is known."
+    if getattr(n, "extra_tip", ""):
+        base += "\n" + n.extra_tip
     if not n.busy:
         n.run_btn.setToolTip(base)
 

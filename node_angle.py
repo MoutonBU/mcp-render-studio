@@ -120,6 +120,16 @@ PIN_SYSTEM = ("You place a finished scene onto a new camera angle. Picture 1 is 
               "box_2d uses whole numbers from 0 to 1000 across the picture (0,0 is the top-left). The box must enclose the whole item as it should appear in picture 1. If an item is out of frame or hidden behind the house, set visible to false and give box_2d [0,0,0,0]. "
               "Keep the same ids and order as the memory.")
 
+FIRST_SYSTEM = ("You place a finished scene onto a new camera angle, in one go. Picture 1 is a plain model view of a house from the NEW camera position, with no landscaping. The other picture(s) are the finished render of the same house from another angle. "
+                "Step 1: write the SCENE MEMORY of the finished render(s). Fix the house's own frame (name its sides and corners from what is visible), then list EVERY plant, tree, hedge, shrub group, bed, lawn, path, paving, driveway, wall, fence, vehicle and outdoor item "
+                "as numbered lines: what it is, its size relative to the house, and its position anchored to the house frame (which side or corner, how far from the wall, what it stands next to); add sky, time of day, light and the main materials, 150 to 400 words in all. "
+                "Step 2: using that memory, work out how the camera moved and decide where every item stands in picture 1, anchored to the house's corners, walls and the ground in perspective (items further away are smaller and higher up; the bottom edge of an item's box sits on the ground where it is rooted). "
+                "Answer with ONLY a JSON object, no markdown, no commentary: "
+                '{"memory": "the numbered scene memory as one string", "camera": "one sentence on how the camera moved", "items": [{"id": 1, "name": "short name", "kind": "tree|shrub|hedge|bed|lawn|path|paving|vehicle|other", "visible": true, '
+                '"box_2d": [ymin, xmin, ymax, xmax], "note": "species/material and size relative to the house"}], "unseen": "what the parts of picture 1 that the reference never showed should contain, continuing its style"}. '
+                "box_2d uses whole numbers from 0 to 1000 across picture 1 (0,0 is the top-left) and must enclose the whole item as it should appear there. If an item is out of frame or hidden behind the house, set visible to false and box_2d to [0,0,0,0]. "
+                "Number the items exactly as in your memory.")
+
 KIND_COLOUR = {"tree": "#2f9e44", "shrub": "#74b816", "hedge": "#099268", "bed": "#e8590c", "lawn": "#37b24d", "path": "#868e96", "paving": "#868e96", "vehicle": "#1c7ed6", "other": "#be4bdb"}
 GROUND = ("lawn", "path", "paving")
 
@@ -129,6 +139,30 @@ PIN_PREAMBLE = ("Picture 1 is the NEW CAMERA ANGLE of a building, with a PLANTIN
                 "For every numbered box, draw that item inside its box, filling the box, with its base on the ground at the bottom edge of the box (lawn, path and paving boxes are areas to cover with that surface). "
                 "Do not move, resize, add or remove items, and do not put planting anywhere the plan has no box, except continuing the same ground and lawn style. "
                 "NEVER draw the boxes, numbers, outlines or labels themselves. Photorealistic.")
+
+
+def small(png, edge=1024):
+    """The picture sent to the vision steps: at most 1024 px on its long side. The model is paid by picture size, and boxes are returned as 0..1000 anyway."""
+    img = QImage.fromData(png)
+    if img.isNull() or max(img.width(), img.height()) <= edge:
+        return png
+    img = img.scaled(edge, edge, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    ba = QByteArray()
+    buf = QBuffer(ba)
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    img.save(buf, "PNG")
+    return bytes(ba)
+
+
+def ask(key, system, user, max_tokens, pngs):
+    """One vision call at low thinking (cheap and plenty for this); asks again without the thinking setting if the model refuses it."""
+    try:
+        return cloud_llm._ask_comfy(key, ANALYSE_MODEL, system, user, max_tokens, 0.2, pngs, "low") or ""
+    except RuntimeError as ex:
+        if any(w in str(ex).lower() for w in ("effort", "reasoning", "thinking", "output_config", "rejected", "level")):
+            return cloud_llm._ask_comfy(key, ANALYSE_MODEL, system, user, max_tokens, 0.2, pngs, "") or ""
+        raise
 
 
 def parse_pins(text):
@@ -152,6 +186,15 @@ def parse_pins(text):
         except Exception:
             continue
     return (str(d.get("camera", ""))[:240], items, str(d.get("unseen", ""))[:400]) if items else None
+
+
+def memory_of(text):
+    m = re.search(r"\{.*\}", text or "", re.S)
+    try:
+        v = json.loads(m.group(0)).get("memory", "") if m else ""
+    except Exception:
+        return ""
+    return v.strip() if isinstance(v, str) else ""
 
 
 def draw_pins(src_png, items):
@@ -235,6 +278,13 @@ class AngleNode(GenNode):
         self.swap_btn.setToolTip("Swap which picture is the finished reference and which is the new angle.")
         self.swap_btn.clicked.connect(self._swap)
         self.row.insertWidget(0, self.swap_btn)
+        self.plan_btn = QPushButton("Plan first")
+        self.plan_btn.setCheckable(True)
+        self.plan_btn.setChecked(True)
+        self.plan_btn.setToolTip("On: it shows you the planting plan before it makes the picture, so you only spend the picture's credits when the plan looks right. Off: it goes straight on.")
+        self.plan_btn.toggled.connect(lambda _=False: self.canvas.touch())
+        self.row.insertWidget(1, self.plan_btn)
+        self.extra_tip = "The planting-plan step before the picture costs a little extra (about 1 to 2 credits), not included above."
 
     def empty_text(self):
         return "Connect the finished view and the new angle,\nthen press Match angle"
@@ -260,11 +310,12 @@ class AngleNode(GenNode):
             self.status.setText("Reference: %s  ·  New angle: %s" % (", ".join(r.title for r in refs), new.title))
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped)
+        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped, plan_first=self.plan_btn.isChecked())
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
         self.swapped = bool(d.get("swapped", False))
+        self.plan_btn.setChecked(bool(d.get("plan_first", True)))
         self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
 
     def fill_models(self, names, keep=""):
@@ -303,27 +354,34 @@ def run_angle(c, g):
 
     def work(prog):
         mem = memory
-        if not mem:
-            prog("Remembering where everything stands in the finished view...")
-            mem = (cloud_llm._ask_comfy(key, ANALYSE_MODEL, MEMORY_SYSTEM, "Write the scene memory of the finished view.", 6000, 0.2, ref_pngs, "") or "").strip()
+        small_pngs = [small(p) for p in pngs]
         pk = "pin:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore")).hexdigest()[:16]
-        cached = load_memory(pk)
+        cached = load_memory(pk) if mem else ""
         raw = cached
         if not raw:
-            prog("Pinpointing every plant on the new angle...")
-            u = user + "\nSCENE MEMORY (fixed and authoritative):\n" + mem
             try:
-                raw = cloud_llm._ask_comfy(key, ANALYSE_MODEL, PIN_SYSTEM, u, 8000, 0.2, pngs, "") or ""
+                if mem:
+                    prog("Pinpointing every plant on the new angle...")
+                    raw = ask(key, PIN_SYSTEM, user + "\nSCENE MEMORY (fixed and authoritative):\n" + mem, 3500, small_pngs)
+                else:
+                    prog("Remembering the finished view and pinpointing every plant...")      # one call, not two
+                    raw = ask(key, FIRST_SYSTEM, user, 6000, small_pngs)
+                    mem = memory_of(raw)
+                    pk = "pin:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore")).hexdigest()[:16]
             except RuntimeError:
                 raw = ""
         pins = parse_pins(raw)
+        if not mem:                                           # the one-go answer carried no memory: write it on its own
+            prog("Remembering where everything stands in the finished view...")
+            mem = ask(key, MEMORY_SYSTEM, "Write the scene memory of the finished view.", 3500, small_pngs[1:]).strip()
+            pk = "pin:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore")).hexdigest()[:16]
         if pins and not cached:
             save_memory(pk, raw)
         text = ""
         if not pins:                                         # the pins could not be read: fall back to a written description of where things go
             prog("Describing where everything goes...")
             u = user + ("\nSCENE MEMORY of the finished view (fixed and authoritative, the same for every angle):\n" + mem if mem else "")
-            text = cloud_llm._ask_comfy(key, ANALYSE_MODEL, SYSTEM, u, 6000, 0.3, pngs, "")
+            text = ask(key, SYSTEM, u, 3500, small_pngs)
         return mem, pins, text, pk
 
     th = _Work(work, c)
@@ -356,6 +414,9 @@ def run_angle(c, g):
                 g.status.setToolTip("The placing step failed (%s); the picture was made from the reference directly." % (err or "empty reply")[:100])
         g.last_prompt = prompt
         g.prompt.setToolTip("Prompt used for the last picture:\n\n" + prompt)
+        if pins and g.plan_btn.isChecked():
+            ask_plan(c, g, mp, lambda: c._start_batch(g, w, order, prompt, [""]))
+            return
         c._start_batch(g, w, order, prompt, [""])
     th.done.connect(fin)
     th.finished.connect(th.deleteLater)
@@ -379,6 +440,47 @@ def show_plan(c, g):
     v.addWidget(QLabel("Boxes show where each item was told to stand. If one is wrong, use Place everything again, or correct the scene memory."))
     d.show()
     c._plan_dlg = d
+    return d
+
+
+def ask_plan(c, g, plan_path, go):
+    """Shows the planting plan and waits: nothing is spent on the picture until you press Make the picture."""
+    from PySide6.QtGui import QPixmap
+    d = QDialog(c.window())
+    d.setWindowTitle("Planting plan: does this look right?")
+    v = QVBoxLayout(d)
+    lab = QLabel()
+    lab.setPixmap(QPixmap(plan_path).scaledToWidth(900, Qt.TransformationMode.SmoothTransformation))
+    v.addWidget(lab)
+    t = QLabel("Boxes show where every plant and surface will go. Only the cheap planning step has been paid so far. If it looks right, make the picture. "
+               "If not, cancel; Place everything again (right-click the card) makes a fresh plan, or correct the scene memory.")
+    t.setWordWrap(True)
+    v.addWidget(t)
+    r = QHBoxLayout()
+    cancel, ok = QPushButton("Cancel (nothing more is spent)"), QPushButton("Make the picture")
+    r.addStretch(1)
+    r.addWidget(cancel)
+    r.addWidget(ok)
+    v.addLayout(r)
+    done = {"x": False}
+
+    def yes():
+        done["x"] = True
+        d.close()
+        go()
+
+    def no():
+        if not done["x"]:
+            done["x"] = True
+            d.close()
+            c._finish(g, False, "Plan only: nothing was spent on the picture.")
+    ok.clicked.connect(yes)
+    cancel.clicked.connect(no)
+    d.rejected.connect(no)
+    d.resize(960, 700)
+    d.show()
+    c._ask_plan_dlg = d
+    g._plan_ok, g._plan_no = yes, no
     return d
 
 
