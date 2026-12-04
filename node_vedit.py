@@ -201,7 +201,7 @@ class VideoEditNode(SoundMixin, GenNode):
     out_type = "video"
     in_types = ("video", "image", "text")
     is_video = True
-    PANEL_H = 330
+    PANEL_H = 402
     paint_body = vedit_paint
     mouseDoubleClickEvent = VideoNode.mouseDoubleClickEvent
 

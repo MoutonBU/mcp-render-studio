@@ -684,6 +684,8 @@ class GenNode(Node):
         self.run_btn.clicked.connect(lambda: canvas.run_or_stop(self))
         self.row.addWidget(self.run_btn)
         v.addLayout(self.row)
+        if getattr(self, "row2", None) is not None:
+            v.addLayout(self.row2)
         if self.kind == "gen":
             self.build_image_opts()
         self.status = polish.StatusLine("")
@@ -1216,16 +1218,30 @@ ASSIST_DEFAULT = ("You write prompts for AI image generators for an architecture
                   "instructions for what to add and where, not part of the design: describe what they stand for. Output only the prompt: no introduction, no title, no markdown, no list of tools.")
 
 
-def assistant_texts(own, text, has_pics, notes=""):
+ASSIST_STYLES = (("Style: Standard", ""),
+                 ("Photoreal exterior, daylight", "Style: photorealistic exterior at midday in clear light, true-to-life materials, soft natural shadows, a little weathering."),
+                 ("Twilight / evening", "Style: exterior at dusk, deep blue sky, warm light glowing from every window and outdoor light, long soft reflections on glass and paving."),
+                 ("Interior, natural light", "Style: photorealistic interior lit by daylight through the openings, lived-in styling, believable textures and soft depth of field."),
+                 ("Aerial / drone view", "Style: elevated drone view looking down at an angle, showing the whole building in its surroundings, crisp midday light."),
+                 ("Overcast / winter", "Style: overcast soft light, muted colours, wet surfaces and cool tones, no hard shadows."))
+
+
+def assistant_texts(own, text, has_pics, notes="", style="", count=1):
     """(system, user) for the Assistant card. What you typed is the instruction when something is connected; typed alone it is the request; empty gets the standard prompt-writer."""
     user = text
     if notes:
         user = (user + "\n" if user else "") + "Notes drawn on the picture (what and where): " + notes
     if own and (user or has_pics):
-        return own, user or "Do it for the connected picture."
-    if own:
-        return ASSIST_DEFAULT, own
-    return ASSIST_DEFAULT, user or "Write the prompt for the connected picture."
+        system, user = own, user or "Do it for the connected picture."
+    elif own:
+        system, user = ASSIST_DEFAULT, own
+    else:
+        system, user = ASSIST_DEFAULT, user or "Write the prompt for the connected picture."
+    if style:
+        system += "\n" + style
+    if count > 1:
+        system += ("\nWrite exactly %d different versions of the prompt, each on ONE single line, one per line, nothing between them. Vary the light, time of day, mood or camera view, never the building itself." % count)
+    return system, user
 
 
 class AssistantNode(GenNode):
@@ -1245,10 +1261,21 @@ class AssistantNode(GenNode):
         for lab, val in cloud_llm.EFFORTS[:3]:
             self.think.addItem("Thinking: " + lab.split(" (")[0], val)
         self.think.setToolTip("How hard it thinks before answering: Low is quick and cheapest, High thinks longer and costs more.")
-        for w_ in (self.brain, self.think):
+        self.style_cb = QComboBox()
+        for lab, val in ASSIST_STYLES:
+            self.style_cb.addItem(lab, val)
+        self.style_cb.setToolTip("A look for the prompt: light, time of day and camera. Standard leaves it to the picture and your words.")
+        self.count_cb = QComboBox()
+        for k in (1, 2, 3, 4):
+            self.count_cb.addItem("1 prompt" if k == 1 else "%d variations" % k, k)
+        self.count_cb.setToolTip("More than one: one prompt per line, so a List or generator after it makes one picture each.")
+        for w_ in (self.brain, self.think, self.style_cb, self.count_cb):
             w_.currentIndexChanged.connect(lambda _=0: self.canvas.touch())
         self.row.insertWidget(0, self.brain, 1)
         self.row.insertWidget(1, self.think)
+        self.row2 = QHBoxLayout()
+        self.row2.addWidget(self.style_cb, 1)
+        self.row2.addWidget(self.count_cb)
 
     def empty_text(self):
         return "Connect text or pictures, say what you want,\nthen press Ask"
@@ -1282,13 +1309,15 @@ class AssistantNode(GenNode):
         super().mouseDoubleClickEvent(e)
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), brain=self.brain.currentData(), think=self.think.currentData())
+        return dict(prompt=self.prompt.toPlainText(), brain=self.brain.currentData(), think=self.think.currentData(), style=self.style_cb.currentData() or "", count=self.count_cb.currentData())
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
         i = self.brain.findData(d.get("brain") or "vertexai/gemini-3.5-flash")         # cards saved before the choice existed keep the model they used
         self.brain.setCurrentIndex(max(0, i))
         self.think.setCurrentIndex(max(0, self.think.findData(d.get("think") or "medium")))
+        self.style_cb.setCurrentIndex(max(0, self.style_cb.findData(d.get("style") or "")))
+        self.count_cb.setCurrentIndex(max(0, self.count_cb.findData(d.get("count") or 1)))
 
     def fill_models(self, names, keep=""):
         pass
@@ -1663,6 +1692,11 @@ class NodeCanvas(QGraphicsView):
         else:
             self.spotlight(pos)                               # right-click on empty canvas: the node list, like Magnific
             return
+        for h in MENU_HOOKS:
+            try:
+                h(self, m, it)
+            except Exception:
+                pass
         m.exec(e.globalPos())
 
     def reset_node(self, n):
@@ -2346,6 +2380,12 @@ class NodeCanvas(QGraphicsView):
                 if isinstance(n, TextNode) and n.is_list:
                     if n.items():
                         lists.append(n.items())
+                elif n.kind == "assistant" and n.text():
+                    lines = [ln.strip() for ln in n.text().splitlines() if ln.strip()]
+                    if len(lines) > 1 and (n.count_cb.currentData() or 1) > 1:
+                        lists.append(lines)                           # several prompts: one picture each
+                    else:
+                        texts.append(n.text())
                 elif n.text():
                     texts.append(n.text())
             elif n.out_type == "image" and n.path and os.path.exists(n.path):
@@ -2620,14 +2660,14 @@ class NodeCanvas(QGraphicsView):
             return False
         pngs = [self._png_of(p.path)[0] for p in pics[:6]]
         notes = "; ".join(x for p in pics for x in getattr(p, "mark_legend", ()))
-        system, user = assistant_texts(own, text, bool(pics), notes)
+        system, user = assistant_texts(own, text, bool(pics), notes, n.style_cb.currentData() or "", n.count_cb.currentData() or 1)
         model, eff = n.brain.currentData(), n.think.currentData()
         import cloud_llm
 
         def call(key, prog):
             prog("Asking %s..." % n.brain.currentText().split(" (")[0])
             try:
-                return cloud_llm._ask_comfy(key, model, system, user, 3000, 0.7, pngs, eff)
+                return cloud_llm._ask_comfy(key, model, system, user, 3000 * (n.count_cb.currentData() or 1), 0.7, pngs, eff)
             except RuntimeError as ex:
                 if eff and any(w in str(ex).lower() for w in ("effort", "reasoning", "thinking", "output_config", "rejected")):
                     return cloud_llm._ask_comfy(key, model, system, user, 3000, 0.7, pngs, "")      # the model does not take the thinking setting: ask without it
@@ -2957,6 +2997,7 @@ class NodeCanvas(QGraphicsView):
                 n.fill_models(names)
 
 
+MENU_HOOKS = []              # functions(canvas, menu, node) that add right-click entries (node_extras)
 MAKERS = {}                  # kind -> function(canvas, saved data, pos, id) that rebuilds a node when a workspace is loaded (filled by node_media)
 COSTERS = {}                 # kind -> function(canvas, node) giving (router model id, request body, number of runs), a note text, or None
 RUNNERS = {}                 # kind -> function(canvas, node) that starts the node (filled by node_media)
@@ -2967,3 +3008,4 @@ import node_vedit  # noqa: E402,F401  (the Video Editor)  (registers the video n
 import node_timeline  # noqa: E402,F401  (the Video Timeline)
 import node_mark  # noqa: E402,F401  (Mark & Edit, Area Upscale, Video Frame)
 import ai_ui  # noqa: E402,F401  (Prompt Agent, voice)
+import node_extras  # noqa: E402,F401  (backups, chains, batch, compare, check, client sheet, health light)

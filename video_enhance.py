@@ -217,21 +217,108 @@ def model_upscale(src, out, height, prog, stopped, run_ffmpeg, probe, fps=24, pi
 PIC_EXT = (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".avif", ".jxl")
 VID_EXT = (".mp4", ".mov", ".mkv", ".webm")
 # mode codes: 0 neural rendering, 1 ray reconstruction, 2 upscale (pictures: VisionNext, clips: RTX Super Resolution), 3 upscale with SharpNext (pictures), 4 smooth motion (clips)
-PIC_MODES = [("Neural rendering (DLSS 5)", 0), ("Ray reconstruction (cleaner light)", 1), ("Upscale, clean (VisionNext)", 2), ("Upscale, sharp detail (SharpNext)", 3)]
-VID_MODES = [("Neural rendering (DLSS 5)", 0), ("Ray reconstruction (cleaner light)", 1), ("Upscale (RTX Super Resolution)", 2), ("Smooth motion (more frames per second)", 4)]
+PIC_MODES = [("Neural rendering (DLSS 5)", 0), ("Custom pipeline (my sections and sliders)", 5), ("DLSS Super Resolution", 6), ("RTX Super Resolution", 7),
+             ("Ray reconstruction (cleaner light)", 1), ("Upscale, clean (VisionNext)", 2), ("Upscale, sharp detail (SharpNext)", 3)]
+VID_MODES = [("Neural rendering (DLSS 5)", 0), ("Custom pipeline (my sections and sliders)", 5), ("DLSS Super Resolution", 6), ("RTX Super Resolution", 7),
+             ("Ray reconstruction (cleaner light)", 1), ("Upscale (RTX Super Resolution, simple)", 2), ("Smooth motion (more frames per second)", 4)]
 SCALES = ["2x", "4x", "1x", "6x", "8x"]
 FPS = ["60 fps", "48 fps", "30 fps"]
 
+# ---- the sliders and sections of the Controls window (names and defaults follow Visual Enhancer's own settings)
+NR_STYLES = [("Default", 0), ("Natural", 1), ("Cinematic", 2)]
+SCALE_FILTERS = ["Lanczos4", "Spline36", "Lanczos", "Area", "Bicubic", "Bilinear", "Nearest"]
+DLSS_MODES = [("DLAA", "dlaa", "DLAA"), ("Quality", "quality", "Quality"), ("Balanced", "balanced", "Balanced"), ("Performance", "performance", "Performance"), ("Ultra Performance", "ultra-performance", "Ultra Performance")]
+DLSS_PRESETS = ["Default", "J", "K", "L", "M"]
+SECTIONS = ("scaling", "nr", "dlss_sr", "rtx_sr", "coloring", "sharpen", "grain")
+DEFAULT_OPTS = dict(
+    on=dict(scaling=False, nr=True, dlss_sr=False, rtx_sr=False, coloring=False, sharpen=False, grain=False),
+    nr_style=1, nr_strength=1.0, nr_passes=1, local_tone=1.0, local_structure=1.0, skin_structure=1.0, auto_mask=False,
+    nr_color=1.0, tone_keep=0.6, face_protect=0.0, grain_keep=0.0, mask_feather=0,
+    scale_filter="Lanczos4", scale_factor=2.0,
+    dlss_mode="quality", dlss_preset="Default",
+    rtx_quality=4, rtx_scale=2.0,
+    exposure=0.0, contrast=0, highlights=0, shadows=0, whites=0, blacks=0, midtones=0, temperature=0, tint=0, hue=0, vibrance=0, saturation=0,
+    sharpen_method="AMD CAS", sharpen_amount=50,
+    grain_amount=20, grain_size=1.0, grain_response=70)
+OPT_RANGES = dict(nr_strength=(0.0, 2.0), nr_passes=(1, 4), local_tone=(0.0, 2.0), local_structure=(0.0, 2.0), skin_structure=(-1.0, 2.0), nr_color=(0.0, 1.0), tone_keep=(0.0, 1.0),
+                  face_protect=(0.0, 1.0), grain_keep=(0.0, 1.0), mask_feather=(0, 64), scale_factor=(0.25, 16.0), rtx_quality=(1, 4), rtx_scale=(1.0, 4.0),
+                  exposure=(-3.0, 3.0), sharpen_amount=(0, 100), grain_amount=(0, 100), grain_size=(0.5, 4.0), grain_response=(0, 100))
+for _k in ("contrast", "highlights", "shadows", "whites", "blacks", "midtones", "temperature", "tint", "hue", "vibrance", "saturation"):
+    OPT_RANGES[_k] = (-100, 100)
 
-def ve_command(kind, mode, src, od, scale="2x", fps="60 fps"):
-    """The VE_CLI.exe command line for one job. kind: 'image' or 'video'. mode: a code from PIC_MODES / VID_MODES."""
-    if mode == 0:
-        return ["render", src, "-o", od]
+
+def merged_opts(d=None):
+    """Saved options laid over the defaults, each value held inside its range (an old or damaged save never breaks the card)."""
+    o = {k: (dict(v) if isinstance(v, dict) else v) for k, v in DEFAULT_OPTS.items()}
+    for k, v in (d or {}).items():
+        if k == "on" and isinstance(v, dict):
+            o["on"].update({a: bool(b) for a, b in v.items() if a in SECTIONS})
+        elif k in o and k != "on" and type(v) in (int, float, str, bool):
+            o[k] = v
+    for k, (lo, hi) in OPT_RANGES.items():
+        try:
+            o[k] = min(hi, max(lo, type(DEFAULT_OPTS[k])(o[k])))
+        except (TypeError, ValueError):
+            o[k] = DEFAULT_OPTS[k]
+    return o
+
+
+def nr_extras_changed(o):
+    """True when a slider that only the preset file can carry has moved off its default."""
+    return any(o[k] != DEFAULT_OPTS[k] for k in ("nr_passes", "local_tone", "local_structure", "skin_structure", "auto_mask", "nr_color", "tone_keep", "face_protect", "grain_keep", "mask_feather"))
+
+
+def build_preset(o, kind="image", mode=5):
+    """The JSON preset (Visual Enhancer's own setting names) for what the Controls window holds. Used by Custom pipeline and by any mode whose sliders left their defaults."""
+    on = o["on"]
+    stages = []
+    if mode == 5:
+        for key, name in (("nr", "neural_model"), ("scaling", "scale_method"), ("dlss_sr", "dlss_super_resolution"), ("rtx_sr", "super_resolution"),
+                          ("coloring", "coloring"), ("sharpen", "cas_sharpening"), ("grain", "grain")):
+            if on.get(key):
+                stages.append(name)
+    elif mode == 0:
+        stages = ["neural_model"]
+    elif mode == 6:
+        stages = ["dlss_super_resolution"]
+    elif mode == 7:
+        stages = ["super_resolution"]
+    p = {"image_enabled_stages" if kind == "image" else "video_enabled_stages": stages,
+         "nr_style": "Style %d" % o["nr_style"], "nr_intensity": o["nr_strength"], "nr_passes": o["nr_passes"],
+         "local_tone_strength": o["local_tone"], "local_structure_strength": o["local_structure"], "skin_structure_strength": o["skin_structure"],
+         "automatic_mask": bool(o["auto_mask"]), "nr_color_strength": o["nr_color"], "nr_tone_preservation": o["tone_keep"],
+         "nr_face_protection": o["face_protect"], "nr_grain_preservation": o["grain_keep"], "nr_mask_feather": o["mask_feather"],
+         "upscaling_factor": o["scale_factor"], "image_scaling_filter": o["scale_filter"], "video_scaling_filter": o["scale_filter"],
+         "nr_dlss_mode": {b: c for a, b, c in DLSS_MODES}[o["dlss_mode"]], "nr_dlss_preset": o["dlss_preset"],
+         "upscale_image_vsr_quality": o["rtx_quality"], "upscale_vsr_quality": o["rtx_quality"],
+         "upscale_image_scale_factor": o["rtx_scale"], "upscale_scale_factor": o["rtx_scale"],
+         "upscale_image_dlss_mode": {b: c for a, b, c in DLSS_MODES}[o["dlss_mode"]], "upscale_dlss_mode": {b: c for a, b, c in DLSS_MODES}[o["dlss_mode"]],
+         "upscale_image_dlss_preset": o["dlss_preset"], "upscale_dlss_preset": o["dlss_preset"],
+         "lut_exposure": o["exposure"], "lut_contrast": o["contrast"], "lut_highlights": o["highlights"], "lut_shadows": o["shadows"], "lut_whites": o["whites"],
+         "lut_blacks": o["blacks"], "lut_midtones": o["midtones"], "lut_temperature": o["temperature"], "lut_tint": o["tint"], "lut_hue": o["hue"],
+         "lut_vibrance": o["vibrance"], "lut_saturation": o["saturation"],
+         "sharpening_method": o["sharpen_method"], "cas_sharpness": o["sharpen_amount"],
+         "grain_amount": o["grain_amount"], "grain_size": o["grain_size"], "grain_response": o["grain_response"]}
+    return p
+
+
+def ve_command(kind, mode, src, od, scale="2x", fps="60 fps", opts=None, preset=None):
+    """The VE_CLI.exe command line for one job. kind: 'image' or 'video'. mode: a code from PIC_MODES / VID_MODES.
+    opts: the Controls window's values (style, strength, DLSS mode ...); preset: path of a JSON preset file for the sliders the command line has no flag for."""
+    o = merged_opts(opts)
+    pre = ["--preset", preset] if preset else []
+    if mode in (0, 5):
+        a = ["render", src] + pre + ["--style", str(o["nr_style"]), "--strength", "%.2f" % o["nr_strength"]]
+        return a + ["-o", od]
     if mode == 1:
         return ["reconstruct", src, "-o", od]
     n = re.match(r"\d+", scale).group()
     if mode == 4:
         return ["interpolate", src, "--fps", re.match(r"\d+", fps).group(), "-o", od]
+    if mode == 6:                                                    # DLSS Super Resolution: its mode decides the size, so no --scale
+        return ["upscale", src, "--engine", "dlss", "--mode", o["dlss_mode"]] + pre + ["-o", od]
+    if mode == 7:
+        return ["upscale", src, "--engine", "rtx", "--scale", ("%g" % o["rtx_scale"])] + pre + ["-o", od]
     if kind == "image":
         return ["upscale", src, "--engine", "visionnext" if mode == 2 else "sharpnext", "--scale", n, "--tile", "auto", "-o", od]
     return ["upscale", src, "--scale", n, "-o", od]

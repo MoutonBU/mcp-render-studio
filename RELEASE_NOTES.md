@@ -1,3 +1,17 @@
+## 1.0.157
+
+- **Neural Enhancer controls.** A new **Controls...** button on the card opens a window with the same sections as Visual Enhancer, each with its own switch and sliders: Scaling (filter and factor), DLSS Neural Rendering (style Default / Natural / Cinematic, intensity, passes, local tone, local structure, skin structure, automatic mask, NR colour strength, tone preservation, face / skin protection, grain preservation, mask feather), DLSS Super Resolution (mode and model preset), RTX Super Resolution (quality and scale), Coloring, Sharpening and Grain. Double-click a slider's name to reset it; Reset all puts everything back.
+- New modes in the list for pictures and clips: **Custom pipeline** (runs every switched-on section in order), **DLSS Super Resolution** and **RTX Super Resolution**. Switching on a second section in Controls picks Custom pipeline for you.
+- Style and intensity travel as Visual Enhancer command-line options. The finer sliders travel in a preset file; if your Visual Enhancer version does not accept that file, the card repeats the run with the main controls only and says so. The newest sliders (colour strength, tone preservation, face protection, grain preservation, feather) only act if your Visual Enhancer version has them.
+- **Assistant card:** a **Style** list (photoreal daylight, twilight, interior, aerial, overcast) and **1 to 4 variations**. Variations come out one prompt per line, so a generator after it makes one picture each.
+- **Credits:** a run that costs more than your limit (10 credits to start) asks first; set it under the "..." button. The corner shows this session's total and this project's running total.
+- **Safety copies:** the workspace is copied once a minute (the last 12 kept). "..." > Restore an earlier copy brings one back, and keeps what was on the board so nothing is lost.
+- **Saved chains:** select cards, right-click > Save selected as a chain, load it later from "..." into any project.
+- **Batch run:** right-click a picture card > Batch run, pick many pictures, and everything after it runs once for each.
+- **Compare slider** (right-click a result or select two pictures), **Quality check** (the AI looks for changed shapes, warped windows, odd plants and gives a verdict), and a **Client sheet** (before / after page with title and caption, saved as PDF or picture).
+- **Health light** (bottom left of the canvas): green when the key, the cloud and the disk are fine; click it for a self-check. "..." > Self-check does the same.
+- Fix: the Video Editor card no longer overflows at the bottom.
+
 ## 1.0.156
 
 - Fix: the **Assistant card cut its answer off** in the middle of a sentence. The model's own thinking used up the small answer limit. The limit is now much larger, and if a model ever uses it all on thinking the card says so and suggests Low.
