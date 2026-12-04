@@ -280,11 +280,11 @@ class EnhanceControls(QDialog):
         self.auto_mask = QCheckBox("Automatic Mask")
         self.auto_mask.setChecked(bool(o["auto_mask"]))
         bl.addWidget(self.auto_mask)
-        rows(bl, [("NR Color Strength", "nr_color", 2, "Applied when your Visual Enhancer version has this setting."),
-                  ("Tone Preservation", "tone_keep", 2, "Applied when your Visual Enhancer version has this setting."),
-                  ("Face / Skin Protection", "face_protect", 2, "Applied when your Visual Enhancer version has this setting."),
-                  ("Grain Preservation", "grain_keep", 2, "Applied when your Visual Enhancer version has this setting."),
-                  ("Mask Feather", "mask_feather", 0, "Applied when your Visual Enhancer version has this setting.")])
+        rows(bl, [("NR Color Strength", "nr_color", 2, "Sent in the mask group; it only has an effect if your Visual Enhancer version has this setting (the installed 27.6 does not list it)."),
+                  ("Tone Preservation", "tone_keep", 2, "Sent in the mask group; it only has an effect if your Visual Enhancer version has this setting (the installed 27.6 does not list it)."),
+                  ("Face / Skin Protection", "face_protect", 2, "Sent in the mask group; it only has an effect if your Visual Enhancer version has this setting (the installed 27.6 does not list it)."),
+                  ("Grain Preservation", "grain_keep", 2, "Sent in the mask group; it only has an effect if your Visual Enhancer version has this setting (the installed 27.6 does not list it)."),
+                  ("Mask Feather", "mask_feather", 0, "Sent in the mask group; it only has an effect if your Visual Enhancer version has this setting (the installed 27.6 does not list it).")])
 
         bl = section("dlss_sr", "DLSS Super Resolution")
         combo(bl, "Mode (decides the size)", "dlss_mode", [(a, b) for a, b, c in VE.DLSS_MODES], o["dlss_mode"])
@@ -363,20 +363,26 @@ def _have_engine(prog, stopped):
 
 
 def _run_ve(kind, mode, src, scale, fps, opts, need_preset, prog, stopped, exts, label, tmp):
-    """One Visual Enhancer job. The fine sliders travel in a preset file; if this version of Visual Enhancer refuses that file the job is repeated with the main controls only."""
+    """One Visual Enhancer job. The fine sliders travel in a preset file (its own format). If that file's version is refused the next version is tried;
+    if the file is refused for any other reason the job is repeated with the main controls only (Custom pipeline has no such fallback and says why)."""
     import json
-    preset = None
-    if need_preset:
-        preset = os.path.join(tmp, "controls_preset.json")
-        with open(preset, "w", encoding="utf-8") as f:
-            json.dump(VE.build_preset(opts, kind, mode), f, indent=1)
-    try:
-        return VE.ve_run(VE.ve_command(kind, mode, src, "@out", scale, fps, opts, preset), prog, stopped, exts, label, tmp)
-    except RuntimeError:
-        if not preset or mode == 5 or stopped():
-            raise
-        prog("Some fine sliders were not accepted by this Visual Enhancer version; using the main controls only...")
+    if not need_preset:
         return VE.ve_run(VE.ve_command(kind, mode, src, "@out", scale, fps, opts, None), prog, stopped, exts, label, tmp)
+    preset = os.path.join(tmp, "controls_preset.json")
+    last = None
+    for ver in (1, 2, 3):
+        with open(preset, "w", encoding="utf-8") as f:
+            json.dump(VE.build_preset(opts, kind, mode, ver), f, indent=1)
+        try:
+            return VE.ve_run(VE.ve_command(kind, mode, src, "@out", scale, fps, opts, preset), prog, stopped, exts, label, tmp)
+        except RuntimeError as ex:
+            last = ex
+            if stopped() or "schema" not in str(ex).lower():
+                break
+    if mode == 5 or stopped():
+        raise last
+    prog("Some fine sliders were not accepted by this Visual Enhancer version; using the main controls only...")
+    return VE.ve_run(VE.ve_command(kind, mode, src, "@out", scale, fps, opts, None), prog, stopped, exts, label, tmp)
 
 
 def run_enhance(c, g):

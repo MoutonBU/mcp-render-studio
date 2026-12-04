@@ -268,8 +268,14 @@ def nr_extras_changed(o):
     return any(o[k] != DEFAULT_OPTS[k] for k in ("nr_passes", "local_tone", "local_structure", "skin_structure", "auto_mask", "nr_color", "tone_keep", "face_protect", "grain_keep", "mask_feather"))
 
 
-def build_preset(o, kind="image", mode=5):
-    """The JSON preset (Visual Enhancer's own setting names) for what the Controls window holds. Used by Custom pipeline and by any mode whose sliders left their defaults."""
+PRESET_FORMAT = "dlss5-visual-enhancer-settings-preset"
+_DOUBLES = ("nr_intensity", "local_tone_strength", "local_structure_strength", "skin_structure_strength", "upscaling_factor", "upscale_image_scale_factor", "upscale_scale_factor", "lut_exposure", "grain_size")
+
+
+def build_preset(o, kind="image", mode=5, version=1):
+    """The JSON preset file for what the Controls window holds, in Visual Enhancer's own preset format
+    (a 'format' tag, a 'schema_version', a 'name' and a 'settings' object using its own setting names, each with the right type).
+    Used by Custom pipeline and by any mode whose fine sliders left their defaults."""
     on = o["on"]
     stages = []
     if mode == 5:
@@ -283,23 +289,29 @@ def build_preset(o, kind="image", mode=5):
         stages = ["dlss_super_resolution"]
     elif mode == 7:
         stages = ["super_resolution"]
-    p = {"image_enabled_stages" if kind == "image" else "video_enabled_stages": stages,
-         "nr_style": "Style %d" % o["nr_style"], "nr_intensity": o["nr_strength"], "nr_passes": o["nr_passes"],
-         "local_tone_strength": o["local_tone"], "local_structure_strength": o["local_structure"], "skin_structure_strength": o["skin_structure"],
-         "automatic_mask": bool(o["auto_mask"]), "nr_color_strength": o["nr_color"], "nr_tone_preservation": o["tone_keep"],
-         "nr_face_protection": o["face_protect"], "nr_grain_preservation": o["grain_keep"], "nr_mask_feather": o["mask_feather"],
-         "upscaling_factor": o["scale_factor"], "image_scaling_filter": o["scale_filter"], "video_scaling_filter": o["scale_filter"],
-         "nr_dlss_mode": {b: c for a, b, c in DLSS_MODES}[o["dlss_mode"]], "nr_dlss_preset": o["dlss_preset"],
-         "upscale_image_vsr_quality": o["rtx_quality"], "upscale_vsr_quality": o["rtx_quality"],
-         "upscale_image_scale_factor": o["rtx_scale"], "upscale_scale_factor": o["rtx_scale"],
-         "upscale_image_dlss_mode": {b: c for a, b, c in DLSS_MODES}[o["dlss_mode"]], "upscale_dlss_mode": {b: c for a, b, c in DLSS_MODES}[o["dlss_mode"]],
-         "upscale_image_dlss_preset": o["dlss_preset"], "upscale_dlss_preset": o["dlss_preset"],
-         "lut_exposure": o["exposure"], "lut_contrast": o["contrast"], "lut_highlights": o["highlights"], "lut_shadows": o["shadows"], "lut_whites": o["whites"],
-         "lut_blacks": o["blacks"], "lut_midtones": o["midtones"], "lut_temperature": o["temperature"], "lut_tint": o["tint"], "lut_hue": o["hue"],
-         "lut_vibrance": o["vibrance"], "lut_saturation": o["saturation"],
-         "sharpening_method": o["sharpen_method"], "cas_sharpness": o["sharpen_amount"],
-         "grain_amount": o["grain_amount"], "grain_size": o["grain_size"], "grain_response": o["grain_response"]}
-    return p
+    dm = {b: c for a, b, c in DLSS_MODES}[o["dlss_mode"]]
+    st = {"image_enabled_stages" if kind == "image" else "video_enabled_stages": stages,
+          "nr_style": "Style %d" % o["nr_style"], "nr_intensity": o["nr_strength"], "nr_passes": int(o["nr_passes"]),
+          "local_tone_strength": o["local_tone"], "local_structure_strength": o["local_structure"], "skin_structure_strength": o["skin_structure"],
+          "automatic_mask": bool(o["auto_mask"]),
+          "upscaling_factor": o["scale_factor"], "image_scaling_filter": o["scale_filter"], "video_scaling_filter": o["scale_filter"],
+          "nr_dlss_mode": dm, "nr_dlss_preset": o["dlss_preset"], "upscale_image_dlss_mode": dm, "upscale_dlss_mode": dm,
+          "upscale_image_dlss_preset": o["dlss_preset"], "upscale_dlss_preset": o["dlss_preset"],
+          "upscale_image_vsr_quality": int(o["rtx_quality"]), "upscale_vsr_quality": int(o["rtx_quality"]),
+          "upscale_image_scale_factor": o["rtx_scale"], "upscale_scale_factor": o["rtx_scale"],
+          "lut_exposure": o["exposure"], "lut_contrast": int(o["contrast"]), "lut_highlights": int(o["highlights"]), "lut_shadows": int(o["shadows"]), "lut_whites": int(o["whites"]),
+          "lut_blacks": int(o["blacks"]), "lut_midtones": int(o["midtones"]), "lut_temperature": int(o["temperature"]), "lut_tint": int(o["tint"]), "lut_hue": int(o["hue"]),
+          "lut_vibrance": int(o["vibrance"]), "lut_saturation": int(o["saturation"]),
+          "sharpening_method": o["sharpen_method"], "cas_sharpness": int(o["sharpen_amount"]),
+          "grain_amount": int(o["grain_amount"]), "grain_size": o["grain_size"], "grain_response": int(o["grain_response"])}
+    for k in _DOUBLES:
+        st[k] = float(st[k])
+    extra = {k: v for k, v in (("color_strength", o["nr_color"]), ("tone_preservation", o["tone_keep"]), ("face_protection", o["face_protect"]),
+                               ("grain_preservation", o["grain_keep"]), ("feather", o["mask_feather"])) if v != DEFAULT_OPTS[{"color_strength": "nr_color", "tone_preservation": "tone_keep", "face_protection": "face_protect",
+                                                                                                                              "grain_preservation": "grain_keep", "feather": "mask_feather"}[k]]}
+    if extra:
+        st["nr_mask"] = {k: (float(v) if isinstance(v, float) else v) for k, v in extra.items()}      # the mask group: only sent when you moved one of these
+    return {"format": PRESET_FORMAT, "schema_version": version, "name": "MOT Studio Render", "settings": st}
 
 
 def ve_command(kind, mode, src, od, scale="2x", fps="60 fps", opts=None, preset=None):

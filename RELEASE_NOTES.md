@@ -1,3 +1,10 @@
+## 1.0.158
+
+- Fix: **Custom pipeline** (and the fine Neural Rendering sliders) failed straight away because Visual Enhancer rejected the settings file. The program now writes it in Visual Enhancer's own preset format (read from the installed version), with each setting in the type it expects. Style, intensity, DLSS mode and RTX scale still go as plain command-line options.
+- The five newest sliders (NR colour strength, tone preservation, face / skin protection, grain preservation, mask feather) are not in the installed Visual Enhancer 27.6. They are sent in its mask group only when you move them, and may have no effect until Visual Enhancer adds them.
+- The empty text-size strip above the mode list on cards without a prompt box (Neural Enhancer and others) is gone.
+- The run log (last_run.log) now keeps the whole reason when a run fails instead of cutting it short.
+
 ## 1.0.157
 
 - **Neural Enhancer controls.** A new **Controls...** button on the card opens a window with the same sections as Visual Enhancer, each with its own switch and sliders: Scaling (filter and factor), DLSS Neural Rendering (style Default / Natural / Cinematic, intensity, passes, local tone, local structure, skin structure, automatic mask, NR colour strength, tone preservation, face / skin protection, grain preservation, mask feather), DLSS Super Resolution (mode and model preset), RTX Super Resolution (quality and scale), Coloring, Sharpening and Grain. Double-click a slider's name to reset it; Reset all puts everything back.

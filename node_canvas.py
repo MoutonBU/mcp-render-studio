@@ -61,7 +61,7 @@ class _Work(QThread):
                 return
             _Work._last_key = key
             with open(os.path.join(M.DATA_DIR, "last_run.log"), "a", encoding="utf-8") as f:
-                f.write("%s  %s\n" % (time.strftime("%H:%M:%S"), str(text).replace("\n", " ")[:300]))
+                f.write("%s  %s\n" % (time.strftime("%H:%M:%S"), str(text).replace("\n", " ")[:1200]))
         except Exception:
             pass
 
@@ -78,7 +78,7 @@ class _Work(QThread):
             self.done.emit(res, "")
         except Exception as ex:
             import traceback
-            self._log("--- FAILED: " + traceback.format_exc()[-600:])
+            self._log("--- FAILED: " + traceback.format_exc()[-1000:])
             self.credits = cloud_client.pop_credits()
             self.done.emit(None, str(ex))
 
@@ -672,12 +672,18 @@ class GenNode(Node):
             b.clicked.connect(lambda _=False, d=dlt: self.set_prompt_pt(self.prompt.font().pointSizeF() + d))
             grow.addWidget(b)
         v.addLayout(grow)
+        self.grow_row = grow
         self._wheel = _CtrlWheel(self.prompt, lambda up: self.set_prompt_pt(self.prompt.font().pointSizeF() + (1 if up else -1)))
         self.row = QHBoxLayout()
         self.model = QComboBox()
         self.model.currentIndexChanged.connect(lambda _=0: canvas.touch())
         self.row.addWidget(self.model, 1)
         self.build_panel()
+        if self.prompt.isHidden():                           # a card without a prompt box has no use for its text-size strip either
+            for i_ in range(grow.count()):
+                w_ = grow.itemAt(i_).widget()
+                if w_ is not None:
+                    w_.hide()
         self.run_btn = QPushButton("Generate")
         self.run_btn.setObjectName("run")
         self.run_btn.setToolTip("Run this card (Ctrl+Enter). While it works the button says Stop (Esc).")
