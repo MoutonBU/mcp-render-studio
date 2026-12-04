@@ -1,3 +1,7 @@
+## 1.0.179
+- Match Angle now maps materials, not just colours. The capture's textures are treated as placeholders: for every stone, brick, render, timber, roof and paving surface, the comparison step names what it is in the finished view and describes that texture precisely (type, colour, coursing, block size, joints, finish), and the prompt tells the model to rebuild it with the reference's real material at real scale instead of tinting the capture's texture. Applies to the written and the planting-boxes methods.
+- The scene memory gains a MATERIALS section. Memories saved earlier are still used (the comparison step lists materials itself); right-click the card > Show / edit the scene memory > Forget it to rewrite yours with the materials list.
+
 ## 1.0.178
 - Match Angle has the planting-boxes option back, as a tick box on the card (off by default). Ticked, the program senses every tree, bush and plant on your new capture, draws a numbered box for each where it falls from the new angle, and the image model fills the boxes. "Plan first" then lets you look at the plan and approve it before the picture is made; "Reference picture" turns the finished view's picture on or off.
 - The default method is unchanged (written scene memory, locked layout, same planting density).

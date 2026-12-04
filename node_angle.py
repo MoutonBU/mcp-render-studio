@@ -21,7 +21,7 @@ PREFERRED = ("Nano Banana Pro", "Gemini 3.1 Flash Image", "Seedream 5.5", "Seedr
 
 PREAMBLE = ("Picture 1 is the NEW CAMERA ANGLE: a plain, untextured model view of a scene (it may be a building, an interior, a landscape, a set or any designed environment). "
             "TREAT PICTURE 1 AS A LOCKED LAYOUT: trace it. Every structure, surface, edge, opening, object and volume in it must keep exactly the same outline, size and position in the frame, "
-            "with nothing added, removed or reshaped, and the camera position and framing identical. Only replace the flat model surfaces with the real materials of the finished reference. "
+            "with nothing added, removed or reshaped, and the camera position and framing identical. MATERIALS: the colours and textures in picture 1 are only placeholders from the modelling software and must NOT be kept or merely recoloured. For every material in picture 1 (stone, brick, render, timber, roofing, glass, paving, metal, ground), find the same element in the finished reference and rebuild it with the reference's REAL material: the same stone or brick type, colour, coursing, block size, joint width, grain and weathering, at the same real-world scale. Look at the reference closely and copy its actual texture; do not colour-grade or tint the capture's texture, and do not invent a different pattern. If a stone wall in picture 1 is cut slate cladding in the reference, it must come out as that same slate cladding. "
             "The other picture(s) are the FINISHED REFERENCE render of the same scene from a different camera position. Make picture 1 look like a finished image of that same place: "
             "same materials, colours, sky or backdrop, time of day, lighting, atmosphere and style, and the same surroundings. Everything that surrounds or dresses the main subject in the reference "
             "(plants, trees, ground, paving, water, rocks, props, furniture, vehicles, characters, effects and set dressing) must stand in the SAME PLACE relative to the fixed structures, now seen "
@@ -35,7 +35,7 @@ SYSTEM = ("You compare two or more pictures of the same scene (a building, inter
           "Then write the part of an image-generation prompt that places the reference's surroundings correctly in picture 1. Do this: (1) list every element that dresses the scene in the reference "
           "(plants, trees, ground cover, paving, water, rocks, walls, fences, vehicles, furniture, props, characters, effects, sky or backdrop), giving its kind or material, its size relative to the main subject and its position relative to FIXED parts of the "
           "scene (for example 'two tall palms at the corner nearest the entrance, a low hedge along the left side of the driveway'); (2) for each, say where it now appears in picture 1 "
-          "(left, centre, right, foreground, background, beside which structure or opening) or that it is hidden or out of frame; (3) say what the unseen parts of picture 1's surroundings should contain, "
+          "(left, centre, right, foreground, background, beside which structure or opening) or that it is hidden or out of frame; (3) for EVERY material or surface visible in picture 1 (stone, brick, render, timber, roof, paving, ground, glazing, metal) say what it is in the reference and describe that reference texture precisely (type, colour, coursing and block size, joints, grain, finish) and state that picture 1's own texture is only a placeholder to be replaced; (4) say what the unseen parts of picture 1's surroundings should contain, "
           "continuing the reference's style. Be exhaustive: name every individual tree and every shrub, hedge or planting group with its count, size, fullness and density, and never summarise several groups as 'some planting' or 'various plants'. Write plain sentences, 220 to 380 words, no headings, no lists, no markdown. Output only that text.")
 
 
@@ -44,7 +44,7 @@ MEMORY_SYSTEM = ("You study a finished render of any kind of scene (a building, 
                  "First fix the scene's own frame: name its main structure's sides and corners, or its fixed landmarks, from what is visible (for example 'the entrance side', 'the far end', 'front-left corner as seen in this picture', 'the side with the large sliding doors'). "
                  "Then list EVERY individual tree, plant, shrub group, hedge, flower bed, lawn or ground-cover area, path, paving, water, rock, wall, fence, vehicle, prop, piece of furniture, character and effect. For each give a number, what it is (species, kind or material), its size "
                  "relative to the main structure, its fullness and density, and its position anchored to the scene frame: which side or corner, how far from the structure in wall-widths or metres, and what it stands next to. Never group things as 'some planting': count and place them. "
-                 "Also note the sky or backdrop, time of day, light direction and the main materials and colours. Plain numbered lines, no headings, no markdown, 200 to 500 words. Output only the memory.")
+                 "Then add a MATERIALS section of numbered lines: every wall finish, cladding, stone, brick, roof, paving, timber, metal and glazing, with its exact type, colour, coursing and block size, joint width, grain and finish, and where it is used. Also note the sky or backdrop, time of day, light direction and the main materials and colours. Plain numbered lines, no headings, no markdown, 200 to 500 words. Output only the memory.")
 
 
 def _memory_file():
@@ -144,6 +144,7 @@ PIN_PREAMBLE = ("Picture 1 is the NEW CAMERA ANGLE of a scene, with a PLANTING P
                 "For every numbered box, draw that item inside its box, filling the box, with its base on the ground at the bottom edge of the box (lawn, path and paving boxes are areas to cover with that surface). "
                 "Do not move, resize, add or remove items, and do not put planting anywhere the plan has no box, except continuing the same ground and lawn style. "
                 "Keep the same richness and density as the reference: do not thin out or tidy the landscaping or set dressing. "
+                "MATERIALS: picture 1's textures are only placeholders. Rebuild every stone, brick, render, timber, roof and paving surface with the reference's REAL material (same type, colour, coursing, block size, joints and finish, at real scale); never just recolour or tint the capture's texture. "
                 "NEVER draw the boxes, numbers, outlines or labels themselves. Keep the reference's rendering style.")
 
 
@@ -177,7 +178,8 @@ WORDS_PREAMBLE = ("Picture 1 is the NEW CAMERA ANGLE of a scene, with a PLANTING
                   "Draw THIS view and no other: the camera position, framing, structure shapes, walls, roof and openings of picture 1 are exact and must not change. "
                   "Make it a finished, photorealistic photograph of the place described below. For every numbered box, draw that item inside its box, filling the box, with its base on the ground at the bottom edge of the box "
                   "(lawn, path and paving boxes are areas to cover with that surface). Do not move, resize, add or remove items, and put no planting where the plan has no box, except continuing the same ground and lawn. "
-                  "NEVER draw the boxes, numbers, outlines or labels themselves.")
+                  "MATERIALS: picture 1's textures are only placeholders. Rebuild every stone, brick, render, timber, roof and paving surface with the reference's REAL material (same type, colour, coursing, block size, joints and finish, at real scale); never just recolour or tint the capture's texture. "
+                "NEVER draw the boxes, numbers, outlines or labels themselves.")
 
 
 def parse_pins(text):
