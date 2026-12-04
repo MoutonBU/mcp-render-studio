@@ -367,7 +367,8 @@ def pick_llama_assets(names, nvidia):
             if m and not n.startswith("cudart"):
                 cu.append(((int(m.group(1)), int(m.group(2))), n))
         if cu:
-            ver, main = max(cu)
+            old = [x for x in cu if x[0][0] <= 12]                # CUDA 12 runs on every current NVIDIA driver; 13 needs a very new one
+            ver, main = max(old or cu)
             rt = [n for n in names if n.startswith("cudart") and ("cuda-%d.%d-" % ver) in n]
             return [main] + rt[:1]
     for pat in (r"bin-win-vulkan-x64\.zip$", r"bin-win-cpu-x64\.zip$", r"bin-win-avx2-x64\.zip$"):
@@ -380,9 +381,16 @@ def pick_llama_assets(names, nvidia):
 def install_llama(nvidia, progress=None, cancel=None):
     if sys.platform != "win32":
         raise RuntimeError("Automatic download of the language-model engine is for Windows. Set LLAMA_SERVER to a llama-server file.")
-    rel = _github_json("https://api.github.com/repos/ggml-org/llama.cpp/releases/latest")
-    assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
-    picks = pick_llama_assets(list(assets), nvidia)
+    assets, picks = {}, []
+    try:                                           # the releases list, newest first: llama.cpp marks its builds 'pre-release', so 'latest' can point at a tag with no programs in it
+        rels = _github_json("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=12")
+    except Exception:
+        rels = [_github_json("https://api.github.com/repos/ggml-org/llama.cpp/releases/latest")]
+    for rel in rels:
+        assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
+        picks = pick_llama_assets(list(assets), nvidia)
+        if picks:
+            break
     if not picks:
         raise RuntimeError("No Windows build was found in the latest llama.cpp release.")
     dest = os.path.join(ai_dir(), "llama")

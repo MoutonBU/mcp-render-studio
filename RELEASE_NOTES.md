@@ -2,6 +2,10 @@
 
 Current version: 1.0.94
 
+## 1.0.142
+
+- Fix: the **writing assistant** download stopped with "No Windows build was found in the latest llama.cpp release". llama.cpp marks all its builds as pre-releases, so GitHub's "latest" now points at an empty tag. The program now looks through the newest releases for the first one that has the Windows programs, and on NVIDIA cards takes the CUDA 12 build (it runs on every current driver).
+
 ## 1.0.141
 
 - **Video Editor on hold.** The card is taken out of the Add menu and search, and old Video Editor cards in saved workspaces are skipped when the workspace opens (your finished clips stay on disk). Its code stays in the program because the Video Timeline card is built on it. We pick it up again another day.
