@@ -1,3 +1,6 @@
+## 1.0.173
+- Match Angle goes back to its very first version (1.0.162): one comparison call, the original prompt, Nano Banana Pro first, no scene memory, no planting boxes, no plan-first step. This is a fresh start to compare against; the later versions stay in the project history.
+
 ## 1.0.172
 - Match Angle is back to the 1.0.163 recipe, the build that worked best: Nano Banana Pro first in the default model order (then Gemini 3.1 Flash Image, Seedream 5.5, Seedream 5.0 Pro, FLUX.2 Max), the original prompt wording, and the pictures sent at full size to the vision step.
 - Your saved model choice on a card is still respected; change it on the card if you want a cheaper model.
