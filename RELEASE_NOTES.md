@@ -1,3 +1,8 @@
+## 1.0.155
+
+- The picture cards and the video cards are back to their earlier layout: the controls sit under the picture again (not floating over it), with the normal Generate button. The round + and thumbnails row, the stack under the card and the arrows at the top are gone with it.
+- Kept from the last few releases: one input port per connection, rounded gold corner marks, controls clipped to the card, the Neural enhancer, and the cloud writing assistants.
+
 ## 1.0.154
 
 - **One Neural enhancer card for pictures and videos.** Connect a picture and it gives a picture; connect a video and it gives a video. The choices follow what is connected: Neural rendering (DLSS 5) and Ray reconstruction for both, Upscale (VisionNext or SharpNext) for pictures, Upscale (RTX Super Resolution) and Smooth motion for videos. Cards saved with the earlier two Neural enhancer cards still open.

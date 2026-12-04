@@ -8,7 +8,7 @@ import re
 import shutil
 import time
 
-from PySide6.QtCore import QObject, QRegularExpression, QEvent, QBuffer, QByteArray, QIODevice, QPointF, QRectF, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QRegularExpression, QEvent, QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QRegularExpressionValidator, QDesktopServices, QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QRadialGradient, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap, QPolygonF, QTransform
 from PySide6.QtWidgets import (QStyledItemDelegate, QStyle, QCheckBox, QApplication, QComboBox, QDialog, QFileDialog, QLineEdit, QListWidget, QListWidgetItem, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene,
                                QGraphicsView, QLabel, QMenu, QPlainTextEdit, QPushButton, QSpinBox, QDoubleSpinBox, QToolButton, QVBoxLayout, QWidget, QHBoxLayout)
@@ -397,7 +397,6 @@ class Node(QGraphicsItem):
         p.save()
         p.setClipPath(clip)
         self.paint_body(p, ir, c)
-        self.paint_overlay(p, c)
         p.restore()
         if not look.light():
             lg = QLinearGradient(0, 0, self.w, 0)                       # thin gold line above the card, fading out to the right
@@ -446,10 +445,6 @@ class Node(QGraphicsItem):
             polish.paint_empty(p, ir, c, self)
         else:
             self._sample_rect = None
-
-    def paint_overlay(self, p, c):
-        """Drawn over the picture, under the card's controls (the cards that float their controls over the picture use it)."""
-        pass
 
     def empty_text(self):
         return ""
@@ -637,13 +632,8 @@ class GenNode(Node):
     IMG_H = 240
     PANEL_H = 132
 
-    OVERLAY_KINDS = ("gen", "upscale", "camera", "expand", "variations", "removebg", "rtx")
-    REFS_KINDS = ("gen",)
-
     def __init__(self, canvas, nid, title):
         super().__init__(canvas, nid, title)
-        self.overlay = self.kind in self.OVERLAY_KINDS        # the picture fills the whole card and the controls float over its lower part
-        self._refs_sig = None
         self.w = 420
         if self.kind == "gen":
             self.PANEL_H = 222                              # room for the size / shape / seed row, the prompt handle and the write-prompt tick
@@ -660,10 +650,8 @@ class GenNode(Node):
         self.apply_theme()
         v = QVBoxLayout(gw)
         self.vbox = v
-        v.setContentsMargins(*((14, 6, 14, 12) if self.overlay else (10, 8, 10, 8)))
+        v.setContentsMargins(10, 8, 10, 8)
         v.setSpacing(6)
-        if self.overlay and self.kind in self.REFS_KINDS and "image" in self.in_types:
-            self.build_refs(v)
         self.prompt = QPlainTextEdit()
         self.prompt_h = 54
         self.prompt.setFixedHeight(self.prompt_h)
@@ -695,7 +683,6 @@ class GenNode(Node):
         self.run_btn.setToolTip("Run this card (Ctrl+Enter). While it works the button says Stop (Esc).")
         self.run_btn.clicked.connect(lambda: canvas.run_or_stop(self))
         self.row.addWidget(self.run_btn)
-        self._style_run(False)
         v.addLayout(self.row)
         if self.kind == "gen":
             self.build_image_opts()
@@ -974,108 +961,7 @@ class GenNode(Node):
             self.refine_cb.setChecked(bool((d.get("lopts") or {}).get("refine")))
 
     def img_rect(self):
-        return QRectF(0, 0, self.w, self.h if self.overlay else self.IMG_H)
-
-    def paint_body(self, p, ir, c):
-        if self.overlay and self.pix is None:
-            p.fillRect(ir, QColor(c["img"]))
-            super().paint_body(p, QRectF(0, 0, self.w, self.h - self.PANEL_H), c)        # the empty-card hint sits in the part that stays visible
-        else:
-            super().paint_body(p, ir, c)
-
-    def paint_overlay(self, p, c):
-        if not self.overlay:
-            return
-        top = max(0.0, self.h - self.PANEL_H - 56)
-        g = QLinearGradient(0, top, 0, self.h)
-        g.setColorAt(0.0, QColor(8, 8, 7, 0))
-        g.setColorAt(0.38, QColor(8, 8, 7, 150))
-        g.setColorAt(1.0, QColor(8, 8, 7, 225))
-        p.fillRect(QRectF(0, top, self.w, self.h - top), QBrush(g))
-        if hasattr(self, "refs_row"):
-            sig = tuple(x.path for x in self.canvas.inputs_of(self) if x.out_type == "image")
-            if sig != self._refs_sig:
-                self._refs_sig = sig
-                QTimer.singleShot(0, self.refresh_refs)
-
-    def build_refs(self, v):
-        """The row at the top of the controls: a round + to add pictures, then small copies of the pictures that are connected."""
-        self.refs_row = QWidget()
-        h = QHBoxLayout(self.refs_row)
-        h.setContentsMargins(0, 0, 0, 0)
-        h.setSpacing(8)
-        self.add_ref = QPushButton("+")
-        self.add_ref.setObjectName("round")
-        self.add_ref.setFixedSize(36, 36)
-        self.add_ref.setToolTip("Add pictures to this card (they are connected for you)")
-        self.add_ref.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.add_ref.clicked.connect(self.add_refs)
-        h.addWidget(self.add_ref)
-        self.refs_box = QHBoxLayout()
-        self.refs_box.setSpacing(6)
-        h.addLayout(self.refs_box)
-        h.addStretch(1)
-        v.addWidget(self.refs_row)
-
-    def refresh_refs(self):
-        while self.refs_box.count():
-            it = self.refs_box.takeAt(0)
-            if it.widget():
-                it.widget().deleteLater()
-        pics = [x for x in self.canvas.inputs_of(self) if x.out_type == "image" and x.pix is not None]
-        for n in pics[:6]:
-            lab = QLabel()
-            lab.setFixedSize(40, 36)
-            pm = n.pix.scaled(80, 72, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
-            out = QPixmap(80, 72)
-            out.fill(Qt.GlobalColor.transparent)
-            q = QPainter(out)
-            q.setRenderHint(QPainter.RenderHint.Antialiasing)
-            clip = QPainterPath()
-            clip.addRoundedRect(QRectF(0, 0, 80, 72), 14, 14)
-            q.setClipPath(clip)
-            q.drawPixmap((80 - pm.width()) // 2, (72 - pm.height()) // 2, pm)
-            q.end()
-            out.setDevicePixelRatio(2.0)
-            lab.setPixmap(out)
-            lab.setToolTip(n.title)
-            self.refs_box.addWidget(lab)
-        if len(pics) > 6:
-            more = QLabel("+%d" % (len(pics) - 6))
-            more.setStyleSheet("color:#cfcfcf;")
-            self.refs_box.addWidget(more)
-
-    def add_refs(self):
-        fs, _ = QFileDialog.getOpenFileNames(self.canvas, "Add pictures", os.path.expanduser("~"), "Pictures (*.png *.jpg *.jpeg *.webp *.bmp)")
-        have = len([x for x in self.canvas.inputs_of(self) if x.out_type == "image"])
-        for i, f in enumerate(fs):
-            pos = self.pos() + QPointF(-380, 60 * (have + i))
-            n = self.canvas.add_image(f, pos)
-            if n is not None:
-                self.canvas.connect_nodes(n, self)
-
-    def _style_run(self, busy):
-        """The run button: a round white button with an arrow icon on the cards that float their controls (the words go in the tooltip)."""
-        if not self.overlay:
-            self.run_btn.setText("Stop" if busy else self.run_label())
-            return
-        self.run_btn.setText("")
-        self.run_btn.setFixedSize(40, 40)
-        pm = QPixmap(48, 48)
-        pm.fill(Qt.GlobalColor.transparent)
-        q = QPainter(pm)
-        q.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if busy:
-            q.setBrush(QColor("#151412"))
-            q.setPen(Qt.PenStyle.NoPen)
-            q.drawRoundedRect(QRectF(14, 14, 20, 20), 4, 4)
-        else:
-            ic = look.icon_pixmap("refresh", "#151412", 24, 2)
-            q.drawPixmap(QRectF(0, 0, 48, 48), ic, QRectF(ic.rect()))
-        q.end()
-        pm.setDevicePixelRatio(2.0)
-        self.run_btn.setIcon(QIcon(pm))
-        self.run_btn.setIconSize(QSize(24, 24))
+        return QRectF(0, 0, self.w, self.IMG_H)
 
     def empty_text(self):
         return "Connect pictures in, write a prompt,\nthen press Generate"
@@ -1105,28 +991,12 @@ class GenNode(Node):
 
     def show_value(self, v):
         self.set_picture(v)
-        self.fit_to_picture()
-
-    def fit_to_picture(self):
-        """A card the user has not resized takes the shape of its picture, so the picture fills it (the controls float over its lower part)."""
-        if not self.overlay or self.user_size or self.pix is None or self.pix.width() < 1:
-            return
-        h = int(round(self.w * self.pix.height() / float(self.pix.width())))
-        h = max(self.min_h_() + 40, min(1400, h))
-        if abs(h - self.h) > 2:
-            self.apply_size(self.w, h, False)
 
     def _arrow_rects(self):
-        y = 12 if self.overlay else self.IMG_H - 34
+        y = self.IMG_H - 34
         return QRectF(self.w / 2 - 62, y, 34, 26), QRectF(self.w / 2 + 28, y, 34, 26)
 
     def paint(self, p, opt, widget=None):
-        if self.overlay and self.history:                         # a stack of earlier results peeks out under the card
-            p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setPen(Qt.PenStyle.NoPen)
-            for dy, ins, col in ((11, 26, QColor(110, 110, 108)), (5, 12, QColor(165, 165, 162))):
-                p.setBrush(col)
-                p.drawRoundedRect(QRectF(ins, self.h - 14, self.w - 2 * ins, 14 + dy), 9, 9)
         super().paint(p, opt, widget)
         if len(self.history) > 1:                                # browse earlier results, like Magnific's arrows
             a, b = self._arrow_rects()
@@ -1158,22 +1028,6 @@ class GenNode(Node):
 
     def apply_theme(self):
         """The panel under the picture is opaque and follows the dark / light look (a see-through proxy widget leaves ghost trails)."""
-        if self.overlay:
-            self.gw.setStyleSheet("QWidget#gw{background:transparent;} QWidget{color:#f4f4f2;} QLabel{background:transparent;}"
-                                  "QPlainTextEdit{background:transparent;border:none;padding:2px 2px;}"
-                                  "QLineEdit{background:rgba(255,255,255,26);border:none;border-radius:14px;padding:4px 10px;color:#f4f4f2;}"
-                                  "QComboBox,QSpinBox,QDoubleSpinBox{background:rgba(255,255,255,26);border:none;border-radius:15px;padding:5px 12px;}"
-                                  "QComboBox:hover,QSpinBox:hover,QDoubleSpinBox:hover{background:rgba(255,255,255,48);}"
-                                  "QComboBox QAbstractItemView{background:#1c1b18;color:#f4f4f2;selection-background-color:#b39a55;selection-color:#1a1608;border:1px solid #3a352b;}"
-                                  "QPushButton{background:rgba(255,255,255,26);border:none;border-radius:15px;padding:5px 12px;}"
-                                  "QPushButton:hover{background:rgba(255,255,255,52);}"
-                                  "QPushButton:pressed{background:rgba(255,255,255,80);}"
-                                  "QPushButton#round{background:rgba(255,255,255,30);border-radius:18px;font-size:20px;padding:0;}"
-                                  "QPushButton#run{background:#ffffff;border-radius:20px;padding:0;}"
-                                  "QPushButton#run:hover{background:#f1e6c4;}"
-                                  "QPushButton#run:pressed{background:#d8c99a;}"
-                                  "QCheckBox{background:transparent;}")
-            return
         if look.light():
             c = dict(bg="#ffffff", tx="#151412", ed="#f1f2f4", bd="#c9ccd2", bt="#e6e8eb")
         else:
@@ -1227,8 +1081,8 @@ class GenNode(Node):
             QTimer.singleShot(0, lambda: setattr(self, "_t_start", None) if not self.busy else None)
         was = self.busy
         self.busy = b
-        self._style_run(b)
-        self.run_btn.setToolTip("Stop (Esc)" if b else "%s (Ctrl+Enter)" % self.run_label())
+        self.run_btn.setText("Stop" if b else self.run_label())
+        self.run_btn.setToolTip("Stop (Esc)" if b else "Run this card (Ctrl+Enter)")
         self.status.set_active(b)
         self.status.setText(text if len(text) < 170 else text[:167] + "...")
         self.status.setToolTip(text)
