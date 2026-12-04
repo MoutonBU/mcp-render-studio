@@ -2,6 +2,11 @@
 
 Current version: 1.0.94
 
+## 1.0.148
+
+- **Capture an area of the screen:** a new viewfinder button on the left bar (also in the add-node list as **Capture area**, and **Ctrl+Alt+A** from any program, including while ArchiCAD is in front). The screen freezes, you drag the part you want (move it and pull its handles afterwards), or choose a **shape** (16:9, 3:2, 4:3, 1:1, 9:16, 3:4, 21:9) and type the **width and height in pixels**. Enter captures, F takes the whole screen, arrow keys nudge (Shift = 10 px), Esc cancels. The size shows live while you drag. The result appears as a picture card, ready for Mark up.
+- The eye button still grabs the ArchiCAD window; its tooltip now says so.
+
 ## 1.0.147
 
 - **Mark up a picture for FLUX and Seedream:** every picture card now shows a **Mark up** button when you hover or select it (also right-click > Mark up). The new drawing window has Pen, Highlighter, Line, Arrow, Box, Circle, Text, Eraser and Move, 10 colours plus any colour, a brush **radius** slider with a ring on the picture that shows the exact size, a "Solid" slider for see-through marks and "Fill shapes".

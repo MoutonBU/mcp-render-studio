@@ -104,6 +104,7 @@ else:
 class Hotkey(QObject):
     """Ctrl+Alt+R from anywhere in Windows (also while ArchiCAD is in front). Emits hit()."""
     hit = Signal()
+    area = Signal()                                            # Ctrl+Alt+A: pick an area of the screen
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -120,14 +121,18 @@ class Hotkey(QObject):
         self._tid = ctypes.windll.kernel32.GetCurrentThreadId()
         # MOD_ALT 1 | MOD_CONTROL 2 | MOD_NOREPEAT 0x4000, key R
         self.ok = bool(user32.RegisterHotKey(None, 0x4D52, 0x4003, ord("R")))
+        ok_area = bool(user32.RegisterHotKey(None, 0x4D41, 0x4003, ord("A")))
         ready.set()
-        if not self.ok:
+        if not (self.ok or ok_area):
             return
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == 0x0312 and msg.wParam == 0x4D52:       # WM_HOTKEY
                 self.hit.emit()
+            elif msg.message == 0x0312 and msg.wParam == 0x4D41:
+                self.area.emit()
         user32.UnregisterHotKey(None, 0x4D52)
+        user32.UnregisterHotKey(None, 0x4D41)
 
     def stop(self):
         if WIN and self._tid:

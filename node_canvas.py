@@ -1251,7 +1251,7 @@ ENTRY_STYLE = {                       # title -> (icon, category)
     "Image generator": ("image", "Image"), "Image upscaler": ("search", "Image"), "Camera angles": ("eye", "Image"), "Assistant": ("star", "Text"),
     "Video generator": ("play", "Video"), "Video combiner": ("layers", "Video"), "Video upscaler": ("search", "Video"), "Variations": ("layers", "Image"),
     "Crop": ("ruler", "Image"), "Adjust": ("settings", "Image"), "Expand image": ("plan", "Image"), "Remove background": ("glass", "Image"),
-    "Text": ("edit", "Text"), "List": ("clipboard", "Utilities"), "Sticky note": ("board", "Utilities"), "Upload picture": ("import", "Image"), "Capture screen": ("eye", "Image"),
+    "Text": ("edit", "Text"), "List": ("clipboard", "Utilities"), "Sticky note": ("board", "Utilities"), "Upload picture": ("import", "Image"), "Capture screen": ("eye", "Image"), "Capture area": ("viewfinder", "Image"),
     "Upload video": ("import", "Video"), "Upload audio": ("import", "Audio"), "Media (my renders)": ("folder", "Image"), "Paste picture": ("copy", "Image"),
 }
 
@@ -1265,7 +1265,7 @@ NODE_COL = {                          # title -> (light end, deep end) of the ti
     "Variations": ("#ffa97a", "#e0527a"), "Crop": ("#86ccff", "#4a82e0"), "Adjust": ("#a6e07a", "#3ba46a"), "Expand image": ("#62dccd", "#2a8fb0"),
     "Remove background": ("#cf93ff", "#8650dc"), "Assistant": ("#b79bff", "#6a58e6"), "Text": ("#95b0ff", "#5671ea"),
     "Video generator": ("#55e6b8", "#1d9a88"), "Video combiner": ("#66ccef", "#2d82cc"), "Video upscaler": ("#78e8a8", "#27995f"),
-    "List": ("#e6cb74", "#b8963f"), "Sticky note": ("#ffe08a", "#d9a92e"), "Upload picture": ("#8fc4e8", "#4f86b8"), "Capture screen": ("#ff9fa8", "#d6506a"),
+    "List": ("#e6cb74", "#b8963f"), "Sticky note": ("#ffe08a", "#d9a92e"), "Upload picture": ("#8fc4e8", "#4f86b8"), "Capture screen": ("#ff9fa8", "#d6506a"), "Capture area": ("#ffb86b", "#e0553a"),
     "Upload video": ("#7fd8d0", "#3a9aa0"), "Upload audio": ("#88b8ff", "#4a76de"), "Media (my renders)": ("#ffc38a", "#d9803a"), "Paste picture": ("#9ad0f0", "#5a8fc0"),
 }
 CAT_GRAD = {"Image": ("#ffc15a", "#ee6f2d"), "Video": ("#55e6b8", "#1d9a88"), "Text": ("#b79bff", "#6a58e6"), "Audio": ("#88b8ff", "#4a76de"), "Utilities": ("#e6cb74", "#b8963f")}
@@ -1431,6 +1431,7 @@ class NodeCanvas(QGraphicsView):
         self.total_lab.setStyleSheet("color:#c7cbd1;font-size:12px;background:transparent;")
         self.total_lab.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         window_capture.shared().hit.connect(self.hotkey_capture)
+        window_capture.shared().area.connect(lambda: self.capture_area(True))
         from PySide6.QtGui import QShortcut
         for key in ("Ctrl+Return", "Ctrl+Enter"):
             sc = QShortcut(QKeySequence(key), self)
@@ -1462,7 +1463,8 @@ class NodeCanvas(QGraphicsView):
         btn("export", "Save the selected picture as...", self.save_selected)
         self.snap_btn = btn("results", "Snap nodes and sizes to the grid (G)", self._toggle_snap, True)
         self.snap_btn.setChecked(True)
-        btn("eye", "Capture the screen into a picture node (e.g. the ArchiCAD view)", self.capture_screen)
+        btn("eye", "Capture the ArchiCAD window (or the whole screen) into a picture node", self.capture_screen)
+        btn("viewfinder", "Capture an area of the screen: drag the part you want, or type its size (Ctrl+Alt+A from any program)", self.capture_area)
         btn("results", "Fit everything on screen", self.fit_all)
         btn("building", "Delete the selected (Delete key)", self.delete_selected)
         self._flow = QTimer(self)
@@ -1579,7 +1581,8 @@ class NodeCanvas(QGraphicsView):
                 ("List", "One prompt per line: one picture per line", (), lambda: self.add_text(pos, "list")),
                 ("Sticky note", "A note on the canvas", (), lambda: self.add_text(pos, "note")),
                 ("Upload picture", "Add pictures from your computer", (), lambda: self.add_images_dialog(pos)),
-                ("Capture screen", "Grab the screen (e.g. the ArchiCAD view) as a picture", (), lambda: self.capture_screen()),
+                ("Capture screen", "Grab the ArchiCAD window or the whole screen as a picture", (), lambda: self.capture_screen()),
+                ("Capture area", "Drag over the part of the screen you want (size and shape can be set)", (), lambda: self.capture_area()),
                 ("Upload video", "A video file as a reference for the video generator", (), lambda: self.add_media_dialog("vfile", pos)),
                 ("Upload audio", "A sound or music file as a reference for the video generator", (), lambda: self.add_media_dialog("afile", pos)),
                 ("Media (my renders)", "Pick from the pictures you already made", (), lambda: self.add_images_dialog(pos, self.win.outputs_dir())),
@@ -2054,6 +2057,33 @@ class NodeCanvas(QGraphicsView):
             w.activateWindow()
             self._capture_done(path, bool(hw))
         QTimer.singleShot(1100, grab)
+
+    def capture_area(self, from_hotkey=False):
+        """Freeze the screen and let the user drag the part they want (size and shape can be typed or locked). From a toolbar click this program steps aside first;
+        from the Ctrl+Alt+A hotkey the program in front (ArchiCAD) stays where it is and is not disturbed."""
+        import region_capture
+        from PySide6.QtGui import QCursor, QGuiApplication
+        if getattr(self, "_picker", None) is not None:
+            return
+        w = self.window()
+        scr = (QGuiApplication.screenAt(QCursor.pos()) if from_hotkey else w.screen()) or QApplication.primaryScreen()
+        hide = not from_hotkey and w.isVisible()
+        if hide:
+            w.showMinimized()
+
+        def finish(img):
+            self._picker = None
+            if hide:
+                w.showNormal()
+                w.raise_()
+                w.activateWindow()
+            if img is not None and not img.isNull():
+                self._capture_done(self._save_capture(img), False)
+
+        def go():
+            self._picker = region_capture.start(scr, finish)
+        self._picker = True                                    # blocks a second start while this one is opening
+        QTimer.singleShot(900 if hide else 60, lambda: (setattr(self, "_picker", None), go()))
 
     def _save_capture(self, img):
         folder = self.win.outputs_dir()
