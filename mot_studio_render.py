@@ -548,7 +548,13 @@ class MainWindow(QMainWindow):
             a.triggered.connect(lambda _=False, f=fn: f())
             mm.addAction(a)
         hm = mb.addMenu("Help")
-        for txt, fn in (("Check for updates", self.gh_settings), ("Version", self.show_version)):
+        import ux_pack
+        for txt, fn in (("Guided start", lambda: ux_pack.show_guided(self.nodes)), ("What's new", lambda: ux_pack.show_whats_new(self.nodes, None, 3)),
+                        ("Keyboard shortcuts", lambda: ux_pack.show_shortcuts(self.nodes)), ("Send a report...", lambda: ux_pack.show_report(self.nodes)), (None, None),
+                        ("Check for updates", self.gh_settings), ("Version", self.show_version)):
+            if txt is None:
+                hm.addSeparator()
+                continue
             a = QAction(txt, self)
             a.triggered.connect(lambda _=False, f=fn: f())
             hm.addAction(a)

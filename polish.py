@@ -37,7 +37,16 @@ _PLAIN = [
      "The video tool (ffmpeg) is missing from this install. Reinstall the program."),
     (r"Invalid data found|moov atom not found|could not find codec parameters|Invalid argument",
      "That video or picture file could not be read. Try another file."),
+    (r"Visual Enhancer gave no result|VE_CLI",
+     "The neural enhancer could not do that job. It needs an NVIDIA RTX card with an up-to-date driver. Right-click here to copy what it said, or try another mode."),
+    (r"Visual Enhancer is not on this computer",
+     "The neural enhancer is not installed yet. Press Enhance again and say yes to the one-time download."),
+    (r"Could not reach the Comfy cloud|Balance not available",
+     "The Comfy cloud did not answer. Check your internet and your Comfy key under Cloud account, then try again."),
+    (r"NoneType|has no attribute|object is not|unexpected keyword|positional argument|list index out of range|KeyError|not subscriptable",
+     "The program hit an unexpected problem inside this step. Try again; if it repeats, right-click here, choose Send a report and the details go with it."),
 ]
+REPORT_HOOK = None          # set by the program: a function that opens "Send a report" (right-click on an error)
 _TECH = re.compile(r"Traceback|Exception|Errno|WinError|HTTPError|HTTPSConnectionPool|urllib3|requests\.|ComfyError|KeyError|ValueError|TypeError|AttributeError|"
                    r"IndexError|RuntimeError|OSError|\bHTTP \d{3}\b|status[ _]code|JSONDecodeError|subprocess|returned non-zero|\{.*\}", re.I)
 
@@ -54,7 +63,7 @@ def plain(text):
         core = re.sub(r"^\s*error:?\s*", "", t, flags=re.I).strip()
         core = re.split(r"[\n\r]", core)[0]
         if len(core) > 110 or _TECH.search(core):
-            return "Something went wrong and the step could not finish. Try again; if it happens again, use Send a report in the Help menu. (Details: hover here.)", t
+            return "Something went wrong and the step could not finish. Try again. If it keeps happening, right-click here: Copy details, or Send a report.", t
         return "Something went wrong: " + core, t
     return t, ""
 
@@ -101,6 +110,15 @@ class StatusLine(QLabel):
     def setToolTip(self, t):
         self._tip = str(t or "")
         super().setToolTip(self._compose_tip())
+
+    def contextMenuEvent(self, e):
+        from PySide6.QtWidgets import QMenu
+        m = QMenu(self)
+        full = self._orig or self.text()
+        m.addAction("Copy details", lambda: QApplication.clipboard().setText(full))
+        if self._orig and REPORT_HOOK:
+            m.addAction("Send a report...", lambda: REPORT_HOOK(full))
+        m.exec(e.globalPos())
 
     def _compose_tip(self):
         if self._orig:

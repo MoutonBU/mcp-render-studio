@@ -5,6 +5,7 @@ import glob
 import json
 import os
 import shutil
+import sys
 import time
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
@@ -301,7 +302,7 @@ def show_text(c, title, text):
 
 
 # ---------------------------------------------------------------- client sheet
-def render_sheet(before, after, title="", caption="", w=2000, logo=None):
+def render_sheet(before, after, title="", caption="", w=2000, logo=None, watermark=""):
     """A before / after page as a QImage."""
     a, b = QImage(before), QImage(after)
     pad, head, foot = 60, 140 if title else 60, 150 if caption else 60
@@ -335,6 +336,27 @@ def render_sheet(before, after, title="", caption="", w=2000, logo=None):
         p.setFont(f3)
         p.setPen(QColor("#333333"))
         p.drawText(QRectF(pad, head + h_pic + 20, w - 2 * pad, foot - 30), Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft, caption)
+    if logo and os.path.exists(logo):                         # the studio logo, top right
+        lg = QImage(logo)
+        if not lg.isNull():
+            hh = 90 if title else 70
+            lg = lg.scaledToHeight(hh, Qt.TransformationMode.SmoothTransformation)
+            p.drawImage(QPointF(w - pad - lg.width(), 25), lg)
+    if watermark:                                             # a soft diagonal word over the pictures
+        p.save()
+        wf = QFont("Segoe UI")
+        wf.setPixelSize(max(40, w // 30))
+        wf.setBold(True)
+        p.setFont(wf)
+        p.setPen(QColor(0, 0, 0, 46))
+        p.setClipRect(QRectF(0, head, w, h_pic))
+        p.translate(w / 2, head + h_pic / 2)
+        p.rotate(-24)
+        step = p.fontMetrics().horizontalAdvance(watermark) + 220
+        for k in range(-5, 6):
+            for off in (-2, -1, 0, 1, 2):
+                p.drawText(QPointF(off * step - step / 2 + (k % 2) * step / 2, k * (w // 14)), watermark)
+        p.restore()
     p.end()
     return img
 
@@ -353,7 +375,15 @@ def save_sheet(img, path):
     return img.save(path)
 
 
-def client_sheet(c, n, path=None, title=None, caption=None):
+def logo_path():
+    for base in (getattr(sys, "_MEIPASS", ""), os.path.dirname(os.path.abspath(__file__))):
+        p = os.path.join(base, "mot_logo.png")
+        if base and os.path.exists(p):
+            return p
+    return ""
+
+
+def client_sheet(c, n, path=None, title=None, caption=None, watermark=None):
     pair = compare_pair(c, n)
     if not pair:
         QMessageBox.information(c, "Client sheet", "This needs a result and the picture that went into it.")
@@ -366,11 +396,20 @@ def client_sheet(c, n, path=None, title=None, caption=None):
         caption, ok = QInputDialog.getText(c, "Client sheet", "Caption (optional):")
         if not ok:
             return None
+    if watermark is None:
+        watermark, ok = QInputDialog.getItem(c, "Client sheet", "Watermark over the pictures:", ["None", "DRAFT", "FOR APPROVAL", "NOT FOR CONSTRUCTION", "Custom..."], 0, False)
+        if not ok:
+            return None
+        if watermark == "Custom...":
+            watermark, ok = QInputDialog.getText(c, "Client sheet", "Watermark text:")
+            if not ok:
+                return None
+        watermark = "" if watermark == "None" else watermark
     if path is None:
         path, _ = QFileDialog.getSaveFileName(c, "Save client sheet", os.path.join(c.win.outputs_dir(), "client_sheet.pdf"), "PDF (*.pdf);;Picture (*.png *.jpg)")
         if not path:
             return None
-    img = render_sheet(pair[0].path, pair[1].path, title, caption)
+    img = render_sheet(pair[0].path, pair[1].path, title, caption, logo=logo_path(), watermark=watermark)
     return path if save_sheet(img, path) else None
 
 

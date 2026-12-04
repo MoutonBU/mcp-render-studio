@@ -1,3 +1,16 @@
+## 1.0.161
+- Guided start on first launch: Comfy key check, getting a picture in, and a one-click sample board. Help menu now has Guided start, What's new, Keyboard shortcuts and Send a report.
+- What's new window opens once after an update.
+- Starter looks (evening exterior, interior in daylight, aerial, three options, clean up and enlarge) and sample boards, from the "..." menu. New groups are placed in free space.
+- Compact view (titles and pictures only); saved board sizes are never affected.
+- Result stars: S to star, X to reject, "Only show starred results" filter, and "Use this result as a new picture card".
+- Press ? for the shortcut sheet. Every control now has a tooltip; the Run button shows the estimated cost.
+- Cards ease in and pulse once when a run finishes.
+- Plain-language errors for Visual Enhancer, the Comfy cloud and unexpected faults; right-click the status line for Copy details or Send a report (cleaned run log, no keys, no pictures).
+- Optional anonymous usage counts, off by default, stored locally and included in reports only if switched on.
+- Client sheet can carry your logo and a tiled watermark. Neural Enhancer Controls window follows the light theme.
+- Not possible: rolling back an update from inside the program.
+
 ## 1.0.160
 
 - Fix: the local ComfyUI engine could keep running after MOT Studio Render was closed, holding gigabytes of memory and the graphics card, which slowed ArchiCAD, AutoCAD and everything else. Now:

@@ -141,14 +141,25 @@ class EnhanceNode(GenNode):
 from PySide6.QtCore import Qt as _Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSlider, QVBoxLayout, QWidget)
 
-_STYLE = """
-QDialog{background:#1b1c1f;color:#d7dae0;} QLabel{color:#d7dae0;} QFrame#sec{background:#222428;border:1px solid #34373d;border-radius:10px;}
-QCheckBox{color:#f0f1f4;font-size:14px;font-weight:600;spacing:8px;} QCheckBox::indicator{width:34px;height:18px;border-radius:9px;background:#3a3d44;}
-QCheckBox::indicator:checked{background:#2c8fd6;} QSlider::groove:horizontal{height:3px;background:#3a3d44;border-radius:1px;}
+_STYLE_T = """
+QDialog{background:@BG@;color:@TX@;} QLabel{color:@TX@;} QFrame#sec{background:@CARD@;border:1px solid @EDGE@;border-radius:10px;}
+QCheckBox{color:@TX2@;font-size:14px;font-weight:600;spacing:8px;} QCheckBox::indicator{width:34px;height:18px;border-radius:9px;background:@OFF@;}
+QCheckBox::indicator:checked{background:#2c8fd6;} QSlider::groove:horizontal{height:3px;background:@OFF@;border-radius:1px;}
 QSlider::sub-page:horizontal{background:#2c8fd6;border-radius:1px;} QSlider::handle:horizontal{width:14px;height:14px;margin:-6px 0;border-radius:7px;background:#ffffff;border:3px solid #2c8fd6;}
-QPushButton{background:#2a2c31;border:1px solid #3d4047;border-radius:6px;padding:6px 12px;color:#e6e8ec;} QPushButton:hover{background:#34373d;}
-QPushButton:checked{background:#2c8fd6;border-color:#2c8fd6;color:white;} QComboBox{background:#2a2c31;border:1px solid #3d4047;border-radius:6px;padding:4px 8px;color:#e6e8ec;}
+QPushButton{background:@BTN@;border:1px solid @EDGE@;border-radius:6px;padding:6px 12px;color:@TX@;} QPushButton:hover{background:@EDGE@;}
+QPushButton:checked{background:#2c8fd6;border-color:#2c8fd6;color:white;} QComboBox{background:@BTN@;border:1px solid @EDGE@;border-radius:6px;padding:4px 8px;color:@TX@;}
 """
+
+
+def _style():
+    """The Controls window follows the dark / light look of the program."""
+    import look
+    c = dict(BG="#f4f5f7", TX="#1d1f23", TX2="#101215", CARD="#ffffff", EDGE="#c9ccd2", OFF="#b9bdc5", BTN="#eceef1") if look.light() else \
+        dict(BG="#1b1c1f", TX="#d7dae0", TX2="#f0f1f4", CARD="#222428", EDGE="#3d4047", OFF="#3a3d44", BTN="#2a2c31")
+    s = _STYLE_T
+    for k, v in c.items():
+        s = s.replace("@%s@" % k, v)
+    return s
 
 
 class _Row(QWidget):
@@ -184,7 +195,7 @@ class _Row(QWidget):
     def _shown(self):
         v = self.sl.value() / self.k
         self.val.setText(("%d" % v) if self.dec == 0 else ("%.*f" % (self.dec, v)))
-        self.val.setStyleSheet("font-family:Consolas,monospace;font-size:12px;color:%s;" % ("#2c8fd6" if abs(v - VE.DEFAULT_OPTS[self.key]) > 1e-9 else "#d7dae0"))
+        self.val.setStyleSheet("font-family:Consolas,monospace;font-size:12px;color:%s;" % ("#2c8fd6" if abs(v - VE.DEFAULT_OPTS[self.key]) > 1e-9 else ("#1d1f23" if __import__("look").light() else "#d7dae0")))
 
     def value(self):
         v = self.sl.value() / self.k
@@ -197,7 +208,7 @@ class EnhanceControls(QDialog):
     def __init__(self, opts, kind="image", mode=5, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Neural Enhancer controls")
-        self.setStyleSheet(_STYLE)
+        self.setStyleSheet(_style())
         self.resize(520, 760)
         o = VE.merged_opts(opts)
         self.o0, self.kind = o, kind
@@ -205,7 +216,7 @@ class EnhanceControls(QDialog):
         outer = QVBoxLayout(self)
         hint = QLabel("Switch on the sections you want. The mode 'Custom pipeline' runs every switched-on section in order; the other modes use only their own section's sliders. Double-click a slider's name to reset it.")
         hint.setWordWrap(True)
-        hint.setStyleSheet("color:#9aa0a8;font-size:11px;")
+        hint.setStyleSheet("color:#6c7078;font-size:11px;")
         outer.addWidget(hint)
         sa = QScrollArea()
         sa.setWidgetResizable(True)
