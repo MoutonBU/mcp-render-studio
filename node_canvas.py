@@ -48,13 +48,36 @@ class _Work(QThread):
 
     credits = None
 
+    @staticmethod
+    def _log(text):
+        """One line per new step in last_run.log (next to engine.log), so a run that hangs can be read afterwards: the last line says where it stood."""
+        try:
+            import re
+            import time
+            import mot_studio_render as M
+            key = re.sub(r"[\d:%.]+", "", str(text))[:48]
+            if key == getattr(_Work, "_last_key", None):
+                return
+            _Work._last_key = key
+            with open(os.path.join(M.DATA_DIR, "last_run.log"), "a", encoding="utf-8") as f:
+                f.write("%s  %s\n" % (time.strftime("%H:%M:%S"), str(text).replace("\n", " ")[:300]))
+        except Exception:
+            pass
+
     def run(self):
+        def prog(t):
+            self._log(t)
+            self.progress.emit(t)
         try:
             cloud_client.pop_credits()
-            res = self.fn(self.progress.emit)
+            self._log("--- start")
+            res = self.fn(prog)
             self.credits = cloud_client.pop_credits()
+            self._log("--- worker finished")
             self.done.emit(res, "")
         except Exception as ex:
+            import traceback
+            self._log("--- FAILED: " + traceback.format_exc()[-600:])
             self.credits = cloud_client.pop_credits()
             self.done.emit(None, str(ex))
 
