@@ -273,8 +273,8 @@ def draw_pins(src_png, items):
     return bytes(ba)
 
 
-SHEET_RULE = ("PICTURE_N IS THE PLANT SHEET: the exact plants cut out of the finished render, each with a label (T = tree, S = shrubs and hedges). Wherever the plan has a tree, shrub or hedge, draw exactly the plant from the sheet "
-              "that the item's note names (or, if it names none, the sheet plant of the same kind and nearest size): the same species, leaf shape, colour, trunk, density and growth habit, scaled to its box. Never invent a different species or a generic bush. "
+SHEET_RULE = ("PICTURE_N IS THE PLANT SHEET: the exact plants cut out of the finished render, each with a label (T = tree, S = shrubs and hedges, L = lawn). Wherever the plan has a tree, shrub or hedge, draw exactly the plant from the sheet "
+              "that the item's note names (or, if it names none, the sheet plant of the same kind and nearest size): the same species, leaf shape, colour, trunk, density and growth habit, scaled to its box. Never invent a different species or a generic bush. Every lawn or grass area of the plan is covered with exactly the grass shown in the L tiles: the same green, blade length, density, mowing pattern and patchiness, never a different or generic lawn. "
               "The sheet is a reference only: never draw its grey background, its labels or its cut-out edges.")
 
 
@@ -634,7 +634,7 @@ def sam_plants(c, ref_path, prog, folder):
             x0, y0, x1, y1 = gd["box"]
             nm = "%s%d" % (tag, i)
             labels.append((nm, gd["cx"], gd["cy"]))
-            if tag != "L":
+            if tag != "L" or i <= 2:                       # every tree and shrub group, and the two biggest lawn areas
                 cuts.append((nm, m, gd["box"]))
             parts.append("%s: %s, spans %d%% of the picture width and %d%% of its height, left edge at %d%%, top at %d%%, covers %.1f%% of the picture" % (nm, pos_words(gd["box"]), round((x1 - x0) * 100), round((y1 - y0) * 100), round(x0 * 100), round(y0 * 100), gd["share"] * 100))
         if parts:
@@ -658,7 +658,8 @@ def sam_plants(c, ref_path, prog, folder):
         p.drawText(int(x - wd / 2), int(y - ht / 2), wd, ht, int(Qt.AlignmentFlag.AlignCenter), nm)
     p.end()
     from node_canvas import _png
-    sheet = node_sam.plant_sheet(orig, cuts[:12])
+    cuts = [x for x in cuts if not x[0].startswith("L")][:10] + [x for x in cuts if x[0].startswith("L")]
+    sheet = node_sam.plant_sheet(orig, cuts)
     res = (_png(img), found, "\n".join(lines), _png(sheet) if sheet is not None else None)
     if ck:
         _SAM_CACHE[ck] = res

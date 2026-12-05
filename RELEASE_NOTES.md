@@ -1,3 +1,11 @@
+## 1.0.220
+
+Match Angle, SAM 3 plants: the lawn comes from the finished view too.
+- The two biggest lawn areas are cut out of the finished view onto the plant sheet (labelled L1, L2), next to the trees and shrubs.
+- The image model is told to cover every lawn or grass area of the plan with exactly that grass: same green, blade length, density, mowing pattern and patchiness.
+
+Needs the full installer, not a quick code update.
+
 ## 1.0.219
 
 Match Angle, SAM 3 plants: the plants in the new view now come from the finished view.
