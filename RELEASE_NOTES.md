@@ -1,3 +1,7 @@
+## 1.0.198
+
+- **Depth map is remembered and labelled.** A depth map on the canvas now says "DEPTH MAP" instead of "SITE CONTEXT", and it is saved with the project, so after reopening it is still used as the depth map and not read as an aerial picture.
+
 ## 1.0.197
 
 - **Depth map for Match Angle.** Every Site view capture now also makes a matching depth map (near is white, far is black, sky black, hills dark grey) from the same camera, adds it to the canvas as "Site depth N" and connects it to the Match angle card (a newer one replaces the older). Match Angle sends it as picture 2 with a rule that nearer surfaces hide everything behind them: a wall in front of the house stays solid, and nothing is drawn through it or around it.

@@ -997,6 +997,8 @@ def install():
             d["site"] = True
         if getattr(self, "site_facts", ""):
             d["site_facts"] = self.site_facts
+        if getattr(self, "depth", False):
+            d["depth"] = True
         return d
     ImageNode.to_json = to_json
     _pb = ImageNode.paint_body
@@ -1016,7 +1018,7 @@ def install():
             f.setBold(True)
             p.setFont(f)
             p.setPen(QColor("#e0cf94"))
-            p.drawText(r, Qt.AlignmentFlag.AlignCenter, "SITE CONTEXT")
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, "DEPTH MAP" if getattr(self, "depth", False) else "SITE CONTEXT")
             p.restore()
     ImageNode.paint_body = paint_body
     NodeCanvas.TOOLS["angle"] = (AngleNode, "Match Angle")

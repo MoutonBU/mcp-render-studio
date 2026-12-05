@@ -3027,6 +3027,7 @@ class NodeCanvas(QGraphicsView):
             if n is not None and d.get("site"):
                 n.site = True
                 n.site_facts = d.get("site_facts", "")
+                n.depth = bool(d.get("depth"))
             return n
         return None
 
