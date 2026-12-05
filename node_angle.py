@@ -715,6 +715,7 @@ def run_angle(c, g):
     ref_pngs = pngs[1:]
     new_png = pngs[0]
     depth_png = c._png_of(depth_pics[0].path)[0] if depth_pics else None
+    g.check_problems = None
     g.set_busy(True, "Comparing the two views..." if memory else "Remembering the finished view...")
     g.used = None
 
@@ -731,7 +732,7 @@ def run_angle(c, g):
     site_hold = {"mem": ""}
 
     notes_hold = {"t": ""}
-    sam_hold = {"path": "", "found": [], "err": "", "sheet": ""}
+    sam_hold = {"path": "", "found": [], "err": "", "sheet": "", "depth": ""}
 
     def work(prog):
         mem = memory
@@ -824,6 +825,13 @@ def run_angle(c, g):
         pins = parse_pins(raw)
         if pins and sam_png and sam_inv:
             pins = reconcile_sam(pins, sam_inv)
+        if pins and boxes and depth_pics:
+            try:
+                import node_verify
+                pins, dn = node_verify.depth_adjust(pins, depth_pics[0].path)
+                sam_hold["depth"] = "; ".join(dn)
+            except Exception:
+                pass
         if not mem:                                           # the one-go answer carried no memory: write it on its own
             prog("Remembering where everything stands in the finished view...")
             mem = ask(key, MEMORY_SYSTEM, "Write the scene memory of the finished view.", 3500, small_pngs[1:]).strip()
@@ -849,6 +857,8 @@ def run_angle(c, g):
         mem, pins, text, pk = res if res and not err else ("", None, "", "")
         if sam_hold["err"]:
             g.status.setText("SAM 3 did not run: " + sam_hold["err"])
+        elif sam_hold["depth"]:
+            g.status.setText("Depth check: " + sam_hold["depth"] + ".")
         if sam_hold["path"] and os.path.exists(sam_hold["path"]):          # show what SAM 3 found: a picture next to the card (not wired in)
             have = [n for n in c.nodes if getattr(n, "path", "") == sam_hold["path"]]
             if not have:
@@ -861,7 +871,7 @@ def run_angle(c, g):
                     c.add_image(sam_hold["sheet"], QPointF(g.pos().x() + 420, g.pos().y() + g.h + 60))
                 except Exception:
                     pass
-            g.status.setText("SAM 3 outlined: %s. The pictures are below the card." % ", ".join(sam_hold["found"]))
+            g.status.setText("SAM 3 outlined: %s. The pictures are below the card." % ", ".join(sam_hold["found"]) + ((" Depth check: " + sam_hold["depth"] + ".") if sam_hold["depth"] else ""))
         if mem and mem != memory:
             save_memory(mkey, mem)
         order = ordered
@@ -1718,7 +1728,7 @@ def fix_plant(c, g):
     sheet = getattr(g, "plan_sheet", "")
     import node_region as R
     from PySide6.QtCore import QPointF
-    x0, y0, x1, y1 = it["box"]
+    y0, x0, y1, x1 = it["box"]                      # plan boxes are stored as [y0, x0, y1, x1]
     pw, ph = (x1 - x0) * 0.12, (y1 - y0) * 0.12
     reg = (max(0.0, x0 - pw), max(0.0, y0 - ph), min(1.0, x1 + pw), min(1.0, y1 + ph))
     r = c.add_tool("redo", QPointF(g.pos().x() + g.w + 200, g.pos().y()))
@@ -1743,3 +1753,7 @@ def angle_menu_hook(c, m, it):
 
 import node_canvas as _NC2  # noqa: E402
 _NC2.MENU_HOOKS.append(angle_menu_hook)
+
+
+import node_verify  # noqa: E402
+node_verify.install()

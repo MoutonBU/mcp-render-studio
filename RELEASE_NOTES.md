@@ -1,3 +1,13 @@
+## 1.0.225
+
+Match Angle, planting boxes: three checks that catch mistakes by measuring, not guessing.
+- Depth check of the boxes (needs the Site viewer's depth map on the card): after the planner places its boxes, the program reads the depth map under each box. A box standing on empty sky is moved down to the ground; a box that a nearer wall, pillar or building covers is set to hidden. The status line says what changed ("Depth check: 2 boxes moved down to the ground; 1 hidden behind a nearer surface"), and each changed item's note says so too.
+- Check the result against the plan (free, runs on this computer): after a Match Angle picture is made with SAM 3 plants on, SAM 3 outlines the trees, shrubs and planters in the picture and compares them with the plan. It reports: an item missing ("B1 planter is missing in the picture"), much smaller or much bigger than its box, and an extra plant that is in no box. The status line gives the count; right-click the card > "Check the result against the plan..." opens the list (it also runs the check if it has not run).
+- Fix the problems: tick what to redraw and press "Fix the ticked ones". One Redo Region card is made per problem, chained one after the other, each redrawing only its own box with exactly the plant from the plant sheet (or, for an extra plant, removing it and continuing the ground). Everything else in the picture stays identical.
+- Fix: "Fix one planted item of this result..." used the box corners in the wrong order, so its region was wrong. Corrected.
+
+Needs the full installer, not a quick code update.
+
 ## 1.0.224
 
 Match Angle, Compare before / after: the "before" is now the new angle you captured (the site view, the second picture), not the finished reference from the Image Generator. It follows Swap: if you swap which picture is the new angle, the compare does too. Other cards compare as before.
