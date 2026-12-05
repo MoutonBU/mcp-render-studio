@@ -4,7 +4,6 @@ import json
 import math
 import os
 
-import numpy as np
 from PySide6.QtCore import QPoint, QTimer, Qt
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget)
@@ -100,12 +99,16 @@ class SiteViewer(QDialog):
         self.load_btn = QPushButton("Load the site")
         self.load_btn.clicked.connect(self.load_site)
         form.addRow(self.load_btn)
-        self.open_btn = QPushButton("Open 3D model...  (IFC, GLB, OBJ, STL, PLY)")
+        self.open_btn = QPushButton("Open 3D model...  (OBJ, 3DS, GLB, STL, PLY)")
         self.open_btn.clicked.connect(self.open_model)
         form.addRow(self.open_btn)
-        self.model_lbl = QLabel("No model yet. From 3ds Max or Houdini, export glTF (.glb) or OBJ; ArchiCAD: save as IFC.")
+        self.model_lbl = QLabel("No model yet. ArchiCAD: in the 3D window, File > Save as > Wavefront (.obj) or 3D Studio (.3ds). 3ds Max / Houdini: export glTF (.glb) or OBJ.")
         self.model_lbl.setWordWrap(True)
         form.addRow(self.model_lbl)
+        self.up_box = QComboBox()
+        self.up_box.addItems(["Z is up (ArchiCAD, 3ds Max)", "Y is up (some OBJ files)"])
+        self.up_box.setToolTip("If the opened model lies on its side, pick the other one and open it again.")
+        form.addRow("Model's up direction", self.up_box)
         self.scale = self._spin(0.001, 1000, 3, 1.0, "", "Extra scale. 1 = as loaded (units are guessed: millimetre models are scaled to metres).")
         form.addRow("Scale", self.scale)
         self.rot = self._spin(-180, 180, 0, 0, " deg", "Turns the building about its vertical axis. 0 = the model's own north (its +Y) points to true north.")
@@ -205,13 +208,12 @@ class SiteViewer(QDialog):
             else:
                 lat, lon = pos
             prog("Building the terrain...")
-            tv, tf, tc, z0 = V.terrain_mesh(lat, lon, half=half, step=max(8.0, half / 40.0))
-            bv = (np.zeros((0, 3), np.float32), np.zeros((0, 3), np.int32), np.zeros((0, 3), np.uint8))
-            warn = ""
+            tmesh, z0, grid = V.terrain_mesh(lat, lon, half=half, step=max(8.0, half / 40.0))
+            bv, nb, warn = ([], [], []), 0, ""
             try:
                 prog("Reading the neighbouring buildings...")
                 bl = S.prepare_buildings(S.fetch_buildings(lat, lon, int(min(half, 600))), lat, lon, lat, lon, S.Terrain())
-                bv = V.building_meshes(bl, lat, lon, z0)
+                bv, nb = V.building_meshes(bl, lat, lon, z0), len(bl)
             except Exception as ex:
                 warn = " Neighbours could not be read (%s)." % str(ex)[:90]
             prog("Working out the hills and mountains...")
@@ -219,7 +221,7 @@ class SiteViewer(QDialog):
                 prof = V.skyline_360(lat, lon, z0 + 1.6, 30.0, 1.0)
             except Exception:
                 prof = []
-            return dict(lat=lat, lon=lon, terrain=(tv, tf, tc), buildings=bv, profile=prof, z0=z0, warn=warn)
+            return dict(lat=lat, lon=lon, terrain=tmesh, buildings=bv, profile=prof, z0=z0, warn=warn, grid=grid, nbld=nb)
 
         th = _Work(work, self.c)
         th.progress.connect(self.status.setText)
@@ -232,7 +234,9 @@ class SiteViewer(QDialog):
                 return
             self.site = res
             res["backdrop"] = V.make_backdrop(res["profile"])
-            self.status.setText("Site loaded: %d terrain triangles, %d neighbouring buildings.%s" % (len(res["terrain"][1]), len(res["buildings"][1]) // 14 if len(res["buildings"][1]) else 0, res["warn"]))
+            self.site = res
+            self._place()
+            self.status.setText("Site loaded: %d terrain triangles, %d neighbouring buildings.%s" % (len(res["terrain"][1]), res["nbld"], res["warn"]))
             self.redraw()
         th.done.connect(fin)
         th.finished.connect(th.deleteLater)
@@ -245,18 +249,16 @@ class SiteViewer(QDialog):
             return
         self.status.setText("Reading the model...")
         self.open_btn.setEnabled(False)
-        th = _Work(lambda prog: V.load_model(fp), self.c)
+        th = _Work(lambda prog: V.load_model(fp, self.up_box.currentIndex() == 1), self.c)
 
         def fin(res, err):
             self.c._threads = [t for t in self.c._threads if t.isRunning()]
             self.open_btn.setEnabled(True)
             if err or not res:
-                self.status.setText(str(err or "Could not read that model.")[:300])
+                self.status.setText(str(err or "Could not read that model.")[:400])
                 return
             v, f, col, info = res
-            self.model = (v, f, col if col is not None else np.full((len(f), 3), 200, np.uint8))
-            c = (v.max(axis=0) + v.min(axis=0)) / 2.0
-            self.model = (v - np.array([c[0], c[1], 0.0], np.float32), f, self.model[2])          # centred on its footprint, bottom left where it was
+            self.model = V.center_on_footprint((v, f, col))
             self.model_lbl.setText("%s: %s" % (os.path.basename(fp), info))
             self.status.setText("")
             self.drop()
@@ -268,7 +270,7 @@ class SiteViewer(QDialog):
 
     def drop(self):
         if self.model is not None:
-            self.oz.setValue(round(-float(self.model[0][:, 2].min()) * self.scale.value(), 2))
+            self.oz.setValue(round(-V.min_z(self.model) * self.scale.value(), 2))
         self._place()
         self.redraw()
 
@@ -276,22 +278,23 @@ class SiteViewer(QDialog):
         if self.model is None:
             self.parts_model = None
             return
-        v, f, col = self.model
-        self.parts_model = (V.transform(v * self.scale.value(), -self.rot.value(), (self.ox.value(), self.oy.value(), self.oz.value())), f, col)
+        ox, oy, oz = self.ox.value(), self.oy.value(), self.oz.value()
+        mesh = V.transform(self.model, -self.rot.value(), (ox, oy, oz), self.scale.value())
+        clip = V.ground_at(self.site["grid"], ox, oy) if self.site else None          # the part of the model below the ground is cut off
+        self.parts_model = (mesh, "solid", clip) if clip is not None else (mesh, "solid")
 
     def _fit_camera(self):
         if self.model is None:
             return
-        v = self.model[0] * self.scale.value()
-        size = float((v.max(axis=0) - v.min(axis=0)).max())
-        self.cam.target = np.array([self.ox.value(), self.oy.value(), self.oz.value() + (v[:, 2].max() - v[:, 2].min()) * 0.4])
+        size = V.max_dim(self.model) * self.scale.value()
+        self.cam.target = (self.ox.value(), self.oy.value(), self.oz.value() + size * 0.15)
         self.cam.dist = max(12.0, size * 2.6)
         self.cam.pitch = 12.0
         self.redraw()
 
     def eye_level(self):
         self.cam.pitch = 2.0
-        self.cam.target = np.array([self.ox.value(), self.oy.value(), 1.6])
+        self.cam.target = (self.ox.value(), self.oy.value(), 1.6)
         self.cam.dist = max(self.cam.dist, 30.0)
         self.redraw()
 
@@ -299,9 +302,9 @@ class SiteViewer(QDialog):
     def _parts(self):
         parts = []
         if self.site:
-            parts.append(self.site["terrain"])
+            parts.append((self.site["terrain"], "terrain"))
             if self.show_n.isChecked() and len(self.site["buildings"][1]):
-                parts.append(self.site["buildings"])
+                parts.append((self.site["buildings"], "solid"))
         if self.parts_model is not None:
             parts.append(self.parts_model)
         return parts
@@ -316,7 +319,7 @@ class SiteViewer(QDialog):
         k = 0.5 if self.dragging else 0.85
         w, h = int(W * k), int(H * k)
         bd = self.site["backdrop"] if (self.site and self.show_m.isChecked()) else None
-        img = V.render(self._parts(), self.cam, w, h, backdrop=bd)
+        img = V.render(self._parts(), self.cam, w, h, backdrop=bd, lod=self.dragging)
         self.view.setPixmap(QPixmap.fromImage(img).scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.FastTransformation if self.dragging else Qt.TransformationMode.SmoothTransformation))
         e = self.cam.eye()
         self.info.setText("Camera faces %d deg (%s), %.0f m from the target, %.1f m above ground. Drag to orbit, Shift+drag to move, wheel to zoom." % (round(self.cam.heading()), S.compass(self.cam.heading()), self.cam.dist, e[2]))

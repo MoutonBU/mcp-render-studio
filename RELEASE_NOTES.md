@@ -1,3 +1,10 @@
+## 1.0.187
+- Fix: the Site viewer could not open ("No module named numpy"): the installed program does not include numpy. The viewer is rewritten to work without it, so it opens on the current installer.
+- The viewer now reads the formats ArchiCAD saves: Wavefront OBJ (with its colours) and 3D Studio (.3ds), plus glTF/GLB, STL and PLY. In ArchiCAD: 3D window > File > Save as > Wavefront (.obj). IFC files cannot be read here (the message says what to save instead).
+- "Model's up direction" picker for OBJ files that lie on their side. The part of a model pushed below the ground is cut off at ground level.
+- Very heavy models show as a simple box while you drag, and in full when you let go.
+- Not yet tested with a real ArchiCAD OBJ or the live map services; tested with generated files of each format.
+
 ## 1.0.186
 - Fix: the Site viewer window did not open. One of its fields was named "size", which hid the window's own size and broke it on opening.
 - If the Site viewer cannot open, a message now shows the reason (it is also written to the run log) instead of nothing happening.
