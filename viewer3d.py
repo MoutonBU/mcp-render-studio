@@ -10,12 +10,81 @@ import math
 import os
 import struct
 
-from PySide6.QtCore import QPointF
-from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPen, QPolygonF
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPen, QPolygonF, QTransform
 
 import site_guide as S
 
 DEFAULT = (205, 205, 205)
+
+
+class Mesh:
+    """Vertices, triangles and one colour per triangle; optionally texture coordinates per triangle corner (uv), a texture number per triangle (tx, -1 = none) and the textures."""
+    __slots__ = ("v", "f", "c", "uv", "tx", "tex", "ref")
+
+    def __init__(self, v, f, c, uv=None, tx=None, tex=None):
+        self.v, self.f, self.c, self.uv, self.tx, self.tex = v, f, c, uv, tx, tex or []
+        self.ref = None                                  # the same mesh with its big triangles split (made when first drawn)
+
+    def __iter__(self):
+        return iter((self.v, self.f, self.c))
+
+    def __getitem__(self, i):
+        return (self.v, self.f, self.c)[i]
+
+    def __len__(self):
+        return 3
+
+    def moved(self, v):
+        return Mesh(v, self.f, self.c, self.uv, self.tx, self.tex)
+
+
+def refined(m, max_edge=9.0):
+    """The mesh with every triangle longer than max_edge split into smaller ones, so far-to-near drawing keeps big ground and wall faces in the right order."""
+    if m.ref is not None:
+        return m.ref
+    v = list(m.v)
+    fa, cols, uvs, txs = [], [], ([] if m.uv is not None else None), ([] if m.tx is not None else None)
+    mid_cache = {}
+
+    def mid(i, j):
+        k = (i, j) if i < j else (j, i)
+        r = mid_cache.get(k)
+        if r is None:
+            a, b = v[i], v[j]
+            v.append(((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0))
+            r = mid_cache[k] = len(v) - 1
+        return r
+
+    def split(t, uv, col, tx, depth):
+        a, b, c = t
+        pa, pb, pc = v[a], v[b], v[c]
+        le = max(math.dist(pa, pb), math.dist(pb, pc), math.dist(pc, pa))
+        if le <= max_edge or depth >= 4:
+            fa.append(t)
+            cols.append(col)
+            if uvs is not None:
+                uvs.append(uv)
+            if txs is not None:
+                txs.append(tx)
+            return
+        ab, bc, ca = mid(a, b), mid(b, c), mid(c, a)
+        if uv is not None:
+            mu = lambda p, q: ((p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0)
+            uab, ubc, uca = mu(uv[0], uv[1]), mu(uv[1], uv[2]), mu(uv[2], uv[0])
+            subs = (((a, ab, ca), (uv[0], uab, uca)), ((ab, b, bc), (uab, uv[1], ubc)), ((ca, bc, c), (uca, ubc, uv[2])), ((ab, bc, ca), (uab, ubc, uca)))
+        else:
+            subs = (((a, ab, ca), None), ((ab, b, bc), None), ((ca, bc, c), None), ((ab, bc, ca), None))
+        for tt, uu in subs:
+            split(tt, uu, col, tx, depth + 1)
+    for k, t in enumerate(m.f):
+        split(t, m.uv[k] if m.uv is not None else None, m.c[k], m.tx[k] if m.tx is not None else None, 0)
+    m.ref = Mesh(v, fa, cols, uvs, txs, m.tex)
+    return m.ref
+
+
+def as_mesh(m):
+    return m if isinstance(m, Mesh) else Mesh(*m)
 
 
 # ---------------------------------------------------------------- readers
@@ -27,6 +96,7 @@ def _fan(idx, faces, cols, col):
 
 
 def _read_mtl(path):
+    """{material name: (colour, texture file or None)}"""
     mats = {}
     try:
         with open(path, encoding="utf-8", errors="ignore") as f:
@@ -37,36 +107,87 @@ def _read_mtl(path):
                     continue
                 if p[0] == "newmtl" and len(p) > 1:
                     cur = " ".join(p[1:])
+                    mats[cur] = [DEFAULT, None]
                 elif p[0] == "Kd" and cur and len(p) >= 4:
                     try:
-                        mats[cur] = tuple(max(0, min(255, int(float(x) * 255))) for x in p[1:4])
+                        mats[cur][0] = tuple(max(0, min(255, int(float(x) * 255))) for x in p[1:4])
                     except ValueError:
                         pass
+                elif p[0] == "map_Kd" and cur and len(p) >= 2:
+                    mats[cur][1] = line.split(None, 1)[1].strip().split(" -")[0].strip().strip('"').replace("\\", "/") if len(p) == 2 else p[-1].replace("\\", "/")
     except OSError:
         pass
-    return mats
+    return {k: (v[0], v[1]) for k, v in mats.items()}
+
+
+class _Textures:
+    """Loads each texture picture once (shrunk to at most 1024 px) and tells its average colour."""
+
+    def __init__(self, base):
+        self.base, self.idx, self.imgs, self.avg = base, {}, [], []
+
+    def get(self, name):
+        if not name:
+            return -1
+        key = name.lower()
+        if key in self.idx:
+            return self.idx[key]
+        img = None
+        for cand in (os.path.join(self.base, name), os.path.join(self.base, os.path.basename(name)), os.path.join(self.base, "textures", os.path.basename(name))):
+            if os.path.exists(cand):
+                img = QImage(cand)
+                break
+        if img is None or img.isNull():
+            self.idx[key] = -1
+            return -1
+        if max(img.width(), img.height()) > 1024:
+            img = img.scaled(1024, 1024, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        img = img.convertToFormat(QImage.Format.Format_RGB32)
+        one = img.scaled(1, 1, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).pixelColor(0, 0)
+        self.imgs.append(img)
+        self.avg.append((one.red(), one.green(), one.blue()))
+        self.idx[key] = len(self.imgs) - 1
+        return self.idx[key]
 
 
 def _load_obj(path):
-    verts, faces, cols, mats, cur = [], [], [], {}, DEFAULT
+    verts, faces, cols, uvs, txs, vts = [], [], [], [], [], []
+    mats = {}
+    texs = _Textures(os.path.dirname(path))
+    cur, cur_tx = DEFAULT, -1
     with open(path, encoding="utf-8", errors="ignore") as f:
         for line in f:
             if line.startswith("v "):
                 p = line.split()
                 verts.append((float(p[1]), float(p[2]), float(p[3])))
+            elif line.startswith("vt "):
+                p = line.split()
+                vts.append((float(p[1]), float(p[2]) if len(p) > 2 else 0.0))
             elif line.startswith("f "):
-                n = len(verts)
-                idx = []
+                n, nt = len(verts), len(vts)
+                idx, uv = [], []
                 for t in line.split()[1:]:
-                    i = int(t.split("/")[0])
+                    q = t.split("/")
+                    i = int(q[0])
                     idx.append(i - 1 if i > 0 else n + i)
-                if len(idx) >= 3:
-                    _fan(idx, faces, cols, cur)
+                    if len(q) > 1 and q[1]:
+                        j = int(q[1])
+                        j = j - 1 if j > 0 else nt + j
+                        uv.append(vts[j] if 0 <= j < nt else (0.0, 0.0))
+                    else:
+                        uv.append((0.0, 0.0))
+                for i in range(1, len(idx) - 1):
+                    faces.append((idx[0], idx[i], idx[i + 1]))
+                    cols.append(cur)
+                    uvs.append((uv[0], uv[i], uv[i + 1]))
+                    txs.append(cur_tx)
             elif line.startswith("usemtl"):
-                cur = mats.get(line[6:].strip(), DEFAULT)
+                col, tname = mats.get(line[6:].strip(), (DEFAULT, None))
+                cur_tx = texs.get(tname)
+                cur = texs.avg[cur_tx] if cur_tx >= 0 else col
             elif line.startswith("mtllib"):
                 mats.update(_read_mtl(os.path.join(os.path.dirname(path), line[6:].strip())))
-    return verts, faces, cols
+    return verts, faces, cols, (uvs, txs, texs.imgs) if texs.imgs else None
 
 
 def _load_stl(path):
@@ -93,7 +214,7 @@ def _load_stl(path):
                     faces.append((b, b + 1, b + 2))
                     cols.append(DEFAULT)
                     cur = []
-    return verts, faces, cols
+    return verts, faces, cols, None
 
 
 _PLY = {"char": "b", "uchar": "B", "short": "h", "ushort": "H", "int": "i", "uint": "I", "float": "f", "double": "d",
@@ -156,7 +277,7 @@ def _load_ply(path):
                     verts.append((float(vals["x"]), float(vals["y"]), float(vals["z"])))
                 elif name == "face":
                     _fan(list(vals.get("vertex_indices") or vals.get("vertex_index") or ()), faces, cols, DEFAULT)
-    return verts, faces, cols
+    return verts, faces, cols, None
 
 
 def _load_3ds(path):
@@ -219,7 +340,7 @@ def _load_3ds(path):
                     faces.append((base + i, base + j, base + k))
                     cols.append(col)
     walk(0, len(data))
-    return verts, faces, cols
+    return verts, faces, cols, None
 
 
 def _mat_mul(a, b):
@@ -313,20 +434,23 @@ def _load_gltf(path):
         roots = [i for i in range(len(js.get("nodes", []))) if i not in children]
     for r in roots:
         visit(r, ident)
-    return [(x, -z, y) for x, y, z in verts], faces, cols                    # glTF is y-up: make it z-up
+    return [(x, -z, y) for x, y, z in verts], faces, cols, None                    # glTF is y-up: make it z-up
 
 
-def load_model(path, y_up=False):
-    """(vertices, faces, colours, info text), in metres, z up, as read (not yet centred)."""
+def load_mesh(path, y_up=False):
+    """(Mesh, info text), in metres, z up, as read (not yet centred)."""
     ext = os.path.splitext(path)[1].lower()
     if ext == ".ifc":
         raise RuntimeError("IFC files cannot be read here. In ArchiCAD open the 3D window and use File > Save as > Wavefront (.obj) (or 3D Studio .3ds), then open that file.")
     loaders = {".obj": _load_obj, ".stl": _load_stl, ".ply": _load_ply, ".3ds": _load_3ds, ".glb": _load_gltf, ".gltf": _load_gltf}
     if ext not in loaders:
         raise RuntimeError("That file type is not supported. Use OBJ, 3DS, STL, PLY or glTF (GLB). For FBX, export glTF or OBJ from your program.")
-    v, f, c = loaders[ext](path)
+    v, f, c, extra = loaders[ext](path)
     keep = [i for i, t in enumerate(f) if min(t) >= 0 and max(t) < len(v)]
-    f, c = [f[i] for i in keep], [c[i] for i in keep]
+    if len(keep) != len(f):
+        f, c = [f[i] for i in keep], [c[i] for i in keep]
+        if extra:
+            extra = ([extra[0][i] for i in keep], [extra[1][i] for i in keep], extra[2])
     if not v or not f:
         raise RuntimeError("That file has no 3D surfaces in it.")
     if y_up and ext not in (".glb", ".gltf"):
@@ -340,16 +464,24 @@ def load_model(path, y_up=False):
         scale, note = 1000.0, " (looked like kilometres, scaled to metres)"
     if scale != 1.0:
         v = [(x * scale, y * scale, z * scale) for x, y, z in v]
-        size = [s * scale for s in size]
-    info = "%d triangles, %.1f x %.1f m on the ground, %.1f m tall%s" % (len(f), size[0], size[1], size[2], note)
-    return v, f, c, info
+        size = [s_ * scale for s_ in size]
+    m = Mesh(v, f, c, extra[0], extra[1], extra[2]) if extra else Mesh(v, f, c)
+    info = "%d triangles%s, %.1f x %.1f m on the ground, %.1f m tall%s" % (len(f), (", %d texture(s)" % len(m.tex)) if m.tex else "", size[0], size[1], size[2], note)
+    return m, info
 
 
-def center_on_footprint(mesh):
-    v, f, c = mesh
-    xs, ys = [p[0] for p in v], [p[1] for p in v]
-    cx, cy = (max(xs) + min(xs)) / 2.0, (max(ys) + min(ys)) / 2.0
-    return [(x - cx, y - cy, z) for x, y, z in v], f, c
+def load_model(path, y_up=False):
+    m, info = load_mesh(path, y_up)
+    return m.v, m.f, m.c, info
+
+
+def center_on_footprint(mesh, origin=None):
+    """Shifts a model so its footprint centre (or the given origin) is at 0,0. Returns (mesh, origin used)."""
+    m = as_mesh(mesh)
+    if origin is None:
+        xs, ys = [p[0] for p in m.v], [p[1] for p in m.v]
+        origin = ((max(xs) + min(xs)) / 2.0, (max(ys) + min(ys)) / 2.0)
+    return m.moved([(x - origin[0], y - origin[1], z) for x, y, z in m.v]), origin
 
 
 def min_z(mesh):
@@ -363,8 +495,8 @@ def max_dim(mesh):
 
 # ---------------------------------------------------------------- the site around it
 
-def terrain_mesh(lat, lon, half=500.0, step=12.5):
-    """A grid of terrain around the building spot: (mesh, ground elevation at the spot, grid for height lookups)."""
+def terrain_grid(lat, lon, half=500.0, step=12.5):
+    """Terrain heights (relative to the building spot) on a grid around it: ((east list, height rows), ground elevation at the spot)."""
     terr = S.Terrain()
     n = int(2 * half / step) + 1
     es = [-half + i * (2 * half / (n - 1)) for i in range(n)]
@@ -384,18 +516,74 @@ def terrain_mesh(lat, lon, half=500.0, step=12.5):
     for (i, j), (la, lo) in pts.items():
         e = terr.elev(la, lo, 13)
         zs[j][i] = (e if e is not None else z0) - z0
+    return (es, zs), z0
+
+
+def terrain_from_grid(grid, holes=()):
+    """The ground as triangles. holes: polygons [(x, y)] (metres from the building spot); grid cells whose middle is inside one are left out."""
+    es, zs = grid
+    n = len(es)
     verts = [(es[i], es[j], zs[j][i]) for j in range(n) for i in range(n)]
     faces, cols = [], []
     lo_z = min(min(r) for r in zs)
     span = max(1.0, max(max(r) for r in zs) - lo_z)
+    boxes = [(min(p[0] for p in h), max(p[0] for p in h), min(p[1] for p in h), max(p[1] for p in h), h) for h in holes if len(h) >= 3]
     for j in range(n - 1):
         for i in range(n - 1):
+            if boxes:
+                cx, cy = (es[i] + es[i + 1]) / 2.0, (es[j] + es[j + 1]) / 2.0
+                if any(x0 <= cx <= x1 and y0 <= cy <= y1 and _inside(h, cx, cy) for x0, x1, y0, y1, h in boxes):
+                    continue
             a, b, c, d = j * n + i, j * n + i + 1, (j + 1) * n + i, (j + 1) * n + i + 1
             for tri in ((a, b, c), (b, d, c)):
                 t = max(0.0, min(1.0, (sum(verts[k][2] for k in tri) / 3.0 - lo_z) / span))
                 faces.append(tri)
                 cols.append((int(150 + 26 * t), int(168 - 8 * t), int(120 + 10 * t)))
-    return (verts, faces, cols), z0, (es, zs)
+    return Mesh(verts, faces, cols)
+
+
+def terrain_mesh(lat, lon, half=500.0, step=12.5):
+    grid, z0 = terrain_grid(lat, lon, half, step)
+    return terrain_from_grid(grid), z0, grid
+
+
+def _inside(poly, px, py):
+    c = False
+    j = len(poly) - 1
+    for i in range(len(poly)):
+        (xi, yi), (xj, yj) = poly[i], poly[j]
+        if (yi > py) != (yj > py) and px < (xj - xi) * (py - yi) / (yj - yi + 1e-12) + xi:
+            c = not c
+        j = i
+    return c
+
+
+def hull(points, margin=0.0):
+    """Outline (convex hull) of the footprint of a set of points, pushed out by a margin: [(x, y)]."""
+    pts = sorted(set((round(x, 2), round(y, 2)) for x, y in points))
+    if len(pts) < 3:
+        return []
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    lo, up = [], []
+    for p in pts:
+        while len(lo) >= 2 and cross(lo[-2], lo[-1], p) <= 0:
+            lo.pop()
+        lo.append(p)
+    for p in reversed(pts):
+        while len(up) >= 2 and cross(up[-2], up[-1], p) <= 0:
+            up.pop()
+        up.append(p)
+    h = lo[:-1] + up[:-1]
+    if margin:
+        cx, cy = sum(p[0] for p in h) / len(h), sum(p[1] for p in h) / len(h)
+        out = []
+        for x, y in h:
+            d = math.hypot(x - cx, y - cy) or 1.0
+            out.append((x + (x - cx) / d * margin, y + (y - cy) / d * margin))
+        h = out
+    return h
 
 
 def ground_at(grid, x, y):
@@ -431,7 +619,7 @@ def building_meshes(blds, lat, lon, ground):
         for i in range(1, n - 1):
             faces.append((off + n, off + n + i, off + n + i + 1))
         cols += [(190, 190, 190)] * (2 * n + n - 2)
-    return verts, faces, cols
+    return Mesh(verts, faces, cols)
 
 
 def outline_mesh(poly, grid, width=0.3, lift=0.08, step=2.0):
@@ -456,16 +644,16 @@ def outline_mesh(poly, grid, width=0.3, lift=0.08, step=2.0):
                 faces += [(prev, prev + 1, b), (prev, b, a)]
                 cols += [(225, 50, 35)] * 2
             prev = a
-    return verts, faces, cols
+    return Mesh(verts, faces, cols)
 
 
 def transform(mesh, yaw_deg, offset, scale=1.0):
     """Places a model: scale, turn about the vertical axis, move."""
-    v, f, c = mesh
+    m = as_mesh(mesh)
     a = math.radians(yaw_deg)
     co, si = math.cos(a), math.sin(a)
     ox, oy, oz = offset
-    return [((x * co - y * si) * scale + ox, (x * si + y * co) * scale + oy, z * scale + oz) for x, y, z in v], f, c
+    return m.moved([((x * co - y * si) * scale + ox, (x * si + y * co) * scale + oy, z * scale + oz) for x, y, z in m.v])
 
 
 # ---------------------------------------------------------------- camera and renderer
@@ -512,12 +700,17 @@ def skyline_360(lat, lon, h_cam, km=30.0, step=1.0):
     return S.skyline(S.Terrain(), lat, lon, h_cam, 180.0, 358.0, km * 1000.0, step)
 
 
-def make_backdrop(profile):
+LOOKS = {"archicad": {"sky_top": (255, 255, 255), "sky_bot": (255, 255, 255), "ground": (228, 234, 238), "hill0": (214, 222, 228), "hill1": (232, 238, 242), "light": (0.62, 0.38), "terrain_mix": 0.65},
+         "natural": {"sky_top": (196, 214, 236), "sky_bot": (238, 243, 248), "ground": (150, 168, 120), "hill0": (92, 104, 108), "hill1": (176, 190, 196), "light": (0.42, 0.58)}}
+
+
+def make_backdrop(profile, look="natural"):
     """The real hills on the horizon, as a function the renderer calls (painter, W, H, camera, focal length)."""
     if not profile:
         return None
     pr = sorted((p["bearing"] % 360.0, p["ang"], p["dist"]) for p in profile)
     bs = [p[0] for p in pr]
+    L = LOOKS.get(look, LOOKS["natural"])
 
     def interp(b, k):
         i = bisect.bisect_left(bs, b)
@@ -538,12 +731,13 @@ def make_backdrop(profile):
             ang, d = interp(b, 1), interp(b, 2)
             top = horizon - f * math.tan(math.radians(ang))
             t = max(0.0, min(1.0, d / 25000.0))
-            p.fillRect(x, int(top), step, int(horizon - top) + 3, QColor(int(92 + 84 * t), int(104 + 86 * t), int(108 + 88 * t)))
+            c0, c1 = L["hill0"], L["hill1"]
+            p.fillRect(x, int(top), step, int(horizon - top) + 3, QColor(int(c0[0] + (c1[0] - c0[0]) * t), int(c0[1] + (c1[1] - c0[1]) * t), int(c0[2] + (c1[2] - c0[2]) * t)))
     return fn
 
 
 def _clip(poly, axis, lim):
-    """Keeps the part of a polygon whose coordinate `axis` is at least `lim` (points are (right, up, forward, world height))."""
+    """Keeps the part of a polygon whose coordinate `axis` is at least `lim`. Points are tuples (right, up, forward, world height, u, v); every number is interpolated."""
     out = []
     n = len(poly)
     for i in range(n):
@@ -553,53 +747,84 @@ def _clip(poly, axis, lim):
             out.append(a)
         if ina != inb:
             t = (lim - a[axis]) / (b[axis] - a[axis])
-            out.append(tuple(a[k] + (b[k] - a[k]) * t for k in range(4)))
+            out.append(tuple(a[k] + (b[k] - a[k]) * t for k in range(len(a))))
     return out
 
 
-def render(parts, cam, W, H, backdrop=None, lod=False):
-    """parts: list of (mesh, kind) with kind 'terrain' (drawn first) or 'solid'; a solid may carry a ground clip height as a third item (the part of it below is cut off).
-    Painter's algorithm (far to near) with simple sun shading. Returns a QImage."""
+def _tex_transform(s, t):
+    """QTransform taking the texture pixels t[0..2] to the screen points s[0..2]."""
+    (x0, y0), (x1, y1), (x2, y2) = t
+    det = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)
+    if abs(det) < 1e-9:
+        return None
+    def solve(a0, a1, a2):
+        m11 = ((a1 - a0) * (y2 - y0) - (a2 - a0) * (y1 - y0)) / det
+        m21 = ((x1 - x0) * (a2 - a0) - (x2 - x0) * (a1 - a0)) / det
+        return m11, m21, a0 - m11 * x0 - m21 * y0
+    a11, a21, dx = solve(s[0][0], s[1][0], s[2][0])
+    a12, a22, dy = solve(s[0][1], s[1][1], s[2][1])
+    return QTransform(a11, a12, a21, a22, dx, dy)
+
+
+def render(parts, cam, W, H, backdrop=None, lod=False, look="natural", textures=True):
+    """parts: list of (mesh, kind) with kind 'terrain' (the map's ground, drawn first), 'ground' (your own terrain model) or 'solid'; a solid may carry a ground clip height as a third item.
+    Painter's algorithm (far to near), simple sun shading, texture-mapped triangles. Returns a QImage."""
+    L = LOOKS.get(look, LOOKS["natural"])
     img = QImage(W, H, QImage.Format.Format_RGB32)
     p = QPainter(img)
     p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
     f = (W / 2.0) / math.tan(math.radians(cam.fov / 2.0))
     horizon = H / 2.0 - f * math.tan(math.radians(cam.pitch))
     g = QLinearGradient(0, 0, 0, max(1.0, min(float(H), horizon)))
-    g.setColorAt(0, QColor(196, 214, 236))
-    g.setColorAt(1, QColor(238, 243, 248))
+    g.setColorAt(0, QColor(*L["sky_top"]))
+    g.setColorAt(1, QColor(*L["sky_bot"]))
     p.fillRect(0, 0, W, H, QBrush(g))
     if horizon < H:
-        p.fillRect(0, max(0, int(horizon)), W, H - max(0, int(horizon)), QColor(150, 168, 120))
+        p.fillRect(0, max(0, int(horizon)), W, H - max(0, int(horizon)), QColor(*L["ground"]))
     if backdrop is not None:
         backdrop(p, W, H, cam, f)
     eye, r, u, fw = cam.basis()
     sun = (0.45, -0.35, 0.82)
-    sl = math.sqrt(sum(s * s for s in sun))
+    sl = math.sqrt(sum(s_ * s_ for s_ in sun))
     sun_c = tuple((sun[0] * a[0] + sun[1] * a[1] + sun[2] * a[2]) / sl for a in (r, u, fw))
+    amb, dif = L["light"]
+    tmix = L.get("terrain_mix", 0.0)
     ex, ey, ez = eye
     cx0, cy0 = W / 2.0, H / 2.0
     NEAR = 0.3
-    order = [x for x in parts if x[1] == "terrain"] + [x for x in parts if x[1] != "terrain"]
-    tris = {"terrain": [], "solid": []}
+    order = [x for k in ("terrain", "ground", "solid") for x in parts if x[1] == k]
+    tris = {"terrain": [], "ground": [], "solid": []}
     for part in order:
-        (v, fa, col), kind = part[0], part[1]
+        m, kind = as_mesh(part[0]), part[1]
+        if kind != "terrain":
+            m = refined(m)
         clipz = part[2] if len(part) > 2 else None
-        if kind != "terrain" and lod and len(fa) > 40000:                       # a very heavy model while dragging: its bounding box stands in for it
+        v, fa, col, uvs, txs = m.v, m.f, m.c, m.uv, m.tx
+        if lod and kind in ("solid", "ground") and len(fa) > 40000:                          # a very heavy model while dragging: its bounding box stands in for it
             xs, ys, zs = [q[0] for q in v], [q[1] for q in v], [q[2] for q in v]
             x0, x1, y0, y1, z0, z1 = min(xs), max(xs), min(ys), max(ys), min(zs), max(zs)
             v = [(x, y, z) for z in (z0, z1) for y in (y0, y1) for x in (x0, x1)]
             fa = [(0, 1, 3), (0, 3, 2), (4, 5, 7), (4, 7, 6), (0, 1, 5), (0, 5, 4), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 3, 7), (1, 7, 5)]
             col = [(200, 200, 200)] * len(fa)
+            uvs = txs = None
+        use_tex = textures and not lod and uvs is not None and m.tex
         cv = []
         for x, y, z in v:
             dx, dy, dz = x - ex, y - ey, z - ez
             cv.append((dx * r[0] + dy * r[1], dx * u[0] + dy * u[1] + dz * u[2], dx * fw[0] + dy * fw[1] + dz * fw[2], z))
-        out = tris["terrain" if kind == "terrain" else "solid"]
-        for t, c in zip(fa, col):
+        out = tris[kind if kind in tris else "solid"]
+        for k, (t, c) in enumerate(zip(fa, col)):
             a, b, d = cv[t[0]], cv[t[1]], cv[t[2]]
             if clipz is not None and a[3] < clipz and b[3] < clipz and d[3] < clipz:
                 continue
+            tx = txs[k] if use_tex else -1
+            if tx >= 0:
+                uv = uvs[k]
+                img_t = m.tex[tx]
+                tw, th = img_t.width(), img_t.height()
+                a, b, d = a + (uv[0][0] * tw, (1 - uv[0][1]) * th), b + (uv[1][0] * tw, (1 - uv[1][1]) * th), d + (uv[2][0] * tw, (1 - uv[2][1]) * th)
+            else:
+                a, b, d = a + (0.0, 0.0), b + (0.0, 0.0), d + (0.0, 0.0)
             poly = [a, b, d]
             if clipz is not None and (a[3] < clipz or b[3] < clipz or d[3] < clipz):
                 poly = _clip(poly, 3, clipz)
@@ -616,19 +841,53 @@ def render(parts, cam, W, H, backdrop=None, lod=False):
             if nl < 1e-9:
                 continue
             lam = abs(nx * sun_c[0] + ny * sun_c[1] + nz * sun_c[2]) / nl
-            out.append((sum(q[2] for q in poly) / len(poly), poly, c, 0.42 + 0.58 * lam))
-    cache = {}
-    for key in ("terrain", "solid"):
+            if kind == "terrain" and tmix:
+                c = (int(c[0] + (228 - c[0]) * tmix), int(c[1] + (231 - c[1]) * tmix), int(c[2] + (228 - c[2]) * tmix))
+            out.append((sum(q[2] for q in poly) / len(poly), poly, c, amb + dif * lam, tx, m.tex[tx] if tx >= 0 else None))
+    cache, brushes = {}, {}
+
+    def project(q):
+        return (cx0 + f * q[0] / q[2], cy0 - f * q[1] / q[2])
+
+    def draw_tex(tri, tex, sh, depth=0):
+        s_ = [project(q) for q in tri]
+        if depth < 3 and max(math.hypot(s_[i][0] - s_[(i + 1) % 3][0], s_[i][1] - s_[(i + 1) % 3][1]) for i in range(3)) > 90:
+            mid = [tuple((tri[i][k] + tri[(i + 1) % 3][k]) / 2.0 for k in range(6)) for i in range(3)]       # split big triangles so the flat texture mapping stays true in perspective
+            for sub in ((tri[0], mid[0], mid[2]), (mid[0], tri[1], mid[1]), (mid[2], mid[1], tri[2]), (mid[0], mid[1], mid[2])):
+                draw_tex(sub, tex, sh, depth + 1)
+            return
+        if max(q[0] for q in s_) < 0 or min(q[0] for q in s_) > W or max(q[1] for q in s_) < 0 or min(q[1] for q in s_) > H:
+            return
+        tr = _tex_transform(s_, [(q[4], q[5]) for q in tri])
+        if tr is None:
+            return
+        br = brushes.get(id(tex))
+        if br is None:
+            br = brushes[id(tex)] = QBrush(tex)
+        br.setTransform(tr)
+        p.setBrush(br)
+        poly = QPolygonF([QPointF(x, y) for x, y in s_])
+        p.drawPolygon(poly)
+        if sh < 0.985:
+            p.setBrush(QColor(0, 0, 0, int((1 - sh) * 230)))
+            p.drawPolygon(poly)
+
+    for key in ("terrain", "ground", "solid"):
         lst = tris[key]
         lst.sort(key=lambda t: -t[0])
-        for _depth, poly, c, sh in lst:
+        for _depth, poly, c, sh, tx, tex in lst:
+            if tex is not None:
+                p.setPen(Qt.PenStyle.NoPen)
+                for i in range(1, len(poly) - 1):
+                    draw_tex((poly[0], poly[i], poly[i + 1]), tex, sh)
+                continue
             ck = (c, int(sh * 40))
             br = cache.get(ck)
             if br is None:
-                colr = QColor(int(c[0] * sh), int(c[1] * sh), int(c[2] * sh))
+                colr = QColor(min(255, int(c[0] * sh)), min(255, int(c[1] * sh)), min(255, int(c[2] * sh)))
                 br = cache[ck] = (QBrush(colr), QPen(colr, 1))
             p.setBrush(br[0])
             p.setPen(br[1])
-            p.drawPolygon(QPolygonF([QPointF(cx0 + f * q[0] / q[2], cy0 - f * q[1] / q[2]) for q in poly]))
+            p.drawPolygon(QPolygonF([QPointF(*project(q)) for q in poly]))
     p.end()
     return img

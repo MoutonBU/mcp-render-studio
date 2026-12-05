@@ -4,9 +4,9 @@ import json
 import math
 import os
 
-from PySide6.QtCore import QPoint, QTimer, Qt
-from PySide6.QtGui import QImage, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtCore import QPointF, QTimer, Qt
+from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QPixmap, QPolygonF
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
 import site_guide as S
 import site_map as SM
@@ -16,24 +16,190 @@ from node_canvas import _Work
 SIZES = {"1600 x 900 (16:9)": (1600, 900), "1920 x 1080 (16:9)": (1920, 1080), "1536 x 1024 (3:2)": (1536, 1024), "1200 x 1200 (square)": (1200, 1200), "1024 x 1536 (portrait)": (1024, 1536)}
 
 
-class View(QLabel):
+AXES = (("x", (1, 0, 0), QColor(235, 75, 75)), ("y", (0, 1, 0), QColor(80, 200, 95)), ("z", (0, 0, 1), QColor(85, 135, 245)))
+
+
+class View(QWidget):
+    """The 3D picture, with a move/turn gizmo drawn over it: red = east-west, green = north-south, blue = up-down, the yellow square moves along the ground, the ring turns the model."""
+
     def __init__(self, owner):
         super().__init__()
         self.o = owner
         self.setMinimumSize(560, 360)
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setStyleSheet("background:#1b1b1b;")
+        self.pix = None
         self.last = None
-        self.setMouseTracking(False)
+        self.grab = None
+        self.hover = None
+        self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
 
+    def setPixmap(self, pm):
+        self.pix = pm
+        self.update()
+
+    # ---- projection (same camera maths as the renderer)
+    def _cam(self):
+        cam = self.o.cam
+        eye, r, u, fw = cam.basis()
+        W, H = self.width(), self.height()
+        return eye, r, u, fw, (W / 2.0) / math.tan(math.radians(cam.fov / 2.0)), W, H
+
+    def proj(self, pt):
+        eye, r, u, fw, f, W, H = self._cam()
+        d = [pt[i] - eye[i] for i in range(3)]
+        z = sum(d[i] * fw[i] for i in range(3))
+        if z < 0.3:
+            return None
+        return (W / 2.0 + f * sum(d[i] * r[i] for i in range(3)) / z, H / 2.0 - f * sum(d[i] * u[i] for i in range(3)) / z)
+
+    def ray_ground(self, pos, zc):
+        eye, r, u, fw, f, W, H = self._cam()
+        px, py = pos.x(), pos.y()
+        d = [fw[i] + r[i] * (px - W / 2.0) / f - u[i] * (py - H / 2.0) / f for i in range(3)]
+        if abs(d[2]) < 1e-6:
+            return None
+        t = (zc - eye[2]) / d[2]
+        if t <= 0:
+            return None
+        return (eye[0] + d[0] * t, eye[1] + d[1] * t)
+
+    def _geo(self):
+        o = self.o.gizmo_origin()
+        if o is None or self.o.stack.currentIndex() != 0:
+            return None
+        eye = self.o.cam.eye()
+        L = max(1.0, math.dist(o, eye) * 0.13)
+        return o, L
+
+    def _hit(self, pos):
+        g = self._geo()
+        if g is None:
+            return None
+        o, L = g
+        p0 = self.proj(o)
+        if p0 is None:
+            return None
+        mx, my = pos.x(), pos.y()
+        best = None
+        for key, ax, _c in AXES:
+            p1 = self.proj((o[0] + ax[0] * L, o[1] + ax[1] * L, o[2] + ax[2] * L))
+            if p1 is None:
+                continue
+            vx, vy = p1[0] - p0[0], p1[1] - p0[1]
+            ln2 = vx * vx + vy * vy
+            if ln2 < 1:
+                continue
+            t = max(0.0, min(1.0, ((mx - p0[0]) * vx + (my - p0[1]) * vy) / ln2))
+            d = math.hypot(mx - (p0[0] + vx * t), my - (p0[1] + vy * t))
+            if d < 9 and (best is None or d < best[0]):
+                best = (d, key)
+        if best:
+            return best[1]
+        h = self.ray_ground(pos, o[2])
+        if h is not None:
+            dx, dy = h[0] - o[0], h[1] - o[1]
+            if 0 <= dx <= L * 0.5 and 0 <= dy <= L * 0.5:
+                return "plane"
+            R = L * 1.35
+            ring = [self.proj((o[0] + R * math.cos(a * math.pi / 24), o[1] + R * math.sin(a * math.pi / 24), o[2])) for a in range(48)]
+            for i in range(48):
+                a, b = ring[i], ring[(i + 1) % 48]
+                if a is None or b is None:
+                    continue
+                vx, vy = b[0] - a[0], b[1] - a[1]
+                ln2 = vx * vx + vy * vy or 1.0
+                t = max(0.0, min(1.0, ((mx - a[0]) * vx + (my - a[1]) * vy) / ln2))
+                if math.hypot(mx - (a[0] + vx * t), my - (a[1] + vy * t)) < 8:
+                    return "ring"
+        return None
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#1b1b1b"))
+        if self.pix is not None:
+            p.drawPixmap(0, 0, self.pix)
+        g = self._geo()
+        if g is not None:
+            self._draw_gizmo(p, *g)
+        p.end()
+
+    def _draw_gizmo(self, p, o, L):
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p0 = self.proj(o)
+        if p0 is None:
+            return
+        act = self.grab["kind"] if self.grab else self.hover
+        R = L * 1.35
+        ring = [self.proj((o[0] + R * math.cos(a * math.pi / 24), o[1] + R * math.sin(a * math.pi / 24), o[2])) for a in range(48)]
+        if all(q is not None for q in ring):
+            p.setPen(QPen(QColor(255, 200, 40) if act == "ring" else QColor(235, 170, 30, 190), 3 if act == "ring" else 2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPolygon(QPolygonF([QPointF(*q) for q in ring]))
+        sq = [self.proj((o[0] + dx * L * 0.5, o[1] + dy * L * 0.5, o[2])) for dx, dy in ((0, 0), (1, 0), (1, 1), (0, 1))]
+        if all(q is not None for q in sq):
+            p.setPen(QPen(QColor(255, 220, 60), 1))
+            p.setBrush(QBrush(QColor(255, 220, 60, 150 if act == "plane" else 70)))
+            p.drawPolygon(QPolygonF([QPointF(*q) for q in sq]))
+        for key, ax, col in AXES:
+            p1 = self.proj((o[0] + ax[0] * L, o[1] + ax[1] * L, o[2] + ax[2] * L))
+            if p1 is None:
+                continue
+            c = col.lighter(150) if act == key else col
+            p.setPen(QPen(c, 4 if act == key else 3))
+            p.drawLine(QPointF(*p0), QPointF(*p1))
+            vx, vy = p1[0] - p0[0], p1[1] - p0[1]
+            ln = math.hypot(vx, vy) or 1.0
+            ux, uy = vx / ln, vy / ln
+            p.setBrush(QBrush(c))
+            p.drawPolygon(QPolygonF([QPointF(p1[0] + ux * 11, p1[1] + uy * 11), QPointF(p1[0] - uy * 6, p1[1] + ux * 6), QPointF(p1[0] + uy * 6, p1[1] - ux * 6)]))
+        p.setPen(QPen(QColor(255, 255, 255), 1))
+        p.setBrush(QBrush(QColor(255, 255, 255)))
+        p.drawEllipse(QPointF(*p0), 3.5, 3.5)
+
+    # ---- mouse
     def mousePressEvent(self, e):
-        self.last = e.position().toPoint()
+        pos = e.position()
+        self.last = pos.toPoint()
         self.o.dragging = True
+        if e.button() == Qt.MouseButton.LeftButton and not (e.modifiers() & Qt.KeyboardModifier.ShiftModifier):
+            kind = self._hit(pos)
+            g = self._geo()
+            if kind and g and self.o.active() is not None:
+                o, L = g
+                ob = self.o.active()
+                grab = dict(kind=kind, o=o, L=L, start=pos, ox=ob["ox"], oy=ob["oy"], oz=ob["oz"], rot=ob["rot"])
+                if kind in ("x", "y", "z"):
+                    ax = dict((k, a) for k, a, _c in AXES)[kind]
+                    p0, p1 = self.proj(o), self.proj((o[0] + ax[0] * L, o[1] + ax[1] * L, o[2] + ax[2] * L))
+                    if p0 is None or p1 is None:
+                        grab = None
+                    else:
+                        grab["v"] = (p1[0] - p0[0], p1[1] - p0[1])
+                else:
+                    h = self.ray_ground(pos, o[2])
+                    if h is None:
+                        grab = None
+                    else:
+                        grab["h0"] = h
+                        grab["a0"] = math.atan2(h[1] - o[1], h[0] - o[0])
+                self.grab = grab
+                if grab:
+                    self.o.gizmo_start()
+                    self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        self.update()
 
     def mouseMoveEvent(self, e):
-        p = e.position().toPoint()
+        pos = e.position()
+        p = pos.toPoint()
+        if self.grab:
+            self._drag(pos)
+            return
         if self.last is None:
+            h = self._hit(pos)
+            if h != self.hover:
+                self.hover = h
+                self.setCursor(Qt.CursorShape.PointingHandCursor if h else Qt.CursorShape.OpenHandCursor)
+                self.update()
             return
         dx, dy = p.x() - self.last.x(), p.y() - self.last.y()
         self.last = p
@@ -45,10 +211,40 @@ class View(QLabel):
             cam.pan(-dx * k, dy * k)
         self.o.redraw()
 
+    def _drag(self, pos):
+        g = self.grab
+        k = g["kind"]
+        o, L = g["o"], g["L"]
+        if k in ("x", "y", "z"):
+            vx, vy = g["v"]
+            ln = math.hypot(vx, vy) or 1.0
+            d = ((pos.x() - g["start"].x()) * vx + (pos.y() - g["start"].y()) * vy) / ln / ln * L
+            if k == "x":
+                self.o.apply_xform(ox=g["ox"] + d)
+            elif k == "y":
+                self.o.apply_xform(oy=g["oy"] + d)
+            else:
+                self.o.apply_xform(oz=g["oz"] + d)
+        else:
+            h = self.ray_ground(pos, o[2])
+            if h is None:
+                return
+            if k == "plane":
+                self.o.apply_xform(ox=g["ox"] + h[0] - g["h0"][0], oy=g["oy"] + h[1] - g["h0"][1])
+            else:
+                d = math.degrees(math.atan2(h[1] - o[1], h[0] - o[0]) - g["a0"])
+                r = (g["rot"] - d + 180.0) % 360.0 - 180.0
+                self.o.apply_xform(rot=r)
+
     def mouseReleaseEvent(self, e):
         self.last = None
+        if self.grab:
+            self.grab = None
+            self.o.gizmo_done()
         self.o.dragging = False
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.o.redraw()
+        self.update()
 
     def wheelEvent(self, e):
         self.o.cam.zoom(0.88 if e.angleDelta().y() > 0 else 1 / 0.88)
@@ -66,7 +262,11 @@ class SiteViewer(QDialog):
         self.setWindowTitle("Site viewer")
         self.resize(1240, 760)
         self.cam = V.Camera()
-        self.model = None                       # (vertices, faces, colours)
+        self.objs = []                          # imported models: dicts with name, kind (building / terrain), mesh, hull, scale, rot, ox, oy, oz, cut, placed
+        self.cur = -1
+        self.origin = None                      # shared origin: the first model sets it, so a building and a terrain exported from the same project keep their relative position
+        self._tmesh, self._tsig, self._bd = None, None, {}
+        self._gz = None
         self.stand_ll = []                      # the stand's corners as (latitude, longitude)
         self.front_idx = None
         self._pending = None                    # a placement waiting for the site to finish loading
@@ -124,7 +324,6 @@ class SiteViewer(QDialog):
         left.addWidget(self.stack, 1)
         row.addLayout(left, 1)
         side = QWidget()
-        side.setFixedWidth(380)
         v = QVBoxLayout(side)
         form = QFormLayout()
 
@@ -153,12 +352,34 @@ class SiteViewer(QDialog):
         self.use_btn.setEnabled(False)
         form.addRow(self.use_btn)
         form.addRow(self.load_btn)
-        self.open_btn = QPushButton("Open 3D model...  (OBJ, 3DS, GLB, STL, PLY)")
-        self.open_btn.clicked.connect(self.open_model)
-        form.addRow(self.open_btn)
-        self.model_lbl = QLabel("No model yet. ArchiCAD: in the 3D window, File > Save as > Wavefront (.obj) or 3D Studio (.3ds). 3ds Max / Houdini: export glTF (.glb) or OBJ.")
+        mr = QHBoxLayout()
+        self.open_btn = QPushButton("Open building...")
+        self.open_btn.setToolTip("OBJ (with its .mtl and textures), 3DS, GLB/glTF, STL or PLY. ArchiCAD: in the 3D window, File > Save as > Wavefront (.obj) or 3D Studio (.3ds). 3ds Max / Houdini: export glTF (.glb) or OBJ.")
+        self.open_btn.clicked.connect(lambda: self.open_model("building"))
+        self.open_t_btn = QPushButton("Open your own terrain...")
+        self.open_t_btn.setToolTip("A ground / site model you made (for example the terrain mesh exported from ArchiCAD). It replaces the map ground where it lies. Export it from the same project as the building and the two keep their relative position.")
+        self.open_t_btn.clicked.connect(lambda: self.open_model("terrain"))
+        mr.addWidget(self.open_btn)
+        mr.addWidget(self.open_t_btn)
+        form.addRow(mr)
+        self.model_lbl = QLabel("No model yet. Use Open building (ArchiCAD: 3D window > File > Save as > Wavefront .obj or 3D Studio .3ds).")
         self.model_lbl.setWordWrap(True)
         form.addRow(self.model_lbl)
+        orow = QHBoxLayout()
+        self.obj_box = QComboBox()
+        self.obj_box.currentIndexChanged.connect(self._select_obj)
+        self.rm_btn = QPushButton("Remove")
+        self.rm_btn.clicked.connect(self.remove_obj)
+        orow.addWidget(self.obj_box, 1)
+        orow.addWidget(self.rm_btn)
+        form.addRow("Selected model", orow)
+        self.cut_cb = QCheckBox("Cut a hole in the map ground under it")
+        self.cut_cb.setToolTip("Removes the OpenStreetMap ground where this model lies (its outline plus a small margin), so your own terrain or the building's own ground shows instead. Turns on by itself for terrain models.")
+        self.cut_cb.toggled.connect(self._cut_toggled)
+        form.addRow(self.cut_cb)
+        self.stand_cut_cb = QCheckBox("Cut a hole in the map ground inside the stand")
+        self.stand_cut_cb.toggled.connect(lambda _=False: (self._reset_ground(), self.redraw()))
+        form.addRow(self.stand_cut_cb)
         self.up_box = QComboBox()
         self.up_box.addItems(["Z is up (ArchiCAD, 3ds Max)", "Y is up (some OBJ files)"])
         self.up_box.setToolTip("If the opened model lies on its side, pick the other one and open it again.")
@@ -167,11 +388,11 @@ class SiteViewer(QDialog):
         form.addRow("Scale", self.scale)
         self.rot = self._spin(-180, 180, 0, 0, " deg", "Turns the building about its vertical axis. 0 = the model's own north (its +Y) points to true north.")
         form.addRow("Turn (true north)", self.rot)
-        self.ox = self._spin(-500, 500, 1, 0, " m", "Move the building east (+) or west (-).")
+        self.ox = self._spin(-3000, 3000, 2, 0, " m", "Move the building east (+) or west (-).")
         form.addRow("Move east", self.ox)
-        self.oy = self._spin(-500, 500, 1, 0, " m", "Move the building north (+) or south (-).")
+        self.oy = self._spin(-3000, 3000, 2, 0, " m", "Move the building north (+) or south (-).")
         form.addRow("Move north", self.oy)
-        self.oz = self._spin(-50, 50, 2, 0, " m", "Up (+) or down (-). Pushing it down sinks it into the slope.")
+        self.oz = self._spin(-3000, 3000, 2, 0, " m", "Up (+) or down (-). Pushing it down sinks it into the slope.")
         form.addRow("Height", self.oz)
         gr = QHBoxLayout()
         self.drop_btn = QPushButton("Drop onto ground")
@@ -189,10 +410,22 @@ class SiteViewer(QDialog):
         self.eye_btn.setToolTip("Drops the camera to about 1.6 m above the ground and levels it.")
         self.eye_btn.clicked.connect(self.eye_level)
         form.addRow(self.eye_btn)
+        self.look_box = QComboBox()
+        self.look_box.addItems(["ArchiCAD look (white sky, true to the model)", "Natural sky and ground"])
+        self.look_box.setToolTip("ArchiCAD look draws the model with its own materials and textures on a plain white sky, like the 3D window it was exported from.")
+        self.look_box.currentIndexChanged.connect(lambda _=0: self.redraw())
+        form.addRow("Look", self.look_box)
+        self.ground_cb = QCheckBox("Show the map ground (OpenStreetMap terrain)")
+        self.ground_cb.setChecked(True)
+        self.clip_cb = QCheckBox("Hide the part of a building below the map ground")
+        for cb in (self.ground_cb, self.clip_cb):
+            cb.toggled.connect(lambda _=False: self.redraw())
+        form.addRow(self.ground_cb)
+        form.addRow(self.clip_cb)
         self.show_n = QCheckBox("Neighbouring buildings")
         self.show_n.setChecked(True)
         self.show_m = QCheckBox("Real hills and mountains")
-        self.show_m.setChecked(True)
+        self.show_m.setChecked(False)
         for cb in (self.show_n, self.show_m):
             cb.toggled.connect(lambda _=False: self.redraw())
         sr = QHBoxLayout()
@@ -203,7 +436,7 @@ class SiteViewer(QDialog):
         self.size_box.addItems(list(SIZES))
         form.addRow("Capture size", self.size_box)
         v.addLayout(form)
-        self.info = QLabel("Drag to orbit, Shift+drag or right-drag to move, wheel to zoom.")
+        self.info = QLabel("Drag to orbit, Shift+drag or right-drag to pan, wheel to zoom. Drag the arrows, square and ring on the model to move and turn it.")
         self.info.setWordWrap(True)
         v.addWidget(self.info)
         self.cap_btn = QPushButton("Capture view to the canvas")
@@ -220,11 +453,15 @@ class SiteViewer(QDialog):
         cr.setWordWrap(True)
         v.addWidget(cr)
         v.addStretch(1)
-        row.addWidget(side)
+        sc = QScrollArea()
+        sc.setWidget(side)
+        sc.setWidgetResizable(True)
+        sc.setFixedWidth(410)
+        sc.setFrameShape(QScrollArea.Shape.NoFrame)
+        row.addWidget(sc)
         for w in (self.scale, self.rot, self.ox, self.oy, self.oz):
-            w.valueChanged.connect(lambda _=0: (self._place(), self.redraw()))
+            w.valueChanged.connect(self._spin_changed)
         self.cam.fov = self.fov.value()
-        self.parts_model = None
         self.eye_level()
 
     def _spin(self, lo, hi, dec, val, suf, tip):
@@ -374,24 +611,23 @@ class SiteViewer(QDialog):
                 self.status.setText(str(err or "Could not load the site.")[:300])
                 return
             self.site = res
-            res["backdrop"] = V.make_backdrop(res["profile"])
             self.site = res
+            self._bd = {}
+            self._reset_ground()
             if self._pending is not None:                                  # the building goes on the marked stand
                 rot = self._pending[1]
                 self._pending = None
-                for w_, val in ((self.ox, 0.0), (self.oy, 0.0)):
-                    w_.blockSignals(True)
-                    w_.setValue(val)
-                    w_.blockSignals(False)
-                if rot is not None:
-                    self.rot.blockSignals(True)
-                    self.rot.setValue(round(rot, 1))
-                    self.rot.blockSignals(False)
-                if self.model is not None:
-                    self.drop()
+                b_ = self._building()
+                if b_ is not None:
+                    b_["ox"], b_["oy"] = 0.0, 0.0
+                    if rot is not None:
+                        b_["rot"] = round(rot, 1)
+                    self.cur = self.objs.index(b_)
+                    self._fill_fields()
+                    self._place_obj(b_)
                     self._fit_camera()
                 self._show("3d")
-            self._place()
+            self._place_all()
             self.status.setText("Site loaded: %d terrain triangles, %d neighbouring buildings.%s%s" % (len(res["terrain"][1]), res["nbld"], res["warn"], " The stand's boundary is outlined in red." if len(res["outline"][1]) else ""))
             self.redraw()
         th.done.connect(fin)
@@ -399,58 +635,201 @@ class SiteViewer(QDialog):
         self.c._threads.append(th)
         th.start()
 
-    def open_model(self):
-        fp, _ = QFileDialog.getOpenFileName(self, "Open 3D model", os.path.expanduser("~"), "3D models (*.ifc *.glb *.gltf *.obj *.stl *.ply);;All files (*.*)")
+    # ---- the imported models (a building, your own terrain, ...)
+    def active(self):
+        return self.objs[self.cur] if 0 <= self.cur < len(self.objs) else None
+
+    def _building(self):
+        act = self.active()
+        if act is not None and act["kind"] == "building":
+            return act
+        return next((o for o in self.objs if o["kind"] == "building"), None)
+
+    def open_model(self, kind="building"):
+        fp, _ = QFileDialog.getOpenFileName(self, "Open your terrain model" if kind == "terrain" else "Open the building model", os.path.expanduser("~"), "3D models (*.obj *.3ds *.glb *.gltf *.stl *.ply *.ifc);;All files (*.*)")
         if not fp:
             return
         self.status.setText("Reading the model...")
-        self.open_btn.setEnabled(False)
-        th = _Work(lambda prog: V.load_model(fp, self.up_box.currentIndex() == 1), self.c)
+        for b_ in (self.open_btn, self.open_t_btn):
+            b_.setEnabled(False)
+        yup = self.up_box.currentIndex() == 1
+        th = _Work(lambda prog: V.load_mesh(fp, yup), self.c)
 
         def fin(res, err):
             self.c._threads = [t for t in self.c._threads if t.isRunning()]
-            self.open_btn.setEnabled(True)
+            for b_ in (self.open_btn, self.open_t_btn):
+                b_.setEnabled(True)
             if err or not res:
                 self.status.setText(str(err or "Could not read that model.")[:400])
                 return
-            v, f, col, info = res
-            self.model = V.center_on_footprint((v, f, col))
-            self.model_lbl.setText("%s: %s" % (os.path.basename(fp), info))
+            mesh, info = res
+            self._add_object(mesh, os.path.basename(fp), kind, info)
             self.status.setText("")
-            self.drop()
-            self._fit_camera()
         th.done.connect(fin)
         th.finished.connect(th.deleteLater)
         self.c._threads.append(th)
         th.start()
 
-    def drop(self):
-        if self.model is not None:
-            self.oz.setValue(round(-V.min_z(self.model) * self.scale.value(), 2))
-        self._place()
+    def _add_object(self, mesh, name, kind, info=""):
+        m = V.as_mesh(mesh)
+        if self.origin is None:
+            xs, ys = [p[0] for p in m.v], [p[1] for p in m.v]
+            self.origin = ((max(xs) + min(xs)) / 2.0, (max(ys) + min(ys)) / 2.0, min(p[2] for p in m.v))
+        ox, oy, oz = self.origin
+        m = m.moved([(x - ox, y - oy, z - oz) for x, y, z in m.v])
+        step = max(1, len(m.v) // 4000)
+        hull = V.hull([(p[0], p[1]) for p in m.v[::step]])
+        o = dict(name=name, kind=kind, mesh=m, hull=hull, scale=1.0, rot=0.0, ox=0.0, oy=0.0, oz=0.0, cut=(kind == "terrain"), placed=None)
+        self.objs.append(o)
+        self.cur = len(self.objs) - 1
+        self._refresh_combo()
+        self._fill_fields()
+        self._place_obj(o)
+        self.model_lbl.setText("%s: %s" % (name, info))
+        if kind == "building" and len([x for x in self.objs if x["kind"] == "building"]) == 1:
+            self._fit_camera()
+        self._reset_ground()
         self.redraw()
 
-    def _place(self):
-        if self.model is None:
-            self.parts_model = None
+    def _refresh_combo(self):
+        self.obj_box.blockSignals(True)
+        self.obj_box.clear()
+        for o in self.objs:
+            self.obj_box.addItem(("Building: " if o["kind"] == "building" else "Terrain: ") + o["name"])
+        self.obj_box.setCurrentIndex(self.cur)
+        self.obj_box.blockSignals(False)
+
+    def _select_obj(self, i):
+        if 0 <= i < len(self.objs):
+            self.cur = i
+            self._fill_fields()
+            self.redraw()
+
+    def remove_obj(self):
+        if self.active() is None:
             return
-        ox, oy, oz = self.ox.value(), self.oy.value(), self.oz.value()
-        mesh = V.transform(self.model, -self.rot.value(), (ox, oy, oz), self.scale.value())
-        clip = V.ground_at(self.site["grid"], ox, oy) if self.site else None          # the part of the model below the ground is cut off
-        self.parts_model = (mesh, "solid", clip) if clip is not None else (mesh, "solid")
+        del self.objs[self.cur]
+        self.cur = min(self.cur, len(self.objs) - 1)
+        if not self.objs:
+            self.origin = None
+            self.model_lbl.setText("No model yet.")
+        self._refresh_combo()
+        self._fill_fields()
+        self._reset_ground()
+        self.redraw()
+
+    def _fill_fields(self):
+        o = self.active()
+        for w, k in ((self.scale, "scale"), (self.rot, "rot"), (self.ox, "ox"), (self.oy, "oy"), (self.oz, "oz")):
+            w.blockSignals(True)
+            if o is not None:
+                w.setValue(o[k])
+            w.blockSignals(False)
+        self.cut_cb.blockSignals(True)
+        self.cut_cb.setChecked(bool(o and o["cut"]))
+        self.cut_cb.setEnabled(o is not None)
+        self.cut_cb.blockSignals(False)
+
+    def _spin_changed(self, _=0):
+        o = self.active()
+        if o is None:
+            return
+        o["scale"], o["rot"], o["ox"], o["oy"], o["oz"] = self.scale.value(), self.rot.value(), self.ox.value(), self.oy.value(), self.oz.value()
+        self._place_obj(o)
+        self.redraw()
+
+    def _cut_toggled(self, on):
+        o = self.active()
+        if o is not None:
+            o["cut"] = bool(on)
+            self._reset_ground()
+            self.redraw()
+
+    def apply_xform(self, ox=None, oy=None, oz=None, rot=None):
+        """Called by the gizmo while dragging."""
+        o = self.active()
+        if o is None:
+            return
+        for k, v in (("ox", ox), ("oy", oy), ("oz", oz), ("rot", rot)):
+            if v is not None:
+                o[k] = v
+        self._fill_fields_xform(o)
+        self._place_obj(o)
+        self.redraw()
+
+    def _fill_fields_xform(self, o):
+        for w, k in ((self.rot, "rot"), (self.ox, "ox"), (self.oy, "oy"), (self.oz, "oz")):
+            w.blockSignals(True)
+            w.setValue(round(o[k], 2))
+            w.blockSignals(False)
+
+    def gizmo_start(self):
+        self._gz = True
+
+    def gizmo_done(self):
+        self._gz = None
+        self._reset_ground()
+
+    def gizmo_origin(self):
+        o = self.active()
+        if o is None:
+            return None
+        return (o["ox"], o["oy"], o["oz"])
+
+    def drop(self):
+        o = self.active()
+        if o is not None:
+            o["oz"] = round(-V.min_z(o["mesh"]) * o["scale"], 2)
+            self._fill_fields()
+            self._place_obj(o)
+        self.redraw()
+
+    def _place_obj(self, o):
+        o["placed"] = V.transform(o["mesh"], -o["rot"], (o["ox"], o["oy"], o["oz"]), o["scale"])
+
+    def _place_all(self):
+        for o in self.objs:
+            self._place_obj(o)
+
+    def _holes(self):
+        hs = []
+        for o in self.objs:
+            if o["cut"] and len(o["hull"]) >= 3:
+                a = math.radians(-o["rot"])
+                co, si = math.cos(a), math.sin(a)
+                pts = [((x * co - y * si) * o["scale"] + o["ox"], (x * si + y * co) * o["scale"] + o["oy"]) for x, y in o["hull"]]
+                hs.append(V.hull(pts, 1.5))
+        if self.stand_cut_cb.isChecked() and self.site and len(self.stand_ll) >= 3:
+            hs.append([S.to_local(self.site["lat"], self.site["lon"], la, lo) for la, lo in self.stand_ll])
+        return [h for h in hs if len(h) >= 3]
+
+    def _reset_ground(self):
+        self._tsig = None
+
+    def _terrain_part(self):
+        holes = self._holes()
+        if not holes:
+            return self.site["terrain"]
+        sig = tuple(tuple((round(x, 1), round(y, 1)) for x, y in h) for h in holes)
+        if sig != self._tsig and not (self.dragging and self._tmesh is not None):
+            self._tmesh = V.terrain_from_grid(self.site["grid"], holes)
+            self._tsig = sig
+        return self._tmesh
 
     def _fit_camera(self):
-        if self.model is None:
+        o = self._building() or self.active()
+        if o is None:
             return
-        size = V.max_dim(self.model) * self.scale.value()
-        self.cam.target = (self.ox.value(), self.oy.value(), self.oz.value() + size * 0.15)
+        size = V.max_dim(o["mesh"]) * o["scale"]
+        self.cam.target = (o["ox"], o["oy"], o["oz"] + size * 0.15)
         self.cam.dist = max(12.0, size * 2.6)
         self.cam.pitch = 12.0
         self.redraw()
 
     def eye_level(self):
         self.cam.pitch = 2.0
-        self.cam.target = (self.ox.value(), self.oy.value(), 1.6)
+        o = self._building() or self.active()
+        self.cam.target = ((o["ox"], o["oy"], o["oz"] + 1.6) if o is not None else (0.0, 0.0, 1.6))
         self.cam.dist = max(self.cam.dist, 30.0)
         self.redraw()
 
@@ -458,14 +837,33 @@ class SiteViewer(QDialog):
     def _parts(self):
         parts = []
         if self.site:
-            parts.append((self.site["terrain"], "terrain"))
+            if self.ground_cb.isChecked():
+                parts.append((self._terrain_part(), "terrain"))
             if len(self.site.get("outline", ([], [], []))[1]):
                 parts.append((self.site["outline"], "solid"))
             if self.show_n.isChecked() and len(self.site["buildings"][1]):
                 parts.append((self.site["buildings"], "solid"))
-        if self.parts_model is not None:
-            parts.append(self.parts_model)
+        for o in self.objs:
+            if o["placed"] is None:
+                continue
+            if o["kind"] == "terrain":
+                parts.append((o["placed"], "ground"))
+            elif self.clip_cb.isChecked() and self.site:
+                parts.append((o["placed"], "solid", V.ground_at(self.site["grid"], o["ox"], o["oy"])))
+            else:
+                parts.append((o["placed"], "solid"))
         return parts
+
+    def _look(self):
+        return "archicad" if self.look_box.currentIndex() == 0 else "natural"
+
+    def _backdrop(self):
+        if not (self.site and self.show_m.isChecked() and self.site.get("profile")):
+            return None
+        k = self._look()
+        if k not in self._bd:
+            self._bd[k] = V.make_backdrop(self.site["profile"], k)
+        return self._bd[k]
 
     def redraw(self):
         if not self.timer.isActive():
@@ -476,11 +874,10 @@ class SiteViewer(QDialog):
         H = max(200, self.view.height())
         k = 0.5 if self.dragging else 0.85
         w, h = int(W * k), int(H * k)
-        bd = self.site["backdrop"] if (self.site and self.show_m.isChecked()) else None
-        img = V.render(self._parts(), self.cam, w, h, backdrop=bd, lod=self.dragging)
+        img = V.render(self._parts(), self.cam, w, h, backdrop=self._backdrop(), lod=self.dragging, look=self._look())
         self.view.setPixmap(QPixmap.fromImage(img).scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.FastTransformation if self.dragging else Qt.TransformationMode.SmoothTransformation))
         e = self.cam.eye()
-        self.info.setText("Camera faces %d deg (%s), %.0f m from the target, %.1f m above ground. Drag to orbit, Shift+drag to move, wheel to zoom." % (round(self.cam.heading()), S.compass(self.cam.heading()), self.cam.dist, e[2]))
+        self.info.setText("Camera faces %d deg (%s), %.0f m from the target, %.1f m above ground. Drag to orbit, Shift+drag to pan, wheel to zoom; drag the gizmo on the model to move or turn it." % (round(self.cam.heading()), S.compass(self.cam.heading()), self.cam.dist, e[2]))
 
     def keyPressEvent(self, e):
         if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
@@ -489,12 +886,11 @@ class SiteViewer(QDialog):
 
     # ---- capture
     def capture(self, with_guide):
-        if not self.site:
-            self.status.setText("Load the site first.")
+        if not self.site and not self.objs:
+            self.status.setText("Load the site or open a model first.")
             return
         W, H = SIZES[self.size_box.currentText()]
-        bd = self.site["backdrop"] if self.show_m.isChecked() else None
-        img = V.render(self._parts(), self.cam, W, H, backdrop=bd)
+        img = V.render(self._parts(), self.cam, W, H, backdrop=self._backdrop(), look=self._look())
         n = len([x for x in os.listdir(S.cache_dir("captures")) if x.endswith(".png")]) + 1
         fp = os.path.join(S.cache_dir("captures"), "site_view_%03d.png" % n)
         img.save(fp, "PNG")
@@ -505,6 +901,9 @@ class SiteViewer(QDialog):
             self.status.setText(msg)
             return
         s = self.site
+        if not s:
+            self.status.setText(msg + "  (The site guide needs the site loaded first.)")
+            return
         e = self.cam.eye()
         bd_, dd_ = S.bearing_dist(float(e[0]), float(e[1]))
         cam_lat, cam_lon = S.dest(s["lat"], s["lon"], bd_, dd_) if dd_ > 0.01 else (s["lat"], s["lon"])

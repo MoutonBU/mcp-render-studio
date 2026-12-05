@@ -1,3 +1,14 @@
+## 1.0.189
+
+Site viewer: your model now looks like your model, and you can move it with a gizmo.
+
+- **True to ArchiCAD**: OBJ models keep their materials and texture pictures (put the .mtl and the textures next to the .obj, as ArchiCAD saves them). The default "ArchiCAD look" shows them on a plain white sky with soft light, like the 3D window they came from. "Natural sky and ground" is still there.
+- **Move gizmo**: select the model and drag the red arrow (east-west), green arrow (north-south), blue arrow (up-down), the yellow square (along the ground) or the ring (turn it). The number fields follow along.
+- **Cut a hole in the map ground**: tick "Cut a hole in the map ground under it" (or inside the stand) and the OpenStreetMap ground is removed there, so your own ground shows.
+- **Your own terrain**: "Open your own terrain..." brings in a ground model (for example from ArchiCAD). Export it from the same project as the building and the two keep their relative position. You can open several models and pick which one to move.
+- The building is no longer cut off below the map ground (that removed its own paving and grass). It is now an option: "Hide the part of a building below the map ground".
+- Real hills and mountains start switched off, so the ArchiCAD look stays clean.
+
 ## 1.0.188
 - New: Site map in the Site viewer, to mark the stand before the 3D site is built. Type where the stand is (a town name is enough to start) and press "Show the map": you get a top-down plan with the ground shaded, contour lines, roads, buildings and water.
 - Mark the exact spot, or draw the stand (erf) boundary by clicking its corners (click the first corner again, or double-click, to finish; right-click removes the last corner; drag a corner to adjust). The side lengths and area are shown as you go, so you can check them against the title deed or survey. Click "Street side" and then the side that faces the street.
