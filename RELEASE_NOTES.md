@@ -1,3 +1,8 @@
+## 1.0.207
+
+- Match Angle now reads the markups on the new view (for example a red box labelled "Clear view fence" on a Site view). When the new picture carries markup strokes, one extra vision step transcribes every label and says where it is and what it asks for. Those notes go into the placing step and into the final prompt as instructions, with a rule not to draw the markup lines or text in the result. The notes are cached per picture, so a rerun costs nothing extra.
+- Pictures without markups are not read, so plain runs cost the same as before.
+
 ## 1.0.206
 
 - Empty Workspace now shows a "Start your first workflow" card: Add pictures, Make a picture from text, a ready Match another angle example, and the Site viewer. The shortcut line stays at the bottom.

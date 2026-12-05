@@ -519,6 +519,49 @@ def is_site_view(n):
     return os.path.basename(getattr(n, "path", "") or "").lower().startswith("site_view_")
 
 
+NOTES_SYSTEM = ("You read the hand-made MARKUPS on a picture of a scene: coloured outlines, boxes, arrows, circles, lines and written labels or notes that someone drew on top of it to give instructions. "
+                "Find every markup and every written label. For each one give: the label text copied exactly as written (keep its language), where in the picture it sits (left, centre, right, foreground, background, beside which structure), "
+                "what it points at or outlines, and what it asks for (for example a feature to keep clear, a thing to add, change, move or remove). If a label is hard to read, give your best reading and say so. "
+                "Ignore the plain scene itself and any printed scale, title or watermark. Write plain sentences, no headings, no markdown, at most 200 words. If the picture has no markups or notes at all, answer exactly NONE.")
+NOTES_RULE = ("THE NEW VIEW (picture 1) CARRIES THE USER'S MARKUPS. Treat the following notes as instructions from the user: follow them, in the places they mark. "
+              "Never draw the markup lines, boxes, arrows or label text themselves in the finished picture; the picture must look like a clean photograph. NOTES: ")
+
+
+def has_markup(png):
+    """True when the picture carries markup-coloured strokes (strong red, or a saturated yellow/blue/green label colour used on lines): a cheap test, so the notes are only read when there is something to read."""
+    try:
+        from PySide6.QtGui import QImage
+        im = QImage.fromData(png)
+        if im.isNull():
+            return False
+        im = im.scaled(480, 480, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.FastTransformation).convertToFormat(QImage.Format.Format_RGB32)
+        hit = 0
+        for y in range(im.height()):
+            for x in range(im.width()):
+                v = im.pixel(x, y)
+                r, g_, b = (v >> 16) & 255, (v >> 8) & 255, v & 255
+                if r > 200 and g_ < 70 and b < 70:
+                    hit += 1
+        return hit >= max(12, im.width() * im.height() // 4000)
+    except Exception:
+        return False
+
+
+def read_markups(key, png):
+    """The written notes on the new view (cached per picture); '' when there are none."""
+    ck = "notes:" + hashlib.sha1(png).hexdigest()[:16]
+    t = load_memory(ck)
+    if t:
+        return "" if t.strip().upper().startswith("NONE") else t.strip()
+    try:
+        t = (ask(key, NOTES_SYSTEM, "Read every markup and label on this picture.", 3000, [small(png, 1800)], low=False) or "").strip()
+    except RuntimeError:
+        return ""
+    if t:
+        save_memory(ck, t)
+    return "" if t.upper().startswith("NONE") else t
+
+
 def run_angle(c, g):
     w = c.win.workflow_by_name(g.model.currentText())
     if not w or not w.get("router"):
@@ -558,9 +601,14 @@ def run_angle(c, g):
     skey = "site:" + hashlib.sha1(b"".join(site_pngs) + (pngs[1] if len(pngs) > 1 else b"")).hexdigest()[:16] if site_pngs else ""
     site_hold = {"mem": ""}
 
+    notes_hold = {"t": ""}
+
     def work(prog):
         mem = memory
         site_mem = ""
+        if has_markup(new_png):
+            prog("Reading the notes drawn on the new view...")
+            notes_hold["t"] = read_markups(key, new_png)
         if site_pngs:
             site_mem = load_memory(skey)
             if not site_mem:
@@ -574,7 +622,7 @@ def run_angle(c, g):
         if site_facts:
             site_mem = (site_mem + "\n" if site_mem else "") + site_facts
         site_hold["mem"] = site_mem
-        user_ = user + ("\nSITE MEMORY (the real location: neighbours, roads, terrain, skyline; authoritative):\n" + site_mem if site_mem else "")
+        user_ = user + (("\nMARKUPS DRAWN ON PICTURE 1 (instructions from the user; place and honour them, but they are not part of the scene and must not be drawn):\n" + notes_hold["t"]) if notes_hold["t"] else "") + ("\nSITE MEMORY (the real location: neighbours, roads, terrain, skyline; authoritative):\n" + site_mem if site_mem else "")
         small_pngs = [small(p) for p in pngs]
         if not boxes:
             small_pngs = list(pngs)       # the written method looks closely: bigger pictures and the model's normal thinking
@@ -635,6 +683,10 @@ def run_angle(c, g):
             save_memory(mkey, mem)
         order = ordered
         board_refs = refs
+        extra_eff = extra
+        notes_txt = notes_hold["t"]
+        if notes_txt:
+            extra_eff = (extra + "\n" if extra else "") + "(Notes drawn on the new view) " + notes_txt
         if siteview and refs:                                         # the layout comes from the site view alone: the reference goes in as a shuffled look board, so it cannot be copied
             try:
                 from node_media import _Pic as _P
@@ -654,7 +706,7 @@ def run_angle(c, g):
             from node_media import _Pic
             with_pic = g.pic_btn.isChecked()
             order = [_Pic(mp)] + depth_pics + (board_refs if with_pic else [])           # the picture with the plan on it is picture 1; the finished view goes in only when asked
-            prompt = pin_prompt(camera, items, unseen, extra, mem, with_pic)
+            prompt = pin_prompt(camera, items, unseen, extra, mem, with_pic) + (("\n" + NOTES_RULE + notes_txt) if notes_txt else "")
             if site_hold["mem"]:
                 prompt += "\n" + SITE_RULE + "SITE DESCRIPTION: " + site_hold["mem"]
             if siteview:
@@ -662,7 +714,7 @@ def run_angle(c, g):
         else:
             g.plan_path = ""
             order = [new] + depth_pics + board_refs                   # the written method always sends the finished view: it is what the real textures and planting are copied from
-            prompt = (SITEVIEW_RULE + (DEPTH_RULE if depth_pics else "") + bg_rule + (LOOKBOARD_RULE if looked else "") if siteview else "") + (SITE_RULE if site_hold["mem"] else "") + PREAMBLE + ("\n" + text.strip() if text and text.strip() else "") + ("\n" + USER_RULE + extra if extra else "")
+            prompt = (SITEVIEW_RULE + (DEPTH_RULE if depth_pics else "") + bg_rule + (LOOKBOARD_RULE if looked else "") if siteview else "") + (SITE_RULE if site_hold["mem"] else "") + PREAMBLE + ("\n" + text.strip() if text and text.strip() else "") + ("\n" + USER_RULE + extra if extra else "") + (("\n" + NOTES_RULE + notes_txt) if notes_txt else "")
             if not (text or "").strip():
                 g.status.setToolTip("The placing step failed (%s); the picture was made from the reference directly." % (err or "empty reply")[:100])
         g.last_prompt = prompt
