@@ -15,7 +15,7 @@ from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QProcess, QSize, Qt, 
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QFont, QIcon, QImage, QImageReader, QKeySequence, QPixmap
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QGroupBox, QMenu, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QScrollArea,
-                               QSizePolicy, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+                               QSizePolicy, QSpinBox, QStackedWidget, QToolButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 import brands
 import look
@@ -83,7 +83,8 @@ def lq(css):
 
 
 def final_qss():
-    q = look.light_qss(look.STUDIO_QSS) if look.light() else look.theme_qss(look.STUDIO_QSS)
+    base = look.STUDIO_QSS + look.design_qss()                 # the colours and the button shape are separate choices
+    q = look.light_qss(base) if look.light() else look.theme_qss(base)
     return q.replace("@TICK@", look._tick_png()).replace("@UP@", look._arrow_png(True)).replace("@DOWN@", look._arrow_png(False))
 
 
@@ -363,8 +364,14 @@ class MainWindow(QMainWindow):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
         root.addWidget(self._build_header())
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        self.side = self._build_sidebar()
+        body.addWidget(self.side)
         self.stack = QStackedWidget()
-        root.addWidget(self.stack, 1)
+        body.addWidget(self.stack, 1)
+        root.addLayout(body, 1)
         self.update_btn = QPushButton()
         self.update_btn.setProperty("accent", True)
         self.update_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -381,11 +388,14 @@ class MainWindow(QMainWindow):
         for p in (self.home_page, self.render_page, self.models_page, self.account_page, self.gallery_page, self.nodes_page):
             self.stack.addWidget(p)
         self._build_menu()
+        self._build_statusbar()
         self.refresh_workflows()
         self.refresh_recent()
         QTimer.singleShot(2500, lambda: self.catalog_refresh(False))
         self.show_page(self.home_page)
         self.refresh_status()
+        if SETTINGS.get("text_size", "normal") != "normal":
+            self._apply_text_size()
 
     # ---------- small helpers
     def sheet(self, w, css):
@@ -421,6 +431,9 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentWidget(p)
         self._compact = p is not self.home_page
         self._style_header()
+        if getattr(self, "_nav", None):
+            self._style_sidebar()
+            self.sb_page.setText(next((n for n, _i, a in self.NAV if getattr(self, a, None) is p), ""))
         if p is self.gallery_page:
             self.refresh_gallery()
         if p is self.models_page:
@@ -438,6 +451,106 @@ class MainWindow(QMainWindow):
         v.setContentsMargins(14, 8, 14, 12)
         v.setSpacing(8)
         return g, v
+
+    # ---------- sidebar and status bar
+    NAV = (("Home", "home", "home_page"), ("Workspace", "board", "nodes_page"), ("Render", "image", "render_page"),
+           ("Models", "cube", "models_page"), ("Gallery", "layers", "gallery_page"), ("Account", "user", "account_page"))
+
+    def _build_sidebar(self):
+        f = QFrame()
+        f.setObjectName("rsSide")
+        f.setFixedWidth(86)
+        v = QVBoxLayout(f)
+        v.setContentsMargins(8, 12, 8, 12)
+        v.setSpacing(6)
+        self._nav = []
+        grp = QButtonGroup(f)
+        grp.setExclusive(True)
+        for label, icon, attr in self.NAV:
+            b = QToolButton()
+            b.setText(label)
+            b.setCheckable(True)
+            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setToolTip(label)
+            b.setFixedSize(70, 62)
+            b.clicked.connect(lambda _=False, a=attr: self.show_page(getattr(self, a)))
+            grp.addButton(b)
+            v.addWidget(b)
+            self._nav.append((b, icon, attr))
+        v.addStretch(1)
+        self.sheet(f, "QFrame#rsSide{background:#0a0a09;border-right:1px solid #2a2721;}"
+                      "QToolButton{background:transparent;border:1px solid transparent;border-radius:12px;color:#b8bec6;font-size:11px;font-weight:600;padding:6px 2px;}"
+                      "QToolButton:hover{background:#1e1c18;color:#eceef0;}"
+                      "QToolButton:checked{background:#2a2721;border:1px solid #b39a55;color:#e0cf94;}")
+        return f
+
+    def _style_sidebar(self):
+        for b, icon, attr in self._nav:
+            b.setIcon(look.make_icon(icon, "#b8bec6" if not look.light() else "#4a525c", 24))
+            b.setIconSize(QSize(24, 24))
+            b.setChecked(self.stack.currentWidget() is getattr(self, attr, None))
+
+    def _build_statusbar(self):
+        sb = self.statusBar()
+        sb.setSizeGripEnabled(False)
+        self.sb_page = QLabel("")
+        self.sb_job = QLabel("")
+        self.sb_cost = QLabel("")
+        self.sb_cloud = QLabel("")
+        for lab in (self.sb_page, self.sb_job):
+            sb.addWidget(lab)
+        sb.addWidget(QLabel(""), 1)
+        for lab in (self.sb_cost, self.sb_cloud):
+            sb.addPermanentWidget(lab)
+        self.sheet(sb, "QStatusBar{background:#0a0a09;border-top:1px solid #2a2721;color:#b8bec6;} QStatusBar QLabel{color:#b8bec6;padding:0 10px;font-size:11px;}")
+        self._style_sidebar()
+
+    def toast(self, text, ms=3600):
+        """A small message that fades in at the bottom and out again by itself, in place of a box you have to close."""
+        from PySide6.QtWidgets import QGraphicsOpacityEffect
+        from PySide6.QtCore import QPropertyAnimation
+        t = getattr(self, "_toast", None)
+        if t is None:
+            t = QLabel(self)
+            t.setWordWrap(True)
+            t.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            t.setMaximumWidth(620)
+            t.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            self._toast = t
+            self._toast_fx = QGraphicsOpacityEffect(t)
+            t.setGraphicsEffect(self._toast_fx)
+            self._toast_anim = QPropertyAnimation(self._toast_fx, b"opacity", self)
+            self._toast_timer = QTimer(self)
+            self._toast_timer.setSingleShot(True)
+            self._toast_timer.timeout.connect(self._toast_out)
+        t.setStyleSheet(lq("QLabel{background:#1e1c18;border:1px solid #b39a55;border-radius:12px;color:#eceef0;padding:10px 18px;font-size:13px;font-weight:600;}"))
+        t.setText(text)
+        t.adjustSize()
+        t.move(max(8, (self.width() - t.width()) // 2), self.height() - t.height() - 56)
+        t.show()
+        t.raise_()
+        self._toast_anim.stop()
+        self._toast_anim.setDuration(180)
+        self._toast_anim.setStartValue(self._toast_fx.opacity())
+        self._toast_anim.setEndValue(1.0)
+        self._toast_anim.start()
+        self._toast_timer.start(ms)
+
+    def _toast_out(self):
+        self._toast_anim.stop()
+        self._toast_anim.setDuration(450)
+        self._toast_anim.setStartValue(self._toast_fx.opacity())
+        self._toast_anim.setEndValue(0.0)
+        self._toast_anim.start()
+
+    def set_job(self, text=""):
+        if getattr(self, "sb_job", None) is not None:
+            self.sb_job.setText(("\u25cf  " + text) if text else "")
+
+    def set_cost(self, text=""):
+        if getattr(self, "sb_cost", None) is not None:
+            self.sb_cost.setText(text or "")
 
     def _place_logo(self):
         w = getattr(self, "mid_w", None)
@@ -939,7 +1052,7 @@ class MainWindow(QMainWindow):
         key = self.cloud_key()
         if not key:
             if manual:
-                QMessageBox.information(self, APP_NAME, "Add your Comfy API key under Cloud account first.")
+                self.toast("Add your Comfy API key under Cloud account first.")
             return
         if getattr(self, "_cat_busy", False):
             return
@@ -974,7 +1087,10 @@ class MainWindow(QMainWindow):
                 fresh = sorted((set(cloud_client.MODELS) | set(cloud_client.VIDEO_MODELS)) - before)
                 msg = "Found %d picture models and %d video models for your key." % (len(cloud_client.MODELS), len(cloud_client.VIDEO_MODELS))
                 msg += ("\n\nNew since last time (%d):\n%s" % (len(fresh), "\n".join(fresh[:25]))) if fresh else "\n\nNothing new: the lists are up to date."
-                QMessageBox.information(self, APP_NAME, msg)
+                if fresh and len(fresh) > 4:
+                    QMessageBox.information(self, APP_NAME, msg)
+                else:
+                    self.toast(("New models: " + ", ".join(fresh)) if fresh else "Models are up to date (%d picture, %d video)." % (len(cloud_client.MODELS), len(cloud_client.VIDEO_MODELS)), 5000)
         th.got.connect(done)
         th.finished.connect(th.deleteLater)
         self._cat_th = th
@@ -1184,7 +1300,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, APP_NAME, "%s:\n%s" % (os.path.basename(f), ex))
         if n:
             self.refresh_workflows()
-            QMessageBox.information(self, APP_NAME, "%d workflow(s) added. Pick them in the Model list on the Render page." % n)
+            self.toast("%d workflow(s) added. Pick them in the Model list on the Render page." % n)
 
     def open_workflows_folder(self):
         os.makedirs(USER_WF_DIR, exist_ok=True)
@@ -1465,6 +1581,8 @@ class MainWindow(QMainWindow):
         """The header pill shows whether a Comfy API key is saved (what cloud models need). Local ComfyUI is only checked on the Models page."""
         ok = bool(SETTINGS.get("key_enc"))
         self.pill.setText("Cloud  \u00b7  " + ("ready" if ok else "add your key"))
+        if getattr(self, "sb_cloud", None) is not None:
+            self.sb_cloud.setText("Cloud: " + ("ready" if ok else "add your key"))
         if ok:
             self.refresh_balance(1500)
         else:
@@ -1514,10 +1632,42 @@ class MainWindow(QMainWindow):
     def pick_look(self):
         m = QMenu(self)
         cur = look.look_key()
+        m.addSection("Colours")
         for k, (nm, _p) in look.THEMES.items():
             a = m.addAction(("\u2713  " if k == cur else "      ") + nm)
             a.triggered.connect(lambda _=False, k=k: self.set_look(k))
+        m.addSection("Buttons")
+        cb = look.button_style()
+        for k, nm in look.BUTTONS.items():
+            a = m.addAction(("\u2713  " if k == cb else "      ") + nm)
+            a.triggered.connect(lambda _=False, k=k: self.set_buttons(k))
+        m.addSection("Text size")
+        cs = SETTINGS.get("text_size", "normal")
+        for k, nm in (("normal", "Normal"), ("large", "Larger"), ("xlarge", "Largest")):
+            a = m.addAction(("\u2713  " if k == cs else "      ") + nm)
+            a.triggered.connect(lambda _=False, k=k: self.set_text_size(k))
         m.exec(self.mode_btn.mapToGlobal(self.mode_btn.rect().bottomLeft()))
+
+    def set_buttons(self, k):
+        SETTINGS["btn"] = k
+        save_settings()
+        self.set_look(look.look_key())
+
+    def _apply_text_size(self):
+        k = SETTINGS.get("text_size", "normal")
+        f = QApplication.instance().font()
+        base = SETTINGS.get("_base_pt")
+        if not base:
+            base = f.pointSizeF() if f.pointSizeF() > 0 else 9.0
+            SETTINGS["_base_pt"] = base
+        f.setPointSizeF(base * {"normal": 1.0, "large": 1.15, "xlarge": 1.3}.get(k, 1.0))
+        QApplication.instance().setFont(f)
+
+    def set_text_size(self, k):
+        SETTINGS["text_size"] = k
+        self._apply_text_size()
+        save_settings()
+        self.set_look(look.look_key())
 
     def toggle_mode(self):
         self.set_look("" if look.light() else "light")
@@ -1534,6 +1684,7 @@ class MainWindow(QMainWindow):
         for lab, name, col, size in self._icons:
             lab.setPixmap(look.icon_pixmap(name, col, size, 4))
         self._style_header()
+        self._style_sidebar()
         self.nodes.restyle()
         self.refresh_recent()
         self.refresh_status()
@@ -1569,7 +1720,7 @@ class MainWindow(QMainWindow):
                 else:
                     self._offer_update(res)
             elif manual:
-                QMessageBox.information(self, APP_NAME, "You have the latest version (%s)." % UC.vtext(cur))
+                self.toast("You have the latest version (%s)." % UC.vtext(cur))
         th.done.connect(done)
         th.start()
 

@@ -87,6 +87,8 @@ class _Work(QThread):
             self.done.emit(None, str(ex))
 
 
+KIND_EDGE = {"gen": "#ffc15a", "angle": "#ffc15a", "upscale": "#ffc15a", "camera": "#ffc15a", "variations": "#ffc15a", "assistant": "#b79bff",
+             "video": "#55e6b8", "vedit": "#55e6b8", "timeline": "#55e6b8"}          # the thin line above a card: picture work gold-orange, text violet, video green
 TYPE_COL = {"image": "#d4a373", "text": "#a99fc4", "video": "#8fb3a6", "audio": "#8aa5c4"}          # port colours by data type, as in Magnific (image purple, text blue)
 
 
@@ -417,8 +419,12 @@ class Node(QGraphicsItem):
         p.restore()
         if not look.light():
             lg = QLinearGradient(0, 0, self.w, 0)                       # thin gold line above the card, fading out to the right
-            lg.setColorAt(0.0, look.tc((179, 154, 85, 190)))
-            lg.setColorAt(1.0, look.tc((179, 154, 85, 0)))
+            ec = QColor(KIND_EDGE.get(getattr(self, "kind", ""), "")) if KIND_EDGE.get(getattr(self, "kind", ""), "") else look.tc((179, 154, 85))
+            ec.setAlpha(210)
+            lg.setColorAt(0.0, ec)
+            ec2 = QColor(ec)
+            ec2.setAlpha(0)
+            lg.setColorAt(1.0, ec2)
             p.setPen(QPen(QBrush(lg), 1.5))
             p.drawLine(QPointF(12, -4), QPointF(self.w - 12, -4))
         f = QFont(p.font())
@@ -1106,6 +1112,11 @@ class GenNode(Node):
             QTimer.singleShot(0, lambda: setattr(self, "_t_start", None) if not self.busy else None)
         was = self.busy
         self.busy = b
+        try:
+            any_busy = [x for x in self.canvas.nodes if getattr(x, "busy", False) and x is not self]
+            self.canvas.win.set_job((("%s: " % self.title) + (text or "working...")) if b else (("%s: working..." % any_busy[0].title) if any_busy else ""))
+        except Exception:
+            pass
         self.run_btn.setText("Stop" if b else self.run_label())
         self.run_btn.setToolTip("Stop (Esc)" if b else "Run this card (Ctrl+Enter)")
         self.status.set_active(b)
@@ -1497,6 +1508,83 @@ class EntryDelegate(QStyledItemDelegate):
         p.restore()
 
 
+class MiniMap(QWidget):
+    """A small overview of the whole workspace in a corner: every card as a small block, the visible part outlined; click or drag to move there."""
+    W, H = 200, 124
+
+    def __init__(self, canvas):
+        super().__init__(canvas)
+        self.c = canvas
+        self.setFixedSize(self.W, self.H)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("Overview of the whole workspace. Click or drag to move there.")
+        self._tf = (1.0, 0.0, 0.0)
+        self.t = QTimer(self)
+        self.t.timeout.connect(self._tick)
+        self.t.start(600)
+
+    def _tick(self):
+        show = len(self.c.nodes) >= 3
+        if show != self.isVisible():
+            self.setVisible(show)
+            self.c.resizeEvent(None) if False else None
+        if show:
+            self.move(self.c.width() - self.W - 16, self.c.height() - self.H - 16)
+            self.raise_()
+            self.update()
+
+    def _bounds(self):
+        rs = [n.sceneBoundingRect() for n in self.c.nodes]
+        if not rs:
+            return None
+        r = rs[0]
+        for x in rs[1:]:
+            r = r.united(x)
+        vr = self.c.mapToScene(self.c.viewport().rect()).boundingRect()
+        r = r.united(vr).adjusted(-60, -60, 60, 60)
+        return r
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        c = pal()
+        p.setBrush(QColor(c["card"]))
+        p.setPen(QPen(QColor(c["edge"]), 1))
+        p.drawRoundedRect(QRectF(0.5, 0.5, self.W - 1, self.H - 1), 10, 10)
+        r = self._bounds()
+        if r is None or r.width() < 1:
+            return
+        k = min((self.W - 16) / r.width(), (self.H - 16) / r.height())
+        ox = (self.W - r.width() * k) / 2.0 - r.left() * k
+        oy = (self.H - r.height() * k) / 2.0 - r.top() * k
+        self._tf = (k, ox, oy)
+        for n in self.c.nodes:
+            b = n.sceneBoundingRect()
+            col = QColor(KIND_EDGE.get(getattr(n, "kind", ""), "#8b9097"))
+            col.setAlpha(190)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(col)
+            p.drawRoundedRect(QRectF(b.left() * k + ox, b.top() * k + oy, max(3.0, b.width() * k), max(3.0, b.height() * k)), 2, 2)
+        vr = self.c.mapToScene(self.c.viewport().rect()).boundingRect()
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(accent()), 1.6))
+        p.drawRect(QRectF(vr.left() * k + ox, vr.top() * k + oy, vr.width() * k, vr.height() * k))
+
+    def _go(self, pos):
+        k, ox, oy = self._tf
+        if k <= 0:
+            return
+        self.c.centerOn(QPointF((pos.x() - ox) / k, (pos.y() - oy) / k))
+        self.update()
+
+    def mousePressEvent(self, e):
+        self._go(e.position())
+
+    def mouseMoveEvent(self, e):
+        if e.buttons():
+            self._go(e.position())
+
+
 class Wire(QGraphicsPathItem):
     def __init__(self, src, dst, slot=None):
         super().__init__()
@@ -1508,6 +1596,8 @@ class Wire(QGraphicsPathItem):
                 slot += 1
         self.slot = slot
         self.setZValue(1)
+        self.setAcceptHoverEvents(True)
+        self._hover = False
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
         src.wires.append(self)
         dst.wires.append(self)
@@ -1526,10 +1616,19 @@ class Wire(QGraphicsPathItem):
         st.setWidth(16)
         return st.createStroke(self.path())
 
+    def hoverEnterEvent(self, e):
+        self._hover = True
+        self.update()
+
+    def hoverLeaveEvent(self, e):
+        self._hover = False
+        self.update()
+
     def paint(self, p, opt, widget=None):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        col = TYPE_COL.get(self.src.out_type, pal()["wire"])
-        p.setPen(QPen(QColor(accent() if self.isSelected() else col), 2.4 if self.isSelected() else 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        col = "#8c9aa8" if getattr(self.src, "depth", False) else TYPE_COL.get(self.src.out_type, pal()["wire"])
+        hot = self.isSelected() or self._hover
+        p.setPen(QPen(QColor(accent() if hot else col), 3.0 if hot else 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(self.path())
         if getattr(self.dst, "busy", False):                              # a job is running: light dashes flow along the wire
@@ -1584,6 +1683,7 @@ class NodeCanvas(QGraphicsView):
         self.credit_lab = QLabel("", self)
         self.credit_lab.setStyleSheet("color:#b39a55;font-size:12px;background:transparent;")
         self.credit_lab.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.minimap = MiniMap(self)
         self.total_lab = QLabel("", self)
         self.total_lab.setStyleSheet("color:#c7cbd1;font-size:12px;background:transparent;")
         self.total_lab.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -1656,6 +1756,10 @@ class NodeCanvas(QGraphicsView):
         self.bar.adjustSize()
         self.bar.move(16, max(12, (self.height() - self.bar.height()) // 2))
         self.hint.setGeometry(0, 0, self.width(), self.height())
+        if getattr(self, "minimap", None) is not None:
+            self.minimap.move(self.width() - self.minimap.width() - 16, self.height() - self.minimap.height() - 16)
+            self.minimap.setVisible(len(self.nodes) >= 3)
+            self.minimap.raise_()
         self.credit_lab.adjustSize()
         self.credit_lab.move(self.width() - self.credit_lab.width() - 16, 12)
         self._update_total()
@@ -2827,6 +2931,10 @@ class NodeCanvas(QGraphicsView):
         if tot > 0 or unk:
             txt = "Whole workflow: %s%s" % (self.money(tot), ("  (+%d without a price yet)" % unk) if unk else "")
         self.total_lab.setText(txt)
+        try:
+            self.win.set_cost(txt)
+        except Exception:
+            pass
         self.total_lab.adjustSize()
         self.total_lab.move(self.width() - self.total_lab.width() - 16, 32)
 

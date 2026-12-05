@@ -1,3 +1,11 @@
+## 1.0.205
+
+- **Colours and button shape are separate choices.** The Look button's menu now has three sections: Colours (Studio Dark, Studio Light, Midnight Blue, Graphite Violet, Deep Forest, Ember Red), Buttons (Soft, Glassy pills, Flat with underline, Square and technical, Raised 3D keys, Outline ghost) and Text size (Normal, Larger, Largest). Mix any colour with any button shape; all of it is remembered.
+- **Sidebar and status bar.** A slim sidebar on the left (Home, Workspace, Render, Models, Gallery, Account) shows where you are. A status bar at the bottom shows the page, the job that is running (for example "Image Generator #1: Sending to the cloud..."), the whole-workflow cost and the cloud status.
+- **Workspace.** A minimap in the corner shows every card and the part you are looking at (click or drag to jump). The line above each card is coloured by its kind (picture work gold, text violet, video green). Wires light up when you hover them, and depth maps have their own grey wire.
+- **Toasts instead of pop-up boxes.** Small messages fade in and out by themselves for things like "Models are up to date", "You have the latest version" and the "Select two pictures" hints.
+- **Readable in every look.** I checked text and button contrast in all six colour looks; Graphite Violet's accent was too dark under button text and is now lighter.
+
 ## 1.0.204
 
 - **Four new looks.** The Dark / Light button at the top left is now a Look menu with six choices: Studio Dark (black and gold), Studio Light, and four new ones: **Midnight Blue**, **Graphite Violet**, **Deep Forest** and **Ember Red**. Each one recolours the whole program (menus, buttons, cards, the canvas background and glow, the selected-tool highlight) and is remembered next time you open the app. Each look also has its own **button and field design**: Studio is soft rounded, Midnight Blue is glassy pills, Graphite Violet is flat with a coloured underline, Deep Forest is square and technical with a side bar on hover, and Ember Red is raised 3D keys that press down.

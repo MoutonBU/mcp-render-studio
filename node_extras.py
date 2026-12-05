@@ -83,7 +83,7 @@ def chains(c):
 def save_chain(c, name=None):
     sel = [n for n in c.scene().selectedItems() if isinstance(n, Node)]
     if not sel:
-        QMessageBox.information(c, "Save chain", "Select the cards you want to keep first (drag a box around them).")
+        c.win.toast("Select the cards you want to keep first (drag a box around them).")
         return None
     if not name:
         name, ok = QInputDialog.getText(c, "Save chain", "Name for this chain:")
@@ -136,7 +136,7 @@ def batch_run(c, source=None, files=None):
     if src is None:
         sel = [n for n in c.scene().selectedItems() if isinstance(n, ImageNode)]
         if len(sel) != 1:
-            QMessageBox.information(c, "Batch run", "Select the one picture card the chain starts from, then choose Batch run again.")
+            c.win.toast("Select the one picture card the chain starts from, then choose Batch run again.")
             return False
         src = sel[0]
     if files is None:
@@ -245,7 +245,7 @@ def compare_pair(c, n):
 def open_compare(c, n):
     pair = compare_pair(c, n)
     if not pair:
-        QMessageBox.information(c, "Compare", "Select two pictures, or a result that has a picture connected into it.")
+        c.win.toast("Select two pictures, or a result that has a picture connected into it.")
         return None
     d = CompareDialog(pair[0].path, pair[1].path, pair[0].title, pair[1].title, c)
     d.show()
@@ -263,11 +263,11 @@ CHECK_SYSTEM = ("You check AI-made architectural renders against the source pict
 def quality_check(c, n):
     pair = compare_pair(c, n)
     if not pair:
-        QMessageBox.information(c, "Quality check", "This needs a result and the picture that went into it.")
+        c.win.toast("This needs a result and the picture that went into it.")
         return None
     key = c.win.cloud_key()
     if not key:
-        QMessageBox.information(c, "Quality check", "Add your Comfy key first (Settings).")
+        c.win.toast("Add your Comfy key first (Settings).")
         return None
     import cloud_llm
     a, b = c._png_of(pair[0].path)[0], c._png_of(pair[1].path)[0]
@@ -386,7 +386,7 @@ def logo_path():
 def client_sheet(c, n, path=None, title=None, caption=None, watermark=None):
     pair = compare_pair(c, n)
     if not pair:
-        QMessageBox.information(c, "Client sheet", "This needs a result and the picture that went into it.")
+        c.win.toast("This needs a result and the picture that went into it.")
         return None
     if title is None:
         title, ok = QInputDialog.getText(c, "Client sheet", "Title (project and view):", text=getattr(n, "title", ""))

@@ -19,7 +19,7 @@ def light():
 THEMES = {"": ("Studio Dark", None),
           "light": ("Studio Light", None),
           "midnight": ("Midnight Blue", dict(bg_h=218, bg_s=0.36, acc_h=198)),
-          "violet": ("Graphite Violet", dict(bg_h=262, bg_s=0.26, acc_h=272)),
+          "violet": ("Graphite Violet", dict(bg_h=262, bg_s=0.26, acc_h=272, acc_l=0.12)),
           "forest": ("Deep Forest", dict(bg_h=150, bg_s=0.28, acc_h=146)),
           "ember": ("Ember Red", dict(bg_h=6, bg_s=0.30, acc_h=14))}
 _TINT_CACHE = {}
@@ -54,7 +54,7 @@ def tint_hex(hx):
         h2, s2 = p["bg_h"] / 360.0, p["bg_s"] * max(0.0, 1.0 - l * 1.25)
         r, g, b = colorsys.hls_to_rgb(h2, l, min(0.6, s2))
     elif 22 <= hd <= 62 and sa >= 0.3:
-        r, g, b = colorsys.hls_to_rgb(p["acc_h"] / 360.0, l, sa)
+        r, g, b = colorsys.hls_to_rgb(p["acc_h"] / 360.0, min(0.92, l + (p.get("acc_l", 0.0) if l > 0.4 else 0.0)), sa)
     out = "#%02x%02x%02x" % (int(round(r * 255)), int(round(g * 255)), int(round(b * 255)))
     _TINT_CACHE[key] = out
     return out
@@ -62,7 +62,7 @@ def tint_hex(hx):
 
 # the button and field design that goes with each look (written in the dark look's colours; they are tinted with the look)
 DESIGNS = {
-    "midnight": """
+    "pill": """
 QPushButton { background: #1e1c18; border: 1px solid #3a352b; border-radius: 17px; padding: 7px 20px; }
 QPushButton:hover { background: #2a2721; border: 1px solid #b39a55; }
 QPushButton:pressed { background: #0a0a09; }
@@ -71,7 +71,7 @@ QPushButton[accent="true"]:hover, QDialogButtonBox QPushButton:default:hover { b
 QComboBox, QLineEdit, QDoubleSpinBox, QSpinBox { border-radius: 15px; padding-left: 14px; }
 QGroupBox#xaGroup { border-radius: 18px; border-left: 1px solid #4a4435; }
 """,
-    "violet": """
+    "flat": """
 QPushButton { background: #2a2721; border: none; border-bottom: 2px solid #3a352b; border-radius: 12px; padding: 8px 18px; }
 QPushButton:hover { background: #3a352b; border-bottom: 2px solid #b39a55; }
 QPushButton:pressed { background: #121110; border-bottom: 2px solid #121110; }
@@ -80,7 +80,7 @@ QComboBox, QLineEdit, QDoubleSpinBox, QSpinBox { border: none; border-bottom: 2p
 QLineEdit:focus, QDoubleSpinBox:focus, QSpinBox:focus { border: none; border-bottom: 2px solid #b39a55; }
 QGroupBox#xaGroup { border: none; border-left: none; border-top: 2px solid #b39a55; border-radius: 14px; }
 """,
-    "forest": """
+    "square": """
 QPushButton { background: #151412; border: 1px solid #524b3a; border-radius: 3px; padding: 7px 16px; }
 QPushButton:hover { background: #1e1c18; border: 1px solid #b39a55; border-left: 4px solid #b39a55; }
 QPushButton:pressed { background: #0a0a09; }
@@ -89,7 +89,7 @@ QPushButton[accent="true"]:hover, QDialogButtonBox QPushButton:default:hover { b
 QComboBox, QLineEdit, QDoubleSpinBox, QSpinBox { border-radius: 3px; border: 1px solid #524b3a; }
 QGroupBox#xaGroup { border-radius: 3px; border-left: 4px solid #b39a55; }
 """,
-    "ember": """
+    "raised": """
 QPushButton { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #3a352b, stop:1 #2a2721); border: 1px solid #121110; border-bottom: 4px solid #0a0a09; border-radius: 8px; padding: 6px 18px 4px 18px; }
 QPushButton:hover { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #4a4435, stop:1 #3a352b); border-bottom: 4px solid #8f7a3e; }
 QPushButton:pressed { background: #1e1c18; border-bottom: 1px solid #0a0a09; padding-top: 9px; }
@@ -100,11 +100,30 @@ QGroupBox#xaGroup { border-radius: 10px; }
 }
 
 
+DESIGNS["ghost"] = """
+QPushButton { background: transparent; border: 1px solid #524b3a; border-radius: 9px; padding: 7px 16px; }
+QPushButton:hover { background: #1e1c18; border: 1px solid #b39a55; color: #cdb675; }
+QPushButton:pressed { background: #121110; }
+QPushButton[accent="true"], QDialogButtonBox QPushButton:default { background: transparent; border: 2px solid #b39a55; border-radius: 9px; color: #cdb675; font-weight: 700; }
+QPushButton[accent="true"]:hover, QDialogButtonBox QPushButton:default:hover { background: #b39a55; color: #0a0a09; }
+QComboBox, QLineEdit, QDoubleSpinBox, QSpinBox { background: transparent; }
+"""
+BUTTONS = {"": "Soft (original)", "pill": "Glassy pills", "flat": "Flat with underline", "square": "Square and technical", "raised": "Raised 3D keys", "ghost": "Outline ghost"}
+
+
+def button_style():
+    b = SETTINGS.get("btn", "")
+    return b if b in DESIGNS else ""
+
+
+def design_qss():
+    return DESIGNS.get(button_style(), "")
+
+
 def theme_qss(qss):
     t = theme()
     if not t:
         return qss
-    qss = qss + DESIGNS.get(t, "")
     return re.sub(r"#[0-9a-fA-F]{6}\b", lambda m: tint_hex(m.group(0)), qss)
 
 
