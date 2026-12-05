@@ -1,3 +1,7 @@
+## 1.0.195
+
+- **Match Angle keeps the Site view's background.** For a Site view the skyline is now measured from the picture itself (where the sky ends at each step across the frame) and given to the AI as a fixed rule: the same ridge shapes, heights and positions, including the lighter distant ranges, with no taller or different peaks and none copied from the reference. The reference's look board also leaves out the strip that holds its mountains.
+
 ## 1.0.194
 
 - **Official stand boundaries.** The Site map now reads the Surveyor General's registered erven (the data CapeFarmMapper shows) and draws every erf around the spot as a purple dashed outline with its number. When you show the map for a spot, the erf that holds it is marked as the stand automatically, with its exact surveyed corners and area. The new "Official stand" tool picks any other erf. Western Cape only for now; elsewhere you draw the stand as before.

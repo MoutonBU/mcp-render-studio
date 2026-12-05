@@ -412,7 +412,36 @@ LOOKBOARD_RULE = ("THE OTHER PICTURE IS A LOOK BOARD, NOT A VIEW: it is a mosaic
                   "Where picture 1 shows hills or mountains in the background, draw THOSE hills with the shape, size and position they have in picture 1, not any seen in the look board. ")
 
 
-def look_board(paths, seed, out_dir):
+def background_rule(png):
+    """The skyline of a site view measured from its pixels (where the sky ends at each step across the frame), as a fixed rule the generated picture must keep."""
+    try:
+        im = QImage.fromData(png).convertToFormat(QImage.Format.Format_RGB32)
+    except Exception:
+        return ""
+    W, H = im.width(), im.height()
+    if W < 50 or H < 50:
+        return ""
+    cols = []
+    for k in range(0, 101, 6):
+        x = min(W - 1, int(W * k / 100.0))
+        prev = im.pixelColor(x, 0)
+        top = None
+        for y in range(1, int(H * 0.85)):
+            c = im.pixelColor(x, y)
+            if abs(c.red() - prev.red()) + abs(c.green() - prev.green()) + abs(c.blue() - prev.blue()) >= 22:
+                top = y
+                break
+            prev = c
+        if top is not None:
+            cols.append("%d%%: %d%%" % (k, round(100.0 * top / H)))
+    if len(cols) < 6:
+        return ""
+    return ("BACKGROUND IS FIXED. In picture 1 the sky ends (the top of the hills, mountains and any big buildings or the roof in front) at these heights, measured from the TOP of the frame, at each percentage across the width: " + ", ".join(cols) + ". "
+            "Draw the hills and mountains behind the house with exactly this skyline: the same ridge shapes, the same heights and the same positions, including every lighter, more distant range drawn behind the nearer grey hills. "
+            "Never add taller or more dramatic peaks, never move a ridge, never copy mountains from the finished reference picture. You may give them real rock, vegetation and atmospheric blue haze, but their outline stays as in picture 1. ")
+
+
+def look_board(paths, seed, out_dir, skip_rows=()):
     """A mosaic of shuffled patches cut from the reference picture(s): the materials, colours and planting stay, the composition cannot be copied. Returns the file path."""
     cells = []
     for p in paths[:2]:
@@ -422,6 +451,8 @@ def look_board(paths, seed, out_dir):
         w, h = im.width(), im.height()
         for r in range(4):
             for k in range(6):
+                if skip_rows and r in skip_rows:
+                    continue
                 cells.append(im.copy(k * w // 6, r * h // 4, w // 6, h // 4))
     if not cells:
         return ""
@@ -467,6 +498,7 @@ def run_angle(c, g):
     siteview = is_site_view(new)
     if siteview:
         user += " NOTE: picture 1 is a 3D site model view. The plain blocks around the main building are real neighbouring buildings; say where each now falls in the frame and how it must be built as a real building of the local style, exactly where it stands in picture 1."
+    bg_rule = background_rule(pngs[0]) if siteview else ""
     mkey = memory_key([r.path for r in refs])
     memory = load_memory(mkey)
     ref_pngs = pngs[1:]
@@ -561,7 +593,7 @@ def run_angle(c, g):
         if siteview and refs:                                         # the layout comes from the site view alone: the reference goes in as a shuffled look board, so it cannot be copied
             try:
                 from node_media import _Pic as _P
-                lb = look_board([r.path for r in refs], "|".join(r.path for r in refs), pins_dir())
+                lb = look_board([r.path for r in refs], "|".join(r.path for r in refs), pins_dir(), skip_rows=(1,))
                 if lb:
                     board_refs = [_P(lb)]
             except Exception:
@@ -581,11 +613,11 @@ def run_angle(c, g):
             if site_hold["mem"]:
                 prompt += "\n" + SITE_RULE + "SITE DESCRIPTION: " + site_hold["mem"]
             if siteview:
-                prompt = SITEVIEW_RULE + (LOOKBOARD_RULE if looked else "") + prompt
+                prompt = SITEVIEW_RULE + bg_rule + (LOOKBOARD_RULE if looked else "") + prompt
         else:
             g.plan_path = ""
             order = [new] + board_refs                                # the written method always sends the finished view: it is what the real textures and planting are copied from
-            prompt = (SITEVIEW_RULE + (LOOKBOARD_RULE if looked else "") if siteview else "") + (SITE_RULE if site_hold["mem"] else "") + PREAMBLE + ("\n" + text.strip() if text and text.strip() else "") + ("\n" + extra if extra else "")
+            prompt = (SITEVIEW_RULE + bg_rule + (LOOKBOARD_RULE if looked else "") if siteview else "") + (SITE_RULE if site_hold["mem"] else "") + PREAMBLE + ("\n" + text.strip() if text and text.strip() else "") + ("\n" + extra if extra else "")
             if not (text or "").strip():
                 g.status.setToolTip("The placing step failed (%s); the picture was made from the reference directly." % (err or "empty reply")[:100])
         g.last_prompt = prompt
