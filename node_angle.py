@@ -19,6 +19,10 @@ import cloud_llm
 from node_canvas import COSTERS, EXTRA_ENTRIES, RUNNERS, GenNode, NodeCanvas, _Work
 
 ANALYSE_MODEL = "vertexai/gemini-3.5-flash"
+PLANNERS = (("Planner: Gemini 3.5 Flash (cheap, fast)", "vertexai/gemini-3.5-flash", "about 2 credits a call"),
+            ("Planner: Gemini 3.1 Pro (more accurate)", "vertexai/gemini-3.1-pro-preview", "about 3 to 5 credits a call"),
+            ("Planner: Claude Sonnet 5.5 (careful)", "anthropic/claude-sonnet-5-5", "about 4 credits a call"))
+_PLAN = {"model": ANALYSE_MODEL}
 PREFERRED = ("Nano Banana Pro", "Gemini 3.1 Flash Image", "Seedream 5.5", "Seedream 5.0 Pro", "FLUX.2 Max")
 
 PREAMBLE = ("Picture 1 is the NEW CAMERA ANGLE: a plain, untextured model view of a scene (it may be a building, an interior, a landscape, a set or any designed environment). "
@@ -178,12 +182,12 @@ def small(png, edge=1024):
 def ask(key, system, user, max_tokens, pngs, low=True):
     """One vision call, at low thinking by default (cheap); low=False asks with the model's normal thinking, which looks harder at the pictures. Asks again without the setting if the model refuses it."""
     if not low:
-        return cloud_llm._ask_comfy(key, ANALYSE_MODEL, system, user, max_tokens, 0.3, pngs, "") or ""
+        return cloud_llm._ask_comfy(key, _PLAN["model"], system, user, max_tokens, 0.3, pngs, "") or ""
     try:
-        return cloud_llm._ask_comfy(key, ANALYSE_MODEL, system, user, max_tokens, 0.2, pngs, "low") or ""
+        return cloud_llm._ask_comfy(key, _PLAN["model"], system, user, max_tokens, 0.2, pngs, "low") or ""
     except RuntimeError as ex:
         if any(w in str(ex).lower() for w in ("effort", "reasoning", "thinking", "output_config", "rejected", "level")):
-            return cloud_llm._ask_comfy(key, ANALYSE_MODEL, system, user, max_tokens, 0.2, pngs, "") or ""
+            return cloud_llm._ask_comfy(key, _PLAN["model"], system, user, max_tokens, 0.2, pngs, "") or ""
         raise
 
 
@@ -378,6 +382,13 @@ class AngleNode(GenNode):
                                 "(green trees, yellow shrubs and hedges, blue lawn) so the boxes start from the real size and count of each plant. Needs the SAM 3 file; takes a minute the first time.")
         self.sam_btn.toggled.connect(lambda _=False: self.canvas.touch())
         self.row2.addWidget(self.sam_btn)
+        self.planner = QComboBox()
+        for lab, _m, _c in PLANNERS:
+            self.planner.addItem(lab)
+        self.planner.setToolTip("The assistant that reads the pictures and plans where everything goes (not the model that draws the final picture):\n" + "\n".join("%s: %s" % (l, c) for l, _m, c in PLANNERS) +
+                                "\nThe better the planner, the better the boxes; the cost is small next to the picture itself.")
+        self.planner.currentIndexChanged.connect(lambda _=0: self.canvas.touch())
+        self.row2.addWidget(self.planner)
         self.quick_btn = QCheckBox("Quick")
         self.quick_btn.setChecked(False)
         self.quick_btn.setToolTip("Skips the two reading steps (the finished view's memory and the written plan for this angle) and sends the pictures and rules straight to the image model: about a minute faster and fewer credits, "
@@ -425,7 +436,7 @@ class AngleNode(GenNode):
             self.status.setText("Reference: %s  ·  New angle: %s" % (", ".join(r.title for r in refs), new.title) + ("  ·  Site: %d picture%s" % (ns, "" if ns == 1 else "s") if ns else ""))
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped, plan_first=self.plan_btn.isChecked(), ref_pic=self.pic_btn.isChecked(), boxes=self.boxes_btn.isChecked(), sam=self.sam_btn.isChecked(), iopts=self.image_opts(), site_params=dict(getattr(self, "site_params", {}) or {}), quick=self.quick_btn.isChecked())
+        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped, plan_first=self.plan_btn.isChecked(), ref_pic=self.pic_btn.isChecked(), boxes=self.boxes_btn.isChecked(), sam=self.sam_btn.isChecked(), planner=self.planner.currentIndex(), iopts=self.image_opts(), site_params=dict(getattr(self, "site_params", {}) or {}), quick=self.quick_btn.isChecked())
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
@@ -435,6 +446,7 @@ class AngleNode(GenNode):
         self.boxes_btn.setChecked(bool(d.get("boxes", False)))
         self.quick_btn.setChecked(bool(d.get("quick", False)))
         self.sam_btn.setChecked(bool(d.get("sam", False)))
+        self.planner.setCurrentIndex(max(0, min(len(PLANNERS) - 1, int(d.get("planner", 0) or 0))))
         self.site_params = dict(d.get("site_params") or {})
         self._sync_boxes()
         self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
@@ -674,6 +686,7 @@ def run_angle(c, g):
     g.used = None
 
     boxes = g.boxes_btn.isChecked()
+    _PLAN["model"] = PLANNERS[max(0, g.planner.currentIndex())][1]
     sam_on = g.sam_btn.isChecked()
     quick = g.quick_btn.isChecked() and not boxes
     sites = site_nodes(c, g)
@@ -853,6 +866,7 @@ def run_angle(c, g):
 
             def checker(its, done):
                 """Asks the vision model to look at every box again; done(items, error) gets the corrected items."""
+                _PLAN["model"] = PLANNERS[max(0, g.planner.currentIndex())][1]
                 boxed = draw_pins(new_png, its)
                 listing = json.dumps([{"id": it["id"], "name": it["name"], "kind": it["kind"], "visible": it["visible"], "note": it.get("note", "")} for it in its])
                 txt = "The plan has these items (their boxes are drawn on picture 2): " + listing + ("\nSCENE MEMORY (fixed and authoritative):\n" + mem if mem else "")

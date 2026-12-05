@@ -1,3 +1,12 @@
+## 1.0.218
+
+Match Angle: choose the planner.
+- New dropdown on the card: Gemini 3.5 Flash (cheap, fast; the default as before), Gemini 3.1 Pro (more accurate boxes, about 3 to 5 credits a call) or Claude Sonnet 5.5 (careful, about 4 credits a call).
+- It sets the assistant that reads the pictures and plans where everything goes, and the "Check the boxes with the assistant" button. It does not change the model that draws the final picture.
+- The choice is saved with the card.
+
+Needs the full installer, not a quick code update.
+
 ## 1.0.217
 
 Match Angle, SAM 3 plants: more accurate boxes.
