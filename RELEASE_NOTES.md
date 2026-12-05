@@ -1,3 +1,12 @@
+## 1.0.206
+
+- Empty Workspace now shows a "Start your first workflow" card: Add pictures, Make a picture from text, a ready Match another angle example, and the Site viewer. The shortcut line stays at the bottom.
+- The status bar names each stage of a running job (reading, sending to the cloud, saving...) with a running clock. Hover it for the list of stages and how long each took. Stop still works.
+- Pages now fade in briefly when you switch (about 0.16 s); the workspace itself is not slowed down.
+- One spacing scale (16 px margins, 16 px gaps) across Home and the older pages.
+- Header: shorter "New models" button (the tooltip still says Check for new AI cloud models), and a new "Go to... Ctrl+K" menu to jump to a page or open the Site viewer.
+- Needs the full installer, not a quick code update.
+
 ## 1.0.205
 
 - **Colours and button shape are separate choices.** The Look button's menu now has three sections: Colours (Studio Dark, Studio Light, Midnight Blue, Graphite Violet, Deep Forest, Ember Red), Buttons (Soft, Glassy pills, Flat with underline, Square and technical, Raised 3D keys, Outline ghost) and Text size (Normal, Larger, Largest). Mix any colour with any button shape; all of it is remembered.

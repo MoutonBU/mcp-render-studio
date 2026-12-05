@@ -428,7 +428,10 @@ class MainWindow(QMainWindow):
         return w, v
 
     def show_page(self, p):
+        prev = self.stack.currentWidget()
         self.stack.setCurrentWidget(p)
+        if prev is not p:
+            self._fade_in(p)
         self._compact = p is not self.home_page
         self._style_header()
         if getattr(self, "_nav", None):
@@ -448,7 +451,7 @@ class MainWindow(QMainWindow):
         g = QGroupBox(title)
         g.setObjectName("xaGroup")
         v = QVBoxLayout(g)
-        v.setContentsMargins(14, 8, 14, 12)
+        v.setContentsMargins(16, 12, 16, 12)
         v.setSpacing(8)
         return g, v
 
@@ -506,6 +509,24 @@ class MainWindow(QMainWindow):
         self.sheet(sb, "QStatusBar{background:#0a0a09;border-top:1px solid #2a2721;color:#b8bec6;} QStatusBar QLabel{color:#b8bec6;padding:0 10px;font-size:11px;}")
         self._style_sidebar()
 
+    def _fade_in(self, w):
+        """A short fade when the page changes; the effect is taken off again afterwards so the workspace keeps drawing at full speed."""
+        try:
+            from PySide6.QtWidgets import QGraphicsOpacityEffect
+            from PySide6.QtCore import QPropertyAnimation
+            fx = QGraphicsOpacityEffect(w)
+            fx.setOpacity(0.0)
+            w.setGraphicsEffect(fx)
+            an = QPropertyAnimation(fx, b"opacity", w)
+            an.setDuration(160)
+            an.setStartValue(0.0)
+            an.setEndValue(1.0)
+            an.finished.connect(lambda w=w: w.setGraphicsEffect(None))
+            self._page_anim = an
+            an.start()
+        except Exception:
+            pass
+
     def toast(self, text, ms=3600):
         """A small message that fades in at the bottom and out again by itself, in place of a box you have to close."""
         from PySide6.QtWidgets import QGraphicsOpacityEffect
@@ -544,9 +565,43 @@ class MainWindow(QMainWindow):
         self._toast_anim.setEndValue(0.0)
         self._toast_anim.start()
 
-    def set_job(self, text=""):
-        if getattr(self, "sb_job", None) is not None:
-            self.sb_job.setText(("\u25cf  " + text) if text else "")
+    def set_job(self, text="", node=None):
+        if getattr(self, "sb_job", None) is None:
+            return
+        self._job_text = text or ""
+        if text:
+            if node is not None and node is not getattr(self, "_job_node", None):
+                self._job_t0 = time.time()
+            elif getattr(self, "_job_t0", None) is None:
+                self._job_t0 = time.time()
+            self._job_node = node if node is not None else getattr(self, "_job_node", None)
+            if getattr(self, "_job_timer", None) is None:
+                self._job_timer = QTimer(self)
+                self._job_timer.timeout.connect(self._job_tick)
+            if not self._job_timer.isActive():
+                self._job_timer.start(1000)
+        else:
+            self._job_t0, self._job_node = None, None
+            if getattr(self, "_job_timer", None) is not None:
+                self._job_timer.stop()
+        self._job_tick()
+
+    def _job_tick(self):
+        t = getattr(self, "_job_text", "")
+        if not t:
+            self.sb_job.setText("")
+            self.sb_job.setToolTip("")
+            return
+        sec = int(time.time() - (getattr(self, "_job_t0", None) or time.time()))
+        self.sb_job.setText("\u25cf  %s   %d:%02d" % (t, sec // 60, sec % 60))
+        tip = ""
+        nd = getattr(self, "_job_node", None)
+        try:
+            hist = nd.status.stage_history() if nd is not None else []
+            tip = "\n".join("%d. %s  (%d s)" % (i + 1, nm, round(s_)) for i, (nm, s_) in enumerate(hist))
+        except Exception:
+            tip = ""
+        self.sb_job.setToolTip(("Stages so far:\n" + tip) if tip else "")
 
     def set_cost(self, text=""):
         if getattr(self, "sb_cost", None) is not None:
@@ -573,6 +628,14 @@ class MainWindow(QMainWindow):
         self.mode_btn.setToolTip("Change the look of the whole program")
         self.sheet(self.mode_btn, "QPushButton{background:#151412;border:1px solid #3a352b;border-radius:15px;padding:5px 14px;}")
         lay.addWidget(self.mode_btn, 0, Qt.AlignmentFlag.AlignTop)
+        self.goto_btn = QPushButton("  Go to...   Ctrl+K")
+        self.goto_btn.setToolTip("Jump to a page or run a common action")
+        self.goto_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.goto_btn.clicked.connect(self.quick_menu)
+        self.sheet(self.goto_btn, "QPushButton{background:#151412;border:1px solid #3a352b;border-radius:15px;padding:5px 16px;color:#b8bec6;}QPushButton:hover{border:1px solid #b39a55;color:#eceef0;}")
+        lay.addWidget(self.goto_btn, 0, Qt.AlignmentFlag.AlignTop)
+        from PySide6.QtGui import QShortcut, QKeySequence
+        QShortcut(QKeySequence("Ctrl+K"), self, activated=self.quick_menu)
         lay.addStretch(1)
         self.mid_w = QWidget(h)                      # the logo and title sit over the middle of the header, exactly centred whatever the buttons beside it need
         mid = QVBoxLayout(self.mid_w)
@@ -625,8 +688,8 @@ class MainWindow(QMainWindow):
         self.users_btn.hide()
         self.users_btn.clicked.connect(lambda: __import__("account").UsersDialog(self).exec())
         lay.addWidget(self.users_btn, 0, Qt.AlignmentFlag.AlignTop)
-        self.models_btn = QPushButton("Check new AI models")
-        self.models_btn.setToolTip("Asks the Comfy cloud which picture and video models your key can use now and adds any new ones to every model list in the tool.")
+        self.models_btn = QPushButton("New models")
+        self.models_btn.setToolTip("Check for new AI cloud models: asks the Comfy cloud which picture and video models your key can use now and adds any new ones to every model list in the tool.")
         self.models_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.models_btn.clicked.connect(lambda: self.catalog_refresh(manual=True))
         lay.addWidget(self.models_btn, 0, Qt.AlignmentFlag.AlignTop)
@@ -718,7 +781,7 @@ class MainWindow(QMainWindow):
         b.setStyleSheet("QPushButton{border:1px solid transparent;border-radius:14px;} QPushButton:hover{border:1px solid %s;}" % col)
         b.setProperty("glow", col)
         bl = QVBoxLayout(b)
-        bl.setContentsMargins(18, 18, 18, 18)
+        bl.setContentsMargins(16, 16, 16, 16)
         bl.setSpacing(-14)
         bl.addStretch(1)
         bl.addWidget(icl, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -740,8 +803,8 @@ class MainWindow(QMainWindow):
         inner = QWidget()
         sa.setWidget(inner)
         v = QVBoxLayout(inner)
-        v.setContentsMargins(36, 24, 36, 36)
-        v.setSpacing(18)
+        v.setContentsMargins(36, 24, 36, 24)
+        v.setSpacing(16)
         g = QGridLayout()
         g.setSpacing(24)
         tiles = (("Workspace", "Nodes on an endless canvas: pictures, generators and wires between them. Chain edits, like a flow chart.", "plan", "#c9b36e", lambda: self.show_page(self.nodes_page)),
@@ -768,7 +831,7 @@ class MainWindow(QMainWindow):
             rh.addWidget(rb)
         v.addLayout(rh)
         self.recent_grid = QGridLayout()
-        self.recent_grid.setSpacing(14)
+        self.recent_grid.setSpacing(16)
         v.addLayout(self.recent_grid)
         v.addStretch(1)
         return w
@@ -794,7 +857,7 @@ class MainWindow(QMainWindow):
             self.sheet(b, "QPushButton{background:#151412;border:1px solid #2a2721;border-left:3px solid #b39a55;border-radius:12px;text-align:left;padding:0;}"
                           "QPushButton:hover{border:1px solid #b39a55;border-left:3px solid #b39a55;}")
             hl = QHBoxLayout(b)
-            hl.setContentsMargins(14, 10, 14, 10)
+            hl.setContentsMargins(16, 12, 16, 12)
             th = QLabel()
             th.setFixedSize(84, 84)
             th.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -874,7 +937,7 @@ class MainWindow(QMainWindow):
         panel.setFixedWidth(350)
         pv = QVBoxLayout(panel)
         pv.setContentsMargins(0, 0, 0, 0)
-        pv.setSpacing(10)
+        pv.setSpacing(12)
         g1, l1 = self.group("Model")
         self.wf_cb = QComboBox()
         self.wf_cb.currentIndexChanged.connect(self._wf_hint)
@@ -1071,7 +1134,7 @@ class MainWindow(QMainWindow):
         def done(data):
             self._cat_busy = False
             if getattr(self, "models_btn", None) is not None:
-                self.models_btn.setText("Check new AI models")
+                self.models_btn.setText("New models")
                 self.models_btn.setEnabled(True)
             if not data or data.get("error"):
                 if manual:
@@ -1081,7 +1144,7 @@ class MainWindow(QMainWindow):
             cloud_catalog.apply(data)
             self.refresh_workflows()
             if getattr(self, "models_btn", None) is not None:
-                self.models_btn.setText("Check new AI models")
+                self.models_btn.setText("New models")
                 self.models_btn.setEnabled(True)
             if manual:
                 fresh = sorted((set(cloud_client.MODELS) | set(cloud_client.VIDEO_MODELS)) - before)
@@ -1158,7 +1221,7 @@ class MainWindow(QMainWindow):
         sa.setWidget(inner)
         iv = QVBoxLayout(inner)
         iv.setContentsMargins(0, 0, 8, 0)
-        iv.setSpacing(14)
+        iv.setSpacing(16)
         self.gpu_lab = QLabel("")
         self.gpu_lab.setWordWrap(True)
         iv.addWidget(self.gpu_lab)
@@ -1629,6 +1692,22 @@ class MainWindow(QMainWindow):
         self.prompt.setFocus()
 
     # ---------- look
+    def quick_menu(self):
+        m = QMenu(self)
+        m.addSection("Go to")
+        for label, _icon, attr in self.NAV:
+            m.addAction(label, lambda a=attr: self.show_page(getattr(self, a)))
+        m.addSection("Do")
+        m.addAction("Open the Site viewer", self._open_site_viewer)
+        m.addAction("Check for new AI models", lambda: self.catalog_refresh(manual=True))
+        m.addAction("Change the look...", self.pick_look)
+        m.exec(self.goto_btn.mapToGlobal(self.goto_btn.rect().bottomLeft()))
+
+    def _open_site_viewer(self):
+        self.show_page(self.nodes_page)
+        import node_angle
+        node_angle.open_site_viewer(self.nodes)
+
     def pick_look(self):
         m = QMenu(self)
         cur = look.look_key()

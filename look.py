@@ -8,6 +8,9 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPen
 
 import ui_theme as _UT
 
+# one spacing scale for the whole program (px), and one icon scale
+SPACING = (4, 8, 12, 16, 24, 36)
+ICON_SIZES = (16, 20, 24)
 SETTINGS = {}          # set by the program: "mode" is "dark" or "light"
 
 

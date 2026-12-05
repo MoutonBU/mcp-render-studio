@@ -718,6 +718,7 @@ class GenNode(Node):
         if self.kind in ("gen", "angle"):
             self.build_image_opts()
         self.status = polish.StatusLine("")
+        self.status.stage_cb = lambda name, i, s=self: s._stage(name, i)
         self.status.setStyleSheet("color:#9aa0a8;font-size:11px;")
         self.status.setWordWrap(True)
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -1100,6 +1101,12 @@ class GenNode(Node):
             m.addAction("Connect a picture first").setEnabled(False)
         m.exec(self.at_btn.mapToGlobal(self.at_btn.rect().bottomLeft()))
 
+    def _stage(self, name, i):
+        try:
+            self.canvas.win.set_job("%s: %s" % (self.title, name), self)
+        except Exception:
+            pass
+
     def set_busy(self, b, text=""):
         if b and not self.busy:
             self._t_start = time.time()
@@ -1114,7 +1121,7 @@ class GenNode(Node):
         self.busy = b
         try:
             any_busy = [x for x in self.canvas.nodes if getattr(x, "busy", False) and x is not self]
-            self.canvas.win.set_job((("%s: " % self.title) + (text or "working...")) if b else (("%s: working..." % any_busy[0].title) if any_busy else ""))
+            self.canvas.win.set_job((("%s: " % self.title) + (text or "working...")) if b else (("%s: working..." % any_busy[0].title) if any_busy else ""), self if b else (any_busy[0] if any_busy else None))
         except Exception:
             pass
         self.run_btn.setText("Stop" if b else self.run_label())
@@ -1508,6 +1515,58 @@ class EntryDelegate(QStyledItemDelegate):
         p.restore()
 
 
+class StartCard(QFrame):
+    """Shown on an empty workspace: a few clear ways to begin, instead of only a line of grey text."""
+
+    def __init__(self, canvas):
+        super().__init__(canvas)
+        self.c = canvas
+        self.setObjectName("startCard")
+        v = QVBoxLayout(self)
+        v.setContentsMargins(28, 24, 28, 24)
+        v.setSpacing(12)
+        self.t = QLabel("Start your first workflow")
+        self.t.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.s = QLabel("Pick a way to begin. Everything stays on this workspace and you can change it any time.")
+        self.s.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.s.setWordWrap(True)
+        v.addWidget(self.t)
+        v.addWidget(self.s)
+        self.btns = []
+        for label, tip, fn in (("Add pictures...", "Pick screenshots or renders from your computer.", lambda: canvas.add_images_dialog()),
+                               ("Make a picture from text", "Adds an Image Generator card you can type into.", lambda: canvas.add_tool("gen", canvas._view_center())),
+                               ("Match another angle (example)", "Adds a ready example: a finished view and a new capture wired to a Match Angle card.", self._example),
+                               ("Open the Site viewer", "Place your ArchiCAD model on the real site and capture views.", self._site)):
+            b = QPushButton(label)
+            b.setToolTip(tip)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _=False, f=fn: f())
+            v.addWidget(b)
+            self.btns.append(b)
+        self.setFixedWidth(430)
+        self.restyle()
+
+    def _example(self):
+        import ux_pack
+        ux_pack.build_sample(self.c, "Match another angle")
+
+    def _site(self):
+        import node_angle
+        node_angle.open_site_viewer(self.c)
+
+    def restyle(self):
+        c = pal()
+        self.setStyleSheet("QFrame#startCard{background:%s;border:1px solid %s;border-radius:16px;}"
+                           "QLabel{background:transparent;color:%s;font-size:12px;}" % (c["card"], c["edge"], c["sub"]))
+        self.t.setStyleSheet("font-size:19px;font-weight:700;color:%s;background:transparent;" % ("#151412" if look.light() else "#eceef0"))
+        self.adjustSize()
+
+    def place(self):
+        self.adjustSize()
+        self.move((self.c.width() - self.width()) // 2, max(20, (self.c.height() - self.height()) // 2 - 30))
+        self.raise_()
+
+
 class MiniMap(QWidget):
     """A small overview of the whole workspace in a corner: every card as a small block, the visible part outlined; click or drag to move there."""
     W, H = 200, 124
@@ -1680,6 +1739,8 @@ class NodeCanvas(QGraphicsView):
         self.hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.hint.setStyleSheet("color:#6c7078;font-size:15px;background:transparent;")
         self.hint.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.hint.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom)
+        self.start = StartCard(self)
         self.credit_lab = QLabel("", self)
         self.credit_lab.setStyleSheet("color:#b39a55;font-size:12px;background:transparent;")
         self.credit_lab.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -1741,6 +1802,8 @@ class NodeCanvas(QGraphicsView):
 
     def restyle(self):
         c = pal()
+        if getattr(self, "start", None) is not None:
+            self.start.restyle()
         self.setBackgroundBrush(QBrush(QColor(c["bg"])))
         self.bar.setStyleSheet("QFrame#nodeBar{background:%s;border:1px solid %s;border-radius:14px;} QToolButton{background:transparent;border:none;border-radius:10px;}"
                                "QToolButton:hover{background:%s;} QToolButton:checked{background:%s;}" % (c["card"], c["edge"], c["edge"], accent()))
@@ -1755,7 +1818,10 @@ class NodeCanvas(QGraphicsView):
         super().resizeEvent(e)
         self.bar.adjustSize()
         self.bar.move(16, max(12, (self.height() - self.bar.height()) // 2))
-        self.hint.setGeometry(0, 0, self.width(), self.height())
+        self.hint.setGeometry(0, 0, self.width(), max(40, self.height() - 24))
+        if getattr(self, "start", None) is not None:
+            self.start.setVisible(not self.nodes)
+            self.start.place()
         if getattr(self, "minimap", None) is not None:
             self.minimap.move(self.width() - self.minimap.width() - 16, self.height() - self.minimap.height() - 16)
             self.minimap.setVisible(len(self.nodes) >= 3)
@@ -1985,6 +2051,8 @@ class NodeCanvas(QGraphicsView):
         self.scene().addItem(n)
         self.nodes.append(n)
         self.hint.hide()
+        if getattr(self, "start", None) is not None:
+            self.start.hide()
         self.touch()
         return n
 
@@ -2107,6 +2175,9 @@ class NodeCanvas(QGraphicsView):
                 self.nodes.remove(it)
                 self.scene().removeItem(it)
         self.hint.setVisible(not self.nodes)
+        if getattr(self, "start", None) is not None:
+            self.start.setVisible(not self.nodes)
+            self.start.place()
         self.touch()
 
     def _drop_wire(self, w):
@@ -2430,6 +2501,9 @@ class NodeCanvas(QGraphicsView):
             self.hint.show()
         else:
             self.hint.setVisible(not self.nodes)
+        if getattr(self, "start", None) is not None:
+            self.start.setVisible(not self.nodes)
+            self.start.place()
 
     def _knife_cut(self):
         line = self._knife_path
@@ -3053,6 +3127,9 @@ class NodeCanvas(QGraphicsView):
                 self.connect_nodes(by[a], by[b], sl[k] if k < len(sl) else None)
         self._loading = False
         self.hint.setVisible(not self.nodes)
+        if getattr(self, "start", None) is not None:
+            self.start.setVisible(not self.nodes)
+            self.start.place()
         self._cost_t.start(300)
         self._last_snap, self._last_key = self._snap(), self._snap_key(self._snap())
         self.save()
@@ -3107,6 +3184,9 @@ class NodeCanvas(QGraphicsView):
         self._loading = False
         self._cost_t.start(1500)
         self.hint.setVisible(not self.nodes)
+        if getattr(self, "start", None) is not None:
+            self.start.setVisible(not self.nodes)
+            self.start.place()
         self._last_snap, self._last_key = self._snap(), self._snap_key(self._snap())
         QTimer.singleShot(0, self.fit_all)
 

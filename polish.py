@@ -102,10 +102,39 @@ class StatusLine(QLabel):
                 frac = min(1.0, int(m.group(1)) / 100.0)
         self._frac = frac if self._active else None
         self._orig = orig
+        if self._active and shown.strip():
+            self._note_stage(shown)
         super().setText(shown)
         super().setToolTip(self._compose_tip())
         if self._active or self._fade > 0:
             self._start()
+
+    # the named stages of a run, with how long each took (a stage is a new kind of message; counters and seconds do not make a new one)
+    stage_cb = None
+
+    def _note_stage(self, shown):
+        key = re.sub(r"[\d:.,%]+|\bsteps?\b|\bof\b|\bso far\b|\bs\b|\.\.\.", " ", shown.lower())
+        key = " ".join(key.split())[:40]
+        st = self.__dict__.setdefault("_stages", [])
+        if st and st[-1][2] == key:
+            return
+        now = time.time()
+        if st:
+            st[-1][1] = now
+        st.append([shown.strip()[:70], None, key, now])
+        if self.stage_cb:
+            try:
+                self.stage_cb(shown.strip()[:70], len(st))
+            except Exception:
+                pass
+
+    def stage_history(self):
+        """[(name, seconds)] of the run so far; the last one is still running."""
+        out = []
+        now = time.time()
+        for nm, end, _k, t0 in self.__dict__.get("_stages", []):
+            out.append((nm, (end or now) - t0))
+        return out
 
     def setToolTip(self, t):
         self._tip = str(t or "")
@@ -131,6 +160,8 @@ class StatusLine(QLabel):
         if on == self._active:
             return
         self._active = on
+        if on:
+            self._stages = []
         if on:
             self._frac, self._shown = None, 0.0
         else:
