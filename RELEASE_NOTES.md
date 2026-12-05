@@ -1,3 +1,25 @@
+## 1.0.208
+
+Look and feel (all in the Look menu, next to the header logo):
+- Workspace background: dots (original), fine lines, blueprint or plain.
+- Wires: curved (original), straight or right-angled with rounded corners.
+- Spacing and corners: Compact, Comfortable or Roomy. This scales page margins, button padding and card corner radius together.
+- Soft chime when a job finishes (a lower tone if it failed). Off until you switch it on.
+
+Workspace:
+- Running cards breathe: the border pulses in the accent colour, and the wire feeding a running card glows while light dashes flow along it.
+- Colour tags: right-click a card, Colour tag, then pick gold, blue, green, violet, red or teal. The card gets a coloured dot and header line, and the tag is saved with the workspace.
+- Tidy button in the toolbar: lines cards up in columns by how they are connected and slides them there. Tall columns wrap beside themselves.
+- New cards fade in instead of snapping into place.
+- Toolbar icons are now distinct and consistent: separate icons for snap, fit, tidy and delete.
+- Every interface icon snaps to one of four sizes (16, 20, 24, 32).
+
+Header:
+- File, Models and Help now sit in the header; the Windows menu strip is gone. The window keeps its normal title bar so snapping and resizing work.
+- Fixed the logo title being cut off ("MOT STUDIO RENDER").
+
+Needs the full installer, not a quick code update.
+
 ## 1.0.207
 
 - Match Angle now reads the markups on the new view (for example a red box labelled "Clear view fence" on a Site view). When the new picture carries markup strokes, one extra vision step transcribes every label and says where it is and what it asks for. Those notes go into the placing step and into the final prompt as instructions, with a rule not to draw the markup lines or text in the result. The notes are cached per picture, so a rerun costs nothing extra.

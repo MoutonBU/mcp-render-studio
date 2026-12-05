@@ -114,6 +114,47 @@ QComboBox, QLineEdit, QDoubleSpinBox, QSpinBox { background: transparent; }
 BUTTONS = {"": "Soft (original)", "pill": "Glassy pills", "flat": "Flat with underline", "square": "Square and technical", "raised": "Raised 3D keys", "ghost": "Outline ghost"}
 
 
+# ---- canvas and density choices (each a separate menu entry; stored in the program settings)
+GRIDS = {"dots": "Dots (original)", "lines": "Fine lines", "blueprint": "Blueprint", "plain": "Plain"}
+WIRES = {"curved": "Curved (original)", "straight": "Straight", "angled": "Right-angled"}
+DENSITIES = {"compact": "Compact", "comfortable": "Comfortable", "roomy": "Roomy"}
+ICON_STEPS = (16, 20, 24, 32)            # every interface icon snaps to one of these sizes
+
+
+def grid_style():
+    g = SETTINGS.get("grid", "dots")
+    return g if g in GRIDS else "dots"
+
+
+def wire_style():
+    w = SETTINGS.get("wires", "curved")
+    return w if w in WIRES else "curved"
+
+
+def density():
+    d = SETTINGS.get("density", "comfortable")
+    return d if d in DENSITIES else "comfortable"
+
+
+def dscale():
+    return {"compact": 0.78, "comfortable": 1.0, "roomy": 1.25}[density()]
+
+
+def card_radius():
+    return {"compact": 8, "comfortable": 12, "roomy": 16}[density()]
+
+
+def density_qss():
+    return {"compact": "QPushButton { padding: 4px 12px; } QToolButton { padding: 2px; }",
+            "roomy": "QPushButton { padding: 10px 26px; } QToolButton { padding: 5px; }"}.get(density(), "")
+
+
+def snap_icon(size):
+    if size > 32:
+        return size
+    return min(ICON_STEPS, key=lambda s: abs(s - size))
+
+
 def button_style():
     b = SETTINGS.get("btn", "")
     return b if b in DESIGNS else ""
@@ -238,6 +279,7 @@ def _screen_scale():
 
 
 def icon_pixmap(name, color="#eceef0", size=18, scale=2):
+    size = snap_icon(size)
     scale = min(4, max(scale, _screen_scale()))
     key = (name, color, size, light(), scale)
     if key in _ICON_CACHE:

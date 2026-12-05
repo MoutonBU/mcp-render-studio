@@ -6,9 +6,10 @@ import os
 import random
 import re
 import shutil
+import math
 import time
 
-from PySide6.QtCore import QObject, QRegularExpression, QEvent, QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QRegularExpression, QEvent, QBuffer, QByteArray, QIODevice, QPointF, QRectF, QLineF, QVariantAnimation, QEasingCurve, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QRegularExpressionValidator, QDesktopServices, QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QRadialGradient, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap, QPolygonF, QTransform
 from PySide6.QtWidgets import (QStyledItemDelegate, QStyle, QCheckBox, QApplication, QComboBox, QDialog, QFileDialog, QLineEdit, QListWidget, QListWidgetItem, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene,
                                QGraphicsView, QLabel, QMenu, QPlainTextEdit, QPushButton, QSpinBox, QDoubleSpinBox, QToolButton, QVBoxLayout, QWidget, QHBoxLayout)
@@ -26,6 +27,8 @@ ACCENT = "#b39a55"                 # the gold; use accent() so a chosen look can
 def accent():
     return look.tint_hex(ACCENT)
 PORT_HIT = 18
+TAGS = {"gold": ("Gold", "#b39a55"), "blue": ("Blue", "#5b8def"), "green": ("Green", "#55b37e"), "violet": ("Violet", "#a57fc6"),
+        "red": ("Red", "#d0654f"), "teal": ("Teal", "#4fb3b3")}
 
 
 def pal():
@@ -389,11 +392,14 @@ class Node(QGraphicsItem):
             self.canvas.touch()
         return super().itemChange(change, value)
 
+    tag = ""
+
     def card_color(self):
         return pal()["card"]
 
     def paint(self, p, opt, widget=None):
         c = pal()
+        R = look.card_radius()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         sel = self.isSelected()
@@ -402,17 +408,24 @@ class Node(QGraphicsItem):
             p.setPen(Qt.PenStyle.NoPen)
             for k, a in ((14, 14), (9, 20), (5, 28), (2, 38)):         # soft shadow: stacked, growing, see-through outlines
                 p.setBrush(QColor(0, 0, 0, a))
-                p.drawRoundedRect(r.adjusted(-k, -k + 6, k, k + 8), 12 + k, 12 + k)
+                p.drawRoundedRect(r.adjusted(-k, -k + 6, k, k + 8), R + k, R + k)
             if sel:
                 for k, a in ((10, 14), (6, 22), (3, 34)):                  # gold halo around the selected card
                     p.setBrush(QColor(179, 154, 85, a))
-                    p.drawRoundedRect(r.adjusted(-k, -k, k, k), 12 + k, 12 + k)
+                    p.drawRoundedRect(r.adjusted(-k, -k, k, k), R + k, R + k)
         p.setPen(QPen(QColor(accent() if sel else c["edge"]), 2 if sel else 1))
         p.setBrush(QColor(self.card_color()))
-        p.drawRoundedRect(r, 12, 12)
+        p.drawRoundedRect(r, R, R)
+        if getattr(self, "busy", False) and not sel:                   # a running card breathes: its border pulses in the accent colour
+            ph = 0.5 + 0.5 * math.sin(time.time() * 4.0)
+            pc = QColor(TAGS[self.tag][1] if self.tag in TAGS else accent())
+            pc.setAlpha(int(70 + 150 * ph))
+            p.setPen(QPen(pc, 2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(r, R, R)
         ir = self.img_rect()
         clip = QPainterPath()
-        clip.addRoundedRect(r, 12, 12)
+        clip.addRoundedRect(r, R, R)
         p.save()
         p.setClipPath(clip)
         self.paint_body(p, ir, c)
@@ -420,6 +433,8 @@ class Node(QGraphicsItem):
         if not look.light():
             lg = QLinearGradient(0, 0, self.w, 0)                       # thin gold line above the card, fading out to the right
             ec = QColor(KIND_EDGE.get(getattr(self, "kind", ""), "")) if KIND_EDGE.get(getattr(self, "kind", ""), "") else look.tc((179, 154, 85))
+            if self.tag in TAGS:
+                ec = QColor(TAGS[self.tag][1])
             ec.setAlpha(210)
             lg.setColorAt(0.0, ec)
             ec2 = QColor(ec)
@@ -450,7 +465,14 @@ class Node(QGraphicsItem):
             p.drawText(tr, Qt.AlignmentFlag.AlignCenter, tt)
             p.setPen(QColor(c["sub"]))
             cw += tw + 6
-        p.drawText(QRectF(4, -24, self.w - 8 - cw, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, fm.elidedText(self.title, Qt.TextElideMode.ElideRight, int(self.w - 8 - cw)))
+        tgo = 0
+        if self.tag in TAGS:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(TAGS[self.tag][1]))
+            p.drawEllipse(QPointF(11, -15), 4.5, 4.5)
+            tgo = 16
+            p.setPen(QColor(c["sub"]))
+        p.drawText(QRectF(4 + tgo, -24, self.w - 8 - cw - tgo, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, fm.elidedText(self.title, Qt.TextElideMode.ElideRight, int(self.w - 8 - cw - tgo)))
         if self.has_out:
             draw_port(p, QPointF(self.w + 30, 26), self.out_type, c, True, 0)
         for t, i in self.slot_list():
@@ -502,6 +524,8 @@ class Node(QGraphicsItem):
 
     def to_json(self):
         d = {"id": self.nid, "x": self.pos().x(), "y": self.pos().y(), "title": self.title, "path": self.path}
+        if self.tag:
+            d["tag"] = self.tag
         if getattr(self, "orig_path", ""):
             d["orig_path"] = self.orig_path
         return d
@@ -1666,7 +1690,25 @@ class Wire(QGraphicsPathItem):
         a, b = self.src.out_pos(), self.dst.in_pos(self.src.out_type, self.dst.slot_of(self))
         d = max(60.0, abs(b.x() - a.x()) * 0.5)
         pth = QPainterPath(a)
-        pth.cubicTo(a + QPointF(d, 0), b - QPointF(d, 0), b)
+        st = look.wire_style()
+        if st == "straight":
+            pth.lineTo(b)
+        elif st == "angled":
+            mid = (a.x() + b.x()) / 2.0
+            dy = b.y() - a.y()
+            sx = 1.0 if b.x() >= a.x() else -1.0
+            sy = 1.0 if dy >= 0 else -1.0
+            rr = max(0.0, min(16.0, abs(dy) / 2.0, abs(mid - a.x()), abs(b.x() - mid)))
+            if rr < 1:
+                pth.lineTo(b)
+            else:
+                pth.lineTo(mid - sx * rr, a.y())
+                pth.quadTo(mid, a.y(), mid, a.y() + sy * rr)
+                pth.lineTo(mid, b.y() - sy * rr)
+                pth.quadTo(mid, b.y(), mid + sx * rr, b.y())
+                pth.lineTo(b)
+        else:
+            pth.cubicTo(a + QPointF(d, 0), b - QPointF(d, 0), b)
         self.prepareGeometryChange()
         self.setPath(pth)
 
@@ -1690,7 +1732,11 @@ class Wire(QGraphicsPathItem):
         p.setPen(QPen(QColor(accent() if hot else col), 3.0 if hot else 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(self.path())
-        if getattr(self.dst, "busy", False):                              # a job is running: light dashes flow along the wire
+        if getattr(self.dst, "busy", False):                              # a job is running: a soft glow and light dashes flow along the wire
+            gl = QColor(accent())
+            gl.setAlpha(int(40 + 40 * (0.5 + 0.5 * math.sin(time.time() * 4.0))))
+            p.setPen(QPen(gl, 8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawPath(self.path())
             pen = QPen(QColor(255, 244, 200, 235), 3, Qt.PenStyle.CustomDashLine, Qt.PenCapStyle.RoundCap)
             pen.setDashPattern([0.1, 7])
             pen.setDashOffset(-(time.time() * 14) % 7.1)
@@ -1779,12 +1825,13 @@ class NodeCanvas(QGraphicsView):
         self.hand_btn = btn("compass", "Move the canvas (or use the middle mouse button)", self._toggle_hand, True)
         btn("bolt", "Run workflow (every generator, in order). Click Stop on a node to stop.", self.run_workflow)
         btn("export", "Save the selected picture as...", self.save_selected)
-        self.snap_btn = btn("results", "Snap nodes and sizes to the grid (G)", self._toggle_snap, True)
+        self.snap_btn = btn("ruler", "Snap nodes and sizes to the grid (G)", self._toggle_snap, True)
         self.snap_btn.setChecked(True)
         btn("eye", "Capture the ArchiCAD window (or the whole screen) into a picture node", self.capture_screen)
         btn("viewfinder", "Capture an area of the screen: drag the part you want, or type its size (Ctrl+Alt+A from any program)", self.capture_area)
         btn("results", "Fit everything on screen", self.fit_all)
-        btn("building", "Delete the selected (Delete key)", self.delete_selected)
+        btn("layers", "Tidy up: line the cards up in columns by how they are connected", self.tidy)
+        btn("trash", "Delete the selected (Delete key)", self.delete_selected)
         self._flow = QTimer(self)
         self._flow.timeout.connect(self._flow_tick)
         self._flow.start(60)
@@ -1797,6 +1844,9 @@ class NodeCanvas(QGraphicsView):
             for w in self.wires:
                 if getattr(w.dst, "busy", False):
                     w.update()
+            for nd in self.nodes:
+                if getattr(nd, "busy", False):
+                    nd.update()
         elif self._flow.interval() != 600:
             self._flow.setInterval(600)                       # nothing running: the animation timer wakes the program ten times less often
 
@@ -1804,6 +1854,9 @@ class NodeCanvas(QGraphicsView):
         c = pal()
         if getattr(self, "start", None) is not None:
             self.start.restyle()
+        for w_ in getattr(self, "wires", []):
+            w_.refresh()
+        self.viewport().update()
         self.setBackgroundBrush(QBrush(QColor(c["bg"])))
         self.bar.setStyleSheet("QFrame#nodeBar{background:%s;border:1px solid %s;border-radius:14px;} QToolButton{background:transparent;border:none;border-radius:10px;}"
                                "QToolButton:hover{background:%s;} QToolButton:checked{background:%s;}" % (c["card"], c["edge"], c["edge"], accent()))
@@ -1889,6 +1942,10 @@ class NodeCanvas(QGraphicsView):
             if isinstance(it, GenNode) and it.kind in ("gen", "video", "upscale", "camera"):
                 m.addAction("Reset this card to its start settings", lambda n=it: n.reset_card())
             m.addAction("Duplicate\tCtrl+D", self.duplicate_selected)
+            tm = m.addMenu("Colour tag")
+            for k_, (nm_, col_) in (("", ("None", "#6b7179")),) + tuple(TAGS.items()):
+                a_ = tm.addAction(("\u25cf  " if k_ else "\u25cb  ") + nm_)
+                a_.triggered.connect(lambda _=False, k=k_: self.set_tag(k))
             m.addAction("Delete", self.delete_selected)
             if isinstance(it, GenNode) and it.history:
                 m.addAction("Reset (clear its results)", lambda n=it: self.reset_node(n))
@@ -2050,6 +2107,8 @@ class NodeCanvas(QGraphicsView):
         n.setPos(pos)
         self.scene().addItem(n)
         self.nodes.append(n)
+        if not self._loading:
+            self._pop(n)
         self.hint.hide()
         if getattr(self, "start", None) is not None:
             self.start.hide()
@@ -2209,6 +2268,83 @@ class NodeCanvas(QGraphicsView):
             c.setSelected(True)
 
     # ---------- view
+    def tidy(self):
+        """Lines every card up in columns by how far it is from the start of the workflow, then slides them there."""
+        if not self.nodes or any(getattr(x, "busy", False) for x in self.nodes):
+            return
+        ins = {x: [w.src for w in self.wires if w.dst is x] for x in self.nodes}
+        depth = {}
+
+        def dep(x, seen=()):
+            if x in depth:
+                return depth[x]
+            if x in seen:
+                return 0
+            depth[x] = 0 if not ins[x] else 1 + max(dep(s, seen + (x,)) for s in ins[x] if s in ins)
+            return depth[x]
+        for x in self.nodes:
+            dep(x)
+        cols = {}
+        for x in sorted(self.nodes, key=lambda x: (depth[x], x.pos().y())):
+            cols.setdefault(depth[x], []).append(x)
+        gx = int(min(x.pos().x() for x in self.nodes) // 28) * 28
+        gy = int(min(x.pos().y() for x in self.nodes) // 28) * 28
+        target, cx = {}, gx
+        for k in sorted(cols):
+            cy, sub_w = gy, 0
+            for x in cols[k]:
+                if cy > gy and cy + x.h > gy + 1500:                  # a tall column wraps into a second one beside it
+                    cx += int((sub_w + 150) // 28 + 1) * 28
+                    cy, sub_w = gy, 0
+                target[x] = QPointF(cx, cy)
+                sub_w = max(sub_w, x.w)
+                cy += int((x.h + 70) // 28 + 1) * 28
+            cx += int((sub_w + 150) // 28 + 1) * 28
+        start = {x: QPointF(x.pos()) for x in self.nodes}
+        an = QVariantAnimation(self)
+        an.setDuration(320)
+        an.setStartValue(0.0)
+        an.setEndValue(1.0)
+        an.setEasingCurve(QEasingCurve.Type.InOutCubic)
+
+        def step(v):
+            for x in self.nodes:
+                if x in target:
+                    s, t = start[x], target[x]
+                    x.setPos(s + (t - s) * v)
+            for w_ in self.wires:
+                w_.refresh()
+
+        def done():
+            self.touch()
+            self.fit_all()
+        an.valueChanged.connect(step)
+        an.finished.connect(done)
+        self._tidy_anim = an
+        an.start()
+
+    def set_tag(self, key):
+        for x in self.nodes:
+            if x.isSelected():
+                x.tag = key if key in TAGS else ""
+                x.update()
+        self.touch()
+
+    def _pop(self, n):
+        """A new card fades in instead of snapping into place."""
+        try:
+            an = QVariantAnimation(n.scene() or self)
+            an.setDuration(200)
+            an.setStartValue(0.0)
+            an.setEndValue(1.0)
+            n.setOpacity(0.0)
+            an.valueChanged.connect(lambda v, n=n: n.setOpacity(float(v)))
+            an.finished.connect(lambda n=n: n.setOpacity(1.0))
+            n._pop_anim = an
+            an.start()
+        except Exception:
+            n.setOpacity(1.0)
+
     def fit_all(self):
         if self.nodes:
             r = self.scene().itemsBoundingRect().adjusted(-80, -80, 80, 80)
@@ -2265,10 +2401,30 @@ class NodeCanvas(QGraphicsView):
             vg.setColorAt(1.0, QColor(0, 0, 0, 120))
             p.fillRect(0, 0, vw, vh, vg)
             p.restore()
-        if self.transform().m11() < 0.35:
+        gs = look.grid_style()
+        if gs == "plain" or self.transform().m11() < 0.35:
             return
         g = 28
         x0, y0 = int(rect.left() // g) * g, int(rect.top() // g) * g
+        if gs in ("lines", "blueprint"):
+            if gs == "blueprint":
+                p.fillRect(rect, QColor(28, 64, 118, 70) if not look.light() else QColor(120, 160, 220, 60))
+                lc_minor, lc_major = QColor(110, 170, 240, 34), QColor(130, 190, 255, 90)
+            elif look.light():
+                lc_minor, lc_major = QColor(0, 0, 0, 14), QColor(0, 0, 0, 36)
+            else:
+                lc_minor, lc_major = QColor(255, 255, 255, 12), look.tc((179, 154, 85, 60))
+            mn, mj = [], []
+            for x in range(x0, int(rect.right()) + g, g):
+                (mj if (x // g) % 5 == 0 else mn).append(QLineF(x, rect.top(), x, rect.bottom()))
+            for y in range(y0, int(rect.bottom()) + g, g):
+                (mj if (y // g) % 5 == 0 else mn).append(QLineF(rect.left(), y, rect.right(), y))
+            if self.transform().m11() >= 0.55:
+                p.setPen(QPen(lc_minor, 0))
+                p.drawLines(mn)
+            p.setPen(QPen(lc_major, 0))
+            p.drawLines(mj)
+            return
         minor, major = [], []
         for x in range(x0, int(rect.right()) + g, g):
             for y in range(y0, int(rect.bottom()) + g, g):
@@ -2690,6 +2846,11 @@ class NodeCanvas(QGraphicsView):
     def _finish(self, n, ok, text=""):
         n.set_busy(False, text)
         self.touch()
+        if not self._chain or not ok:
+            try:
+                self.win.chime(bool(ok) and "stopped" not in (text or "").lower())
+            except Exception:
+                pass
         if not ok:
             self._chain = []
         elif self._chain and not self._stopped:
@@ -3194,6 +3355,8 @@ class NodeCanvas(QGraphicsView):
         n = self._make_(d, pos, nid)
         if n is not None and d.get("sz"):
             n.apply_size(d["sz"][0], d["sz"][1])
+        if n is not None and d.get("tag") in TAGS:
+            n.tag = d["tag"]
         return n
 
     def _make_(self, d, pos, nid=None):

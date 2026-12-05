@@ -83,7 +83,7 @@ def lq(css):
 
 
 def final_qss():
-    base = look.STUDIO_QSS + look.design_qss()                 # the colours and the button shape are separate choices
+    base = look.STUDIO_QSS + look.design_qss() + look.density_qss()                 # the colours and the button shape are separate choices
     q = look.light_qss(base) if look.light() else look.theme_qss(base)
     return q.replace("@TICK@", look._tick_png()).replace("@UP@", look._arrow_png(True)).replace("@DOWN@", look._arrow_png(False))
 
@@ -398,6 +398,22 @@ class MainWindow(QMainWindow):
             self._apply_text_size()
 
     # ---------- small helpers
+    def _dp(self, lay, l, t, r, b):
+        """Sets a layout's margins and remembers them, so the Density choice can scale every page together."""
+        if not hasattr(self, "_dens"):
+            self._dens = []
+        self._dens.append((lay, (l, t, r, b)))
+        s = look.dscale()
+        lay.setContentsMargins(int(l * s), int(t * s), int(r * s), int(b * s))
+
+    def _apply_density(self):
+        s = look.dscale()
+        for lay, (l, t, r, b) in getattr(self, "_dens", []):
+            try:
+                lay.setContentsMargins(int(l * s), int(t * s), int(r * s), int(b * s))
+            except RuntimeError:
+                pass
+
     def sheet(self, w, css):
         self._sheets.append((w, css))
         w.setStyleSheet(lq(css))
@@ -415,7 +431,7 @@ class MainWindow(QMainWindow):
     def page(self, title):
         w = QWidget()
         v = QVBoxLayout(w)
-        v.setContentsMargins(36, 24, 36, 24)
+        self._dp(v, 36, 24, 36, 24)
         v.setSpacing(16)
         top = QHBoxLayout()
         bb = QPushButton("\u2039  Back")
@@ -612,6 +628,12 @@ class MainWindow(QMainWindow):
         h = getattr(self, "_hdr", None)
         if w is None or h is None:
             return
+        t = getattr(self, "title_lab", None)
+        if t is not None:                            # a label's size hint ignores the letter spacing, so the title was clipped: give it its real width
+            t.setMinimumWidth(int(t.fontMetrics().horizontalAdvance(t.text()) + 3.2 * len(t.text()) + 20))
+        w.layout().invalidate()
+        w.layout().activate()
+        w.setFixedWidth(max(w.sizeHint().width(), t.minimumWidth() if t is not None else 0))
         w.adjustSize()
         h.setMinimumHeight(w.height() + 14)          # the header keeps room for the logo now that it floats over the middle
         w.move(max(0, (h.width() - w.width()) // 2), 8)
@@ -765,6 +787,17 @@ class MainWindow(QMainWindow):
             a = QAction(txt, self)
             a.triggered.connect(lambda _=False, f=fn: f())
             hm.addAction(a)
+        # the Windows menu strip goes away: File, Models and Help sit in the header instead (the window keeps its normal title bar, so snapping and resizing work as usual)
+        mb.setVisible(False)
+        lay = self._hdr.layout()
+        for i, (nm, mn) in enumerate((("File", fm), ("Models", mm), ("Help", hm))):
+            b = QPushButton(nm)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setFlat(True)
+            b.clicked.connect(lambda _=False, b=b, mn=mn: mn.exec(b.mapToGlobal(b.rect().bottomLeft())))
+            self.sheet(b, "QPushButton{background:transparent;border:none;border-bottom:2px solid transparent;border-radius:0;padding:5px 8px;color:#b8bec6;}"
+                          "QPushButton:hover{color:#eceef0;border-bottom:2px solid #b39a55;background:transparent;}")
+            lay.insertWidget(i, b, 0, Qt.AlignmentFlag.AlignTop)
 
     # ---------- home
     def _tile(self, title, sub, ico, col, target):
@@ -781,7 +814,7 @@ class MainWindow(QMainWindow):
         b.setStyleSheet("QPushButton{border:1px solid transparent;border-radius:14px;} QPushButton:hover{border:1px solid %s;}" % col)
         b.setProperty("glow", col)
         bl = QVBoxLayout(b)
-        bl.setContentsMargins(16, 16, 16, 16)
+        self._dp(bl, 16, 16, 16, 16)
         bl.setSpacing(-14)
         bl.addStretch(1)
         bl.addWidget(icl, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -803,7 +836,7 @@ class MainWindow(QMainWindow):
         inner = QWidget()
         sa.setWidget(inner)
         v = QVBoxLayout(inner)
-        v.setContentsMargins(36, 24, 36, 24)
+        self._dp(v, 36, 24, 36, 24)
         v.setSpacing(16)
         g = QGridLayout()
         g.setSpacing(24)
@@ -857,7 +890,7 @@ class MainWindow(QMainWindow):
             self.sheet(b, "QPushButton{background:#151412;border:1px solid #2a2721;border-left:3px solid #b39a55;border-radius:12px;text-align:left;padding:0;}"
                           "QPushButton:hover{border:1px solid #b39a55;border-left:3px solid #b39a55;}")
             hl = QHBoxLayout(b)
-            hl.setContentsMargins(16, 12, 16, 12)
+            self._dp(hl, 16, 12, 16, 12)
             th = QLabel()
             th.setFixedSize(84, 84)
             th.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -879,7 +912,7 @@ class MainWindow(QMainWindow):
     def _build_render(self):
         w = QWidget()
         h = QHBoxLayout(w)
-        h.setContentsMargins(16, 12, 16, 12)
+        self._dp(h, 16, 12, 16, 12)
         h.setSpacing(12)
         # tools
         tools = QWidget()
@@ -1725,7 +1758,71 @@ class MainWindow(QMainWindow):
         for k, nm in (("normal", "Normal"), ("large", "Larger"), ("xlarge", "Largest")):
             a = m.addAction(("\u2713  " if k == cs else "      ") + nm)
             a.triggered.connect(lambda _=False, k=k: self.set_text_size(k))
+        m.addSection("Workspace background")
+        for k, nm in look.GRIDS.items():
+            a = m.addAction(("\u2713  " if k == look.grid_style() else "      ") + nm)
+            a.triggered.connect(lambda _=False, k=k: self.set_opt("grid", k))
+        m.addSection("Wires")
+        for k, nm in look.WIRES.items():
+            a = m.addAction(("\u2713  " if k == look.wire_style() else "      ") + nm)
+            a.triggered.connect(lambda _=False, k=k: self.set_opt("wires", k))
+        m.addSection("Spacing and corners")
+        for k, nm in look.DENSITIES.items():
+            a = m.addAction(("\u2713  " if k == look.density() else "      ") + nm)
+            a.triggered.connect(lambda _=False, k=k: self.set_opt("density", k))
+        m.addSection("Sound")
+        a = m.addAction(("\u2713  " if SETTINGS.get("sound") else "      ") + "Soft chime when a job finishes")
+        a.triggered.connect(lambda _=False: self.set_opt("sound", not SETTINGS.get("sound")))
         m.exec(self.mode_btn.mapToGlobal(self.mode_btn.rect().bottomLeft()))
+
+    def set_opt(self, key, val):
+        SETTINGS[key] = val
+        save_settings()
+        if key == "sound":
+            if val:
+                self.chime(True)
+            return
+        self.set_look(look.look_key())
+        self._apply_density()
+
+    def chime(self, ok=True):
+        """A short, soft tone when a job finishes (a lower one when it failed); off unless switched on in the Look menu."""
+        if not SETTINGS.get("sound"):
+            return
+        try:
+            import wave, struct, math as _m
+            d = os.path.join(DATA_DIR, "sounds")
+            os.makedirs(d, exist_ok=True)
+            fp = os.path.join(d, "ok.wav" if ok else "fail.wav")
+            if not os.path.exists(fp):
+                notes = ((880, 0.11), (1320, 0.2)) if ok else ((330, 0.16), (247, 0.24))
+                fr = []
+                for hz, sec in notes:
+                    n_ = int(22050 * sec)
+                    for i in range(n_):
+                        env = min(1.0, i / 400.0) * (1.0 - i / float(n_)) ** 1.5
+                        fr.append(int(9000 * env * _m.sin(2 * _m.pi * hz * i / 22050.0)))
+                with wave.open(fp, "wb") as wf:
+                    wf.setnchannels(1)
+                    wf.setsampwidth(2)
+                    wf.setframerate(22050)
+                    wf.writeframes(b"".join(struct.pack("<h", v) for v in fr))
+            from PySide6.QtMultimedia import QSoundEffect
+            from PySide6.QtCore import QUrl
+            if not hasattr(self, "_fx"):
+                self._fx = {}
+            fx = self._fx.get(ok)
+            if fx is None:
+                fx = QSoundEffect(self)
+                fx.setSource(QUrl.fromLocalFile(fp))
+                fx.setVolume(0.5)
+                self._fx[ok] = fx
+            fx.play()
+        except Exception:
+            try:
+                QApplication.beep()
+            except Exception:
+                pass
 
     def set_buttons(self, k):
         SETTINGS["btn"] = k
