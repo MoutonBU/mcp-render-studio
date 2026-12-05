@@ -2964,6 +2964,11 @@ class NodeCanvas(QGraphicsView):
         return self._start_batch(g, w, pics[:1], g.angle_prompt(), [""])
 
     def _start_batch(self, g, w, ordered, base, items):
+        try:
+            import node_looklock
+            base = node_looklock.apply(self, g, base)           # the project's locked look, while the lock is on
+        except Exception:
+            pass
         job = {"width": 1024, "height": 1024}
         if hasattr(g, "image_opts") and g.image_opts():
             job["opts"] = g.image_opts()
@@ -3465,5 +3470,6 @@ import node_timeline  # noqa: E402,F401  (the Video Timeline)
 import node_mark  # noqa: E402,F401  (Mark & Edit, Area Upscale, Video Frame)
 import ai_ui  # noqa: E402,F401  (Prompt Agent, voice)
 import node_extras  # noqa: E402,F401  (backups, chains, batch, compare, check, client sheet, health light)
+import node_looklock  # noqa: E402,F401  (time-of-day set and the project style lock)
 import node_angle  # noqa: E402,F401  (Match Angle: same plants and surroundings from a new camera position)
 import ux_pack  # noqa: E402,F401  (guided start, samples, compact view, stars, shortcuts, What's new, reports)

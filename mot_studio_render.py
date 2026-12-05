@@ -1739,7 +1739,13 @@ class MainWindow(QMainWindow):
     # ---------- look
     def _refresh_project(self):
         if getattr(self, "sb_proj", None) is not None:
-            self.sb_proj.setText("Project: " + self.projects.name())
+            lk = ""
+            try:
+                import node_looklock
+                lk = node_looklock.lock_label(self.nodes)
+            except Exception:
+                lk = ""
+            self.sb_proj.setText("Project: " + self.projects.name() + (("  \u00b7  " + lk) if lk else ""))
 
     def switch_project(self, pid):
         if pid == self.projects.get()["id"]:
@@ -1840,11 +1846,18 @@ class MainWindow(QMainWindow):
             m.addAction(label, lambda a=attr: self.show_page(getattr(self, a)))
         m.addSection("Do")
         m.addAction("Projects...", self.projects_dialog)
+        m.addAction("Style lock: switch on or off", self._style_lock_toggle)
         m.addAction("Client pack (several views in one PDF)...", self._client_pack)
         m.addAction("Open the Site viewer", self._open_site_viewer)
         m.addAction("Check for new AI models", lambda: self.catalog_refresh(manual=True))
         m.addAction("Change the look...", self.pick_look)
         m.exec(self.goto_btn.mapToGlobal(self.goto_btn.rect().bottomLeft()))
+
+    def _style_lock_toggle(self):
+        self.show_page(self.nodes_page)
+        import node_looklock
+        node_looklock.toggle(self.nodes)
+        self._refresh_project()
 
     def _client_pack(self):
         self.show_page(self.nodes_page)

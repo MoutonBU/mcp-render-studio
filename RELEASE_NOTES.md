@@ -1,3 +1,10 @@
+## 1.0.210
+
+- Time-of-day set: right-click a picture and choose "Time-of-day set". Tick sunrise, morning, midday, golden hour, dusk or night. One Image Generator card is made for each, wired to that picture, with a tested prompt that changes only the light and sky and keeps the building, camera and landscaping. Make the cards only, or make them and run them one after another.
+- Style lock: right-click an approved picture and choose "Lock this picture's look for the project". The cloud assistant describes its photographic treatment (grade, contrast, lens feel, how materials and sky are rendered) once. You can edit the text. While the lock is on, that look is added to every picture the project makes, including Match Angle, so the whole set matches. An explicit time of day or weather in a prompt still wins. Switch it on or off from the right-click menu or Ctrl+K; the project button at the bottom right shows "look locked". Each project has its own lock.
+
+Needs the full installer, not a quick code update.
+
 ## 1.0.209
 
 Projects:
