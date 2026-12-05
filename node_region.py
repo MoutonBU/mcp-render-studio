@@ -145,6 +145,20 @@ class RegionNode(SourceOverlay, GenNode):
         return "Redo region"
 
     def overlay(self, p, r):
+        if self.subject.text().strip() and self.sam_path and os.path.exists(self.sam_path):      # what SAM 3 found, tinted red on the picture
+            tp = getattr(self, "_sam_tint", None)
+            if tp is None or tp[0] != self.sam_path:
+                sp = self.source_path()
+                try:
+                    t = tinted_image(QImage(sp), QImage(self.sam_path)).scaledToWidth(700) if sp else None
+                except Exception:
+                    t = None
+                self._sam_tint = tp = (self.sam_path, t)
+            if tp[1] is not None:
+                p.setOpacity(0.9)
+                p.drawImage(r, tp[1])
+                p.setOpacity(1.0)
+            return
         if self.region:
             x, y, x2, y2 = self.region
             p.setPen(QPen(QColor(BOX), 2))

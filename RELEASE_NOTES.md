@@ -1,3 +1,11 @@
+## 1.0.215
+
+You can now see what SAM 3 found:
+- Match Angle (SAM 3 plants): the tinted picture (green trees, yellow shrubs, blue lawn) is placed as a picture node below the card, and the status line lists what was found. It is not wired in, so it changes nothing; open it to check the outlines.
+- Redo Region (named part): the card shows the found area tinted red on the picture.
+
+Needs the full installer, not a quick code update.
+
 ## 1.0.214
 
 Match Angle, Planting boxes method: new "SAM 3 plants" tick (needs Planting boxes on):

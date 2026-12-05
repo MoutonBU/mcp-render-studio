@@ -7,6 +7,7 @@ import json
 import os
 import random
 import re
+import time
 import tempfile
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
@@ -656,6 +657,7 @@ def run_angle(c, g):
     site_hold = {"mem": ""}
 
     notes_hold = {"t": ""}
+    sam_hold = {"path": "", "found": []}
 
     def work(prog):
         mem = memory
@@ -687,6 +689,14 @@ def run_angle(c, g):
                 sam_png, got = None, []
                 prog("SAM 3 is not available (%s): going on without it." % str(ex)[:70])
             if sam_png:
+                try:
+                    sp_ = os.path.join(c.win.outputs_dir(), "sam_plants_%s.png" % hashlib.sha1(sam_png).hexdigest()[:10])
+                    if not os.path.exists(sp_):
+                        open(sp_, "wb").write(sam_png)
+                    sam_hold["path"], sam_hold["found"] = sp_, list(got)
+                except OSError:
+                    pass
+                prog("SAM 3 outlined: %s." % ", ".join(got))
                 sam_note = ("\nThe LAST picture is the finished view with its plants outlined exactly by SAM 3 (tinted: " + ", ".join("%s %s" % (n, col) for (n, _c), col in zip([x for x in SAM_PLANTS if x[0] in got], ["green" if x[0] == "trees" else "yellow" if x[0].startswith("shrub") else "blue" for x in SAM_PLANTS if x[0] in got])) +
                             "). Use it for the true size, shape and count of each plant group; do not copy its tint.")
                 user_ += sam_note
@@ -748,6 +758,14 @@ def run_angle(c, g):
             c._finish(g, False, "Stopped.")
             return
         mem, pins, text, pk = res if res and not err else ("", None, "", "")
+        if sam_hold["path"] and os.path.exists(sam_hold["path"]):          # show what SAM 3 found: a picture next to the card (not wired in)
+            have = [n for n in c.nodes if getattr(n, "path", "") == sam_hold["path"]]
+            if not have:
+                try:
+                    c.add_image(sam_hold["path"], QPointF(g.pos().x(), g.pos().y() + g.h + 60))
+                except Exception:
+                    pass
+            g.status.setText("SAM 3 outlined: %s. The picture is below the card." % ", ".join(sam_hold["found"]))
         if mem and mem != memory:
             save_memory(mkey, mem)
         order = ordered
