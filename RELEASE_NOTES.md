@@ -1,3 +1,9 @@
+## 1.0.201
+
+- **Check the planting.** Right-click the new picture (any picture on the canvas that is not the finished view) and choose "Check the planting against the finished view". It lists every tree, shrub, hedge, bed, path and prop that the finished view has but the new picture lost, shrank or moved, and "Put the fix into the Match angle text" adds ready-made instructions to the card.
+- **Quick option on Match angle.** Ticking Quick skips the two reading steps (the finished view's memory and the written plan for this angle) and sends the pictures and the site, depth and your own rules straight to the image model: about a minute faster and cheaper, with less guidance about where each plant goes.
+- **Sensible price estimates.** A quote like "about 0.2-767.4 cr" is no longer shown: a range that wide now falls back to the price list or your last run, or shows "from X cr, the exact price shows after the run".
+
 ## 1.0.200
 
 - **Send to image generator (Site viewer).** A new button captures the view with its depth map and site guide and sets up, on the canvas, an Assistant (it writes the prompt from them, with the layout, depth and site rules and the site facts) wired into an Image Generator set to Seedream 5.0 Pro, with all the pictures connected. Nothing is spent until you press Run on the generator.

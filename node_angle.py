@@ -371,6 +371,12 @@ class AngleNode(GenNode):
                                   "On (experimental): numbered boxes showing where each plant stands are also drawn onto your capture.")
         self.boxes_btn.toggled.connect(lambda _=False: self.canvas.touch())
         self.row2.addWidget(self.boxes_btn)
+        self.quick_btn = QCheckBox("Quick")
+        self.quick_btn.setChecked(False)
+        self.quick_btn.setToolTip("Skips the two reading steps (the finished view's memory and the written plan for this angle) and sends the pictures and rules straight to the image model: about a minute faster and fewer credits, "
+                                  "with less guidance about where each plant goes. The site rules, depth map and your own text still apply.")
+        self.quick_btn.toggled.connect(lambda _=False: self.canvas.touch())
+        self.row2.addWidget(self.quick_btn)
         self.boxes_btn.toggled.connect(lambda _=False: self._sync_boxes())
         self._sync_boxes()
 
@@ -411,7 +417,7 @@ class AngleNode(GenNode):
             self.status.setText("Reference: %s  ·  New angle: %s" % (", ".join(r.title for r in refs), new.title) + ("  ·  Site: %d picture%s" % (ns, "" if ns == 1 else "s") if ns else ""))
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped, plan_first=self.plan_btn.isChecked(), ref_pic=self.pic_btn.isChecked(), boxes=self.boxes_btn.isChecked(), iopts=self.image_opts(), site_params=dict(getattr(self, "site_params", {}) or {}))
+        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped, plan_first=self.plan_btn.isChecked(), ref_pic=self.pic_btn.isChecked(), boxes=self.boxes_btn.isChecked(), iopts=self.image_opts(), site_params=dict(getattr(self, "site_params", {}) or {}), quick=self.quick_btn.isChecked())
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
@@ -419,6 +425,7 @@ class AngleNode(GenNode):
         self.plan_btn.setChecked(bool(d.get("plan_first", True)))
         self.pic_btn.setChecked(bool(d.get("ref_pic", True)))
         self.boxes_btn.setChecked(bool(d.get("boxes", False)))
+        self.quick_btn.setChecked(bool(d.get("quick", False)))
         self.site_params = dict(d.get("site_params") or {})
         self._sync_boxes()
         self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
@@ -542,6 +549,7 @@ def run_angle(c, g):
     g.used = None
 
     boxes = g.boxes_btn.isChecked()
+    quick = g.quick_btn.isChecked() and not boxes
     sites = site_nodes(c, g)
     fact_nodes = [n for n in sites if getattr(n, "site_facts", "")]
     site_facts = fact_nodes[-1].site_facts if fact_nodes else ""            # the newest site guide: exact map facts for one camera angle
@@ -570,6 +578,8 @@ def run_angle(c, g):
         small_pngs = [small(p) for p in pngs]
         if not boxes:
             small_pngs = list(pngs)       # the written method looks closely: bigger pictures and the model's normal thinking
+        if not boxes and quick:
+            return mem, None, "", ""                          # Quick: no reading steps, the pictures and rules go straight to the image model
         if not boxes:                                         # the written method: memory of the finished view, then a description of where everything goes in the new angle
             if not mem:
                 prog("Remembering where everything stands in the finished view...")
@@ -926,6 +936,74 @@ def site_check(c, node):
     return d
 
 
+PLANT_SYSTEM = ("You check the PLANTING and ground dressing of a new render against the finished reference. Picture 1 is the NEW RENDER. Picture 2 is the FINISHED REFERENCE (the real planting, set dressing and materials). Picture 3, if given, is the 3D layout the new render must follow. "
+                "List every tree, shrub or planting group, hedge, flower bed, lawn or ground cover, path, paving, rock, water feature, fence, vehicle or prop that the reference has, that would be visible from the new angle, and that the new render is MISSING, has too few or too small of, or has at the wrong place or in the wrong form. "
+                "Also list anything the new render added that the reference does not have. For each problem give: what it is, where it is in the reference (left, centre, right, foreground, background, beside which structure) and what the new render shows instead. "
+                "Number the problems. Then write a final section that starts with the line FIX TEXT: followed by ONE short paragraph written as direct instructions to the image model that puts each missing item back (kind, count, size, position relative to fixed structures). "
+                "If nothing is missing or wrong, say exactly: MATCHES. Do not comment on anything else.")
+
+
+def plant_check(c, node):
+    """Compares a finished new render with the finished view (and the layout) on the canvas, lists the plants and dressing that went missing, and can put the fix into the Match angle card's own text."""
+    angs = [x for x in c.nodes if isinstance(x, AngleNode)]
+    if not angs:
+        return None
+    sel = [x for x in angs if x.isSelected()]
+    g = (sel or angs[-1:])[0]
+    refs, new = roles(c, g)
+    if not refs:
+        return None
+    key = c.win.cloud_key()
+    d = QDialog(c.window())
+    d.setWindowTitle("Check the planting against the finished view")
+    d.resize(660, 460)
+    v = QVBoxLayout(d)
+    box = QPlainTextEdit("Comparing the plants and dressing...")
+    box.setReadOnly(True)
+    v.addWidget(box, 1)
+    row = QHBoxLayout()
+    put = QPushButton("Put the fix into the Match angle text")
+    put.setEnabled(False)
+    cl = QPushButton("Close")
+    cl.clicked.connect(d.reject)
+    row.addWidget(put)
+    row.addWidget(cl)
+    v.addLayout(row)
+    d.show()
+    c._check_dlg = d
+    got = {"fix": ""}
+
+    def put_fix():
+        if got["fix"]:
+            cur = g.prompt.toPlainText().strip()
+            g.prompt.setPlainText((cur + "\n" if cur else "") + got["fix"])
+            c.touch()
+            put.setEnabled(False)
+            put.setText("Added to the Match angle text")
+    put.clicked.connect(put_fix)
+
+    def work(prog):
+        pics = [small(c._png_of(node.path)[0], 1400), small(c._png_of(refs[0].path)[0], 1400)]
+        if new is not None:
+            pics.append(small(c._png_of(new.path)[0], 1000))
+        return ask(key, PLANT_SYSTEM, "Compare the planting and dressing now.", 2500, pics, low=False)
+
+    th = _Work(work, c)
+
+    def fin(res, err):
+        c._threads = [t for t in c._threads if t.isRunning()]
+        txt = str(err)[:400] if err else ((res or "").strip() or "No answer.")
+        box.setPlainText(txt)
+        if not err and "FIX TEXT:" in txt:
+            got["fix"] = txt.split("FIX TEXT:", 1)[1].strip()
+            put.setEnabled(bool(got["fix"]))
+    th.done.connect(fin)
+    th.finished.connect(th.deleteLater)
+    c._threads.append(th)
+    th.start()
+    return d
+
+
 def open_site_viewer(c):
     """Opens the Site viewer; if anything goes wrong the reason is shown in a message (and written to the run log) instead of nothing happening."""
     try:
@@ -951,6 +1029,8 @@ def menu_hook(c, m, it):
             m.addAction("Stop using as Site context", lambda: set_site(c, it, False))
         else:
             m.addAction("Use as Site context (aerial, terrain or street picture of the real location)", lambda: set_site(c, it, True))
+            if any(isinstance(n, AngleNode) for n in c.nodes):
+                m.addAction("Check the planting against the finished view (what went missing)", lambda: plant_check(c, it))
             if any(getattr(n, "site_facts", "") for n in c.nodes):
                 m.addAction("Check this picture against the site guide (mountains, neighbours)", lambda: site_check(c, it))
     if isinstance(it, AngleNode):

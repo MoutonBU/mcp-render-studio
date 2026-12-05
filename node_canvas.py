@@ -2764,10 +2764,12 @@ class NodeCanvas(QGraphicsView):
                 self._threads = [t for t in self._threads if t.isRunning()]
                 learned = self.learned_rate(n)
                 n._cr = None
+                if not err and res and res["source"] == "estimated" and res.get("lo", 0) > 0 and res.get("hi", 0) > 6 * res["lo"] and (learned or self.table_price(n)):
+                    res = dict(res, source="unknown", reason="range too wide")        # a range like 0.2-767 cr tells nothing: use the price list or your last run instead
                 if not err and res and res["source"] in ("exact", "free"):
                     n._cr = 0.0 if res["source"] == "free" else res["credits"] * mult
                 elif not err and res and res["source"] == "estimated":
-                    n._cr = (res["lo"] + res["hi"]) / 2 * cloud_client.CREDITS_PER_USD * mult
+                    n._cr = (res["lo"] if res["hi"] > 6 * max(res["lo"], 0.0001) else (res["lo"] + res["hi"]) / 2) * cloud_client.CREDITS_PER_USD * mult
                 elif self.table_price(n):
                     n._cr = self.table_price(n)
                 elif learned:
@@ -2786,7 +2788,8 @@ class NodeCanvas(QGraphicsView):
                 elif res["source"] in ("exact", "free"):
                     n.est = ("Free" if res["source"] == "free" else ("x%d  " % mult if mult > 1 else "") + self.money(res["credits"] * mult))
                 elif res["source"] == "estimated":
-                    n.est = "about %.1f-%.1f cr" % (res["lo"] * cloud_client.CREDITS_PER_USD * mult, res["hi"] * cloud_client.CREDITS_PER_USD * mult)
+                    lo_, hi_ = res["lo"] * cloud_client.CREDITS_PER_USD * mult, res["hi"] * cloud_client.CREDITS_PER_USD * mult
+                    n.est = ("about %.1f-%.1f cr" % (lo_, hi_)) if hi_ <= 6 * max(lo_, 0.01) else ("from %.1f cr, the exact price shows after the run" % lo_)
                 else:
                     n.est = "no quote from Comfy"
                 self._show_cost(n)
