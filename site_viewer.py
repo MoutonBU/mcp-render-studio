@@ -482,8 +482,12 @@ class SiteViewer(QDialog):
         self.capg_btn = QPushButton("Capture view + site guide")
         self.capg_btn.setToolTip("Also makes the matching site guide (real mountains and neighbours) from this exact camera, and connects it to the Match angle card.")
         self.capg_btn.clicked.connect(lambda: self.capture(True))
+        self.send_btn = QPushButton("Send to image generator")
+        self.send_btn.setToolTip("Captures this view with its depth map and site guide, and sets up an Assistant (it writes the prompt from them) wired into an Image Generator on the canvas. Press Run on the generator when ready.")
+        self.send_btn.clicked.connect(self.send_to_generator)
         v.addWidget(self.cap_btn)
         v.addWidget(self.capg_btn)
+        v.addWidget(self.send_btn)
         self.status = QLabel("")
         self.status.setWordWrap(True)
         v.addWidget(self.status)
@@ -1186,6 +1190,42 @@ class SiteViewer(QDialog):
         super().keyPressEvent(e)
 
     # ---- capture
+    SEND_BRIEF = ("Write ONE prompt for an image model that turns picture 1 into a finished, photorealistic architectural photograph. "
+                  "Picture 1 is a 3D site model view and is the exact layout authority (camera, framing, building, neighbours, ground). The next picture is its depth map (near white, far black): "
+                  "nothing may be drawn through a nearer wall. A further picture, if present, is the site guide with the real mountains and neighbours. "
+                  "Start the prompt with the rules below, word for word, then describe the materials, planting, light and sky in the local style. Output only the prompt.\n\nRULES:\n")
+
+    def send_to_generator(self):
+        """Captures the view (with depth map and site guide), and sets up Assistant -> Image Generator on the canvas, all wired."""
+        if not self.site and not self.objs:
+            self.status.setText("Load the site or open a model first.")
+            return
+        import node_angle as A
+        c = self.c
+        pos = c._view_center()
+        from PySide6.QtCore import QPointF
+        asst = c.add_tool("assistant", pos + QPointF(420, 0), None, "Site prompt writer")
+        gen = c.add_tool("gen", pos + QPointF(840, 0), None, "Site render")
+        if asst is None or gen is None:
+            self.status.setText("The canvas could not make the cards.")
+            return
+        try:
+            i = gen.model.findText("Seedream 5.0 Pro")
+            if i < 0:
+                for k in range(gen.model.count()):
+                    if "Seedream 5.0 Pro" in gen.model.itemText(k):
+                        i = k
+                        break
+            if i >= 0:
+                gen.model.setCurrentIndex(i)
+            asst.count_cb.setCurrentIndex(max(0, asst.count_cb.findData(1)))
+        except Exception:
+            pass
+        asst.prompt.setPlainText(self.SEND_BRIEF + A.SITEVIEW_RULE + A.DEPTH_RULE + (("\n" + self.style_notes()) if self.style_notes() else ""))
+        c.connect_nodes(asst, gen)
+        self._send_targets = (asst, gen)
+        self.capture(True)
+
     def _make_depth(self, n, W, H):
         """A depth map of this exact camera (near white, far black), so the AI knows what is in front of what; added to the canvas and connected to the Match angle card."""
         parts = list(self._parts())
@@ -1193,6 +1233,7 @@ class SiteViewer(QDialog):
         dw = min(W, 1280)
         dh = int(round(dw * H / float(W)))
         tail = self.status
+        tg = getattr(self, "_targets", None)
         bd = V.make_backdrop(self.site["profile"], "depth") if self.site and self.site.get("profile") else None
 
         def work(prog):
@@ -1213,8 +1254,8 @@ class SiteViewer(QDialog):
             import node_angle as A
             angs = [x for x in self.c.nodes if isinstance(x, A.AngleNode)]
             sel = [x for x in angs if x.isSelected()]
-            g = (sel or angs[-1:] or [None])[0]
-            A.add_site_depth(self.c, g, res, "Site depth %d" % n)
+            g = None if tg else (sel or angs[-1:] or [None])[0]
+            A.add_site_depth(self.c, g, res, "Site depth %d" % n, also=tg or ())
         th.done.connect(fin)
         th.finished.connect(th.deleteLater)
         self.c._threads.append(th)
@@ -1238,12 +1279,19 @@ class SiteViewer(QDialog):
         fp = os.path.join(S.cache_dir("captures"), "site_view_%03d.png" % n)
         img.save(fp, "PNG")
         node = self.c.add_image(fp, self.c._view_center(), None, "Site view %d" % n)
+        tg = getattr(self, "_send_targets", None)
+        self._send_targets = None
+        self._targets = tg
+        if tg and node is not None:
+            for t in tg:
+                self.c.connect_nodes(node, t)
         self.c.touch()
         self._make_depth(n, W, H)
         msg = "Captured to the canvas as 'Site view %d'. Wire it into Match angle as the new angle (its depth map is made too and connected)." % n
         if not with_guide:
             self.status.setText(msg)
             return
+        tg = getattr(self, "_targets", None)
         s = self.site
         if not s:
             self.status.setText(msg + "  (The site guide needs the site loaded first.)")
@@ -1273,8 +1321,13 @@ class SiteViewer(QDialog):
             import node_angle as A
             angs = [x for x in self.c.nodes if isinstance(x, A.AngleNode)]
             sel = [x for x in angs if x.isSelected()]
-            g = (sel or angs[-1:] or [None])[0]
-            A.add_site_guide(self.c, g, res[0], res[1] + (("\n" + self.style_notes()) if self.style_notes() else ""), "Site guide view %d" % n)
+            g = None if tg else (sel or angs[-1:] or [None])[0]
+            A.add_site_guide(self.c, g, res[0], res[1] + (("\n" + self.style_notes()) if self.style_notes() else ""), "Site guide view %d" % n, also=tg or ())
+            if tg:
+                try:
+                    tg[0].prompt.setPlainText(tg[0].prompt.toPlainText() + "\n\nSITE FACTS (exact, from the real location):\n" + res[1])
+                except Exception:
+                    pass
             sh.setText(msg + "  The site guide for this exact camera is added" + (" and connected to the Match angle card." if g is not None else " (no Match angle card on the canvas yet, so it is not connected)."))
         th.done.connect(fin)
         th.finished.connect(th.deleteLater)

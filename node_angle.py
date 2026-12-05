@@ -303,7 +303,7 @@ DEPTH_RULE = ("THE SECOND PICTURE IS THE DEPTH MAP OF PICTURE 1, made from the s
 USER_RULE = ("THE USER ASKS FOR THE FOLLOWING TO BE INCLUDED. Follow it exactly, it is part of the picture and overrides the reference wherever they differ (but never move or reshape anything that picture 1 fixes). If it names mountains, hills, buildings, plants or any other feature, draw exactly that, inside the outline, position and size that picture 1 gives that part of the view: ")
 
 
-def add_site_depth(c, g, path, title):
+def add_site_depth(c, g, path, title, also=()):
     """Adds the depth map picture, connected to the Match angle card when there is one; an older depth map on that card is disconnected."""
     from PySide6.QtCore import QPointF
     if g is not None:
@@ -317,8 +317,8 @@ def add_site_depth(c, g, path, title):
         return None
     n.site = True
     n.depth = True
-    if g is not None:
-        c.connect_nodes(n, g)
+    for t in ([g] if g is not None else []) + list(also):
+        c.connect_nodes(n, t)
     c.touch()
     c.refresh_costs()
     return n
@@ -861,7 +861,7 @@ def site_dialog(c, g):
     return d
 
 
-def add_site_guide(c, g, path, facts, title):
+def add_site_guide(c, g, path, facts, title, also=()):
     """Adds the guide picture as a Site context picture, connected to the Match angle card when there is one; an older guide on that card is disconnected (its facts belong to another angle)."""
     from PySide6.QtCore import QPointF
     if g is not None:
@@ -875,8 +875,8 @@ def add_site_guide(c, g, path, facts, title):
         return None
     n.site = True
     n.site_facts = facts
-    if g is not None:
-        c.connect_nodes(n, g)
+    for t in ([g] if g is not None else []) + list(also):
+        c.connect_nodes(n, t)
     c.touch()
     c.refresh_costs()
     return n

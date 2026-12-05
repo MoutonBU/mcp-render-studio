@@ -258,7 +258,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.season = combo([x[0] for x in SEASONS], lambda *_a: self._season_pick())
         self.season.setToolTip("Restyle mode: fills the prompt with a tested description of that season. You can still edit the text afterwards.")
         self.vbox.insertWidget(5, self.season)
-        self.prev_model = combo(["Choice: 1 from FLUX Klein (this computer, free)", "Choices: 4 from FLUX Klein (this computer, free)", "Choices: 2 from Seedream 5.5 (cloud, paid)", "Choices: 2 FLUX + 2 Seedream, side by side"], t)
+        self.prev_model = combo(["Choice: 1 from FLUX Klein (this computer, free)", "Choices: 4 from FLUX Klein (this computer, free)", "Choices: 2 from Seedream 5.5 (cloud, paid)", "Choices: 2 FLUX + 2 Seedream, side by side", "Choice: 1 from Seedream 5.5 (cloud, paid)", "Choices: 4 from Seedream 5.5 (cloud, paid)"], t)
         self.prev_model.setToolTip("Which picture-edit model changes the season on the first frame. FLUX Klein runs on this computer. Seedream 5.5 runs in the cloud (needs your Comfy API key, a few cents per picture) and follows 'change only this' instructions more closely.")
         self.vbox.insertWidget(5, self.prev_model)
         self.prev_btn = QPushButton("1. Preview the new season on one frame (choose from several)...")
@@ -1173,7 +1173,7 @@ def run_frame_preview(c, g):
         return False
     win = c.win
     pm = g.prev_model.currentIndex() - 1                   # -1 FLUX x1, 0 FLUX x4, 1 Seedream x2, 2 both (2 + 2)
-    jobs = [("FLUX Klein", 0)] if pm < 0 else [("FLUX Klein", 0)] * 4 if pm == 0 else ([("Seedream 5.5", 1)] * 2 if pm == 1 else [("FLUX Klein", 0), ("Seedream 5.5", 1), ("FLUX Klein", 0), ("Seedream 5.5", 1)])
+    jobs = [("Seedream 5.5", 1)] if pm == 3 else [("Seedream 5.5", 1)] * 4 if pm == 4 else [("FLUX Klein", 0)] if pm < 0 else [("FLUX Klein", 0)] * 4 if pm == 0 else ([("Seedream 5.5", 1)] * 2 if pm == 1 else [("FLUX Klein", 0), ("Seedream 5.5", 1), ("FLUX Klein", 0), ("Seedream 5.5", 1)])
     key = win.cloud_key()
     if any(k == 1 for _n, k in jobs) and not key:
         g.status.setText("Add your Comfy API key under Cloud account first (Seedream 5.5 runs in the cloud).")

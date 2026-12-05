@@ -1,3 +1,8 @@
+## 1.0.200
+
+- **Send to image generator (Site viewer).** A new button captures the view with its depth map and site guide and sets up, on the canvas, an Assistant (it writes the prompt from them, with the layout, depth and site rules and the site facts) wired into an Image Generator set to Seedream 5.0 Pro, with all the pictures connected. Nothing is spent until you press Run on the generator.
+- **Season change on a first frame now offers 1 or 4 Seedream pictures**, not only 2. (Match Angle itself always makes one picture; the "Variation 1 of 2" line was from that video step.)
+
 ## 1.0.199
 
 - **A stuck cloud picture no longer hangs for minutes.** If the cloud does not answer within about 3 minutes, the job is sent again with the same job key, so it is never charged twice, and the status line says so. Before, the app waited silently for up to 10 minutes.
