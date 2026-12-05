@@ -7,3 +7,5 @@ numpy
 sounddevice
 pywhispercpp
 websocket-client
+trimesh
+ifcopenshell
