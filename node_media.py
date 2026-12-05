@@ -1656,10 +1656,32 @@ def _img_cost(c, g, ordered_cnt=None, runs=None):
     wd = ht = None
     if pics:
         _p, wd, ht = c._png_of(pics[0].path)
-    body = cloud_client.image_body(w["router"], "x", [tiny_png()] * min(len(pics), 10), 1, cloud_client.size_for(wd, ht), g.image_opts() if hasattr(g, "image_opts") else None)
+    body = cloud_client.image_body(w["router"], "x", [standin_png(c, q) for q in pics[:10]], 1, cloud_client.size_for(wd, ht), g.image_opts() if hasattr(g, "image_opts") else None)
     texts, lists, _pp = c._gather(g)
     n = max(1, len(lists[0]) if lists else 1) * (g.count.value() if runs is None else runs)
     return w["router"], body, n
+
+
+_STAND = {}
+
+
+def standin_png(c, p):
+    """A flat grey picture with the same width and height as the real one. Some models are priced by picture size, so a 64 px stand-in
+    made the Router quote a huge range (0.2 to 700 credits); a same-size flat picture compresses to a few KB and quotes tightly."""
+    try:
+        _b, wd, ht = c._png_of(p.path)
+        if not wd or not ht:
+            return tiny_png()
+        k = (int(wd), int(ht))
+        if k not in _STAND:
+            img = QImage(k[0], k[1], QImage.Format.Format_Grayscale8)
+            img.fill(QColor("#888888"))
+            _STAND[k] = _png(img)
+            if len(_STAND) > 24:
+                _STAND.pop(next(iter(_STAND)))
+        return _STAND[k]
+    except Exception:
+        return tiny_png()
 
 
 def cost_video(c, g):

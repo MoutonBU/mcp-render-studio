@@ -1831,6 +1831,7 @@ class NodeCanvas(QGraphicsView):
         btn("viewfinder", "Capture an area of the screen: drag the part you want, or type its size (Ctrl+Alt+A from any program)", self.capture_area)
         btn("results", "Fit everything on screen", self.fit_all)
         btn("layers", "Tidy up: line the cards up in columns by how they are connected", self.tidy)
+        btn("copy", "Compare before / after with a slider: select two pictures, or one result that has its source connected", self.compare_selected)
         btn("trash", "Delete the selected (Delete key)", self.delete_selected)
         self._flow = QTimer(self)
         self._flow.timeout.connect(self._flow_tick)
@@ -2322,6 +2323,14 @@ class NodeCanvas(QGraphicsView):
         an.finished.connect(done)
         self._tidy_anim = an
         an.start()
+
+    def compare_selected(self):
+        import node_extras
+        sel = [x for x in self.scene().selectedItems() if isinstance(x, Node)]
+        if not sel:
+            self.win.toast("Select two pictures, or one result, then press Compare.")
+            return
+        node_extras.open_compare(self, sel[0])
 
     def set_tag(self, key):
         for x in self.nodes:
@@ -3107,8 +3116,20 @@ class NodeCanvas(QGraphicsView):
             self._cost_busy.add(n)
             th = _Work(lambda prog, key=key, mid=mid, body=body: cloud_client.estimate(key, mid, body), self)
 
-            def fin(res, err, n=n, mult=mult, sig=sig):
+            def fin(res, err, n=n, mult=mult, sig=sig, mid=mid, body=body):
                 self._cost_busy.discard(n)
+                try:                                      # a short log of every quote, so an odd one can be traced to its card and model
+                    if res:
+                        import datetime
+                        lp = os.path.join(os.path.dirname(self.store), "estimate_log.jsonl")
+                        if os.path.exists(lp) and os.path.getsize(lp) > 120000:
+                            os.replace(lp, lp + ".old")
+                        with open(lp, "a", encoding="utf-8") as f_:
+                            f_.write(json.dumps({"t": datetime.datetime.now().isoformat(timespec="seconds"), "card": n.title, "model": mid, "x": mult,
+                                                 "pics": len(body.get("images") or body.get("image_urls") or []) if isinstance(body, dict) else 0,
+                                                 "src": res.get("source"), "lo": res.get("lo"), "hi": res.get("hi"), "usd": res.get("usd"), "why": res.get("reason", "")}) + "\n")
+                except Exception:
+                    pass
                 self._threads = [t for t in self._threads if t.isRunning()]
                 learned = self.learned_rate(n)
                 n._cr = None
@@ -3324,6 +3345,28 @@ class NodeCanvas(QGraphicsView):
                 json.dump(data, f)
         except Exception:
             pass
+
+    def open_store(self, path):
+        """Switches to another workspace file (another project): saves this one, clears the canvas, loads the other."""
+        self.save()
+        self._save_t.stop()
+        self._loading = True
+        for w in list(self.wires):
+            w.detach()
+            self.wires.remove(w)
+            self.scene().removeItem(w)
+        for x in list(self.nodes):
+            self.scene().removeItem(x)
+        self.nodes.clear()
+        self._next = 1
+        self._undo, self._redo = [], []
+        self._loading = False
+        self.store = path
+        self.load()
+        self.hint.setVisible(not self.nodes)
+        if getattr(self, "start", None) is not None:
+            self.start.setVisible(not self.nodes)
+            self.start.place()
 
     def load(self):
         try:

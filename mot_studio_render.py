@@ -363,6 +363,8 @@ class MainWindow(QMainWindow):
         root = QVBoxLayout(central)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
+        import projects
+        self.projects = projects.Projects(DATA_DIR, _SFX)
         root.addWidget(self._build_header())
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
@@ -517,10 +519,17 @@ class MainWindow(QMainWindow):
         self.sb_job = QLabel("")
         self.sb_cost = QLabel("")
         self.sb_cloud = QLabel("")
+        self.sb_proj = QPushButton("")
+        self.sb_proj.setFlat(True)
+        self.sb_proj.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.sb_proj.setToolTip("The current project. Click to switch, start a new one or see what each has cost.")
+        self.sb_proj.clicked.connect(self.projects_dialog)
+        self.sheet(self.sb_proj, "QPushButton{background:transparent;border:none;color:#cdb675;padding:0 10px;font-weight:700;min-height:0;}QPushButton:hover{color:#eceef0;}")
+        self._refresh_project()
         for lab in (self.sb_page, self.sb_job):
             sb.addWidget(lab)
         sb.addWidget(QLabel(""), 1)
-        for lab in (self.sb_cost, self.sb_cloud):
+        for lab in (self.sb_proj, self.sb_cost, self.sb_cloud):
             sb.addPermanentWidget(lab)
         self.sheet(sb, "QStatusBar{background:#0a0a09;border-top:1px solid #2a2721;color:#b8bec6;} QStatusBar QLabel{color:#b8bec6;padding:0 10px;font-size:11px;}")
         self._style_sidebar()
@@ -770,6 +779,9 @@ class MainWindow(QMainWindow):
             a = QAction(txt, self)
             a.triggered.connect(lambda _=False, f=fn: f())
             fm.addAction(a)
+        a = QAction("Projects...", self)
+        a.triggered.connect(lambda _=False: self.projects_dialog())
+        fm.insertAction(fm.actions()[0], a)
         mm = mb.addMenu("Models")
         for txt, fn in (("Models and workflows...", lambda: self.show_page(self.models_page)), ("Import ComfyUI workflow...", self.import_workflow),
                         ("Cloud account...", lambda: self.show_page(self.account_page)), ("Refresh cloud models", lambda: self.catalog_refresh(True))):
@@ -1132,7 +1144,7 @@ class MainWindow(QMainWindow):
         w, v = self.page("Workspace")
         v.setContentsMargins(0, 12, 0, 0)
         v.itemAt(0).layout().setContentsMargins(36, 0, 36, 0)
-        self.nodes = NodeCanvas(self, os.path.join(DATA_DIR, "workspace%s.json" % _SFX))
+        self.nodes = NodeCanvas(self, self.projects.workspace())
         v.addWidget(self.nodes, 1)
         return w
 
@@ -1725,16 +1737,119 @@ class MainWindow(QMainWindow):
         self.prompt.setFocus()
 
     # ---------- look
+    def _refresh_project(self):
+        if getattr(self, "sb_proj", None) is not None:
+            self.sb_proj.setText("Project: " + self.projects.name())
+
+    def switch_project(self, pid):
+        if pid == self.projects.get()["id"]:
+            return
+        if self._nodes_loaded and any(getattr(x, "busy", False) for x in self.nodes.nodes):
+            self.toast("A job is still running. Wait for it, or stop it, before switching project.")
+            return
+        if self._nodes_loaded:
+            self.nodes.save()
+        self.projects.set_current(pid)
+        if self._nodes_loaded:
+            self.nodes.open_store(self.projects.workspace())
+        else:
+            self.nodes.store = self.projects.workspace()
+        try:
+            import node_extras
+            self.nodes.credit_lab.setText(node_extras.tally_text(self.nodes))
+            self.nodes.credit_lab.adjustSize()
+        except Exception:
+            pass
+        self._refresh_project()
+        self.show_page(self.nodes_page)
+        self.toast("Project: %s" % self.projects.name())
+
+    def projects_dialog(self):
+        from PySide6.QtWidgets import QDialog, QListWidget, QListWidgetItem, QInputDialog
+        d = QDialog(self)
+        d.setWindowTitle("Projects")
+        d.resize(560, 420)
+        v = QVBoxLayout(d)
+        v.setContentsMargins(20, 18, 20, 18)
+        v.setSpacing(12)
+        t = QLabel("Each project keeps its own workspace and its own credit total. Pictures stay where they are.")
+        t.setWordWrap(True)
+        v.addWidget(t)
+        lst = QListWidget()
+        v.addWidget(lst, 1)
+
+        def fill():
+            lst.clear()
+            cur = self.projects.get()["id"]
+            for p in self.projects.all():
+                tot = self.projects.total(p["id"])
+                it = QListWidgetItem("%s%s%s     %s     %s" % ("\u25cf  " if p["id"] == cur else "     ", p["name"], ("  (" + p["client"] + ")") if p.get("client") else "",
+                                                          self.nodes.money(tot) if hasattr(self.nodes, "money") else "%.1f cr" % tot, p.get("created", "")))
+                it.setData(Qt.ItemDataRole.UserRole, p["id"])
+                lst.addItem(it)
+                if p["id"] == cur:
+                    lst.setCurrentItem(it)
+        fill()
+        row = QHBoxLayout()
+        v.addLayout(row)
+
+        def sel():
+            it = lst.currentItem()
+            return it.data(Qt.ItemDataRole.UserRole) if it else None
+
+        def new():
+            nm, ok = QInputDialog.getText(d, "New project", "Project name (for example the street or the client):")
+            if not ok or not nm.strip():
+                return
+            cl, ok2 = QInputDialog.getText(d, "New project", "Client (optional):")
+            pid = self.projects.add(nm, cl if ok2 else "")
+            d.accept()
+            self.switch_project(pid)
+
+        def rename():
+            pid = sel()
+            if not pid:
+                return
+            nm, ok = QInputDialog.getText(d, "Rename project", "Project name:", text=self.projects.name(pid))
+            if ok:
+                cl, ok2 = QInputDialog.getText(d, "Rename project", "Client (optional):", text=self.projects.client(pid))
+                self.projects.edit(pid, nm, cl if ok2 else None)
+                fill()
+                self._refresh_project()
+
+        def open_():
+            pid = sel()
+            d.accept()
+            if pid:
+                self.switch_project(pid)
+        for txt, fn in (("Open", open_), ("New project...", new), ("Rename...", rename)):
+            b = QPushButton(txt)
+            b.clicked.connect(lambda _=False, f=fn: f())
+            row.addWidget(b)
+        row.addStretch(1)
+        c = QPushButton("Close")
+        c.clicked.connect(d.accept)
+        row.addWidget(c)
+        lst.itemDoubleClicked.connect(lambda _i: open_())
+        d.exec()
+
     def quick_menu(self):
         m = QMenu(self)
         m.addSection("Go to")
         for label, _icon, attr in self.NAV:
             m.addAction(label, lambda a=attr: self.show_page(getattr(self, a)))
         m.addSection("Do")
+        m.addAction("Projects...", self.projects_dialog)
+        m.addAction("Client pack (several views in one PDF)...", self._client_pack)
         m.addAction("Open the Site viewer", self._open_site_viewer)
         m.addAction("Check for new AI models", lambda: self.catalog_refresh(manual=True))
         m.addAction("Change the look...", self.pick_look)
         m.exec(self.goto_btn.mapToGlobal(self.goto_btn.rect().bottomLeft()))
+
+    def _client_pack(self):
+        self.show_page(self.nodes_page)
+        import node_extras
+        node_extras.client_pack(self.nodes)
 
     def _open_site_viewer(self):
         self.show_page(self.nodes_page)

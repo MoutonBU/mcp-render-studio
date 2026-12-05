@@ -183,52 +183,202 @@ def _run_after(c, src):
 
 # ---------------------------------------------------------------- compare slider
 class CompareDialog(QDialog):
+    """Before / after slider. Drag the divider (or use the arrow keys); wheel zooms, right-drag pans, double-click resets.
+    Buttons: swap sides, flip between the two pictures, horizontal or vertical divider, save the comparison as a picture."""
+
     def __init__(self, a, b, la="Before", lb="After", parent=None):
         super().__init__(parent)
         self.setWindowTitle("Compare: drag the divider")
         self.a, self.b, self.la, self.lb, self.t = QPixmap(a), QPixmap(b), la, lb, 0.5
-        self.resize(1100, 720)
+        self.vertical, self.flip, self.zoom, self.pan, self._drag = False, None, 1.0, QPointF(0, 0), None
+        self.resize(1100, 760)
         self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(16, 10, 16, 12)
+        v.addStretch(1)
+        row = QHBoxLayout()
+        v.addLayout(row)
+        for txt, tip, fn in (("Swap sides", "S", self.swap), ("Show one picture at a time  (F)", "F", self.flip_toggle), ("Divider: left-right / up-down", "V", self.toggle_dir),
+                             ("Reset zoom", "Double-click", self.reset_view), ("Save comparison picture...", "", self.save_pic)):
+            b_ = QPushButton(txt)
+            b_.setToolTip(tip)
+            b_.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b_.clicked.connect(lambda _=False, f=fn: f())
+            row.addWidget(b_)
+        row.addStretch(1)
+        x = QPushButton("Close")
+        x.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        x.clicked.connect(self.close)
+        row.addWidget(x)
+
+    # ---- state
+    def swap(self):
+        self.a, self.b, self.la, self.lb = self.b, self.a, self.lb, self.la
+        self.update()
+
+    def flip_toggle(self):
+        """Normal slider -> only the first picture -> only the second -> slider again."""
+        self.flip = 0 if self.flip is None else (1 if self.flip == 0 else None)
+        self.update()
+
+    def toggle_dir(self):
+        self.vertical = not self.vertical
+        self.update()
+
+    def reset_view(self):
+        self.zoom, self.pan = 1.0, QPointF(0, 0)
+        self.update()
+
+    # ---- geometry
+    def _area(self):
+        return QRectF(self.rect().adjusted(16, 16, -16, -64))
 
     def _fit(self):
-        r = QRectF(self.rect().adjusted(16, 16, -16, -16))
+        r = self._area()
         s = min(r.width() / max(1, self.b.width()), r.height() / max(1, self.b.height()))
-        w, h = self.b.width() * s, self.b.height() * s
-        return QRectF(r.center().x() - w / 2, r.center().y() - h / 2, w, h)
+        w, h = self.b.width() * s * self.zoom, self.b.height() * s * self.zoom
+        return QRectF(r.center().x() - w / 2 + self.pan.x(), r.center().y() - h / 2 + self.pan.y(), w, h)
+
+    def _divider(self, r):
+        return (r.left() + r.width() * self.t) if not self.vertical else (r.top() + r.height() * self.t)
 
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         p.fillRect(self.rect(), QColor("#16171a"))
+        area = self._area()
         r = self._fit()
+        p.setClipRect(area)
         p.drawPixmap(r, self.b, QRectF(self.b.rect()))
-        x = r.left() + r.width() * self.t
-        p.save()
-        p.setClipRect(QRectF(r.left(), r.top(), x - r.left(), r.height()))
-        p.drawPixmap(r, self.a, QRectF(self.a.rect()))
-        p.restore()
-        p.setPen(QPen(QColor("#e0cf94"), 2))
-        p.drawLine(int(x), int(r.top()), int(x), int(r.bottom()))
-        p.setBrush(QColor("#e0cf94"))
-        p.drawEllipse(QPointF(x, r.center().y()), 9, 9)
+        d = self._divider(r)
+        if self.flip is not None:
+            if self.flip == 0:
+                p.drawPixmap(r, self.a, QRectF(self.a.rect()))
+        else:
+            p.save()
+            p.setClipRect(QRectF(r.left(), r.top(), d - r.left(), r.height()) if not self.vertical else QRectF(r.left(), r.top(), r.width(), d - r.top()), Qt.ClipOperation.IntersectClip)
+            p.drawPixmap(r, self.a, QRectF(self.a.rect()))
+            p.restore()
+            p.setPen(QPen(QColor("#e0cf94"), 2))
+            if not self.vertical:
+                p.drawLine(int(d), int(max(r.top(), area.top())), int(d), int(min(r.bottom(), area.bottom())))
+                cy = max(area.top(), min(area.bottom(), r.center().y()))
+                p.setBrush(QColor("#e0cf94"))
+                p.drawEllipse(QPointF(d, cy), 9, 9)
+            else:
+                p.drawLine(int(max(r.left(), area.left())), int(d), int(min(r.right(), area.right())), int(d))
+                cx = max(area.left(), min(area.right(), r.center().x()))
+                p.setBrush(QColor("#e0cf94"))
+                p.drawEllipse(QPointF(cx, d), 9, 9)
         f = QFont(p.font())
         f.setBold(True)
         p.setFont(f)
         p.setPen(QColor("#ffffff"))
-        p.drawText(int(r.left()) + 8, int(r.top()) + 20, self.la)
-        p.drawText(int(r.right()) - 8 - p.fontMetrics().horizontalAdvance(self.lb), int(r.top()) + 20, self.lb)
+        la, lb = (self.la, self.lb) if self.flip is None else ((self.la, "") if self.flip == 0 else ("", self.lb))
+        if la:
+            p.drawText(int(max(r.left(), area.left())) + 8, int(max(r.top(), area.top())) + 20, la)
+        if lb and not self.vertical:
+            p.drawText(int(min(r.right(), area.right())) - 8 - p.fontMetrics().horizontalAdvance(lb), int(max(r.top(), area.top())) + 20, lb)
+        elif lb:
+            p.drawText(int(max(r.left(), area.left())) + 8, int(min(r.bottom(), area.bottom())) - 10, lb)
+        p.setClipping(False)
+        p.setPen(QColor("#8a8f98"))
+        p.drawText(int(area.left()), int(area.bottom()) + 22, "Drag the divider (or arrow keys) \u00b7 wheel zooms \u00b7 right-drag pans \u00b7 S swap \u00b7 F flip \u00b7 V direction")
 
-    def _set(self, x):
+    # ---- input
+    def _set(self, pt):
         r = self._fit()
-        self.t = min(1.0, max(0.0, (x - r.left()) / max(1.0, r.width())))
+        x = (pt.x() - r.left()) / max(1.0, r.width()) if not self.vertical else (pt.y() - r.top()) / max(1.0, r.height())
+        self.t = min(1.0, max(0.0, x))
         self.update()
 
     def mousePressEvent(self, e):
-        self._set(e.position().x())
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._set(e.position())
+        elif e.button() in (Qt.MouseButton.RightButton, Qt.MouseButton.MiddleButton):
+            self._drag = e.position()
 
     def mouseMoveEvent(self, e):
         if e.buttons() & Qt.MouseButton.LeftButton:
-            self._set(e.position().x())
+            self._set(e.position())
+        elif self._drag is not None:
+            self.pan += e.position() - self._drag
+            self._drag = e.position()
+            self.update()
+
+    def mouseReleaseEvent(self, e):
+        self._drag = None
+
+    def mouseDoubleClickEvent(self, e):
+        self.reset_view()
+
+    def wheelEvent(self, e):
+        dy = e.angleDelta().y() or e.pixelDelta().y()
+        if not dy:
+            return
+        old = self.zoom
+        self.zoom = min(8.0, max(1.0, self.zoom * (1.0015 ** dy)))
+        c = self._area().center()
+        k = self.zoom / old
+        m = e.position() - c
+        self.pan = QPointF((self.pan.x() - m.x()) * k + m.x(), (self.pan.y() - m.y()) * k + m.y()) if self.zoom > 1.0 else QPointF(0, 0)
+        self.update()
+
+    def keyPressEvent(self, e):
+        k = e.key()
+        if k in (Qt.Key.Key_Left, Qt.Key.Key_Up):
+            self.t = max(0.0, self.t - 0.02)
+        elif k in (Qt.Key.Key_Right, Qt.Key.Key_Down):
+            self.t = min(1.0, self.t + 0.02)
+        elif k == Qt.Key.Key_Home:
+            self.t = 0.5
+        elif k == Qt.Key.Key_S:
+            self.swap()
+        elif k == Qt.Key.Key_F:
+            self.flip_toggle()
+        elif k == Qt.Key.Key_V:
+            self.toggle_dir()
+        else:
+            super().keyPressEvent(e)
+            return
+        self.update()
+
+    # ---- save
+    def save_pic(self):
+        """The comparison at the full size of the second picture, with the divider and the labels, as a PNG or JPG."""
+        path, _ = QFileDialog.getSaveFileName(self, "Save comparison", os.path.join(os.path.expanduser("~"), "comparison.png"), "Picture (*.png *.jpg)")
+        if not path:
+            return
+        W, H = self.b.width(), self.b.height()
+        img = QImage(W, H, QImage.Format.Format_RGB32)
+        p = QPainter(img)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        r = QRectF(0, 0, W, H)
+        p.drawPixmap(r, self.b, QRectF(self.b.rect()))
+        d = W * self.t if not self.vertical else H * self.t
+        p.save()
+        p.setClipRect(QRectF(0, 0, d, H) if not self.vertical else QRectF(0, 0, W, d))
+        p.drawPixmap(r, self.a, QRectF(self.a.rect()))
+        p.restore()
+        lw = max(3, W // 500)
+        p.setPen(QPen(QColor("#ffffff"), lw))
+        p.drawLine(int(d), 0, int(d), H) if not self.vertical else p.drawLine(0, int(d), W, int(d))
+        f = QFont("Segoe UI")
+        f.setBold(True)
+        f.setPixelSize(max(18, W // 60))
+        p.setFont(f)
+        pad = max(14, W // 120)
+        for txt, right in ((self.la, False), (self.lb, True)):
+            tw = p.fontMetrics().horizontalAdvance(txt) + 24
+            x0 = (W - tw - pad) if right else pad
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 150))
+            p.drawRoundedRect(QRectF(x0, pad, tw, p.fontMetrics().height() + 12), 8, 8)
+            p.setPen(QColor("#ffffff"))
+            p.drawText(QRectF(x0, pad, tw, p.fontMetrics().height() + 12), Qt.AlignmentFlag.AlignCenter, txt)
+        p.end()
+        img.save(path)
 
 
 def compare_pair(c, n):
@@ -413,6 +563,184 @@ def client_sheet(c, n, path=None, title=None, caption=None, watermark=None):
     return path if save_sheet(img, path) else None
 
 
+# ---------------------------------------------------------------- client pack: several views in one PDF
+PAGE_W, PAGE_H = 2480, 1754          # A4 landscape
+
+
+def _font(px, bold=False):
+    f = QFont("Segoe UI")
+    f.setPixelSize(px)
+    f.setBold(bold)
+    return f
+
+
+def render_pack(items, title="", client="", logo=None, per_page=2, cover=True, watermark="", date=""):
+    """The pages of a client pack as QImages: an optional cover, then the views (1, 2 or 4 to a page) with their captions."""
+    pages = []
+    W, H = PAGE_W, PAGE_H
+    lg = QImage(logo) if logo and os.path.exists(logo) else QImage()
+    if cover:
+        img = QImage(W, H, QImage.Format.Format_RGB32)
+        img.fill(QColor("#ffffff"))
+        p = QPainter(img)
+        p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.TextAntialiasing)
+        p.fillRect(0, 0, 36, H, QColor("#b39a55"))
+        y = 360
+        if not lg.isNull():
+            l2 = lg.scaledToHeight(240, Qt.TransformationMode.SmoothTransformation)
+            p.drawImage(QPointF(200, y), l2)
+            y += l2.height() + 120
+        p.setPen(QColor("#1d1d1f"))
+        p.setFont(_font(120, True))
+        p.drawText(QRectF(200, y, W - 400, 170), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, title or "Visualisations")
+        y += 190
+        if client:
+            p.setPen(QColor("#555555"))
+            p.setFont(_font(64))
+            p.drawText(QRectF(200, y, W - 400, 100), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, client)
+            y += 110
+        p.setPen(QColor("#8a6d1f"))
+        p.setFont(_font(44, True))
+        p.drawText(QRectF(200, y + 30, W - 400, 70), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "Prepared by MOT Studio  \u00b7  %s" % (date or time.strftime("%d %B %Y")))
+        p.end()
+        pages.append(img)
+    per_page = per_page if per_page in (1, 2, 4) else 2
+    chunks = [items[i:i + per_page] for i in range(0, len(items), per_page)] or [[]]
+    total = len(chunks) + (1 if cover else 0)
+    for ci, chunk in enumerate(chunks):
+        img = QImage(W, H, QImage.Format.Format_RGB32)
+        img.fill(QColor("#ffffff"))
+        p = QPainter(img)
+        p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.TextAntialiasing)
+        pad, head, foot = 80, 130, 90
+        p.setPen(QColor("#1d1d1f"))
+        p.setFont(_font(46, True))
+        p.drawText(QRectF(pad, 34, W * 0.6, 70), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, title)
+        if not lg.isNull():
+            l2 = lg.scaledToHeight(84, Qt.TransformationMode.SmoothTransformation)
+            p.drawImage(QPointF(W - pad - l2.width(), 28), l2)
+        p.setPen(QPen(QColor("#b39a55"), 3))
+        p.drawLine(pad, head - 8, W - pad, head - 8)
+        cols = 1 if len(chunk) <= 1 or per_page == 1 else 2
+        rows = 1 if len(chunk) <= 2 else 2
+        gap = 50
+        cap_h = 70
+        cw = (W - 2 * pad - gap * (cols - 1)) / cols
+        ch = (H - head - foot - 20 - gap * (rows - 1)) / rows
+        for k, (path, cap) in enumerate(chunk):
+            im = QImage(path)
+            if im.isNull():
+                continue
+            cx = pad + (k % cols) * (cw + gap)
+            cy = head + 20 + (k // cols) * (ch + gap)
+            ah = ch - cap_h
+            s = min(cw / im.width(), ah / im.height())
+            iw, ih = im.width() * s, im.height() * s
+            rx, ry = cx + (cw - iw) / 2, cy + (ch - (ih + cap_h)) / 2          # the picture and its caption sit together, centred in the cell
+            p.drawImage(QRectF(rx, ry, iw, ih), im)
+            if watermark:
+                p.save()
+                p.setClipRect(QRectF(rx, ry, iw, ih))
+                p.setFont(_font(max(36, int(iw / 14)), True))
+                p.setPen(QColor(0, 0, 0, 46))
+                p.translate(rx + iw / 2, ry + ih / 2)
+                p.rotate(-24)
+                p.drawText(QRectF(-iw, -60, iw * 2, 120), Qt.AlignmentFlag.AlignCenter, watermark)
+                p.restore()
+            p.setPen(QColor("#333333"))
+            p.setFont(_font(34))
+            p.drawText(QRectF(rx, ry + ih + 8, max(iw, 400), cap_h - 8), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, cap)
+        p.setPen(QColor("#8a8f98"))
+        p.setFont(_font(28))
+        p.drawText(QRectF(pad, H - foot + 20, W - 2 * pad, 50), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, "%d / %d" % (ci + 1 + (1 if cover else 0), total))
+        p.end()
+        pages.append(img)
+    return pages
+
+
+def save_pack_pdf(pages, path):
+    from PySide6.QtGui import QPageLayout, QPageSize, QPdfWriter
+    wr = QPdfWriter(path)
+    wr.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
+    wr.setPageOrientation(QPageLayout.Orientation.Landscape)
+    wr.setResolution(300)
+    pp = QPainter(wr)
+    for i, img in enumerate(pages):
+        if i:
+            wr.newPage()
+        pp.drawImage(pp.viewport(), img)
+    pp.end()
+    return os.path.exists(path)
+
+
+def client_pack(c, path=None):
+    """Asks which views go in, the project name, client, layout and watermark, then writes one PDF."""
+    from PySide6.QtWidgets import QCheckBox, QComboBox, QLineEdit, QListWidget, QListWidgetItem
+    cand = [x for x in c.nodes if x.path and not x.is_video and os.path.exists(x.path)]
+    if not cand:
+        c.win.toast("There are no pictures on the workspace yet.")
+        return None
+    sel = [x for x in cand if x.isSelected()]
+    pre = sel or [x for x in cand if isinstance(x, GenNode)] or cand
+    cand.sort(key=lambda x: (round(x.pos().y() / 400.0), x.pos().x()))
+    pj = getattr(c.win, "projects", None)
+    d = QDialog(c)
+    d.setWindowTitle("Client pack (PDF)")
+    d.resize(560, 640)
+    v = QVBoxLayout(d)
+    v.setContentsMargins(20, 18, 20, 18)
+    v.setSpacing(10)
+    v.addWidget(QLabel("Tick the views to include. Double-click a name to change its caption."))
+    lst = QListWidget()
+    for x in cand:
+        it = QListWidgetItem(x.title)
+        it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEditable)
+        it.setCheckState(Qt.CheckState.Checked if x in pre else Qt.CheckState.Unchecked)
+        it.setData(Qt.ItemDataRole.UserRole, x.path)
+        lst.addItem(it)
+    v.addWidget(lst, 1)
+    title = QLineEdit(pj.name() if pj is not None else "")
+    client = QLineEdit(pj.client() if pj is not None else "")
+    lay = QComboBox()
+    lay.addItems(["2 views to a page", "1 view to a page (large)", "4 views to a page"])
+    wm = QComboBox()
+    wm.addItems(["No watermark", "DRAFT", "FOR APPROVAL", "NOT FOR CONSTRUCTION"])
+    cov = QCheckBox("Cover page with the MOT Studio logo")
+    cov.setChecked(True)
+    for lab, w in (("Project name", title), ("Client", client), ("Layout", lay), ("Watermark", wm)):
+        r = QHBoxLayout()
+        l = QLabel(lab)
+        l.setMinimumWidth(100)
+        r.addWidget(l)
+        r.addWidget(w, 1)
+        v.addLayout(r)
+    v.addWidget(cov)
+    row = QHBoxLayout()
+    row.addStretch(1)
+    cancel, go = QPushButton("Cancel"), QPushButton("Make the PDF...")
+    go.setProperty("accent", True)
+    cancel.clicked.connect(d.reject)
+    go.clicked.connect(d.accept)
+    row.addWidget(cancel)
+    row.addWidget(go)
+    v.addLayout(row)
+    if d.exec() != QDialog.DialogCode.Accepted:
+        return None
+    items = [(lst.item(i).data(Qt.ItemDataRole.UserRole), lst.item(i).text()) for i in range(lst.count()) if lst.item(i).checkState() == Qt.CheckState.Checked]
+    if not items:
+        c.win.toast("Tick at least one view.")
+        return None
+    if path is None:
+        path, _ = QFileDialog.getSaveFileName(c, "Save client pack", os.path.join(c.win.outputs_dir(), "%s.pdf" % (title.text().strip() or "client_pack")), "PDF (*.pdf)")
+        if not path:
+            return None
+    pages = render_pack(items, title.text().strip(), client.text().strip(), logo_path(), {0: 2, 1: 1, 2: 4}[lay.currentIndex()], cov.isChecked(),
+                        "" if wm.currentIndex() == 0 else wm.currentText())
+    ok = save_pack_pdf(pages, path)
+    c.win.toast(("Saved: " + os.path.basename(path)) if ok else "The PDF could not be saved.")
+    return path if ok else None
+
+
 # ---------------------------------------------------------------- credit limit and project total
 def limit(c):
     M = _settings()
@@ -420,7 +748,8 @@ def limit(c):
 
 
 def tally_file(c):
-    return os.path.join(os.path.dirname(c.store), "credit_tally.json")
+    pj = getattr(c.win, "projects", None)
+    return pj.tally_path() if hasattr(pj, "tally_path") else os.path.join(os.path.dirname(c.store), "credit_tally.json")
 
 
 def tally(c):
@@ -441,7 +770,8 @@ def add_tally(c, credits):
 
 
 def tally_text(c):
-    return "Credits used this session: %s  |  this project: %s" % (c.money(c._used_total), c.money(tally(c)))
+    pj = getattr(c.win, "projects", None)
+    return "Credits used this session: %s  |  %s: %s" % (c.money(c._used_total), pj.name() if hasattr(pj, "name") else "this project", c.money(tally(c)))
 
 
 # ---------------------------------------------------------------- health light and self-check
@@ -662,6 +992,8 @@ def menu_hook(c, m, it):
         if isinstance(it, GenNode):
             m.addAction("Quality check this result (AI)", lambda n=it: quality_check(c, n))
             m.addAction("Client sheet (before / after page)...", lambda n=it: client_sheet(c, n))
+    if getattr(it, "path", "") and not getattr(it, "is_video", False):
+        m.addAction("Client pack: several views in one PDF...", lambda: client_pack(c))
     if isinstance(it, ImageNode) and c._downstream(it):
         m.addAction("Batch run: many pictures through what follows...", lambda n=it: batch_run(c, n))
     if len([x for x in c.scene().selectedItems() if isinstance(x, Node)]) >= 1:

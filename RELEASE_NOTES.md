@@ -1,3 +1,22 @@
+## 1.0.209
+
+Projects:
+- Each job is now a project with its own workspace and its own credit total (File > Projects..., Ctrl+K > Projects..., or the "Project:" button at the bottom right of the window). Your current workspace is the "Main project", so nothing moves. Switching saves the one you are leaving and opens the other. Pictures stay where they are.
+
+Before / after slider (it was already there; now it is easier to find and does more):
+- New Compare button on the Workspace toolbar. Select two pictures, or one result that has its source connected.
+- Swap sides, show one picture at a time, divider left-right or up-down, wheel zoom with right-drag pan, double-click to reset, arrow keys to move the divider.
+- Save the comparison as a picture at full size, with the divider and labels.
+
+Client pack:
+- New: several views in one PDF (right-click a picture, or Ctrl+K). Tick the views, edit the captions, pick 1, 2 or 4 to a page, optional cover page with the MOT Studio logo, project name, client and date, optional DRAFT or FOR APPROVAL watermark. The single before / after client sheet is still there.
+
+Cost quotes:
+- Cost quotes for picture cards now send stand-in pictures of the same size as the real ones instead of 64 px ones. A tiny stand-in could make the Comfy Router quote a huge range (the odd "0.2-767 cr").
+- Every quote is also written to estimate_log.jsonl in the data folder (card, model, range), so an odd one can be traced.
+
+Needs the full installer, not a quick code update.
+
 ## 1.0.208
 
 Look and feel (all in the Look menu, next to the header logo):

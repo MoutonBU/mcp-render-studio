@@ -1097,14 +1097,14 @@ def menu_hook(c, m, it):
 def _cost(c, g):
     """The picture step only: your capture alone, or the capture plus the finished view(s) when "Reference picture" is on."""
     import cloud_client
-    from node_media import tiny_png
+    from node_media import standin_png
     refs, new = roles(c, g)
     w = c.win.workflow_by_name(g.model.currentText())
     if new is None or not w or not w.get("router"):
         return None
     _p, wd, ht = c._png_of(new.path)
     n = 1 + (len(refs) if (g.pic_btn.isChecked() or not g.boxes_btn.isChecked()) else 0)
-    body = cloud_client.image_body(w["router"], "x", [tiny_png()] * min(n, 10), 1, cloud_client.size_for(wd, ht), g.image_opts())
+    body = cloud_client.image_body(w["router"], "x", [standin_png(c, q) for q in ([new] + list(refs))[:min(n, 10)]], 1, cloud_client.size_for(wd, ht), g.image_opts())
     return w["router"], body, 1
 
 
