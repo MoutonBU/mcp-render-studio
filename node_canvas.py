@@ -20,14 +20,18 @@ import look
 import polish
 import window_capture
 
-ACCENT = "#b39a55"
+ACCENT = "#b39a55"                 # the gold; use accent() so a chosen look can recolour it
+
+
+def accent():
+    return look.tint_hex(ACCENT)
 PORT_HIT = 18
 
 
 def pal():
     if look.light():
         return dict(bg="#e9ebee", dot="#c5c9d0", card="#ffffff", edge="#c9ccd2", sub="#4a4f57", wire="#5b6fb5", img="#dfe2e7")
-    return dict(bg="#171510", dot="#2d2a21", card="#151412", edge="#2a2721", sub="#c7cbd1", wire="#4a5a9a", img="#0a0a09")
+    return {k: look.tint_hex(v) for k, v in dict(bg="#171510", dot="#2d2a21", card="#151412", edge="#2a2721", sub="#c7cbd1", wire="#4a5a9a", img="#0a0a09").items()}
 
 
 def _png(img):
@@ -120,7 +124,7 @@ def draw_port(p, pos, t, c, enabled, n, label=None):
     if label is not None:                                      # the number of this slot: pictures are picture 1, 2, 3 ... in the order of these ports
         p.setOpacity(1.0)
         p.setPen(QPen(col if n else QColor(c["edge"]), 1))
-        p.setBrush(QColor(ACCENT) if n else QColor(c["card"]))
+        p.setBrush(QColor(accent()) if n else QColor(c["card"]))
         p.drawEllipse(QPointF(x - 13, y - 14), 8, 8)
         f = QFont(p.font())
         f.setPixelSize(11)
@@ -184,7 +188,7 @@ class Grip(QGraphicsItem):
         if self.pos() != pos:
             self.setPos(pos)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        col = QColor(ACCENT if (self.hot or n.isSelected()) else "#8b9097")
+        col = QColor(accent() if (self.hot or n.isSelected()) else "#8b9097")
         col.setAlpha(255 if (self.hot or n.isSelected()) else 130)
         p.setPen(QPen(col, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         for k in (7, 13, 19):
@@ -401,7 +405,7 @@ class Node(QGraphicsItem):
                 for k, a in ((10, 14), (6, 22), (3, 34)):                  # gold halo around the selected card
                     p.setBrush(QColor(179, 154, 85, a))
                     p.drawRoundedRect(r.adjusted(-k, -k, k, k), 12 + k, 12 + k)
-        p.setPen(QPen(QColor(ACCENT if sel else c["edge"]), 2 if sel else 1))
+        p.setPen(QPen(QColor(accent() if sel else c["edge"]), 2 if sel else 1))
         p.setBrush(QColor(self.card_color()))
         p.drawRoundedRect(r, 12, 12)
         ir = self.img_rect()
@@ -413,8 +417,8 @@ class Node(QGraphicsItem):
         p.restore()
         if not look.light():
             lg = QLinearGradient(0, 0, self.w, 0)                       # thin gold line above the card, fading out to the right
-            lg.setColorAt(0.0, QColor(179, 154, 85, 190))
-            lg.setColorAt(1.0, QColor(179, 154, 85, 0))
+            lg.setColorAt(0.0, look.tc((179, 154, 85, 190)))
+            lg.setColorAt(1.0, look.tc((179, 154, 85, 0)))
             p.setPen(QPen(QBrush(lg), 1.5))
             p.drawLine(QPointF(12, -4), QPointF(self.w - 12, -4))
         f = QFont(p.font())
@@ -426,7 +430,7 @@ class Node(QGraphicsItem):
         cw = 0
         if self.cost_text:
             cw = fm.horizontalAdvance(self.cost_text) + 8
-            p.setPen(QColor(ACCENT))
+            p.setPen(QColor(accent()))
             p.drawText(QRectF(self.w - cw - 2, -24, cw, 18), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, self.cost_text)
             p.setPen(QColor(c["sub"]))
         tt = self.time_text() if hasattr(self, "time_text") else ""
@@ -1471,7 +1475,7 @@ class EntryDelegate(QStyledItemDelegate):
         cat = entry_style(title)[1]
         if sel:
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(ACCENT))
+            p.setBrush(QColor(accent()))
             p.drawRoundedRect(QRectF(r.left() + 4, r.top() + 12, 3, r.height() - 24), 1.5, 1.5)
         p.drawPixmap(int(r.left() + 12), int(r.top() + 8), entry_tile(title))
         fg = QColor("#eceef0") if not look.light() else QColor("#24262b")
@@ -1525,7 +1529,7 @@ class Wire(QGraphicsPathItem):
     def paint(self, p, opt, widget=None):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         col = TYPE_COL.get(self.src.out_type, pal()["wire"])
-        p.setPen(QPen(QColor(ACCENT if self.isSelected() else col), 2.4 if self.isSelected() else 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.setPen(QPen(QColor(accent() if self.isSelected() else col), 2.4 if self.isSelected() else 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(self.path())
         if getattr(self.dst, "busy", False):                              # a job is running: light dashes flow along the wire
@@ -1639,7 +1643,7 @@ class NodeCanvas(QGraphicsView):
         c = pal()
         self.setBackgroundBrush(QBrush(QColor(c["bg"])))
         self.bar.setStyleSheet("QFrame#nodeBar{background:%s;border:1px solid %s;border-radius:14px;} QToolButton{background:transparent;border:none;border-radius:10px;}"
-                               "QToolButton:hover{background:%s;} QToolButton:checked{background:%s;}" % (c["card"], c["edge"], c["edge"], ACCENT))
+                               "QToolButton:hover{background:%s;} QToolButton:checked{background:%s;}" % (c["card"], c["edge"], c["edge"], accent()))
         for b, ic in self._bar_btns:
             b.setIcon(QIcon(look.icon_pixmap(ic, "#c7cbd1" if not look.light() else "#211f1a", 20, 2)))
         for n in self.nodes:
@@ -2069,17 +2073,17 @@ class NodeCanvas(QGraphicsView):
             p.resetTransform()
             vw, vh = self.viewport().width(), self.viewport().height()
             lg = QLinearGradient(0, 0, 0, vh)
-            lg.setColorAt(0.0, QColor("#201d16"))
-            lg.setColorAt(0.55, QColor("#181610"))
-            lg.setColorAt(1.0, QColor("#11100c"))
+            lg.setColorAt(0.0, look.tc("#201d16"))
+            lg.setColorAt(0.55, look.tc("#181610"))
+            lg.setColorAt(1.0, look.tc("#11100c"))
             p.fillRect(0, 0, vw, vh, lg)
             g1 = QRadialGradient(vw * 0.5, vh * 0.12, max(vw, vh) * 0.62)
-            g1.setColorAt(0.0, QColor(179, 154, 85, 32))
-            g1.setColorAt(1.0, QColor(179, 154, 85, 0))
+            g1.setColorAt(0.0, look.tc((179, 154, 85, 32)))
+            g1.setColorAt(1.0, look.tc((179, 154, 85, 0)))
             p.fillRect(0, 0, vw, vh, g1)
             g2 = QRadialGradient(vw * 0.92, vh * 0.98, max(vw, vh) * 0.5)
-            g2.setColorAt(0.0, QColor(120, 98, 48, 22))
-            g2.setColorAt(1.0, QColor(120, 98, 48, 0))
+            g2.setColorAt(0.0, look.tc((120, 98, 48, 22)))
+            g2.setColorAt(1.0, look.tc((120, 98, 48, 0)))
             p.fillRect(0, 0, vw, vh, g2)
             vg = QRadialGradient(vw * 0.5, vh * 0.5, max(vw, vh) * 0.78)
             vg.setColorAt(0.55, QColor(0, 0, 0, 0))
@@ -2097,7 +2101,7 @@ class NodeCanvas(QGraphicsView):
         p.setPen(QPen(QColor(c["dot"]), 2))
         p.drawPoints(minor)
         if major:
-            p.setPen(QPen(QColor(179, 154, 85, 120) if not look.light() else QColor("#a9aeb8"), 3.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.setPen(QPen(look.tc((179, 154, 85, 120)) if not look.light() else QColor("#a9aeb8"), 3.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             p.drawPoints(major)
 
     # ---------- mouse: wires, panning
@@ -2136,7 +2140,7 @@ class NodeCanvas(QGraphicsView):
             if n is not None:
                 self._from = n
                 self._tmp = QGraphicsPathItem()
-                self._tmp.setPen(QPen(QColor(ACCENT), 2, Qt.PenStyle.DashLine))
+                self._tmp.setPen(QPen(QColor(accent()), 2, Qt.PenStyle.DashLine))
                 self._tmp.setZValue(5)
                 self.scene().addItem(self._tmp)
                 return

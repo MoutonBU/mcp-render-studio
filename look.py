@@ -15,6 +15,70 @@ def light():
     return SETTINGS.get("mode", "dark") == "light"
 
 
+# ---- looks: the dark look recoloured. Each look turns the warm greys into a tinted dark and the gold accent into its own accent colour.
+THEMES = {"": ("Studio Dark", None),
+          "light": ("Studio Light", None),
+          "midnight": ("Midnight Blue", dict(bg_h=218, bg_s=0.36, acc_h=198)),
+          "violet": ("Graphite Violet", dict(bg_h=262, bg_s=0.26, acc_h=272)),
+          "forest": ("Deep Forest", dict(bg_h=150, bg_s=0.28, acc_h=146)),
+          "ember": ("Ember Red", dict(bg_h=6, bg_s=0.30, acc_h=14))}
+_TINT_CACHE = {}
+
+
+def theme():
+    t = SETTINGS.get("theme", "")
+    return t if t in THEMES and t not in ("", "light") else ""
+
+
+def look_key():
+    return "light" if light() else theme()
+
+
+def tint_hex(hx):
+    """One colour of the dark look in the chosen look: neutral dark greys take the look's tint, the gold accent takes its accent hue."""
+    t = theme()
+    if not t or light():
+        return hx
+    key = (t, hx.lower())
+    if key in _TINT_CACHE:
+        return _TINT_CACHE[key]
+    import colorsys
+    p = THEMES[t][1]
+    try:
+        r, g, b = int(hx[1:3], 16) / 255.0, int(hx[3:5], 16) / 255.0, int(hx[5:7], 16) / 255.0
+    except Exception:
+        return hx
+    h, l, sa = colorsys.rgb_to_hls(r, g, b)
+    hd = h * 360.0
+    if sa < 0.24 and l < 0.80:
+        h2, s2 = p["bg_h"] / 360.0, p["bg_s"] * max(0.0, 1.0 - l * 1.25)
+        r, g, b = colorsys.hls_to_rgb(h2, l, min(0.6, s2))
+    elif 22 <= hd <= 62 and sa >= 0.3:
+        r, g, b = colorsys.hls_to_rgb(p["acc_h"] / 360.0, l, sa)
+    out = "#%02x%02x%02x" % (int(round(r * 255)), int(round(g * 255)), int(round(b * 255)))
+    _TINT_CACHE[key] = out
+    return out
+
+
+def theme_qss(qss):
+    if not theme():
+        return qss
+    return re.sub(r"#[0-9a-fA-F]{6}\b", lambda m: tint_hex(m.group(0)), qss)
+
+
+def tc(color, alpha=None):
+    """A QColor of the dark look's colour, in the current look."""
+    if isinstance(color, str):
+        q = QColor(tint_hex(color))
+    else:
+        q = QColor(tint_hex("#%02x%02x%02x" % tuple(color[:3])))
+        if len(color) > 3:
+            q.setAlpha(color[3])
+    if alpha is not None:
+        q.setAlpha(alpha)
+    return q
+
+
 def QApplication_instance():
     from PySide6.QtWidgets import QApplication
     return QApplication_instance()
@@ -341,6 +405,8 @@ def mode_palette(app=None):
              if dark else
              dict(win="#f3f4f6", text="#151412", base="#ffffff", alt="#f6f7f9", btn="#ffffff", tip="#ffffff", mute="#8a8f98",
                   light="#ffffff", mid="#c9ccd2", dk="#9aa0a8", link="#b0102a"))
+        if dark and theme():
+            c = {k: tint_hex(v) for k, v in c.items()}
         pal = QPalette()
         R = QPalette.ColorRole
         for role, key in ((R.Window, "win"), (R.WindowText, "text"), (R.Base, "base"), (R.AlternateBase, "alt"), (R.Text, "text"),
@@ -348,8 +414,8 @@ def mode_palette(app=None):
                           (R.Light, "light"), (R.Midlight, "light"), (R.Mid, "mid"), (R.Dark, "dk"), (R.Shadow, "dk"), (R.Link, "link"),
                           (R.BrightText, "text")):
             pal.setColor(role, QColor(c[key]))
-        pal.setColor(R.Highlight, QColor("#b39a55"))
-        pal.setColor(R.HighlightedText, QColor("#1a1608"))
+        pal.setColor(R.Highlight, QColor(tint_hex("#b39a55")))
+        pal.setColor(R.HighlightedText, QColor(tint_hex("#1a1608")))
         G = QPalette.ColorGroup.Disabled
         for role in (R.WindowText, R.Text, R.ButtonText):
             pal.setColor(G, role, QColor(c["mute"]))

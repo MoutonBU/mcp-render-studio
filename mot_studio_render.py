@@ -13,7 +13,7 @@ import time
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QProcess, QSize, Qt, QThread, QTimer, QUrl, QVariantAnimation, Signal
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QFont, QIcon, QImage, QImageReader, QKeySequence, QPixmap
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QGroupBox, QMenu, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QScrollArea,
                                QSizePolicy, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
@@ -79,11 +79,11 @@ def save_settings():
 
 def lq(css):
     """A style sheet written for the dark look, in the current look."""
-    return look.light_qss(css) if look.light() else css
+    return look.light_qss(css) if look.light() else look.theme_qss(css)
 
 
 def final_qss():
-    q = look.light_qss(look.STUDIO_QSS) if look.light() else look.STUDIO_QSS
+    q = look.light_qss(look.STUDIO_QSS) if look.light() else look.theme_qss(look.STUDIO_QSS)
     return q.replace("@TICK@", look._tick_png()).replace("@UP@", look._arrow_png(True)).replace("@DOWN@", look._arrow_png(False))
 
 
@@ -456,7 +456,8 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(24, 10, 24, 4)
         self.mode_btn = QPushButton()
         self.mode_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.mode_btn.clicked.connect(self.toggle_mode)
+        self.mode_btn.clicked.connect(self.pick_look)
+        self.mode_btn.setToolTip("Change the look of the whole program")
         self.sheet(self.mode_btn, "QPushButton{background:#151412;border:1px solid #3a352b;border-radius:15px;padding:5px 14px;}")
         lay.addWidget(self.mode_btn, 0, Qt.AlignmentFlag.AlignTop)
         lay.addStretch(1)
@@ -559,7 +560,7 @@ class MainWindow(QMainWindow):
         self._place_logo()
         self.title_lab.setVisible(not compact)
         self.mode_btn.setIcon(look.make_icon("sun", "#eceef0", 16))
-        self.mode_btn.setText("  Dark" if look.light() else "  Light")
+        self.mode_btn.setText("  " + look.THEMES[look.look_key()][0])
 
     def _build_menu(self):
         mb = self.menuBar()
@@ -1510,8 +1511,21 @@ class MainWindow(QMainWindow):
         self.prompt.setFocus()
 
     # ---------- look
+    def pick_look(self):
+        m = QMenu(self)
+        cur = look.look_key()
+        for k, (nm, _p) in look.THEMES.items():
+            a = m.addAction(("\u2713  " if k == cur else "      ") + nm)
+            a.triggered.connect(lambda _=False, k=k: self.set_look(k))
+        m.exec(self.mode_btn.mapToGlobal(self.mode_btn.rect().bottomLeft()))
+
     def toggle_mode(self):
-        SETTINGS["mode"] = "dark" if look.light() else "light"
+        self.set_look("" if look.light() else "light")
+
+    def set_look(self, k):
+        SETTINGS["mode"] = "light" if k == "light" else "dark"
+        SETTINGS["theme"] = "" if k in ("", "light") else k
+        look._TINT_CACHE.clear()
         save_settings()
         apply_look(QApplication.instance())
         look._ICON_CACHE.clear()

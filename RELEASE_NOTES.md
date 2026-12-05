@@ -1,3 +1,7 @@
+## 1.0.204
+
+- **Four new looks.** The Dark / Light button at the top left is now a Look menu with six choices: Studio Dark (black and gold), Studio Light, and four new ones: **Midnight Blue**, **Graphite Violet**, **Deep Forest** and **Ember Red**. Each one recolours the whole program (menus, buttons, cards, the canvas background and glow, the selected-tool highlight) and is remembered next time you open the app.
+
 ## 1.0.203
 
 - **"Check new AI models" button next to Sign out.** One click asks the Comfy cloud which picture and video models your key can use now, adds any new ones to every model list in the tool, and tells you which ones are new (or that nothing is new). It also still checks by itself when the app starts.
