@@ -750,6 +750,50 @@ def add_site_guide(c, g, path, facts, title):
     return n
 
 
+CHECK_SYSTEM = ("You check a finished render against the known real site. Picture 1 is the FINISHED RENDER. Picture 2 is the SITE GUIDE: a plain grey drawing from the same camera angle showing where the real hills, mountains and neighbouring buildings are (labelled). "
+                "The SITE FACTS text gives the exact positions as percentages across the frame (0% left edge, 100% right edge) and heights as angles above the horizon. "
+                "Compare them and report ONLY what is wrong or missing in the render: a mountain or hill that is missing, in the wrong place (give where it is and where it should be, in % across the frame), clearly too high or too low; "
+                "a neighbouring building that is missing, in the wrong place or the wrong size; buildings or hills that the site does not have. Number each problem and say how to fix it in one sentence, written as an instruction to the image model. "
+                "If the render matches the site, say exactly: MATCHES. Do not comment on style, materials or anything the site facts do not cover.")
+
+
+def site_check(c, node):
+    """Compares a finished render with the newest site guide on the canvas and shows what is wrong, so the fix can be typed into the card's extra text."""
+    guides = [n for n in c.nodes if getattr(n, "site_facts", "")] if hasattr(c, "nodes") else []
+    if not guides:
+        return None
+    guide = guides[-1]
+    key = c.win.cloud_key()
+    d = QDialog(c.window())
+    d.setWindowTitle("Check against the site")
+    d.resize(620, 420)
+    v = QVBoxLayout(d)
+    box = QPlainTextEdit("Checking the picture against the site guide...")
+    box.setReadOnly(True)
+    v.addWidget(box, 1)
+    cl = QPushButton("Close")
+    cl.clicked.connect(d.reject)
+    v.addWidget(cl)
+    d.show()
+    c._check_dlg = d
+
+    def work(prog):
+        pr = c._png_of(node.path)[0]
+        pg = c._png_of(guide.path)[0]
+        return ask(key, CHECK_SYSTEM, "SITE FACTS:\n" + guide.site_facts, 1500, [small(pr, 1400), small(pg, 1400)], low=False)
+
+    th = _Work(work, c)
+
+    def fin(res, err):
+        c._threads = [t for t in c._threads if t.isRunning()]
+        box.setPlainText(str(err)[:400] if err else ((res or "").strip() or "No answer."))
+    th.done.connect(fin)
+    th.finished.connect(th.deleteLater)
+    c._threads.append(th)
+    th.start()
+    return d
+
+
 def menu_hook(c, m, it):
     from node_canvas import ImageNode
     if isinstance(it, ImageNode) and not isinstance(it, AngleNode):
@@ -758,6 +802,8 @@ def menu_hook(c, m, it):
             m.addAction("Stop using as Site context", lambda: set_site(c, it, False))
         else:
             m.addAction("Use as Site context (aerial, terrain or street picture of the real location)", lambda: set_site(c, it, True))
+            if any(getattr(n, "site_facts", "") for n in c.nodes):
+                m.addAction("Check this picture against the site guide (mountains, neighbours)", lambda: site_check(c, it))
     if isinstance(it, AngleNode):
         m.addSeparator()
         m.addAction("Site guide from a location (real mountains and neighbours)...", lambda: site_dialog(c, it))

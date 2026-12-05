@@ -1,3 +1,7 @@
+## 1.0.183
+- New: "Check this picture against the site guide" (right-click a finished picture). It compares the render with the newest site guide on the canvas and lists only what is wrong: a mountain missing or in the wrong place, a neighbour missing or the wrong size, anything the site does not have. Each problem comes with a one-line fix you can paste into the Match Angle card's extra text before running again.
+- It costs one vision call (the finished picture plus the guide). It only appears once a site guide exists. Tested with simulated answers, not yet with the live model.
+
 ## 1.0.182
 - New: "Site..." button on the Match Angle card (also in its right-click menu). Give it where the building stands (coordinates, a Google Maps link or a place name), the compass direction the camera faces and the field of view. It works out the real hills and mountains (from open terrain data, up to 30 km away) and the neighbouring buildings (from OpenStreetMap, with heights) for that exact angle.
 - It adds a grey site guide picture next to the card and connects it as Site context. Match Angle also gets the exact facts as text (for example "summit 8 km away, 73% across the frame, 7 degrees above the horizon"), so mountains and neighbours land where they really are. The building you are designing is left out of the neighbours.
