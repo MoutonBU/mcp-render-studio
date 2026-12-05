@@ -519,26 +519,128 @@ def terrain_grid(lat, lon, half=500.0, step=12.5):
     return (es, zs), z0
 
 
+def _signed_area(poly):
+    return sum(poly[i][0] * poly[(i + 1) % len(poly)][1] - poly[(i + 1) % len(poly)][0] * poly[i][1] for i in range(len(poly))) / 2.0
+
+
+def ear_clip(poly):
+    """Triangles (index triples into poly) that fill a simple polygon, convex or not."""
+    n = len(poly)
+    if n < 3:
+        return []
+    idx = list(range(n)) if _signed_area(poly) > 0 else list(range(n - 1, -1, -1))
+    out, guard = [], 0
+    while len(idx) > 3 and guard < 4 * n * n:
+        guard += 1
+        for k in range(len(idx)):
+            i0, i1, i2 = idx[k - 1], idx[k], idx[(k + 1) % len(idx)]
+            a, b, c = poly[i0], poly[i1], poly[i2]
+            if (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) <= 1e-12:
+                continue
+            if any(j not in (i0, i1, i2) and _in_tri(poly[j], a, b, c) for j in idx):
+                continue
+            out.append((i0, i1, i2))
+            idx.pop(k)
+            break
+        else:
+            break
+    if len(idx) == 3:
+        out.append((idx[0], idx[1], idx[2]))
+    return out
+
+
+def _in_tri(p, a, b, c):
+    def sd(p1, p2, p3):
+        return (p1[0] - p3[0]) * (p2[1] - p3[1]) - (p2[0] - p3[0]) * (p1[1] - p3[1])
+    d1, d2, d3 = sd(p, a, b), sd(p, b, c), sd(p, c, a)
+    return not ((d1 < -1e-9 or d2 < -1e-9 or d3 < -1e-9) and (d1 > 1e-9 or d2 > 1e-9 or d3 > 1e-9)) and not (abs(d1) < 1e-9 and abs(d2) < 1e-9)
+
+
+def _halves(poly, a, b):
+    """Cuts a polygon of (x, y, z) points along the line a -> b: (the part left of it, the part right of it). Heights are interpolated."""
+    left, right = [], []
+    n = len(poly)
+    side = [(b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) for p in poly]
+    for i in range(n):
+        p, q = poly[i], poly[(i + 1) % n]
+        sp, sq = side[i], side[(i + 1) % n]
+        if sp >= 0:
+            left.append(p)
+        if sp <= 0:
+            right.append(p)
+        if (sp > 0 and sq < 0) or (sp < 0 and sq > 0):
+            t = sp / (sp - sq)
+            m = (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t)
+            left.append(m)
+            right.append(m)
+    return left, right
+
+
+def _minus_triangle(poly, tri):
+    """What is left of a polygon after a (counter-clockwise) triangle is cut out of it: a list of polygons."""
+    pieces, cur = [], poly
+    for i in range(3):
+        a, b = tri[i], tri[(i + 1) % 3]
+        inside, outside = _halves(cur, a, b)
+        if len(outside) >= 3 and abs(_signed_area(outside)) > 1e-7:
+            pieces.append(outside)
+        cur = inside
+        if len(cur) < 3:
+            break
+    return pieces
+
+
+def _bbox(pts):
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return min(xs), max(xs), min(ys), max(ys)
+
+
 def terrain_from_grid(grid, holes=()):
-    """The ground as triangles. holes: polygons [(x, y)] (metres from the building spot); grid cells whose middle is inside one are left out."""
+    """The ground as triangles. holes: polygons [(x, y)] (metres from the building spot). Each hole is cut out EXACTLY along its edges: ground triangles that cross an edge are trimmed to it."""
     es, zs = grid
     n = len(es)
     verts = [(es[i], es[j], zs[j][i]) for j in range(n) for i in range(n)]
     faces, cols = [], []
     lo_z = min(min(r) for r in zs)
     span = max(1.0, max(max(r) for r in zs) - lo_z)
-    boxes = [(min(p[0] for p in h), max(p[0] for p in h), min(p[1] for p in h), max(p[1] for p in h), h) for h in holes if len(h) >= 3]
+    cut = []                                             # every hole as counter-clockwise triangles with its bounding box
+    for h in holes:
+        if len(h) < 3:
+            continue
+        for i0, i1, i2 in ear_clip(h):
+            t = (h[i0], h[i1], h[i2])
+            if (t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0]) < 0:
+                t = (t[0], t[2], t[1])
+            cut.append((_bbox(t), t))
+
+    def colour(zm):
+        t = max(0.0, min(1.0, (zm - lo_z) / span))
+        return (int(150 + 26 * t), int(168 - 8 * t), int(120 + 10 * t))
     for j in range(n - 1):
         for i in range(n - 1):
-            if boxes:
-                cx, cy = (es[i] + es[i + 1]) / 2.0, (es[j] + es[j + 1]) / 2.0
-                if any(x0 <= cx <= x1 and y0 <= cy <= y1 and _inside(h, cx, cy) for x0, x1, y0, y1, h in boxes):
-                    continue
             a, b, c, d = j * n + i, j * n + i + 1, (j + 1) * n + i, (j + 1) * n + i + 1
             for tri in ((a, b, c), (b, d, c)):
-                t = max(0.0, min(1.0, (sum(verts[k][2] for k in tri) / 3.0 - lo_z) / span))
-                faces.append(tri)
-                cols.append((int(150 + 26 * t), int(168 - 8 * t), int(120 + 10 * t)))
+                pts = [verts[k] for k in tri]
+                bb = _bbox(pts)
+                hit = [t for (x0, x1, y0, y1), t in cut if not (x1 < bb[0] or x0 > bb[1] or y1 < bb[2] or y0 > bb[3])]
+                if not hit:
+                    faces.append(tri)
+                    cols.append(colour(sum(p[2] for p in pts) / 3.0))
+                    continue
+                pieces = [pts]
+                for t in hit:
+                    nxt = []
+                    for pc in pieces:
+                        nxt += _minus_triangle(pc, t)
+                    pieces = nxt
+                    if not pieces:
+                        break
+                for pc in pieces:
+                    base = len(verts)
+                    verts.extend(pc)
+                    for k in range(1, len(pc) - 1):
+                        faces.append((base, base + k, base + k + 1))
+                        cols.append(colour(sum(pc[q][2] for q in (0, k, k + 1)) / 3.0))
     return Mesh(verts, faces, cols)
 
 
@@ -599,9 +701,135 @@ def ground_at(grid, x, y):
     return (zs[j][i] * (1 - fx) + zs[j][i + 1] * fx) * (1 - fy) + (zs[j + 1][i] * (1 - fx) + zs[j + 1][i + 1] * fx) * fy
 
 
-def building_meshes(blds, lat, lon, ground):
-    """Extrudes OpenStreetMap footprints into simple blocks."""
+def _rgb(v, default=None):
+    """A colour from an OpenStreetMap-style value (#rrggbb or a colour name), or default."""
+    names = {"white": (238, 236, 230), "grey": (150, 150, 152), "gray": (150, 150, 152), "black": (60, 60, 62), "red": (150, 70, 55), "brown": (120, 85, 65), "green": (70, 105, 80), "blue": (80, 100, 140),
+             "beige": (226, 212, 184), "cream": (238, 228, 205), "yellow": (222, 200, 120), "orange": (200, 120, 70), "tan": (200, 175, 140), "terracotta": (190, 105, 70)}
+    if isinstance(v, (list, tuple)) and len(v) == 3:
+        return tuple(int(x) for x in v)
+    v = (v or "").strip().lower()
+    if v.startswith("#") and len(v) in (4, 7):
+        try:
+            h = v[1:] if len(v) == 7 else "".join(ch * 2 for ch in v[1:])
+            return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+        except ValueError:
+            return default
+    return names.get(v, default)
+
+
+STYLES = {
+    "za": {"label": "South African", "shape": "gable", "pitch": 28, "overhang": 0.45, "walls": [(236, 230, 214), (228, 216, 192), (240, 238, 232), (214, 200, 176)],
+           "roofs": [(78, 82, 86), (58, 92, 70), (122, 66, 52), (96, 98, 102)], "glass": (62, 76, 90), "frame": (236, 234, 228), "door": (92, 66, 48), "win_w": 1.2, "win_h": 1.35, "sill": 0.9, "spacing": 3.6,
+           "notes": "plastered walls in cream and white, pitched gable roofs of dark grey, green or red-brown sheet metal with small overhangs, small rectangular windows with white frames, plain timber doors"},
+    "med": {"label": "Mediterranean", "shape": "hip", "pitch": 20, "overhang": 0.5, "walls": [(238, 224, 196), (230, 205, 170), (242, 236, 222)],
+            "roofs": [(188, 104, 70), (176, 96, 64)], "glass": (60, 74, 88), "frame": (120, 86, 60), "door": (110, 74, 50), "win_w": 1.0, "win_h": 1.5, "sill": 0.9, "spacing": 3.2,
+            "notes": "warm plastered walls, low-pitched terracotta tile roofs, tall narrow windows with timber frames and shutters, timber doors"},
+    "north": {"label": "Northern European", "shape": "gable", "pitch": 40, "overhang": 0.35, "walls": [(176, 98, 78), (208, 196, 176), (150, 136, 124)],
+              "roofs": [(70, 72, 78), (110, 62, 52)], "glass": (70, 82, 96), "frame": (240, 240, 238), "door": (60, 70, 84), "win_w": 1.1, "win_h": 1.4, "sill": 0.9, "spacing": 3.0,
+              "notes": "brick or rendered walls, steeply pitched slate or tile roofs, white-framed windows, painted doors"},
+    "flat": {"label": "Flat-roofed modern", "shape": "flat", "pitch": 0, "overhang": 0.3, "walls": [(232, 232, 228), (196, 196, 194), (214, 206, 192)],
+             "roofs": [(120, 120, 122)], "glass": (58, 72, 86), "frame": (70, 70, 72), "door": (70, 70, 72), "win_w": 1.8, "win_h": 1.5, "sill": 0.8, "spacing": 3.8,
+             "notes": "plain rendered boxes with flat roofs, wide windows in dark frames"},
+}
+
+
+def _hull2(pts):
+    pts = sorted(set(pts))
+    if len(pts) < 3:
+        return pts
+
+    def cr(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    lo, up = [], []
+    for p in pts:
+        while len(lo) >= 2 and cr(lo[-2], lo[-1], p) <= 0:
+            lo.pop()
+        lo.append(p)
+    for p in reversed(pts):
+        while len(up) >= 2 and cr(up[-2], up[-1], p) <= 0:
+            up.pop()
+        up.append(p)
+    return lo[:-1] + up[:-1]
+
+
+def _obb(loc):
+    """Smallest rotated rectangle around a footprint: (centre x, centre y, unit vector along the long side, half length, half width, fill ratio)."""
+    h = _hull2(loc)
+    best = None
+    for i in range(len(h)):
+        j = (i + 1) % len(h)
+        dx, dy = h[j][0] - h[i][0], h[j][1] - h[i][1]
+        ln = math.hypot(dx, dy)
+        if ln < 1e-6:
+            continue
+        ux, uy = dx / ln, dy / ln
+        ps = [(p[0] * ux + p[1] * uy, -p[0] * uy + p[1] * ux) for p in h]
+        x0, x1, y0, y1 = min(q[0] for q in ps), max(q[0] for q in ps), min(q[1] for q in ps), max(q[1] for q in ps)
+        ar = (x1 - x0) * (y1 - y0)
+        if best is None or ar < best[0]:
+            best = (ar, ux, uy, x0, x1, y0, y1)
+    if best is None:
+        return None
+    ar, ux, uy, x0, x1, y0, y1 = best
+    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    c = (cx * ux - cy * uy, cx * uy + cy * ux)
+    a, b = (x1 - x0) / 2.0, (y1 - y0) / 2.0
+    if b > a:
+        a, b, ux, uy = b, a, -uy, ux
+    fill = abs(_signed_area(loc)) / max(1e-6, 4 * a * b)
+    return c[0], c[1], ux, uy, a, b, fill
+
+
+def _pick(lst, key):
+    return lst[int(abs(key) * 9973) % len(lst)]
+
+
+def _wall_panels(quad, p, q, ln, z0, wh, wins, door, wall, glass, doorcol):
+    """One wall as flat panels: plain strips with window / door columns between them."""
+    if ln < 1e-6:
+        return
+    tx, ty = (q[0] - p[0]) / ln, (q[1] - p[1]) / ln
+
+    def rect(x0, x1, za, zb, col):
+        if x1 - x0 < 1e-6 or zb - za < 1e-6:
+            return
+        quad((p[0] + tx * x0, p[1] + ty * x0, z0 + za), (p[0] + tx * x1, p[1] + ty * x1, z0 + za), (p[0] + tx * x1, p[1] + ty * x1, z0 + zb), (p[0] + tx * x0, p[1] + ty * x0, z0 + zb), col)
+    colsx = {}
+    for x0, x1, za, zb in wins:
+        colsx.setdefault((round(x0, 3), round(x1, 3)), []).append((za, zb, glass))
+    if door:
+        colsx.setdefault((round(door[0], 3), round(door[1], 3)), []).append((0.0, door[2], doorcol))
+    x = 0.0
+    for (x0, x1), items in sorted(colsx.items()):
+        x0, x1 = max(x, x0), min(ln, x1)
+        if x1 <= x0:
+            continue
+        rect(x, x0, 0.0, wh, wall)
+        z = 0.0
+        for za, zb, col in sorted(items):
+            rect(x0, x1, z, za, wall)
+            rect(x0, x1, za, zb, col)
+            z = zb
+        rect(x0, x1, z, wh, wall)
+        x = x1
+    rect(x, ln, 0.0, wh, wall)
+
+
+def building_meshes(blds, lat, lon, ground, style=None):
+    """Extrudes OpenStreetMap footprints. With a style (a STYLES entry or one made from the area) they get real roofs, windows and doors; without, plain blocks."""
     verts, faces, cols = [], [], []
+
+    def quad(p, q, r, s_, col):
+        o = len(verts)
+        verts.extend((p, q, r, s_))
+        faces.extend(((o, o + 1, o + 2), (o, o + 2, o + 3)))
+        cols.extend((col, col))
+
+    def tri(p, q, r, col):
+        o = len(verts)
+        verts.extend((p, q, r))
+        faces.append((o, o + 1, o + 2))
+        cols.append(col)
     for b in blds:
         loc = [S.to_local(lat, lon, la, lo) for la, lo in b["poly"]]
         if loc[0] == loc[-1]:
@@ -611,14 +839,85 @@ def building_meshes(blds, lat, lon, ground):
             continue
         z0 = (b.get("ground", ground) or ground) - ground
         h = b["height"]
-        off = len(verts)
-        verts += [(x, y, z0) for x, y in loc] + [(x, y, z0 + h) for x, y in loc]
+        if style is None:
+            off = len(verts)
+            verts += [(x, y, z0) for x, y in loc] + [(x, y, z0 + h) for x, y in loc]
+            for i in range(n):
+                j = (i + 1) % n
+                faces += [(off + i, off + j, off + n + j), (off + i, off + n + j, off + n + i)]
+            cols += [(190, 190, 190)] * (2 * n)
+            for t in ear_clip(loc):
+                faces.append((off + n + t[0], off + n + t[1], off + n + t[2]))
+                cols.append((190, 190, 190))
+            continue
+        cx0, cy0 = sum(p[0] for p in loc) / n, sum(p[1] for p in loc) / n
+        key = (cx0 * 0.137 + cy0 * 0.291) % 1.0
+        wall = _rgb(b.get("wall_colour"), None) or _pick(style["walls"], key)
+        roofc = _rgb(b.get("roof_colour"), None) or _pick(style["roofs"], key * 3.7)
+        shape = {"gabled": "gable", "hipped": "hip", "flat": "flat", "gambrel": "gable", "half-hipped": "hip"}.get(b.get("roof_shape", ""), style["shape"])
+        ob = _obb(loc)
+        area = abs(_signed_area(loc))
+        pitched = shape != "flat" and ob is not None and ob[6] >= 0.8 and min(ob[4], ob[5]) >= 1.8 and area <= 900
+        rise = 0.0
+        if pitched:
+            rise = min(4.8, ob[5] * math.tan(math.radians(style["pitch"])))
+        wh = h if (not pitched or b.get("est")) else max(2.4, h - rise)          # a mapped height includes the roof; an estimated one is the walls
+        sgn = 1.0 if _signed_area(loc) > 0 else -1.0
+        # walls, with the windows and a door built into them (no overlapping faces, so nothing is hidden by the drawing order)
+        detail = math.hypot(cx0, cy0) <= 140
+        storeys = max(1, int(round(wh / 3.0)))
+        door_done = False
+        order = sorted(range(n), key=lambda i: -math.hypot(loc[(i + 1) % n][0] - loc[i][0], loc[(i + 1) % n][1] - loc[i][1]))
         for i in range(n):
             j = (i + 1) % n
-            faces += [(off + i, off + j, off + n + j), (off + i, off + n + j, off + n + i)]
-        for i in range(1, n - 1):
-            faces.append((off + n, off + n + i, off + n + i + 1))
-        cols += [(190, 190, 190)] * (2 * n + n - 2)
+            p, q = loc[i], loc[j]
+            ln = math.hypot(q[0] - p[0], q[1] - p[1])
+            wins, door = [], None
+            if detail and ln >= 3.0:
+                cnt = max(1, int((ln - 1.0) / style["spacing"]))
+                for k in range(cnt):
+                    s0 = ln * (k + 0.5) / cnt
+                    for st in range(storeys):
+                        zb = st * (wh / storeys) + style["sill"]
+                        if st == 0 and not door_done and k == 0 and ln > 4.0 and i == order[0]:
+                            door, door_done = (s0 - 0.5, s0 + 0.5, 2.1), True
+                            continue
+                        if zb + style["win_h"] <= wh - 0.3:
+                            wins.append((s0 - style["win_w"] / 2.0, s0 + style["win_w"] / 2.0, zb, zb + style["win_h"]))
+            _wall_panels(quad, p, q, ln, z0, wh, wins, door, wall, style["glass"], style["door"])
+        # roof
+        if pitched:
+            cx, cy, ux, uy, a, bb, _f = ob
+            ov = style["overhang"]
+            la_, lb_ = a + ov, bb + ov
+            vx, vy = -uy, ux
+            zr = z0 + wh
+            def P(s_, t_, z):
+                return (cx + ux * s_ + vx * t_, cy + uy * s_ + vy * t_, z)
+            c1, c2, c3, c4 = P(-la_, -lb_, zr - 0.15), P(la_, -lb_, zr - 0.15), P(la_, lb_, zr - 0.15), P(-la_, lb_, zr - 0.15)
+            top = zr + rise
+            if style["shape"] == "hip" and shape == "hip" and a > bb:
+                e = min(a - 0.5, bb * 0.9)
+                r1, r2 = P(-(a - e), 0, top), P(a - e, 0, top)
+                quad(c1, c2, r2, r1, roofc)
+                quad(c3, c4, r1, r2, roofc)
+                tri(c2, c3, r2, roofc)
+                tri(c4, c1, r1, roofc)
+            else:
+                r1, r2 = P(-la_, 0, top), P(la_, 0, top)
+                quad(c1, c2, r2, r1, roofc)
+                quad(c3, c4, r1, r2, roofc)
+                g1, g2 = P(-a, -bb, zr), P(-a, bb, zr)
+                g3, g4 = P(a, -bb, zr), P(a, bb, zr)
+                tri(g1, g2, P(-a, 0, top), wall)
+                tri(g4, g3, P(a, 0, top), wall)
+        else:
+            ov = 0.0
+            o = len(verts)
+            verts.extend((x, y, z0 + wh) for x, y in loc)
+            for t in ear_clip(loc):
+                faces.append((o + t[0], o + t[1], o + t[2]))
+                cols.append(roofc if shape != "flat" else tuple(int(c * 0.85) for c in roofc))
     return Mesh(verts, faces, cols)
 
 

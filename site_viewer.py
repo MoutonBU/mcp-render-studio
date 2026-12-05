@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QF
 
 import site_guide as S
 import site_map as SM
+import site_tour as ST
 import viewer3d as V
 from node_canvas import _Work
 
@@ -288,6 +289,9 @@ class SiteViewer(QDialog):
         except Exception:
             pass
         self._gpu_trying = False
+        self.ai_style = st.get("ai_style")
+        self._tour_seen = bool(st.get("tour_seen"))
+        self._style_idx = st.get("style", 1)
         self._gpu_want = bool(st.get("gpu")) and not st.get("gpu_trying")          # a crash while starting the card last time switches it off for good
         self.stand_ll = [tuple(x) for x in st.get("stand_ll", [])]
         self.front_idx = st.get("front")
@@ -337,6 +341,10 @@ class SiteViewer(QDialog):
         v = QVBoxLayout(side)
         form = QFormLayout()
 
+        how = QPushButton("How to use the Site viewer (step by step)")
+        how.setToolTip("An illustrated walk through: place, stand, models, neighbours, gizmo, capture and Match angle.")
+        how.clicked.connect(lambda: self.show_tour(True))
+        form.addRow(how)
         self.loc = QLineEdit(st.get("loc", ""))
         self.loc.setPlaceholderText("Coordinates, a Google Maps link or a place name")
         form.addRow("Where it stands", self.loc)
@@ -437,6 +445,16 @@ class SiteViewer(QDialog):
         self.gpu_cb.setChecked(False)
         self.gpu_cb.toggled.connect(self._gpu_toggled)
         form.addRow(self.gpu_cb)
+        self.style_box = QComboBox()
+        self.style_box.addItems(["Plain grey blocks", "South African", "Mediterranean", "Northern European", "Flat-roofed modern", "From the place (AI)"])
+        self.style_box.setCurrentIndex(max(0, min(5, int(self._style_idx))))
+        self.style_box.setToolTip("How the neighbouring buildings are drawn: with roofs, windows and doors in a regional style, or as plain blocks.")
+        self.style_box.currentIndexChanged.connect(lambda _=0: (self._rebuild_neighbours(), self.save_state()))
+        form.addRow("Neighbour style", self.style_box)
+        self.style_btn = QPushButton("Read this area's style (AI)")
+        self.style_btn.setToolTip("Asks the AI what the buildings around this place usually look like (roof shape and colour, walls, windows) from the place name and the mapped buildings, and applies it to the neighbours.")
+        self.style_btn.clicked.connect(self.read_style)
+        form.addRow(self.style_btn)
         self.show_n = QCheckBox("Neighbouring buildings")
         self.show_n.setChecked(True)
         self.show_m = QCheckBox("Real hills and mountains")
@@ -478,6 +496,8 @@ class SiteViewer(QDialog):
             w.valueChanged.connect(self._spin_changed)
         self.cam.fov = self.fov.value()
         self.eye_level()
+        if not self._tour_seen:
+            QTimer.singleShot(700, lambda: self.show_tour(False))
         if self._gpu_want:
             QTimer.singleShot(500, lambda: self.gpu_cb.setChecked(True))
 
@@ -580,7 +600,7 @@ class SiteViewer(QDialog):
     def save_state(self):
         try:
             with open(self.state_path, "w", encoding="utf-8") as f:
-                json.dump({"loc": self.loc.text(), "half": self.half.value(), "stand_ll": self.stand_ll, "front": self.front_idx, "gpu": bool(self.gpu_cb.isChecked()), "gpu_trying": self._gpu_trying}, f)
+                json.dump({"loc": self.loc.text(), "half": self.half.value(), "stand_ll": self.stand_ll, "front": self.front_idx, "gpu": bool(self.gpu_cb.isChecked()), "gpu_trying": self._gpu_trying, "style": self.style_box.currentIndex(), "ai_style": self.ai_style, "tour_seen": self._tour_seen}, f)
         except Exception:
             pass
 
@@ -592,6 +612,7 @@ class SiteViewer(QDialog):
         self.save_state()
         half = self.half.value()
         stand = list(self.stand_ll)
+        style = self._style()
         self.load_btn.setEnabled(False)
 
         def work(prog):
@@ -603,11 +624,11 @@ class SiteViewer(QDialog):
                 lat, lon = pos
             prog("Building the terrain...")
             tmesh, z0, grid = V.terrain_mesh(lat, lon, half=half, step=max(8.0, half / 40.0))
-            bv, nb, warn = ([], [], []), 0, ""
+            bv, nb, warn, bl = ([], [], []), 0, "", []
             try:
                 prog("Reading the neighbouring buildings...")
                 bl = S.prepare_buildings(S.fetch_buildings(lat, lon, int(min(half, 600))), lat, lon, lat, lon, S.Terrain(), stand)
-                bv, nb = V.building_meshes(bl, lat, lon, z0), len(bl)
+                bv, nb = V.building_meshes(bl, lat, lon, z0, style), len(bl)
             except Exception as ex:
                 warn = " Neighbours could not be read (%s)." % str(ex)[:90]
             prog("Working out the hills and mountains...")
@@ -616,7 +637,7 @@ class SiteViewer(QDialog):
             except Exception:
                 prof = []
             outline = V.outline_mesh([S.to_local(lat, lon, la, lo) for la, lo in stand], grid) if len(stand) >= 3 else ([], [], [])
-            return dict(lat=lat, lon=lon, terrain=tmesh, buildings=bv, profile=prof, z0=z0, warn=warn, grid=grid, nbld=nb, outline=outline)
+            return dict(lat=lat, lon=lon, terrain=tmesh, buildings=bv, bl=bl, profile=prof, z0=z0, warn=warn, grid=grid, nbld=nb, outline=outline)
 
         th = _Work(work, self.c)
         th.progress.connect(self.status.setText)
@@ -643,6 +664,8 @@ class SiteViewer(QDialog):
                     self._fill_fields()
                     self._place_obj(b_)
                     self._fit_camera()
+                if self.stand_ll and any(o_["kind"] == "terrain" for o_ in self.objs):
+                    self.stand_cut_cb.setChecked(True)
                 self._show("3d")
             self._place_all()
             self.status.setText("Site loaded: %d terrain triangles, %d neighbouring buildings.%s%s" % (len(res["terrain"][1]), res["nbld"], res["warn"], " The stand's boundary is outlined in red." if len(res["outline"][1]) else ""))
@@ -696,7 +719,10 @@ class SiteViewer(QDialog):
         m = m.moved([(x - ox, y - oy, z - oz) for x, y, z in m.v])
         step = max(1, len(m.v) // 4000)
         hull = V.hull([(p[0], p[1]) for p in m.v[::step]])
-        o = dict(name=name, kind=kind, mesh=m, hull=hull, scale=1.0, rot=0.0, ox=0.0, oy=0.0, oz=0.0, cut=(kind == "terrain"), placed=None)
+        stand_cut = kind == "terrain" and len(self.stand_ll) >= 3
+        o = dict(name=name, kind=kind, mesh=m, hull=hull, scale=1.0, rot=0.0, ox=0.0, oy=0.0, oz=0.0, cut=(kind == "terrain" and not stand_cut), placed=None)
+        if stand_cut:
+            self.stand_cut_cb.setChecked(True)
         self.objs.append(o)
         self.cur = len(self.objs) - 1
         self._refresh_combo()
@@ -874,6 +900,107 @@ class SiteViewer(QDialog):
                 parts.append((o["placed"], "solid"))
         return parts
 
+    def show_tour(self, manual):
+        def closed(skip):
+            self._tour_seen = bool(skip) or self._tour_seen
+            self.save_state()
+        d = ST.TourDialog(self, closed)
+        d.show()
+        self._tour = d
+
+    # ---- neighbour style
+    def _style(self):
+        i = self.style_box.currentIndex() if hasattr(self, "style_box") else 1
+        if i == 0:
+            return None
+        if i == 5:
+            return self.ai_style_dict()
+        return V.STYLES[("za", "med", "north", "flat")[i - 1]]
+
+    def ai_style_dict(self):
+        a = self.ai_style
+        if not a:
+            return None
+        base = dict(V.STYLES["za"])
+        try:
+            if a.get("shape") in ("gable", "hip", "flat"):
+                base["shape"] = a["shape"]
+            base["pitch"] = max(0, min(60, float(a.get("pitch", base["pitch"]))))
+            w = [V._rgb(x) for x in a.get("walls", [])]
+            r = [V._rgb(x) for x in a.get("roofs", [])]
+            base["walls"] = [c for c in w if c] or base["walls"]
+            base["roofs"] = [c for c in r if c] or base["roofs"]
+            base["frame"] = V._rgb(a.get("frame"), base["frame"])
+            base["door"] = V._rgb(a.get("door"), base["door"])
+            base["win_w"] = max(0.5, min(3.0, float(a.get("window_width", base["win_w"]))))
+            base["win_h"] = max(0.6, min(2.4, float(a.get("window_height", base["win_h"]))))
+            base["notes"] = str(a.get("notes", ""))[:400] or base["notes"]
+        except (TypeError, ValueError):
+            pass
+        return base
+
+    def style_notes(self):
+        st = self._style()
+        if not st or not self.site:
+            return ""
+        return ("NEIGHBOURING BUILDINGS' ARCHITECTURE: in the site model the neighbours are simple stand-ins. Build each one as a real finished building of the local type: %s. "
+                "Keep each at exactly the position, size, height and orientation it has in the model." % st["notes"])
+
+    def _rebuild_neighbours(self):
+        if not self.site or self.site.get("bl") is None:
+            return
+        self.site["buildings"] = V.building_meshes(self.site["bl"], self.site["lat"], self.site["lon"], self.site["z0"], self._style())
+        self.redraw()
+
+    def read_style(self):
+        if not self.site:
+            self.status.setText("Load the site first, then read its style.")
+            return
+        key = self.c.win.cloud_key()
+        if not key:
+            self.status.setText("Add your Comfy API key under Cloud account first.")
+            return
+        lat, lon, bl = self.site["lat"], self.site["lon"], self.site.get("bl") or []
+        self.style_btn.setEnabled(False)
+        self.status.setText("Reading the area's style...")
+
+        def work(prog):
+            import node_angle as A
+            info = S.region_info(lat, lon)
+            sysm = ("You are an architectural historian. From a place and facts about its mapped buildings, describe the typical ordinary houses and outbuildings of that place and region. "
+                    "Answer with ONE JSON object only, no other text: {\"shape\": \"gable\" or \"hip\" or \"flat\", \"pitch\": roof pitch in degrees, \"walls\": [3 typical wall colours as #rrggbb], \"roofs\": [3 typical roof colours as #rrggbb], "
+                    "\"frame\": window frame colour #rrggbb, \"door\": typical door colour #rrggbb, \"window_width\": metres, \"window_height\": metres, \"notes\": one sentence describing the walls, roofs, windows and doors in plain words}.")
+            usr = "Place: %s. Country code: %s. Coordinates: %.5f, %.5f. %s" % (info.get("text") or "unknown", info.get("country") or "?", lat, lon, S.area_stats(bl))
+            return A.ask(key, sysm, usr, 1200, [], low=True)
+        th = _Work(work, self.c)
+
+        def fin(res, err):
+            self.c._threads = [t for t in self.c._threads if t.isRunning()]
+            self.style_btn.setEnabled(True)
+            if err or not res:
+                self.status.setText(str(err or "The AI gave no answer.")[:300])
+                return
+            import re as _re
+            m = _re.search(r"\{.*\}", res, _re.S)
+            try:
+                d = json.loads(m.group(0)) if m else None
+            except ValueError:
+                d = None
+            if not isinstance(d, dict):
+                self.status.setText("The AI's answer could not be read. Try again.")
+                return
+            self.ai_style = d
+            self.style_box.blockSignals(True)
+            self.style_box.setCurrentIndex(5)
+            self.style_box.blockSignals(False)
+            self._rebuild_neighbours()
+            self.save_state()
+            self.status.setText("Neighbours now follow the area's style: " + str(d.get("notes", ""))[:200])
+        th.done.connect(fin)
+        th.finished.connect(th.deleteLater)
+        self.c._threads.append(th)
+        th.start()
+
     # ---- the graphics card view
     def _gpu_active(self):
         return self.glview is not None and self.gpu_cb.isChecked() and not self.glview.failed
@@ -1043,7 +1170,7 @@ class SiteViewer(QDialog):
             angs = [x for x in self.c.nodes if isinstance(x, A.AngleNode)]
             sel = [x for x in angs if x.isSelected()]
             g = (sel or angs[-1:] or [None])[0]
-            A.add_site_guide(self.c, g, res[0], res[1], "Site guide view %d" % n)
+            A.add_site_guide(self.c, g, res[0], res[1] + (("\n" + self.style_notes()) if self.style_notes() else ""), "Site guide view %d" % n)
             sh.setText(msg + "  The site guide for this exact camera is added" + (" and connected to the Match angle card." if g is not None else " (no Match angle card on the canvas yet, so it is not connected)."))
         th.done.connect(fin)
         th.finished.connect(th.deleteLater)

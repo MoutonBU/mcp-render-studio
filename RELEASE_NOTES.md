@@ -1,3 +1,13 @@
+## 1.0.191
+
+Site viewer and Match angle: exact stand cut, real-looking neighbours, and the site view now leads.
+
+- **Exact cut along the stand**: "Cut a hole in the map ground inside the stand" now trims the ground exactly along the corners you marked (any shape, including L-shaped stands), not along the grid. When a stand is marked and you open your own terrain, it cuts along the stand by itself.
+- **Neighbours as real buildings**: the grey blocks now get pitched or hipped roofs, windows and doors, in a chosen style: South African, Mediterranean, Northern European, flat-roofed modern, or plain blocks. Roof shape and colour mapped in OpenStreetMap are used when present.
+- **Read this area's style (AI)**: reads the place name and the mapped buildings and asks the AI what the houses around there usually look like (roofs, walls, windows, doors), then applies that to the neighbours.
+- **How-to tour**: an illustrated step-by-step pop-up opens the first time the Site viewer starts (7 steps from place to Match angle). The button "How to use the Site viewer" at the top of the side panel brings it back.
+- **Match angle follows the site view**: when the new angle is a Site viewer capture, the prompt now says picture 1 is the authority for layout and camera, that the blocks are real neighbouring buildings to be finished at exactly those places and sizes, and that the reference is only for materials, planting, sky and light. The neighbour style is sent along with the site guide.
+
 ## 1.0.190
 
 Site viewer: graphics card mode. This one needs the full installer (new Qt graphics parts).

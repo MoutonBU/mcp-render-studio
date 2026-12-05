@@ -400,6 +400,16 @@ def fallback_prompt(extra=""):
     return PREAMBLE + (" " + extra if extra else "")
 
 
+SITEVIEW_RULE = ("PICTURE 1 COMES FROM A 3D SITE MODEL, and it is the AUTHORITY for the layout. Its camera, framing, the position, size and angle of the main building in the frame, the ground, and every neighbouring building are exact. "
+                 "The plain grey or flat-coloured blocks, boxes and walls around the main building are the REAL NEIGHBOURING BUILDINGS and boundary walls: turn each into a finished, realistic building (roof, walls, windows, doors, in the local architectural style and the same weathered finish family as the main building) at EXACTLY the place, size, height and orientation it has in picture 1. "
+                 "Never delete, move, merge or leave them as grey blocks, and add none that are not there. The flat model ground becomes real ground (lawn, paving, soil, road) following picture 1's layout, and the hills drawn in the background stay where they are. "
+                 "Where the finished reference shows something at a different place, size or angle than picture 1 (the house position, how much ground is visible, the gate, wall, fence, paving and neighbours), follow picture 1 and use the reference ONLY for materials, colours, planting style, sky and light. ")
+
+
+def is_site_view(n):
+    return os.path.basename(getattr(n, "path", "") or "").lower().startswith("site_view_")
+
+
 def run_angle(c, g):
     w = c.win.workflow_by_name(g.model.currentText())
     if not w or not w.get("router"):
@@ -417,6 +427,9 @@ def run_angle(c, g):
     ordered = [new] + refs
     pngs = [c._png_of(n.path)[0] for n in ordered[:6]]
     user = "Picture 1 is the new camera angle. " + ("Picture 2 is" if len(refs) == 1 else "Pictures 2 to %d are" % (len(refs) + 1)) + " the finished reference render." + (" Note: " + extra if extra else "")
+    siteview = is_site_view(new)
+    if siteview:
+        user += " NOTE: picture 1 is a 3D site model view. The plain blocks around the main building are real neighbouring buildings; say where each now falls in the frame and how it must be built as a real building of the local style, exactly where it stands in picture 1."
     mkey = memory_key([r.path for r in refs])
     memory = load_memory(mkey)
     ref_pngs = pngs[1:]
@@ -520,10 +533,12 @@ def run_angle(c, g):
             prompt = pin_prompt(camera, items, unseen, extra, mem, with_pic)
             if site_hold["mem"]:
                 prompt += "\n" + SITE_RULE + "SITE DESCRIPTION: " + site_hold["mem"]
+            if siteview:
+                prompt = SITEVIEW_RULE + prompt
         else:
             g.plan_path = ""
             order = ordered                                           # the written method always sends the finished view: it is what the real textures and planting are copied from
-            prompt = (SITE_RULE if site_hold["mem"] else "") + PREAMBLE + ("\n" + text.strip() if text and text.strip() else "") + ("\n" + extra if extra else "")
+            prompt = (SITEVIEW_RULE if siteview else "") + (SITE_RULE if site_hold["mem"] else "") + PREAMBLE + ("\n" + text.strip() if text and text.strip() else "") + ("\n" + extra if extra else "")
             if not (text or "").strip():
                 g.status.setToolTip("The placing step failed (%s); the picture was made from the reference directly." % (err or "empty reply")[:100])
         g.last_prompt = prompt

@@ -121,6 +121,45 @@ def geocode(q):
     return d["lat"], d["lon"], d["name"]
 
 
+def region_info(lat, lon):
+    """{'text': address line, 'country': two-letter code} for a spot (Nominatim reverse lookup, identified and cached). Empty strings when it cannot be read."""
+    key = hashlib.sha1(("rev|%.3f,%.3f" % (lat, lon)).encode()).hexdigest()[:16]
+    fp = os.path.join(cache_dir("geocode"), key + ".json")
+    if os.path.exists(fp):
+        try:
+            with open(fp, encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    try:
+        raw = http_get(NOMINATIM.replace("/search", "/reverse") + "?" + urllib.parse.urlencode({"lat": "%.6f" % lat, "lon": "%.6f" % lon, "format": "json", "zoom": 14, "addressdetails": 1}))
+        d = json.loads(raw.decode("utf-8", "ignore"))
+        out = {"text": d.get("display_name", ""), "country": (d.get("address", {}) or {}).get("country_code", "").upper()}
+    except Exception:
+        return {"text": "", "country": ""}
+    with open(fp, "w", encoding="utf-8") as f:
+        json.dump(out, f)
+    return out
+
+
+def area_stats(blds):
+    """A few plain facts about the mapped buildings around a spot, for describing the local architecture."""
+    if not blds:
+        return ""
+    kinds, roofs = {}, {}
+    for b in blds:
+        kinds[b.get("kind", "yes")] = kinds.get(b.get("kind", "yes"), 0) + 1
+        if b.get("roof_shape"):
+            roofs[b["roof_shape"]] = roofs.get(b["roof_shape"], 0) + 1
+    lv = [b["levels"] for b in blds if b.get("levels")]
+    s = "%d mapped buildings nearby; types: %s." % (len(blds), ", ".join("%s %d" % kv for kv in sorted(kinds.items(), key=lambda kv: -kv[1])[:5]))
+    if roofs:
+        s += " Mapped roof shapes: %s." % ", ".join("%s %d" % kv for kv in roofs.items())
+    if lv:
+        s += " Typical storeys: %.1f." % (sum(lv) / len(lv))
+    return s
+
+
 # ---------------------------------------------------------------- terrain
 
 def tile_of(lat, lon, z):
@@ -299,7 +338,7 @@ def fetch_map_vectors(lat, lon, radius):
 
 
 def fetch_buildings(lat, lon, radius=300):
-    key = hashlib.sha1(("%.5f,%.5f,%d" % (lat, lon, radius)).encode()).hexdigest()[:16]
+    key = hashlib.sha1(("v2|%.5f,%.5f,%d" % (lat, lon, radius)).encode()).hexdigest()[:16]
     fp = os.path.join(cache_dir("buildings"), key + ".json")
     if os.path.exists(fp):
         try:
@@ -336,7 +375,8 @@ def fetch_buildings(lat, lon, radius=300):
                 h, est = lv * 3.0 + 1.0, True
             else:
                 h, est = 5.5, True
-        out.append({"poly": [(g["lat"], g["lon"]) for g in geom], "height": max(2.0, min(h, 150.0)), "est": est, "name": t.get("name", ""), "kind": t.get("building", "yes")})
+        out.append({"poly": [(g["lat"], g["lon"]) for g in geom], "height": max(2.0, min(h, 150.0)), "est": est, "name": t.get("name", ""), "kind": t.get("building", "yes"),
+                    "roof_shape": t.get("roof:shape", ""), "roof_colour": t.get("roof:colour", ""), "wall_colour": t.get("building:colour", ""), "levels": _num(t.get("building:levels")) or 0})
     with open(fp, "w", encoding="utf-8") as f:
         json.dump(out, f)
     return out
