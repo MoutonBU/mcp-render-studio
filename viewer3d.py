@@ -719,13 +719,13 @@ def _rgb(v, default=None):
 
 STYLES = {
     "za": {"label": "South African", "shape": "gable", "pitch": 28, "overhang": 0.45, "walls": [(236, 230, 214), (228, 216, 192), (240, 238, 232), (214, 200, 176)],
-           "roofs": [(78, 82, 86), (58, 92, 70), (122, 66, 52), (96, 98, 102)], "glass": (62, 76, 90), "frame": (236, 234, 228), "door": (92, 66, 48), "win_w": 1.2, "win_h": 1.35, "sill": 0.9, "spacing": 3.6,
+           "roofs": [(78, 82, 86), (58, 92, 70), (122, 66, 52), (96, 98, 102)], "glass": (62, 76, 90), "frame": (236, 234, 228), "door": (92, 66, 48), "roof_mat": "corrugated", "win_w": 1.2, "win_h": 1.35, "sill": 0.9, "spacing": 3.6,
            "notes": "plastered walls in cream and white, pitched gable roofs of dark grey, green or red-brown sheet metal with small overhangs, small rectangular windows with white frames, plain timber doors"},
     "med": {"label": "Mediterranean", "shape": "hip", "pitch": 20, "overhang": 0.5, "walls": [(238, 224, 196), (230, 205, 170), (242, 236, 222)],
-            "roofs": [(188, 104, 70), (176, 96, 64)], "glass": (60, 74, 88), "frame": (120, 86, 60), "door": (110, 74, 50), "win_w": 1.0, "win_h": 1.5, "sill": 0.9, "spacing": 3.2,
+            "roofs": [(188, 104, 70), (176, 96, 64)], "roof_mat": "tile", "shutters": (96, 120, 100), "glass": (60, 74, 88), "frame": (120, 86, 60), "door": (110, 74, 50), "win_w": 1.0, "win_h": 1.5, "sill": 0.9, "spacing": 3.2,
             "notes": "warm plastered walls, low-pitched terracotta tile roofs, tall narrow windows with timber frames and shutters, timber doors"},
     "north": {"label": "Northern European", "shape": "gable", "pitch": 40, "overhang": 0.35, "walls": [(176, 98, 78), (208, 196, 176), (150, 136, 124)],
-              "roofs": [(70, 72, 78), (110, 62, 52)], "glass": (70, 82, 96), "frame": (240, 240, 238), "door": (60, 70, 84), "win_w": 1.1, "win_h": 1.4, "sill": 0.9, "spacing": 3.0,
+              "roofs": [(70, 72, 78), (110, 62, 52)], "roof_mat": "slate", "glass": (70, 82, 96), "frame": (240, 240, 238), "door": (60, 70, 84), "win_w": 1.1, "win_h": 1.4, "sill": 0.9, "spacing": 3.0,
               "notes": "brick or rendered walls, steeply pitched slate or tile roofs, white-framed windows, painted doors"},
     "flat": {"label": "Flat-roofed modern", "shape": "flat", "pitch": 0, "overhang": 0.3, "walls": [(232, 232, 228), (196, 196, 194), (214, 206, 192)],
              "roofs": [(120, 120, 122)], "glass": (58, 72, 86), "frame": (70, 70, 72), "door": (70, 70, 72), "win_w": 1.8, "win_h": 1.5, "sill": 0.8, "spacing": 3.8,
@@ -784,53 +784,181 @@ def _pick(lst, key):
     return lst[int(abs(key) * 9973) % len(lst)]
 
 
-def _wall_panels(quad, p, q, ln, z0, wh, wins, door, wall, glass, doorcol):
-    """One wall as flat panels: plain strips with window / door columns between them."""
+def _wall_panels(quad, p, q, ln, z0, wh, wins, door, wall, glass, doorcol, frame=None, shut=None, plinth=0.0):
+    """One wall as flat panels: plain strips with window / door columns between them. With a frame colour the windows get frames, a mullion, a sill and a lintel (and shutters), the door a frame, and the wall a plinth."""
     if ln < 1e-6:
         return
     tx, ty = (q[0] - p[0]) / ln, (q[1] - p[1]) / ln
+    plc = tuple(int(c * 0.72) for c in wall)
+    lint = tuple(int(c * 0.84) for c in wall)
 
     def rect(x0, x1, za, zb, col):
         if x1 - x0 < 1e-6 or zb - za < 1e-6:
             return
+        if plinth and col == wall and za < plinth < zb:
+            rect(x0, x1, za, plinth, plc)
+            za, col = plinth, wall
+        elif plinth and col == wall and zb <= plinth:
+            col = plc
         quad((p[0] + tx * x0, p[1] + ty * x0, z0 + za), (p[0] + tx * x1, p[1] + ty * x1, z0 + za), (p[0] + tx * x1, p[1] + ty * x1, z0 + zb), (p[0] + tx * x0, p[1] + ty * x0, z0 + zb), col)
     colsx = {}
-    for x0, x1, za, zb in wins:
-        colsx.setdefault((round(x0, 3), round(x1, 3)), []).append((za, zb, glass))
+    for w in wins:
+        x0, x1, za, zb = w[:4]
+        sw = w[4] if len(w) > 4 else 0.0
+        colsx.setdefault((round(x0 - sw, 3), round(x1 + sw, 3)), []).append((za, zb, glass, "win", sw, x0, x1))
     if door:
-        colsx.setdefault((round(door[0], 3), round(door[1], 3)), []).append((0.0, door[2], doorcol))
+        colsx.setdefault((round(door[0], 3), round(door[1], 3)), []).append((0.0, door[2], doorcol, "door", 0.0, door[0], door[1]))
     x = 0.0
+    fw = 0.07
     for (x0, x1), items in sorted(colsx.items()):
         x0, x1 = max(x, x0), min(ln, x1)
         if x1 <= x0:
             continue
         rect(x, x0, 0.0, wh, wall)
         z = 0.0
-        for za, zb, col in sorted(items):
-            rect(x0, x1, z, za, wall)
-            rect(x0, x1, za, zb, col)
-            z = zb
+        for za, zb, col, kind, sw, wx0, wx1 in sorted(items, key=lambda t: t[0]):
+            wx0, wx1 = max(x0, wx0), min(x1, wx1)
+            if frame is None:
+                rect(x0, x1, z, za, wall)
+                rect(x0, x1, za, zb, col)
+                z = zb
+                continue
+            if kind == "win":
+                rect(x0, x1, z, za - 0.08, wall)
+                rect(x0, wx0, za - 0.08, za, wall)
+                rect(wx1, x1, za - 0.08, za, wall)
+                rect(wx0, wx1, za - 0.08, za, frame)                        # sill
+                if sw > 0 and shut:
+                    rect(x0, wx0, za, zb, shut)
+                    rect(wx1, x1, za, zb, shut)
+                else:
+                    rect(x0, wx0, za, zb, wall)
+                    rect(wx1, x1, za, zb, wall)
+                rect(wx0, wx0 + fw, za, zb, frame)
+                rect(wx1 - fw, wx1, za, zb, frame)
+                rect(wx0 + fw, wx1 - fw, za, za + fw, frame)
+                rect(wx0 + fw, wx1 - fw, zb - fw, zb, frame)
+                if wx1 - wx0 > 1.1:                                         # a mullion down the middle
+                    xm = (wx0 + wx1) / 2.0
+                    rect(wx0 + fw, xm - 0.025, za + fw, zb - fw, col)
+                    rect(xm - 0.025, xm + 0.025, za + fw, zb - fw, frame)
+                    rect(xm + 0.025, wx1 - fw, za + fw, zb - fw, col)
+                else:
+                    rect(wx0 + fw, wx1 - fw, za + fw, zb - fw, col)
+                rect(x0, x1, zb, zb + 0.12, lint)                           # lintel
+                z = zb + 0.12
+            else:
+                rect(x0, x0 + 0.08, 0.0, zb, frame)
+                rect(x1 - 0.08, x1, 0.0, zb, frame)
+                rect(x0 + 0.08, x1 - 0.08, zb - 0.08, zb, frame)
+                rect(x0 + 0.08, x1 - 0.08, 0.0, zb - 0.08, col)
+                z = zb
         rect(x0, x1, z, wh, wall)
         x = x1
     rect(x, ln, 0.0, wh, wall)
 
 
+_MAT = {}
+
+
+def mat_texture(kind, rgb):
+    """A small procedural material picture (plaster, brick, corrugated sheet, tiles, slate) in the given colour, made once and reused."""
+    key = (kind, tuple(rgb))
+    t = _MAT.get(key)
+    if t is not None:
+        return t
+    import random as _r
+    rnd = _r.Random(hash(key) & 0xffffff)
+    N = 128
+    r0, g0, b0 = rgb
+    img = QImage(N, N, QImage.Format.Format_RGB32)
+    img.fill(QColor(r0, g0, b0))
+    p = QPainter(img)
+
+    def shade(d, a=255):
+        return QColor(max(0, min(255, r0 + d)), max(0, min(255, g0 + d)), max(0, min(255, b0 + d)), a)
+    if kind == "corrugated":
+        for x in range(0, N, 16):
+            p.fillRect(x, 0, 6, N, shade(9))
+            p.fillRect(x + 6, 0, 4, N, shade(-12))
+            p.fillRect(x + 10, 0, 2, N, shade(-4))
+        for _ in range(6):
+            x = rnd.randrange(N)
+            p.fillRect(x, rnd.randrange(N), 2, rnd.randrange(20, 70), QColor(110, 70, 40, 40))
+    elif kind in ("tile", "slate"):
+        rh = 16 if kind == "tile" else 12
+        tw = 22 if kind == "tile" else 16
+        for row in range(N // rh + 1):
+            y = row * rh
+            off = (tw // 2) if row % 2 else 0
+            p.fillRect(0, y + rh - 2, N, 2, shade(-38))
+            p.fillRect(0, y, N, 2, shade(14))
+            for x in range(-off, N, tw):
+                p.fillRect(x, y, 1, rh, shade(-30))
+                p.fillRect(x + 1, y + 2, tw - 2, rh - 4, shade(rnd.randrange(-9, 9)))
+    elif kind == "brick":
+        p.fillRect(0, 0, N, N, QColor(196, 190, 178))
+        for row in range(N // 10 + 1):
+            y = row * 10
+            off = 14 if row % 2 else 0
+            for x in range(-off, N, 28):
+                p.fillRect(x + 1, y + 1, 26, 8, shade(rnd.randrange(-14, 14)))
+    else:                                                          # plaster
+        for _ in range(260):
+            p.fillRect(rnd.randrange(N), rnd.randrange(N), rnd.randrange(1, 4), rnd.randrange(1, 4), shade(rnd.randrange(-9, 9), 150))
+        for _ in range(7):
+            p.fillRect(rnd.randrange(N), 0, rnd.randrange(1, 3), rnd.randrange(30, N), shade(-10, 45))
+    p.end()
+    _MAT[key] = img
+    return img
+
+
 def building_meshes(blds, lat, lon, ground, style=None):
     """Extrudes OpenStreetMap footprints. With a style (a STYLES entry or one made from the area) they get real roofs, windows and doors; without, plain blocks."""
     verts, faces, cols = [], [], []
+    tmap, texs, texi = {}, [], {}                      # triangle index -> (texture number, uv of its corners); the textures used
 
-    def quad(p, q, r, s_, col):
+    def tid(kind, col):
+        k = (kind, tuple(col))
+        if k not in texi:
+            texi[k] = len(texs)
+            texs.append(mat_texture(kind, col))
+        return texi[k]
+
+    def quad(p, q, r, s_, col, tex=None, uv=None):
         o = len(verts)
+        k = len(faces)
         verts.extend((p, q, r, s_))
         faces.extend(((o, o + 1, o + 2), (o, o + 2, o + 3)))
         cols.extend((col, col))
+        if tex is not None:
+            ti = tid(tex, col)
+            tmap[k] = (ti, (uv[0], uv[1], uv[2]))
+            tmap[k + 1] = (ti, (uv[0], uv[2], uv[3]))
 
-    def tri(p, q, r, col):
+    def tri(p, q, r, col, tex=None, uv=None):
         o = len(verts)
+        k = len(faces)
         verts.extend((p, q, r))
         faces.append((o, o + 1, o + 2))
         cols.append(col)
+        if tex is not None:
+            tmap[k] = (tid(tex, col), tuple(uv))
+
+    def box(cx, cy, ang, hw, hd, za, zb, col):
+        """A small upright box (a chimney): hw/hd are half sizes along / across the angle."""
+        ca, sa = math.cos(ang), math.sin(ang)
+        c4 = [(cx + ca * a_ - sa * b_, cy + sa * a_ + ca * b_) for a_, b_ in ((-hw, -hd), (hw, -hd), (hw, hd), (-hw, hd))]
+        for i in range(4):
+            a, b = c4[i], c4[(i + 1) % 4]
+            quad((a[0], a[1], za), (b[0], b[1], za), (b[0], b[1], zb), (a[0], a[1], zb), col)
+        quad((c4[0][0], c4[0][1], zb), (c4[1][0], c4[1][1], zb), (c4[2][0], c4[2][1], zb), (c4[3][0], c4[3][1], zb), tuple(int(c * 0.8) for c in col))
+    locs = []
     for b in blds:
+        pl = [S.to_local(lat, lon, la, lo) for la, lo in b["poly"]]
+        locs.append(math.hypot(sum(p[0] for p in pl) / len(pl), sum(p[1] for p in pl) / len(pl)))
+    near_ids = set(i for i in sorted(range(len(blds)), key=lambda i: locs[i])[:40] if locs[i] <= 90.0) if style is not None else set()
+    for bi, b in enumerate(blds):
         loc = [S.to_local(lat, lon, la, lo) for la, lo in b["poly"]]
         if loc[0] == loc[-1]:
             loc = loc[:-1]
@@ -855,6 +983,7 @@ def building_meshes(blds, lat, lon, ground, style=None):
         wall = _rgb(b.get("wall_colour"), None) or _pick(style["walls"], key)
         roofc = _rgb(b.get("roof_colour"), None) or _pick(style["roofs"], key * 3.7)
         shape = {"gabled": "gable", "hipped": "hip", "flat": "flat", "gambrel": "gable", "half-hipped": "hip"}.get(b.get("roof_shape", ""), style["shape"])
+        wmat0 = "brick" if (wall[0] - wall[2] > 45 and wall[1] < 140) else "plaster"
         ob = _obb(loc)
         area = abs(_signed_area(loc))
         pitched = shape != "flat" and ob is not None and ob[6] >= 0.8 and min(ob[4], ob[5]) >= 1.8 and area <= 900
@@ -884,7 +1013,19 @@ def building_meshes(blds, lat, lon, ground, style=None):
                             continue
                         if zb + style["win_h"] <= wh - 0.3:
                             wins.append((s0 - style["win_w"] / 2.0, s0 + style["win_w"] / 2.0, zb, zb + style["win_h"]))
-            _wall_panels(quad, p, q, ln, z0, wh, wins, door, wall, style["glass"], style["door"])
+            wtx, wty = ((q[0] - p[0]) / ln, (q[1] - p[1]) / ln) if ln > 1e-6 else (1.0, 0.0)
+            wmat = "brick" if (wall[0] - wall[2] > 45 and wall[1] < 140) else "plaster"
+
+            def wquad(a, b_, c_, d_, col, _w=wall, _t=wmat, _x=wtx, _y=wty):
+                if col == _w:
+                    uv = [((v[0] * _x + v[1] * _y) / 2.5, v[2] / 2.5) for v in (a, b_, c_, d_)]
+                    quad(a, b_, c_, d_, col, _t, uv)
+                else:
+                    quad(a, b_, c_, d_, col)
+            if bi in near_ids:
+                _wall_panels(wquad, p, q, ln, z0, wh, [w + (style.get("win_w", 1.2) * 0.45,) if style.get("shutters") else w for w in wins], door, wall, style["glass"], style["door"], frame=style["frame"], shut=style.get("shutters"), plinth=0.35)
+            else:
+                _wall_panels(wquad, p, q, ln, z0, wh, wins, door, wall, style["glass"], style["door"])
         # roof
         if pitched:
             cx, cy, ux, uy, a, bb, _f = ob
@@ -896,21 +1037,41 @@ def building_meshes(blds, lat, lon, ground, style=None):
                 return (cx + ux * s_ + vx * t_, cy + uy * s_ + vy * t_, z)
             c1, c2, c3, c4 = P(-la_, -lb_, zr - 0.15), P(la_, -lb_, zr - 0.15), P(la_, lb_, zr - 0.15), P(-la_, lb_, zr - 0.15)
             top = zr + rise
+            rmat = style.get("roof_mat", "corrugated")
+            rtex = rmat if rmat in ("corrugated", "tile", "slate") else None
+            RS = 1.0 if rtex == "corrugated" else 1.3
+
+            def roof_uv(pts, t_eave):
+                return [(pt_[0] / RS, math.hypot(pt_[1] - t_eave, pt_[2] - (zr - 0.15)) / RS) for pt_ in pts]
+
+            def PL(s_, t_, z):                                                 # roof corner: (along the ridge, across, height)
+                return (s_, t_, z)
             if style["shape"] == "hip" and shape == "hip" and a > bb:
                 e = min(a - 0.5, bb * 0.9)
                 r1, r2 = P(-(a - e), 0, top), P(a - e, 0, top)
-                quad(c1, c2, r2, r1, roofc)
-                quad(c3, c4, r1, r2, roofc)
+                quad(c1, c2, r2, r1, roofc, rtex, roof_uv([PL(-la_, -lb_, zr - 0.15), PL(la_, -lb_, zr - 0.15), PL(a - e, 0, top), PL(-(a - e), 0, top)], -lb_) if rtex else None)
+                quad(c3, c4, r1, r2, roofc, rtex, roof_uv([PL(la_, lb_, zr - 0.15), PL(-la_, lb_, zr - 0.15), PL(-(a - e), 0, top), PL(a - e, 0, top)], lb_) if rtex else None)
                 tri(c2, c3, r2, roofc)
                 tri(c4, c1, r1, roofc)
             else:
                 r1, r2 = P(-la_, 0, top), P(la_, 0, top)
-                quad(c1, c2, r2, r1, roofc)
-                quad(c3, c4, r1, r2, roofc)
+                quad(c1, c2, r2, r1, roofc, rtex, roof_uv([PL(-la_, -lb_, zr - 0.15), PL(la_, -lb_, zr - 0.15), PL(la_, 0, top), PL(-la_, 0, top)], -lb_) if rtex else None)
+                quad(c3, c4, r1, r2, roofc, rtex, roof_uv([PL(la_, lb_, zr - 0.15), PL(-la_, lb_, zr - 0.15), PL(-la_, 0, top), PL(la_, 0, top)], lb_) if rtex else None)
                 g1, g2 = P(-a, -bb, zr), P(-a, bb, zr)
                 g3, g4 = P(a, -bb, zr), P(a, bb, zr)
-                tri(g1, g2, P(-a, 0, top), wall)
-                tri(g4, g3, P(a, 0, top), wall)
+                gu = lambda pts: [((pt_[0] * ux + pt_[1] * uy) / 2.5 if False else (pt_[0] * vx + pt_[1] * vy) / 2.5, pt_[2] / 2.5) for pt_ in pts]
+                tri(g1, g2, P(-a, 0, top), wall, "plaster", gu([g1, g2, P(-a, 0, top)]))
+                tri(g4, g3, P(a, 0, top), wall, "plaster", gu([g4, g3, P(a, 0, top)]))
+            if bi in near_ids:                                                  # close up: eaves boards, a ridge cap and a chimney
+                fas = tuple(int(c * 0.9) for c in style["frame"])
+                for ca_, cb_ in ((c1, c2), (c3, c4)):
+                    quad((ca_[0], ca_[1], ca_[2]), (cb_[0], cb_[1], cb_[2]), (cb_[0], cb_[1], cb_[2] - 0.2), (ca_[0], ca_[1], ca_[2] - 0.2), fas)
+                cap = tuple(int(c * 0.78) for c in roofc)
+                quad(P(-la_, -0.18, top - 0.12), P(la_, -0.18, top - 0.12), P(la_, 0.0, top + 0.07), P(-la_, 0.0, top + 0.07), cap)
+                quad(P(la_, 0.18, top - 0.12), P(-la_, 0.18, top - 0.12), P(-la_, 0.0, top + 0.07), P(la_, 0.0, top + 0.07), cap)
+                if style["shape"] != "flat" and key < 0.55 and a > 3.0:
+                    chx, chy, _z = P(a * (0.35 if key < 0.3 else -0.35), 0.0, 0.0)
+                    box(chx, chy, math.atan2(uy, ux), 0.32, 0.32, top - 0.9, top + 0.95, (162, 108, 86) if wmat0 == "brick" else tuple(int(c * 0.92) for c in wall))
         else:
             ov = 0.0
             o = len(verts)
@@ -918,6 +1079,10 @@ def building_meshes(blds, lat, lon, ground, style=None):
             for t in ear_clip(loc):
                 faces.append((o + t[0], o + t[1], o + t[2]))
                 cols.append(roofc if shape != "flat" else tuple(int(c * 0.85) for c in roofc))
+    if tmap:
+        uvs = [tmap[k][1] if k in tmap else ((0.0, 0.0),) * 3 for k in range(len(faces))]
+        txs = [tmap[k][0] if k in tmap else -1 for k in range(len(faces))]
+        return Mesh(verts, faces, cols, uvs, txs, texs)
     return Mesh(verts, faces, cols)
 
 

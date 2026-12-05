@@ -1,3 +1,7 @@
+## 1.0.196
+
+- **Detailed neighbours in the local style.** The neighbouring buildings now have textured walls (plaster or brick) and roofs (corrugated sheet, tile or slate, chosen by the regional style, or read from the AI style notes). The 40 nearest (within 90 m) get the full detail: window frames with mullions, sills and lintels, shutters where the style has them, door frames, a plinth, eaves boards, a ridge cap and chimneys. Further away they keep simpler windows and roofs, so the viewport stays quick (a whole street renders in about half a second, and faster while you orbit).
+
 ## 1.0.195
 
 - **Match Angle keeps the Site view's background.** For a Site view the skyline is now measured from the picture itself (where the sky ends at each step across the frame) and given to the AI as a fixed rule: the same ridge shapes, heights and positions, including the lighter distant ranges, with no taller or different peaks and none copied from the reference. The reference's look board also leaves out the strip that holds its mountains.

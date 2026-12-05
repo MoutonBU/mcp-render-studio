@@ -958,6 +958,12 @@ class SiteViewer(QDialog):
             base["win_w"] = max(0.5, min(3.0, float(a.get("window_width", base["win_w"]))))
             base["win_h"] = max(0.6, min(2.4, float(a.get("window_height", base["win_h"]))))
             base["notes"] = str(a.get("notes", ""))[:400] or base["notes"]
+            nt = base["notes"].lower()
+            base["roof_mat"] = "tile" if "tile" in nt else ("slate" if "slate" in nt else ("corrugated" if any(k in nt for k in ("corrugat", "sheet", "iron", "metal", "zinc")) else base.get("roof_mat", "corrugated")))
+            if "shutter" in nt:
+                base["shutters"] = (96, 120, 100)
+            elif "shutters" in base and "shutter" not in nt:
+                base.pop("shutters", None)
         except (TypeError, ValueError):
             pass
         return base
