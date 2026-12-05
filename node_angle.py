@@ -420,14 +420,14 @@ def look_board(paths, seed, out_dir):
         if im.isNull():
             continue
         w, h = im.width(), im.height()
-        for r in range(3):
-            for k in range(3):
-                cells.append(im.copy(k * w // 3, r * h // 3, w // 3, h // 3))
+        for r in range(4):
+            for k in range(6):
+                cells.append(im.copy(k * w // 6, r * h // 4, w // 6, h // 4))
     if not cells:
         return ""
-    order = sorted(range(len(cells)), key=lambda i: hashlib.sha1((seed + str(i)).encode()).hexdigest())[:12]
-    cw, ch, gap = 384, 256, 10
-    cols = 4
+    order = sorted(range(len(cells)), key=lambda i: hashlib.sha1((seed + str(i)).encode()).hexdigest())[:18]
+    cw, ch, gap = 170, 128, 8
+    cols = 6
     rows = (len(order) + cols - 1) // cols
     out = QImage(cols * cw + (cols + 1) * gap, rows * ch + (rows + 1) * gap, QImage.Format.Format_RGB32)
     out.fill(QColor(120, 120, 120))

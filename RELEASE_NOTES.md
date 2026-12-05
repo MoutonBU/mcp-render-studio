@@ -1,3 +1,7 @@
+## 1.0.193
+
+- **Match Angle, Site view: smaller look-board patches.** The reference now goes in as 18 small patches (a sixth of the picture wide) instead of 9 large ones, so the AI can no longer rebuild the reference's composition from them. Materials, colours and planting still come through; the Site view decides the layout and the background hills.
+
 ## 1.0.192
 
 - **Numbered picture slots.** On Match Angle, Image Generator and Video Generator the picture inputs now carry numbers 1, 2, 3, 4. Delete the picture in slot 2 and wire a new one to that port, or drop a new picture onto an occupied port, and it takes that slot's place. Slots are saved with the project.
