@@ -1,3 +1,11 @@
+## 1.0.190
+
+Site viewer: graphics card mode. This one needs the full installer (new Qt graphics parts).
+
+- New checkbox **Use the graphics card (faster)** in the Site viewer. The 3D view is then drawn by your GPU: big models and textures stay smooth while you orbit and drag the gizmo, edges are smoothed, and Capture is drawn by the card too.
+- Safe by design: if the card or its driver cannot do it, the viewer goes back to the normal view by itself and says so. If the program ever crashes while starting the card, it will not switch it on by itself next time.
+- Your choice is remembered between sessions.
+
 ## 1.0.189
 
 Site viewer: your model now looks like your model, and you can move it with a gizmo.

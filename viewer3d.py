@@ -766,13 +766,11 @@ def _tex_transform(s, t):
     return QTransform(a11, a12, a21, a22, dx, dy)
 
 
-def render(parts, cam, W, H, backdrop=None, lod=False, look="natural", textures=True):
-    """parts: list of (mesh, kind) with kind 'terrain' (the map's ground, drawn first), 'ground' (your own terrain model) or 'solid'; a solid may carry a ground clip height as a third item.
-    Painter's algorithm (far to near), simple sun shading, texture-mapped triangles. Returns a QImage."""
+def render_background(W, H, cam, backdrop=None, look="natural"):
+    """Sky, far ground and the real hills as a picture the size of the view (the GPU view draws it behind the model)."""
     L = LOOKS.get(look, LOOKS["natural"])
     img = QImage(W, H, QImage.Format.Format_RGB32)
     p = QPainter(img)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
     f = (W / 2.0) / math.tan(math.radians(cam.fov / 2.0))
     horizon = H / 2.0 - f * math.tan(math.radians(cam.pitch))
     g = QLinearGradient(0, 0, 0, max(1.0, min(float(H), horizon)))
@@ -783,6 +781,18 @@ def render(parts, cam, W, H, backdrop=None, lod=False, look="natural", textures=
         p.fillRect(0, max(0, int(horizon)), W, H - max(0, int(horizon)), QColor(*L["ground"]))
     if backdrop is not None:
         backdrop(p, W, H, cam, f)
+    p.end()
+    return img
+
+
+def render(parts, cam, W, H, backdrop=None, lod=False, look="natural", textures=True):
+    """parts: list of (mesh, kind) with kind 'terrain' (the map's ground, drawn first), 'ground' (your own terrain model) or 'solid'; a solid may carry a ground clip height as a third item.
+    Painter's algorithm (far to near), simple sun shading, texture-mapped triangles. Returns a QImage."""
+    L = LOOKS.get(look, LOOKS["natural"])
+    img = render_background(W, H, cam, backdrop, look)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+    f = (W / 2.0) / math.tan(math.radians(cam.fov / 2.0))
     eye, r, u, fw = cam.basis()
     sun = (0.45, -0.35, 0.82)
     sl = math.sqrt(sum(s_ * s_ for s_ in sun))

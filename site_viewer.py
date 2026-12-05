@@ -19,23 +19,17 @@ SIZES = {"1600 x 900 (16:9)": (1600, 900), "1920 x 1080 (16:9)": (1920, 1080), "
 AXES = (("x", (1, 0, 0), QColor(235, 75, 75)), ("y", (0, 1, 0), QColor(80, 200, 95)), ("z", (0, 0, 1), QColor(85, 135, 245)))
 
 
-class View(QWidget):
-    """The 3D picture, with a move/turn gizmo drawn over it: red = east-west, green = north-south, blue = up-down, the yellow square moves along the ground, the ring turns the model."""
+class Gizmo:
+    """Mouse handling and the move/turn gizmo for a 3D picture widget: red = east-west, green = north-south, blue = up-down, the yellow square moves along the ground, the ring turns the model."""
 
-    def __init__(self, owner):
-        super().__init__()
+    def gizmo_init(self, owner):
         self.o = owner
         self.setMinimumSize(560, 360)
-        self.pix = None
         self.last = None
         self.grab = None
         self.hover = None
         self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
-
-    def setPixmap(self, pm):
-        self.pix = pm
-        self.update()
 
     # ---- projection (same camera maths as the renderer)
     def _cam(self):
@@ -65,7 +59,7 @@ class View(QWidget):
 
     def _geo(self):
         o = self.o.gizmo_origin()
-        if o is None or self.o.stack.currentIndex() != 0:
+        if o is None or self.o.stack.currentIndex() == 1:
             return None
         eye = self.o.cam.eye()
         L = max(1.0, math.dist(o, eye) * 0.13)
@@ -112,16 +106,6 @@ class View(QWidget):
                 if math.hypot(mx - (a[0] + vx * t), my - (a[1] + vy * t)) < 8:
                     return "ring"
         return None
-
-    def paintEvent(self, e):
-        p = QPainter(self)
-        p.fillRect(self.rect(), QColor("#1b1b1b"))
-        if self.pix is not None:
-            p.drawPixmap(0, 0, self.pix)
-        g = self._geo()
-        if g is not None:
-            self._draw_gizmo(p, *g)
-        p.end()
 
     def _draw_gizmo(self, p, o, L):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -255,6 +239,29 @@ class View(QWidget):
         self.o.redraw()
 
 
+class View(Gizmo, QWidget):
+    """The software-drawn 3D picture."""
+
+    def __init__(self, owner):
+        QWidget.__init__(self)
+        self.gizmo_init(owner)
+        self.pix = None
+
+    def setPixmap(self, pm):
+        self.pix = pm
+        self.update()
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#1b1b1b"))
+        if self.pix is not None:
+            p.drawPixmap(0, 0, self.pix)
+        g = self._geo()
+        if g is not None:
+            self._draw_gizmo(p, *g)
+        p.end()
+
+
 class SiteViewer(QDialog):
     def __init__(self, canvas):
         super().__init__(canvas.window())
@@ -267,6 +274,7 @@ class SiteViewer(QDialog):
         self.origin = None                      # shared origin: the first model sets it, so a building and a terrain exported from the same project keep their relative position
         self._tmesh, self._tsig, self._bd = None, None, {}
         self._gz = None
+        self.glview = None
         self.stand_ll = []                      # the stand's corners as (latitude, longitude)
         self.front_idx = None
         self._pending = None                    # a placement waiting for the site to finish loading
@@ -279,6 +287,8 @@ class SiteViewer(QDialog):
                 st = json.load(f)
         except Exception:
             pass
+        self._gpu_trying = False
+        self._gpu_want = bool(st.get("gpu")) and not st.get("gpu_trying")          # a crash while starting the card last time switches it off for good
         self.stand_ll = [tuple(x) for x in st.get("stand_ll", [])]
         self.front_idx = st.get("front")
         self.timer = QTimer(self)
@@ -422,6 +432,11 @@ class SiteViewer(QDialog):
             cb.toggled.connect(lambda _=False: self.redraw())
         form.addRow(self.ground_cb)
         form.addRow(self.clip_cb)
+        self.gpu_cb = QCheckBox("Use the graphics card (faster)")
+        self.gpu_cb.setToolTip("Draws the 3D view on your graphics card: much smoother with big models and textures. If the card or its driver cannot do it, the viewer goes back to the normal view by itself.")
+        self.gpu_cb.setChecked(False)
+        self.gpu_cb.toggled.connect(self._gpu_toggled)
+        form.addRow(self.gpu_cb)
         self.show_n = QCheckBox("Neighbouring buildings")
         self.show_n.setChecked(True)
         self.show_m = QCheckBox("Real hills and mountains")
@@ -463,6 +478,8 @@ class SiteViewer(QDialog):
             w.valueChanged.connect(self._spin_changed)
         self.cam.fov = self.fov.value()
         self.eye_level()
+        if self._gpu_want:
+            QTimer.singleShot(500, lambda: self.gpu_cb.setChecked(True))
 
     def _spin(self, lo, hi, dec, val, suf, tip):
         s = QDoubleSpinBox()
@@ -476,7 +493,7 @@ class SiteViewer(QDialog):
 
     # ---- the site map and the stand
     def _show(self, which):
-        self.stack.setCurrentIndex(1 if which == "map" else 0)
+        self.stack.setCurrentIndex(1 if which == "map" else (2 if self._gpu_active() else 0))
         self.tab3d.setChecked(which != "map")
         self.tabmap.setChecked(which == "map")
         self.tools.setVisible(which == "map")
@@ -563,7 +580,7 @@ class SiteViewer(QDialog):
     def save_state(self):
         try:
             with open(self.state_path, "w", encoding="utf-8") as f:
-                json.dump({"loc": self.loc.text(), "half": self.half.value(), "stand_ll": self.stand_ll, "front": self.front_idx}, f)
+                json.dump({"loc": self.loc.text(), "half": self.half.value(), "stand_ll": self.stand_ll, "front": self.front_idx, "gpu": bool(self.gpu_cb.isChecked()), "gpu_trying": self._gpu_trying}, f)
         except Exception:
             pass
 
@@ -785,6 +802,9 @@ class SiteViewer(QDialog):
         self.redraw()
 
     def _place_obj(self, o):
+        o["placed"] = None if self._gpu_active() else V.transform(o["mesh"], -o["rot"], (o["ox"], o["oy"], o["oz"]), o["scale"])
+
+    def _place_obj_now(self, o):
         o["placed"] = V.transform(o["mesh"], -o["rot"], (o["ox"], o["oy"], o["oz"]), o["scale"])
 
     def _place_all(self):
@@ -845,13 +865,93 @@ class SiteViewer(QDialog):
                 parts.append((self.site["buildings"], "solid"))
         for o in self.objs:
             if o["placed"] is None:
-                continue
+                self._place_obj_now(o)
             if o["kind"] == "terrain":
                 parts.append((o["placed"], "ground"))
             elif self.clip_cb.isChecked() and self.site:
                 parts.append((o["placed"], "solid", V.ground_at(self.site["grid"], o["ox"], o["oy"])))
             else:
                 parts.append((o["placed"], "solid"))
+        return parts
+
+    # ---- the graphics card view
+    def _gpu_active(self):
+        return self.glview is not None and self.gpu_cb.isChecked() and not self.glview.failed
+
+    def gpu_ok(self):
+        if self._gpu_trying:
+            self._gpu_trying = False
+            self.save_state()
+
+    def _gpu_check(self, tries=0):
+        if not self._gpu_active() or self.glview.scene is not None:
+            return
+        if self.stack.currentIndex() == 2 or tries >= 3:
+            self.gpu_failed("The graphics card view could not start on this computer.")
+        else:
+            QTimer.singleShot(1500, lambda: self._gpu_check(tries + 1))
+
+    def _gpu_toggled(self, on):
+        self._gpu_trying = bool(on)
+        self.save_state()
+        if on:
+            try:
+                import gl_view as GV
+                if self.glview is None:
+                    self.glview = GV.make_view_class(Gizmo)(self)
+                    self.stack.addWidget(self.glview)
+            except Exception as ex:
+                self.gpu_cb.blockSignals(True)
+                self.gpu_cb.setChecked(False)
+                self.gpu_cb.blockSignals(False)
+                self.glview = None
+                self.status.setText("The graphics card view is not available in this installation (%s). It needs the newest installer." % str(ex)[:120])
+                self._gpu_trying = False
+                self.save_state()
+                return
+            if self.stack.currentIndex() != 1:
+                self.stack.setCurrentIndex(2)
+            self.status.setText("Graphics card view on.")
+            QTimer.singleShot(2000, self._gpu_check)
+        else:
+            if self.stack.currentIndex() == 2:
+                self.stack.setCurrentIndex(0)
+            self._place_all()
+            self._gpu_trying = False
+            self.save_state()
+        self.redraw()
+
+    def gpu_failed(self, msg):
+        self.gpu_cb.blockSignals(True)
+        self.gpu_cb.setChecked(False)
+        self.gpu_cb.blockSignals(False)
+        if self.stack.currentIndex() == 2:
+            self.stack.setCurrentIndex(0)
+        self._place_all()
+        self.status.setText(msg + " Back to the normal view.")
+        self._gpu_trying = False
+        self.save_state()
+        self.redraw()
+
+    def look_key(self):
+        return self._look()
+
+    def backdrop_fn(self):
+        return self._backdrop()
+
+    def gl_parts(self):
+        parts = []
+        if self.site:
+            if self.ground_cb.isChecked():
+                parts.append((self._terrain_part(), "terrain"))
+            if len(self.site.get("outline", ([], [], []))[1]):
+                parts.append((self.site["outline"], "solid"))
+            if self.show_n.isChecked() and len(self.site["buildings"][1]):
+                parts.append((self.site["buildings"], "solid"))
+        for o in self.objs:
+            xf = (o["rot"], o["scale"], o["ox"], o["oy"], o["oz"])
+            clip = V.ground_at(self.site["grid"], o["ox"], o["oy"]) if (self.site and self.clip_cb.isChecked() and o["kind"] == "building") else None
+            parts.append((o["mesh"], "ground" if o["kind"] == "terrain" else "solid", xf, clip))
         return parts
 
     def _look(self):
@@ -870,6 +970,11 @@ class SiteViewer(QDialog):
             self.timer.start(25)
 
     def _paint(self):
+        if self._gpu_active():
+            self.glview.update()
+            e = self.cam.eye()
+            self.info.setText("Camera faces %d deg (%s), %.0f m from the target, %.1f m above ground. (graphics card view)" % (round(self.cam.heading()), S.compass(self.cam.heading()), self.cam.dist, e[2]))
+            return
         W = max(320, self.view.width())
         H = max(200, self.view.height())
         k = 0.5 if self.dragging else 0.85
@@ -890,7 +995,15 @@ class SiteViewer(QDialog):
             self.status.setText("Load the site or open a model first.")
             return
         W, H = SIZES[self.size_box.currentText()]
-        img = V.render(self._parts(), self.cam, W, H, backdrop=self._backdrop(), look=self._look())
+        img = None
+        if self._gpu_active():
+            try:
+                img = self.glview.render_image(self.gl_parts(), self.cam, W, H, V.render_background(W, H, self.cam, self._backdrop(), self._look()), self._look())
+            except Exception as ex:
+                img = None
+                self.status.setText("The graphics card could not draw the capture (%s); drawn without it." % str(ex)[:100])
+        if img is None:
+            img = V.render(self._parts(), self.cam, W, H, backdrop=self._backdrop(), look=self._look())
         n = len([x for x in os.listdir(S.cache_dir("captures")) if x.endswith(".png")]) + 1
         fp = os.path.join(S.cache_dir("captures"), "site_view_%03d.png" % n)
         img.save(fp, "PNG")
