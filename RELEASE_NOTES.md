@@ -1,3 +1,7 @@
+## 1.0.186
+- Fix: the Site viewer window did not open. One of its fields was named "size", which hid the window's own size and broke it on opening.
+- If the Site viewer cannot open, a message now shows the reason (it is also written to the run log) instead of nothing happening.
+
 ## 1.0.185
 - New: Site viewer. Add it from the node list (right-click empty canvas > Site viewer) or the Match angle card's right-click menu. Open a 3D model (IFC from ArchiCAD, or GLB / OBJ / STL / PLY exported from 3ds Max or Houdini), type where it stands, and it is placed on the real terrain with the neighbouring buildings (from OpenStreetMap) and the real hills on the horizon.
 - Place the model: turn it to true north, move it east / north / up / down, "Drop onto ground" or sink it into the slope. Orbit with the mouse (drag), move with Shift+drag, zoom with the wheel, "Eye level view" for a person's-eye camera.

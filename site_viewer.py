@@ -142,9 +142,9 @@ class SiteViewer(QDialog):
         sr.addWidget(self.show_n)
         sr.addWidget(self.show_m)
         form.addRow(sr)
-        self.size = QComboBox()
-        self.size.addItems(list(SIZES))
-        form.addRow("Capture size", self.size)
+        self.size_box = QComboBox()
+        self.size_box.addItems(list(SIZES))
+        form.addRow("Capture size", self.size_box)
         v.addLayout(form)
         self.info = QLabel("Drag to orbit, Shift+drag or right-drag to move, wheel to zoom.")
         self.info.setWordWrap(True)
@@ -331,7 +331,7 @@ class SiteViewer(QDialog):
         if not self.site:
             self.status.setText("Load the site first.")
             return
-        W, H = SIZES[self.size.currentText()]
+        W, H = SIZES[self.size_box.currentText()]
         bd = self.site["backdrop"] if self.show_m.isChecked() else None
         img = V.render(self._parts(), self.cam, W, H, backdrop=bd)
         n = len([x for x in os.listdir(S.cache_dir("captures")) if x.endswith(".png")]) + 1

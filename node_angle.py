@@ -797,6 +797,23 @@ def site_check(c, node):
     return d
 
 
+def open_site_viewer(c):
+    """Opens the Site viewer; if anything goes wrong the reason is shown in a message (and written to the run log) instead of nothing happening."""
+    try:
+        import site_viewer
+        return site_viewer.open_viewer(c)
+    except Exception:
+        import traceback
+        from PySide6.QtWidgets import QMessageBox
+        tb = traceback.format_exc()
+        try:
+            print("--- SITE VIEWER FAILED: " + tb.replace("\n", " "), flush=True)
+        except Exception:
+            pass
+        QMessageBox.warning(c.window(), "Site viewer", "The Site viewer could not open:\n\n" + tb[-900:])
+        return None
+
+
 def menu_hook(c, m, it):
     from node_canvas import ImageNode
     if isinstance(it, ImageNode) and not isinstance(it, AngleNode):
@@ -810,7 +827,7 @@ def menu_hook(c, m, it):
     if isinstance(it, AngleNode):
         m.addSeparator()
         m.addAction("Site guide from a location (real mountains and neighbours)...", lambda: site_dialog(c, it))
-        m.addAction("Site viewer: place a 3D model on the real site...", lambda: __import__("site_viewer").open_viewer(c))
+        m.addAction("Site viewer: place a 3D model on the real site...", lambda: open_site_viewer(c))
         m.addAction("Show / edit the scene memory", lambda: show_memory(c, it))
         m.addAction("Show where it placed everything (planting plan)", lambda: show_plan(c, it))
         m.addAction("Place everything again (new planting plan next run)", lambda: forget_pins(c, it))
@@ -881,8 +898,7 @@ def install():
 
     def add_tool(self, kind, pos, nid=None, title=None):
         if kind == "siteview":
-            import site_viewer
-            site_viewer.open_viewer(self)
+            open_site_viewer(self)
             return None
         return _at(self, kind, pos, nid, title)
     NodeCanvas.add_tool = add_tool
