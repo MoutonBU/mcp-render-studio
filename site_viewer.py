@@ -6,9 +6,10 @@ import os
 
 from PySide6.QtCore import QPoint, QTimer, Qt
 from PySide6.QtGui import QImage, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 import site_guide as S
+import site_map as SM
 import viewer3d as V
 from node_canvas import _Work
 
@@ -66,6 +67,9 @@ class SiteViewer(QDialog):
         self.resize(1240, 760)
         self.cam = V.Camera()
         self.model = None                       # (vertices, faces, colours)
+        self.stand_ll = []                      # the stand's corners as (latitude, longitude)
+        self.front_idx = None
+        self._pending = None                    # a placement waiting for the site to finish loading
         self.site = None                        # dict: lat, lon, terrain, buildings, backdrop
         self.dragging = False
         self.state_path = os.path.join(S.cache_dir("viewer"), "state.json")
@@ -75,12 +79,50 @@ class SiteViewer(QDialog):
                 st = json.load(f)
         except Exception:
             pass
+        self.stand_ll = [tuple(x) for x in st.get("stand_ll", [])]
+        self.front_idx = st.get("front")
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self._paint)
         row = QHBoxLayout(self)
         self.view = View(self)
-        row.addWidget(self.view, 1)
+        self.map = SM.MapView(self._map_changed)
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.view)
+        self.stack.addWidget(self.map)
+        left = QVBoxLayout()
+        tabs = QHBoxLayout()
+        self.tab3d, self.tabmap = QPushButton("3D view"), QPushButton("Site map (mark the stand)")
+        for b_ in (self.tab3d, self.tabmap):
+            b_.setCheckable(True)
+        self.tab3d.setChecked(True)
+        self.tab3d.clicked.connect(lambda: self._show("3d"))
+        self.tabmap.clicked.connect(lambda: self._show("map"))
+        tabs.addWidget(self.tab3d)
+        tabs.addWidget(self.tabmap)
+        self.tools = QWidget()
+        tl = QHBoxLayout(self.tools)
+        tl.setContentsMargins(0, 0, 0, 0)
+        self.tool_btns = {}
+        for key, lab, tip in (("move", "Move map", "Drag to move the map, wheel to zoom."), ("spot", "Mark the spot", "Click where the building stands."),
+                              ("stand", "Draw the stand", "Click each corner of the stand in order. Click the first corner again (or double-click) to finish. Right-click removes the last corner. Compare the side lengths and area with your title deed or survey."),
+                              ("front", "Street side", "After the stand is drawn: click the side that faces the street, so the building is turned to face it.")):
+            b_ = QPushButton(lab)
+            b_.setCheckable(True)
+            b_.setToolTip(tip)
+            b_.clicked.connect(lambda _=False, k=key: self._tool(k))
+            tl.addWidget(b_)
+            self.tool_btns[key] = b_
+        clr = QPushButton("Clear")
+        clr.clicked.connect(lambda: (self.map.clear_stand(), self._tool("move")))
+        tl.addWidget(clr)
+        tl.addStretch(1)
+        self.tool_btns["move"].setChecked(True)
+        self.tools.setVisible(False)
+        left.addLayout(tabs)
+        left.addWidget(self.tools)
+        left.addWidget(self.stack, 1)
+        row.addLayout(left, 1)
         side = QWidget()
         side.setFixedWidth(380)
         v = QVBoxLayout(side)
@@ -98,6 +140,18 @@ class SiteViewer(QDialog):
         form.addRow("Ground around it", self.half)
         self.load_btn = QPushButton("Load the site")
         self.load_btn.clicked.connect(self.load_site)
+        self.map_btn = QPushButton("Show the map (to mark the stand first)")
+        self.map_btn.setToolTip("Shows the ground, contour lines, roads and buildings around the place, so you can mark exactly where the stand is and place the building on it.")
+        self.map_btn.clicked.connect(self.show_map)
+        form.addRow(self.map_btn)
+        self.stand_lbl = QLabel("Stand: not marked yet.")
+        self.stand_lbl.setWordWrap(True)
+        form.addRow(self.stand_lbl)
+        self.use_btn = QPushButton("Place the building on this stand")
+        self.use_btn.setToolTip("Builds the 3D site around the marked stand, puts the building in the middle of it, turns it to face the street side, and outlines the boundary on the ground.")
+        self.use_btn.clicked.connect(self.use_stand)
+        self.use_btn.setEnabled(False)
+        form.addRow(self.use_btn)
         form.addRow(self.load_btn)
         self.open_btn = QPushButton("Open 3D model...  (OBJ, 3DS, GLB, STL, PLY)")
         self.open_btn.clicked.connect(self.open_model)
@@ -183,11 +237,96 @@ class SiteViewer(QDialog):
         s.setKeyboardTracking(False)
         return s
 
+    # ---- the site map and the stand
+    def _show(self, which):
+        self.stack.setCurrentIndex(1 if which == "map" else 0)
+        self.tab3d.setChecked(which != "map")
+        self.tabmap.setChecked(which == "map")
+        self.tools.setVisible(which == "map")
+        if which == "3d":
+            self.redraw()
+
+    def _tool(self, key):
+        self.map.mode = key
+        for k, b_ in self.tool_btns.items():
+            b_.setChecked(k == key)
+        self.map.setCursor(Qt.CursorShape.CrossCursor if key in ("spot", "stand", "front") else Qt.CursorShape.ArrowCursor)
+
+    def _map_changed(self):
+        m = self.map
+        for k, b_ in self.tool_btns.items():
+            b_.setChecked(k == m.mode)
+        if m.closed and len(m.stand) >= 3:
+            sides = ", ".join("%.2f" % math.hypot(m.stand[(i + 1) % len(m.stand)][0] - m.stand[i][0], m.stand[(i + 1) % len(m.stand)][1] - m.stand[i][1]) for i in range(len(m.stand)))
+            self.stand_lbl.setText("Stand: %s m². Sides (m): %s.%s Compare with your title deed." % (format(round(SM.poly_area(m.stand)), ","), sides, "" if m.front is not None else " Pick the street side."))
+        elif m.stand:
+            self.stand_lbl.setText("Stand: %d corner(s) so far. Click the first corner again, or double-click, to finish." % len(m.stand))
+        elif m.spot is not None:
+            self.stand_lbl.setText("Spot marked. Press Place the building to build the site around it.")
+        else:
+            self.stand_lbl.setText("Stand: not marked yet.")
+        self.use_btn.setEnabled(m.target() is not None and self.map.data is not None)
+
+    def show_map(self):
+        text = self.loc.text().strip()
+        if not text:
+            self.status.setText("Type or paste where the stand is (a place name is fine to start with).")
+            return
+        self.save_state()
+        self.map_btn.setEnabled(False)
+
+        def work(prog):
+            pos = S.parse_location(text)
+            if pos is None:
+                prog("Looking up the place...")
+                lat, lon, _n = S.geocode(text)
+            else:
+                lat, lon = pos
+            return SM.build_map(lat, lon, 350.0, 7.0, prog)
+        th = _Work(work, self.c)
+        th.progress.connect(self.status.setText)
+
+        def fin(res, err):
+            self.c._threads = [t for t in self.c._threads if t.isRunning()]
+            self.map_btn.setEnabled(True)
+            if err or not res:
+                self.status.setText(str(err or "Could not make the map.")[:300])
+                return
+            self.map.set_data(res)
+            self.map_origin = (res["lat"], res["lon"])
+            if len(self.stand_ll) >= 3:                                     # the stand marked last time, if it is on this map
+                loc = [S.to_local(res["lat"], res["lon"], la, lo) for la, lo in self.stand_ll]
+                if all(abs(x) < res["half"] * 1.2 and abs(y) < res["half"] * 1.2 for x, y in loc):
+                    self.map.stand, self.map.closed, self.map.front = loc, True, self.front_idx
+            self._show("map")
+            self._tool("stand" if not self.map.closed else "move")
+            self._map_changed()
+            self.status.setText("Map ready. Draw the stand: click each corner, then the first corner again to finish." + ((" " + res["warn"]) if res["warn"] else ""))
+            self.map.fit()
+        th.done.connect(fin)
+        th.finished.connect(th.deleteLater)
+        self.c._threads.append(th)
+        th.start()
+
+    def use_stand(self):
+        m = self.map
+        t = m.target()
+        if t is None or not self.map.data:
+            return
+        lat0, lon0 = self.map_origin
+        b, d = S.bearing_dist(t[0], t[1])
+        lat, lon = S.dest(lat0, lon0, b, d) if d > 0.001 else (lat0, lon0)
+        self.stand_ll = [S.dest(lat0, lon0, *S.bearing_dist(x, y)) if math.hypot(x, y) > 0.001 else (lat0, lon0) for x, y in m.stand] if m.closed and len(m.stand) >= 3 else []
+        self.front_idx = m.front if m.closed else None
+        self._pending = ("place", m.front_rotation() if m.closed else None)
+        self.loc.setText("%.6f, %.6f" % (lat, lon))
+        self.load_site()
+
     # ---- site and model
     def save_state(self):
         try:
             with open(self.state_path, "w", encoding="utf-8") as f:
-                json.dump({"loc": self.loc.text(), "half": self.half.value()}, f)
+                json.dump({"loc": self.loc.text(), "half": self.half.value(), "stand_ll": self.stand_ll, "front": self.front_idx}, f)
         except Exception:
             pass
 
@@ -198,6 +337,7 @@ class SiteViewer(QDialog):
             return
         self.save_state()
         half = self.half.value()
+        stand = list(self.stand_ll)
         self.load_btn.setEnabled(False)
 
         def work(prog):
@@ -212,7 +352,7 @@ class SiteViewer(QDialog):
             bv, nb, warn = ([], [], []), 0, ""
             try:
                 prog("Reading the neighbouring buildings...")
-                bl = S.prepare_buildings(S.fetch_buildings(lat, lon, int(min(half, 600))), lat, lon, lat, lon, S.Terrain())
+                bl = S.prepare_buildings(S.fetch_buildings(lat, lon, int(min(half, 600))), lat, lon, lat, lon, S.Terrain(), stand)
                 bv, nb = V.building_meshes(bl, lat, lon, z0), len(bl)
             except Exception as ex:
                 warn = " Neighbours could not be read (%s)." % str(ex)[:90]
@@ -221,7 +361,8 @@ class SiteViewer(QDialog):
                 prof = V.skyline_360(lat, lon, z0 + 1.6, 30.0, 1.0)
             except Exception:
                 prof = []
-            return dict(lat=lat, lon=lon, terrain=tmesh, buildings=bv, profile=prof, z0=z0, warn=warn, grid=grid, nbld=nb)
+            outline = V.outline_mesh([S.to_local(lat, lon, la, lo) for la, lo in stand], grid) if len(stand) >= 3 else ([], [], [])
+            return dict(lat=lat, lon=lon, terrain=tmesh, buildings=bv, profile=prof, z0=z0, warn=warn, grid=grid, nbld=nb, outline=outline)
 
         th = _Work(work, self.c)
         th.progress.connect(self.status.setText)
@@ -235,8 +376,23 @@ class SiteViewer(QDialog):
             self.site = res
             res["backdrop"] = V.make_backdrop(res["profile"])
             self.site = res
+            if self._pending is not None:                                  # the building goes on the marked stand
+                rot = self._pending[1]
+                self._pending = None
+                for w_, val in ((self.ox, 0.0), (self.oy, 0.0)):
+                    w_.blockSignals(True)
+                    w_.setValue(val)
+                    w_.blockSignals(False)
+                if rot is not None:
+                    self.rot.blockSignals(True)
+                    self.rot.setValue(round(rot, 1))
+                    self.rot.blockSignals(False)
+                if self.model is not None:
+                    self.drop()
+                    self._fit_camera()
+                self._show("3d")
             self._place()
-            self.status.setText("Site loaded: %d terrain triangles, %d neighbouring buildings.%s" % (len(res["terrain"][1]), res["nbld"], res["warn"]))
+            self.status.setText("Site loaded: %d terrain triangles, %d neighbouring buildings.%s%s" % (len(res["terrain"][1]), res["nbld"], res["warn"], " The stand's boundary is outlined in red." if len(res["outline"][1]) else ""))
             self.redraw()
         th.done.connect(fin)
         th.finished.connect(th.deleteLater)
@@ -303,6 +459,8 @@ class SiteViewer(QDialog):
         parts = []
         if self.site:
             parts.append((self.site["terrain"], "terrain"))
+            if len(self.site.get("outline", ([], [], []))[1]):
+                parts.append((self.site["outline"], "solid"))
             if self.show_n.isChecked() and len(self.site["buildings"][1]):
                 parts.append((self.site["buildings"], "solid"))
         if self.parts_model is not None:
@@ -356,7 +514,7 @@ class SiteViewer(QDialog):
         self.capg_btn.setEnabled(False)
 
         def work(prog):
-            im, facts, _i = S.make_guide(s["lat"], s["lon"], heading, fov=fov, ratio=W / float(H), width=W, neighbours=self.show_n.isChecked(), mountains=self.show_m.isChecked(), progress=prog, cam=(cam_lat, cam_lon), pitch=-pitch, cam_z=cz)
+            im, facts, _i = S.make_guide(s["lat"], s["lon"], heading, fov=fov, ratio=W / float(H), width=W, neighbours=self.show_n.isChecked(), mountains=self.show_m.isChecked(), progress=prog, cam=(cam_lat, cam_lon), pitch=-pitch, cam_z=cz, exclude=list(self.stand_ll))
             gp = os.path.join(S.cache_dir("guides"), "site_guide_view_%03d.png" % n)
             im.save(gp, "PNG")
             return gp, facts

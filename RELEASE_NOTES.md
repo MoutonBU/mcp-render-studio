@@ -1,3 +1,10 @@
+## 1.0.188
+- New: Site map in the Site viewer, to mark the stand before the 3D site is built. Type where the stand is (a town name is enough to start) and press "Show the map": you get a top-down plan with the ground shaded, contour lines, roads, buildings and water.
+- Mark the exact spot, or draw the stand (erf) boundary by clicking its corners (click the first corner again, or double-click, to finish; right-click removes the last corner; drag a corner to adjust). The side lengths and area are shown as you go, so you can check them against the title deed or survey. Click "Street side" and then the side that faces the street.
+- "Place the building on this stand" builds the 3D site around the stand, puts the building in the middle of it, turns it to face the street side, and outlines the boundary in red on the ground. Buildings the map shows on the stand (the old house) are left out of the neighbours, in the viewer and in the site guide.
+- The stand and the street side are remembered for next time. Open map data has no stand boundaries, so you draw it; roads and buildings come from OpenStreetMap and may be missing in small towns.
+- Not yet tested with the live map services.
+
 ## 1.0.187
 - Fix: the Site viewer could not open ("No module named numpy"): the installed program does not include numpy. The viewer is rewritten to work without it, so it opens on the current installer.
 - The viewer now reads the formats ArchiCAD saves: Wavefront OBJ (with its colours) and 3D Studio (.3ds), plus glTF/GLB, STL and PLY. In ArchiCAD: 3D window > File > Save as > Wavefront (.obj). IFC files cannot be read here (the message says what to save instead).

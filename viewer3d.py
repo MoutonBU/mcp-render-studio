@@ -434,6 +434,31 @@ def building_meshes(blds, lat, lon, ground):
     return verts, faces, cols
 
 
+def outline_mesh(poly, grid, width=0.3, lift=0.08, step=2.0):
+    """A thin red ribbon along the stand's boundary, lying on the terrain."""
+    verts, faces, cols = [], [], []
+    n = len(poly)
+    for i in range(n):
+        (x0, y0), (x1, y1) = poly[i], poly[(i + 1) % n]
+        ln = math.hypot(x1 - x0, y1 - y0)
+        if ln < 0.01:
+            continue
+        k = max(1, int(ln / step))
+        nx, ny = -(y1 - y0) / ln * width / 2.0, (x1 - x0) / ln * width / 2.0
+        prev = None
+        for j in range(k + 1):
+            t = j / float(k)
+            x, y = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
+            z = ground_at(grid, x, y) + lift
+            a, b = len(verts), len(verts) + 1
+            verts += [(x - nx, y - ny, z), (x + nx, y + ny, z)]
+            if prev is not None:
+                faces += [(prev, prev + 1, b), (prev, b, a)]
+                cols += [(225, 50, 35)] * 2
+            prev = a
+    return verts, faces, cols
+
+
 def transform(mesh, yaw_deg, offset, scale=1.0):
     """Places a model: scale, turn about the vertical axis, move."""
     v, f, c = mesh

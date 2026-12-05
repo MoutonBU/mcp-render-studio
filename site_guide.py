@@ -254,6 +254,50 @@ def _num(s):
     return float(m.group(0).replace(",", ".")) if m else None
 
 
+def overpass(q):
+    """Runs one Overpass query on up to three servers (twice); returns the elements."""
+    err = None
+    for attempt in range(2):
+        for url in OVERPASS:
+            try:
+                raw = http_get(url, data=urllib.parse.urlencode({"data": q}).encode(), timeout=40)
+                return json.loads(raw.decode("utf-8", "ignore")).get("elements", [])
+            except Exception as e:
+                err = e
+        time.sleep(2)
+    raise RuntimeError("The OpenStreetMap service did not give a usable answer (%s). It is often busy: try again in a minute." % (str(err)[:80] or "no answer"))
+
+
+def fetch_map_vectors(lat, lon, radius):
+    """Roads, buildings and water around a spot, in metres east/north of (lat, lon). Cached."""
+    key = hashlib.sha1(("map%.5f,%.5f,%d" % (lat, lon, radius)).encode()).hexdigest()[:16]
+    fp = os.path.join(cache_dir("maps"), key + ".json")
+    if os.path.exists(fp):
+        try:
+            with open(fp, encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    q = ('[out:json][timeout:30];(way["highway"](around:%d,%.6f,%.6f);way["building"](around:%d,%.6f,%.6f);way["natural"="water"](around:%d,%.6f,%.6f);way["waterway"](around:%d,%.6f,%.6f););out tags geom;'
+         % (radius, lat, lon, radius, lat, lon, radius, lat, lon, radius, lat, lon))
+    out = {"roads": [], "buildings": [], "water": []}
+    for el in overpass(q):
+        geom = el.get("geometry") or []
+        if len(geom) < 2:
+            continue
+        t = el.get("tags", {})
+        pts = [to_local(lat, lon, g["lat"], g["lon"]) for g in geom]
+        if "building" in t and len(pts) >= 3:
+            out["buildings"].append({"pts": pts, "name": t.get("name", "")})
+        elif "highway" in t:
+            out["roads"].append({"pts": pts, "name": t.get("name", ""), "cls": t["highway"]})
+        elif t.get("natural") == "water" or "waterway" in t:
+            out["water"].append({"pts": pts, "closed": t.get("natural") == "water"})
+    with open(fp, "w", encoding="utf-8") as f:
+        json.dump(out, f)
+    return out
+
+
 def fetch_buildings(lat, lon, radius=300):
     key = hashlib.sha1(("%.5f,%.5f,%d" % (lat, lon, radius)).encode()).hexdigest()[:16]
     fp = os.path.join(cache_dir("buildings"), key + ".json")
@@ -309,14 +353,18 @@ def _inside(poly, px, py):
     return c
 
 
-def prepare_buildings(blds, site_lat, site_lon, cam_lat, cam_lon, terr):
+def prepare_buildings(blds, site_lat, site_lon, cam_lat, cam_lon, terr, exclude=None):
     """Footprints in metres around the camera; the building on the site itself (the one being designed) is left out."""
     res = []
+    stand = [to_local(site_lat, site_lon, la, lo) for la, lo in exclude] if exclude and len(exclude) >= 3 else None      # the stand being built on: what is mapped on it is left out
     for b in blds:
         loc = [to_local(cam_lat, cam_lon, la, lo) for la, lo in b["poly"]]
         sloc = [to_local(site_lat, site_lon, la, lo) for la, lo in b["poly"]]
         cx, cy = sum(p[0] for p in sloc) / len(sloc), sum(p[1] for p in sloc) / len(sloc)
-        if _inside(sloc, 0.0, 0.0) or math.hypot(cx, cy) < 12.0:
+        if stand is not None:
+            if _inside(stand, cx, cy) or any(_inside(stand, x, y) for x, y in sloc):
+                continue
+        elif _inside(sloc, 0.0, 0.0) or math.hypot(cx, cy) < 12.0:
             continue
         clat, clon = sum(la for la, _ in b["poly"]) / len(b["poly"]), sum(lo for _, lo in b["poly"]) / len(b["poly"])
         e = terr.elev(clat, clon, 13)
@@ -389,7 +437,7 @@ def facts_text(info):
     return "\n".join(L)
 
 
-def make_guide(lat, lon, heading, fov=60.0, cam_dist=40.0, eye=1.6, ratio=16 / 9.0, width=1600, terrain_km=30.0, neighbours=True, mountains=True, radius=300, progress=None, cam=None, pitch=0.0, cam_z=None):
+def make_guide(lat, lon, heading, fov=60.0, cam_dist=40.0, eye=1.6, ratio=16 / 9.0, width=1600, terrain_km=30.0, neighbours=True, mountains=True, radius=300, progress=None, cam=None, pitch=0.0, cam_z=None, exclude=None):
     """Works out the site for one camera angle. Returns (QImage, facts text, info dict)."""
     say = progress or (lambda s: None)
     if cam:                                                      # the camera is somewhere specific (from the 3D viewer): (latitude, longitude)
@@ -416,7 +464,7 @@ def make_guide(lat, lon, heading, fov=60.0, cam_dist=40.0, eye=1.6, ratio=16 / 9
     if neighbours:
         say("Reading the neighbouring buildings from OpenStreetMap...")
         try:
-            blds = prepare_buildings(fetch_buildings(lat, lon, radius), lat, lon, cam_lat, cam_lon, terr)
+            blds = prepare_buildings(fetch_buildings(lat, lon, radius), lat, lon, cam_lat, cam_lon, terr, exclude)
         except Exception as ex:
             if not mountains:
                 raise
