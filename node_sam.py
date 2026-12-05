@@ -1,0 +1,106 @@
+"""SAM 3 on a still picture: type what to find ("the lawn", "trees") and get an exact outline of it back as a black and white mask.
+
+It runs on this computer's own ComfyUI with the same SAM 3 file the video editor uses (no cloud credits). ComfyUI's SAM 3 nodes work on clips, so the picture goes in
+as a clip of one frame. Used by Redo Region (name the part instead of drawing a box); other cards can call `sam_mask` too.
+"""
+import os
+import random
+import time
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QImage
+
+SAM3_FILE = "sam3.1_multiplex_fp16.safetensors"
+
+
+def sam_wf(name, subject, seed=0):
+    """The ComfyUI workflow (API format): the picture `name` (already uploaded), the words `subject`; the answer is one black and white picture, white = found."""
+    return {
+        "1": {"class_type": "LoadImage", "inputs": {"image": name}},
+        "2": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": SAM3_FILE}},
+        "3": {"class_type": "CLIPTextEncode", "inputs": {"text": subject, "clip": ["2", 1]}},
+        "4": {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["1", 0], "upscale_method": "area", "megapixels": 1.0, "resolution_steps": 1}},
+        "5": {"class_type": "SAM3_VideoTrack", "inputs": {"images": ["4", 0], "model": ["2", 0], "conditioning": ["3", 0], "detection_threshold": 0.5, "max_objects": 12, "detect_interval": 1}},
+        "6": {"class_type": "SAM3_TrackToMask", "inputs": {"track_data": ["5", 0], "object_indices": ""}},
+        "7": {"class_type": "MaskToImage", "inputs": {"mask": ["6", 0]}},
+        "8": {"class_type": "SaveImage", "inputs": {"images": ["7", 0], "filename_prefix": "rs_sam_%d" % seed}},
+    }
+
+
+def sam_mask(c, path, subject, prog, folder_out):
+    """Finds `subject` in the picture at `path`. Returns (path of the mask PNG, share of the picture it covers 0..1). Raises RuntimeError with a plain message."""
+    import mot_studio_render as M
+    import model_kits
+    from comfy_client import ComfyClient, ComfyError
+    subject = (subject or "").strip()
+    if not subject:
+        raise RuntimeError("Type what to find, for example: the lawn.")
+    url, folder = M.comfy_target()
+    prog("Starting the engine...")
+    msg = M.ensure_comfy(url, folder)
+    if msg:
+        raise RuntimeError(msg)
+    cl = ComfyClient(url)
+    seed = random.randint(0, 2 ** 31 - 1)
+    name = cl.upload("rs_sam_%d.png" % int(time.time()), open(path, "rb").read() if path.lower().endswith(".png") else _as_png(path))
+    wf = sam_wf(name, subject, seed)
+    missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
+    if missing:
+        raise RuntimeError("SAM 3 is missing and I do not know where to get it: %s." % ", ".join(missing[:3]))
+    pid = cl.queue(wf)
+
+    def tick(sec):
+        if c._stopped:
+            cl.interrupt()
+            raise ComfyError("Stopped.")
+        prog("SAM 3 is finding '%s'...  %ds" % (subject[:30], sec))
+    info = cl.wait(pid, tick, timeout=900)[0]
+    img = QImage.fromData(cl.fetch_image(info))
+    if img.isNull():
+        raise RuntimeError("SAM 3 sent no picture back.")
+    share = coverage(img)
+    if share < 0.0005:
+        raise RuntimeError("SAM 3 did not find '%s' in the picture. Try another word (for example: grass, tree, car)." % subject)
+    os.makedirs(folder_out, exist_ok=True)
+    out = os.path.join(folder_out, "sam_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
+    img.convertToFormat(QImage.Format.Format_Grayscale8).save(out, "PNG")
+    return out, share
+
+
+def _as_png(path):
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    ba = QByteArray()
+    b = QBuffer(ba)
+    b.open(QIODevice.OpenModeFlag.WriteOnly)
+    QImage(path).save(b, "PNG")
+    return bytes(ba)
+
+
+def _gray(img, w=None, h=None):
+    """The picture as a numpy array of grey values (rows x columns)."""
+    import numpy as np
+    g = img.convertToFormat(QImage.Format.Format_Grayscale8)
+    if w and h:
+        g = g.scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).convertToFormat(QImage.Format.Format_Grayscale8)
+    a = np.frombuffer(bytes(g.constBits()), dtype=np.uint8).reshape(g.height(), g.bytesPerLine())
+    return a[:, :g.width()].copy()
+
+
+def coverage(img):
+    """Share of the mask picture that is white (0..1), looked at on a small copy."""
+    return float((_gray(img, 128, 128) > 127).mean())
+
+
+def soft_mask(mask_img, w, h, grow=0.012):
+    """The SAM mask made the size of the picture, a little bigger and with a soft edge, for pasting a redone part back: returns a grey QImage."""
+    import numpy as np
+    m = mask_img.convertToFormat(QImage.Format.Format_Grayscale8).scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    k = max(2, int(min(w, h) * grow * 3))
+    sw, sh = max(8, w // k), max(8, h // k)
+    for _ in range(2):                                   # shrink and grow back: a cheap soft blur
+        m = m.scaled(sw, sh, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).scaled(
+            w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    a = np.minimum(_gray(m).astype(np.uint16) * 2, 255).astype(np.uint8)      # lift the blurred edge: the mask grows a little and the paste hides any seam
+    a = np.ascontiguousarray(a)
+    out = QImage(a.data, w, h, w, QImage.Format.Format_Grayscale8).copy()
+    return out

@@ -1,3 +1,12 @@
+## 1.0.213
+
+SAM 3 on single pictures (new, runs on this computer's own ComfyUI with the SAM 3 file the video editor already uses; no cloud credits):
+- Redo Region has a new line, "Or name it and SAM 3 outlines it". Type what to redo (the lawn, the trees, the car) instead of drawing a box. SAM 3 cuts round the exact outline, the edit model is shown that area tinted red, and only that outline is pasted back onto the untouched original with a soft edge. Leave the line empty to use the box as before.
+- The outline is remembered for the same picture and words, so pressing Redo again does not run SAM 3 twice. If SAM 3 finds nothing, it says so and suggests another word.
+- New module node_sam.py (`sam_mask`) that other cards can use to outline anything by name.
+
+Needs the full installer, not a quick code update.
+
 ## 1.0.212
 
 Match Angle, Planting boxes method:

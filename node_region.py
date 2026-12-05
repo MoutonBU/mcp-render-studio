@@ -9,23 +9,58 @@ import time
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
-from PySide6.QtWidgets import QPushButton, QSpinBox
+from PySide6.QtWidgets import QLineEdit, QPushButton, QSpinBox
 
 import node_media
-from node_canvas import COSTERS, EXTRA_ENTRIES, RUNNERS, ENTRY_STYLE, GenNode, Node, NodeCanvas, _png
+from node_canvas import COSTERS, EXTRA_ENTRIES, RUNNERS, ENTRY_STYLE, GenNode, Node, NodeCanvas, _png, _Work
 import node_mark
+import node_sam
 from node_mark import MarkDialog, SourceOverlay, add_preset_button
 from node_media import _img_cost, pics_in
 
 BOX = "#ff4d4d"
 
 
-def region_prompt(own, has_text):
+def region_prompt(own, has_text, tinted=False):
     what = own.strip() or "draw it again with fresh detail, in the same style, lighting, materials and colour grade as the rest of the picture"
+    if tinted:
+        return ("Picture 1 is the original architectural image. Picture 2 is the same image with one area tinted red. "
+                "Redo ONLY what is inside the red tinted area: " + what + ".\n"
+                "Everything outside the red area must stay exactly as in picture 1: same camera, framing, composition, perspective, lighting and geometry. "
+                "The new part must follow the outline of the red area and blend in with its surroundings at the edges. The result must be the same picture at the same size and must not contain any red tint.")
     return ("Picture 1 is the original architectural image. Picture 2 is the same image with a red rectangle drawn on it. "
             "Redo ONLY what is inside the red rectangle: " + what + ".\n"
             "Everything outside the red rectangle must stay exactly as in picture 1: same camera, framing, composition, perspective, lighting and geometry. "
             "The new part must blend in with its surroundings at the edges of the rectangle. The result must be the same picture at the same size and must not contain the red rectangle.")
+
+
+def tinted_image(img, mask):
+    """A copy of the picture with the found area tinted red (what the model is shown as picture 2 when SAM 3 outlined the part)."""
+    import numpy as np
+    out = img.convertToFormat(QImage.Format.Format_RGB32)
+    w, h = out.width(), out.height()
+    m = node_sam._gray(mask, w, h).astype(np.float32) / 255.0
+    a = np.frombuffer(bytes(out.constBits()), dtype=np.uint8).reshape(h, out.bytesPerLine() // 4, 4)[:, :w, :].astype(np.float32).copy()     # B, G, R, X
+    t = 0.55 * m[:, :, None]
+    red = np.array([60.0, 77.0, 255.0, 255.0], dtype=np.float32)
+    a = a * (1 - t) + red * t
+    a = np.ascontiguousarray(np.clip(a, 0, 255).astype(np.uint8))
+    return QImage(a.data, w, h, w * 4, QImage.Format.Format_RGB32).copy()
+
+
+def paste_mask(orig, new, mask):
+    """The original with only the outlined part taken from the model's picture; the edge is soft."""
+    base = orig.convertToFormat(QImage.Format.Format_ARGB32)
+    w, h = base.width(), base.height()
+    if new.width() != w or new.height() != h:
+        new = new.scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    top = new.convertToFormat(QImage.Format.Format_ARGB32)
+    top.setAlphaChannel(node_sam.soft_mask(mask, w, h))
+    p = QPainter(base)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    p.drawImage(0, 0, top)
+    p.end()
+    return base
 
 
 def boxed_image(img, region):
@@ -82,10 +117,12 @@ class RegionNode(SourceOverlay, GenNode):
     """Redo Region: draw a box on a picture, say what should change (or nothing), and only the box is redone."""
     kind = "redo"
     in_types = ("image", "text")
-    PANEL_H = 150
+    PANEL_H = 182
 
     def build_panel(self):
         self.region = None
+        self.sam_path = ""                                # the mask SAM 3 made for the typed words (used instead of the box)
+        self.sam_key = ""
         self.prompt.setPlaceholderText("What should change in the box? (empty: redo it with fresh detail, same look)")
         self.count = QSpinBox()
         self.count.hide()
@@ -93,6 +130,12 @@ class RegionNode(SourceOverlay, GenNode):
         self.region_btn.setToolTip("Open the picture and draw a box around the part to redo")
         self.region_btn.clicked.connect(self.pick_region)
         self.row.insertWidget(1, self.region_btn)
+        self.subject = QLineEdit()
+        self.subject.setPlaceholderText("Or name it and SAM 3 outlines it, e.g. the lawn, the trees")
+        self.subject.setToolTip("Instead of a box: type what to redo and SAM 3 (running on this computer, no credits) finds it and cuts round its exact outline. Empty = use the box.")
+        self.subject.setStyleSheet("QLineEdit{background:#0d0d0c;color:#eceef0;border:1px solid #2a2a26;border-radius:6px;padding:4px 8px;}")
+        self.subject.textChanged.connect(lambda _=None: self.canvas.touch())
+        self.vbox.insertWidget(1, self.subject)
         add_preset_button(self)
 
     def empty_text(self):
@@ -133,9 +176,11 @@ class RegionNode(SourceOverlay, GenNode):
     def post_process(self, imgs):
         """Pastes only the boxed part of each result onto the original."""
         sp = self.source_path()
-        if not sp or not self.region:
+        use_sam = bool(self.subject.text().strip() and self.sam_path and os.path.exists(self.sam_path))
+        if not sp or not (self.region or use_sam):
             return imgs
         orig = QImage(sp)
+        mask = QImage(self.sam_path) if use_sam else None
         out = []
         for b in imgs:
             try:
@@ -143,19 +188,22 @@ class RegionNode(SourceOverlay, GenNode):
                 if new.isNull():
                     out.append(b)
                     continue
-                out.append(_png(paste_region(orig, new, self.region)))
+                out.append(_png(paste_mask(orig, new, mask) if use_sam else paste_region(orig, new, self.region)))
             except Exception:
                 out.append(b)
         return out
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), region=list(self.region) if self.region else None, n=1)
+        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), region=list(self.region) if self.region else None, subject=self.subject.text(), sam_path=self.sam_path, sam_key=self.sam_key, n=1)
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
         self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
         r = d.get("region")
         self.region = tuple(r) if r else None
+        self.subject.setText(d.get("subject", "") or "")
+        self.sam_path = d.get("sam_path", "") or ""
+        self.sam_key = d.get("sam_key", "") or ""
 
 
 def run_redo(c, g):
@@ -167,18 +215,55 @@ def run_redo(c, g):
     if not pics:
         g.status.setText("Connect a picture first.")
         return False
-    if not g.region:
-        g.status.setText("Press Select region... and draw a box.")
+    subject = g.subject.text().strip()
+    if not g.region and not subject:
+        g.status.setText("Press Select region... and draw a box, or type what to redo.")
         return False
     texts, _l, _p = c._gather(g)
     own = "\n".join(texts + ([g.prompt.toPlainText().strip()] if g.prompt.toPlainText().strip() else []))
     folder = c.win.outputs_dir()
     os.makedirs(folder, exist_ok=True)
-    mp = os.path.join(folder, "region_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
-    boxed_image(QImage(pics[0].path), g.region).save(mp, "PNG")
     from types import SimpleNamespace
-    ordered = [pics[0], SimpleNamespace(path=mp)]
-    return c._start_batch(g, w, ordered, region_prompt(own, bool(texts)), [""])
+    if not subject:
+        mp = os.path.join(folder, "region_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
+        boxed_image(QImage(pics[0].path), g.region).save(mp, "PNG")
+        return c._start_batch(g, w, [pics[0], SimpleNamespace(path=mp)], region_prompt(own, bool(texts)), [""])
+    key = "%s|%s|%s" % (pics[0].path, os.path.getmtime(pics[0].path) if os.path.exists(pics[0].path) else 0, subject.lower())
+    if g.sam_path and g.sam_key == key and os.path.exists(g.sam_path):         # the same words on the same picture: the outline is already made
+        return _go_sam(c, g, w, pics, own, folder)
+    g.set_busy(True, "Finding '%s' with SAM 3..." % subject[:30])
+    src = pics[0].path
+
+    def work(prog):
+        return node_sam.sam_mask(c, src, subject, prog, folder)
+    th = _Work(work, c)
+    th.progress.connect(g.status.setText)
+
+    def fin(res, err, g=g):
+        c._threads = [t for t in c._threads if t.isRunning()]
+        g.set_busy(False)
+        if c._stopped:
+            c._finish(g, False, "Stopped.")
+            return
+        if err or not res:
+            c._finish(g, False, str(err or "SAM 3 found nothing.")[:300])
+            return
+        g.sam_path, g.sam_key = res[0], key
+        g.status.setText("SAM 3 outlined '%s' (%d%% of the picture)." % (subject[:30], int(round(res[1] * 100))))
+        c.touch()
+        _go_sam(c, g, w, pics, own, folder)
+    th.done.connect(fin)
+    th.finished.connect(th.deleteLater)
+    c._threads.append(th)
+    th.start()
+    return True
+
+
+def _go_sam(c, g, w, pics, own, folder):
+    from types import SimpleNamespace
+    mp = os.path.join(folder, "region_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
+    tinted_image(QImage(pics[0].path), QImage(g.sam_path)).save(mp, "PNG")
+    return c._start_batch(g, w, [pics[0], SimpleNamespace(path=mp)], region_prompt(own, False, tinted=True), [""])
 
 
 def menu_hook(c, m, it):
