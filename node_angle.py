@@ -142,6 +142,11 @@ PIN_SYSTEM = ("You place a finished scene onto a new camera angle. Picture 1 is 
               "box_2d uses whole numbers from 0 to 1000 across the picture (0,0 is the top-left). The box must enclose the whole item as it should appear in picture 1. If an item is out of frame or hidden behind the main structure, set visible to false and give box_2d [0,0,0,0]. "
               "Keep the same ids and order as the memory.")
 
+SAM_PIN_SYSTEM = PIN_SYSTEM.replace("Keep the same ids and order as the memory.",
+                                    "PLANTS: the trees, shrubs, hedges and lawn of the plan are EXACTLY the SAM 3 groups listed in the user text (T = tree, S = shrubs and hedges, L = lawn): one item per group, in that order, with ids 1, 2, 3 ... "
+                                    "for them, name = the label and the kind (for example 'T1 tree', 'S2 shrubs', 'L1 lawn'), note = 'from T1' plus the species and real size, and box_2d = where that group stands in picture 1 (hidden if out of frame). "
+                                    "Do NOT use the memory's own tree, shrub, hedge or lawn lines, and never add a plant that is not in the SAM list. After the plants you may add items for paths, paving, driveway, walls, fences and other surfaces from the memory, with the next ids.")
+
 FIRST_SYSTEM = ("You place a finished scene onto a new camera angle, in one go. Picture 1 is a plain model view of a scene (a building, interior, landscape, set or any designed environment) from the NEW camera position, with no landscaping. The other picture(s) are the finished render of the same house from another angle. "
                 "Step 1: write the SCENE MEMORY of the finished render(s). Fix the scene's own frame (name its sides and corners from what is visible), then list EVERY plant, tree, hedge, shrub group, bed, lawn, path, paving, driveway, wall, fence, vehicle and outdoor item "
                 "as numbered lines: what it is, its size relative to the main structure, and its position anchored to the scene frame (which side or corner, how far from the wall, what it stands next to); add sky, time of day, light and the main materials, 150 to 400 words in all. "
@@ -276,6 +281,22 @@ def draw_pins(src_png, items):
 SHEET_RULE = ("PICTURE_N IS THE PLANT SHEET: the exact plants cut out of the finished render, each with a label (T = tree, S = shrubs and hedges, L = lawn). Wherever the plan has a tree, shrub or hedge, draw exactly the plant from the sheet "
               "that the item's note names (or, if it names none, the sheet plant of the same kind and nearest size): the same species, leaf shape, colour, trunk, density and growth habit, scaled to its box. Never invent a different species or a generic bush. Every lawn or grass area of the plan is covered with exactly the grass shown in the L tiles: the same green, blade length, density, mowing pattern and patchiness, never a different or generic lawn. "
               "The sheet is a reference only: never draw its grey background, its labels or its cut-out edges.")
+
+
+def reconcile_sam(pins, inv):
+    """Makes the plan carry every SAM 3 group: a group the planner left out is added as a hidden item ("not placed: add its box"), so nothing from the finished view is lost silently."""
+    camera, items, unseen = pins
+    labels = re.findall(r"\b([TSL]\d+):", inv)
+    have = " ".join((it["name"] + " " + it.get("note", "")) for it in items).upper()
+    nid = max([it["id"] for it in items] + [0]) + 1
+    kinds = {"T": ("tree", "tree"), "S": ("shrub", "shrubs"), "L": ("lawn", "lawn")}
+    for lb in labels:
+        if re.search(r"\b%s\b" % lb, have):
+            continue
+        k, w = kinds.get(lb[0], ("other", "plants"))
+        items.append(dict(id=nid, name="%s %s" % (lb, w), kind=k, visible=False, box=None, note="from %s: the planner did not place it. Show it and draw its box if it is in this view." % lb))
+        nid += 1
+    return camera, items, unseen
 
 
 def pin_prompt(camera, items, unseen, extra="", memory="", with_picture=False):
@@ -757,7 +778,7 @@ def run_angle(c, g):
                     pass
                 prog("SAM 3 outlined: %s." % ", ".join(got))
                 sam_note = ("\nThe LAST picture is the finished view with its plants outlined exactly by SAM 3 (tinted: " + ", ".join("%s %s" % (n, col) for (n, _c), col in zip([x for x in SAM_PLANTS if x[0] in got], ["green" if x[0] == "trees" else "yellow" if x[0].startswith("shrub") else "blue" for x in SAM_PLANTS if x[0] in got])) +
-                            "). Each group is numbered on it (T = tree, S = shrubs and hedges, L = lawn). Use it for the true size, shape and count of each plant group; do not copy its tint. In the note of every tree, shrub or hedge item, write which group it comes from, for example 'from T2' (the species and look are copied from that exact plant).\nSAM 3 INVENTORY OF THE FINISHED VIEW (exact, measured from the outlines; positions and sizes are as a share of the picture):\n" + sam_inv +
+                            "). Each group is numbered on it (T = tree, S = shrubs and hedges, L = lawn). Use it for the true size, shape and count of each plant group; do not copy its tint. PLANT ITEMS: the plan's trees, shrubs, hedges and lawn must be EXACTLY these groups, one item each, named with the label (for example 'T1 tree'), with the note 'from T1' and the box where that group stands in picture 1; do not use the memory's own plant lines.\nSAM 3 INVENTORY OF THE FINISHED VIEW (exact, measured from the outlines; positions and sizes are as a share of the picture):\n" + sam_inv +
                             "\nFor EVERY group listed, the plan must contain a matching item (or say it is out of frame in the new angle) with the same kind, a similar real-world size and count. Do not invent trees or shrubs that are not in this list, and do not drop any.")
                 user_ += sam_note
         small_pngs = [small(p, 1600) for p in pngs]          # the boxes method places things by position, so it gets bigger pictures than before (1024)
@@ -771,7 +792,7 @@ def run_angle(c, g):
             if not mem:
                 prog("Remembering where everything stands in the finished view...")
                 mem = ask(key, MEMORY_SYSTEM, "Write the scene memory of the finished view.", 6000, small_pngs[1:], low=False).strip()
-            ck = "txt:" + hashlib.sha1(new_png + (b"sam" if sam_png else b"") + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
+            ck = "txt:" + hashlib.sha1(new_png + ((b"sam2" + sam_inv.encode("utf-8", "ignore")) if sam_png else b"") + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
             text = load_memory(ck)
             if not text:
                 prog("Working out where everything now falls...")
@@ -779,26 +800,28 @@ def run_angle(c, g):
                 if (text or "").strip():
                     save_memory(ck, text.strip())
             return mem, None, text, ck
-        pk = "pin:" + hashlib.sha1(new_png + (b"sam" if sam_png else b"") + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
+        pk = "pin:" + hashlib.sha1(new_png + ((b"sam2" + sam_inv.encode("utf-8", "ignore")) if sam_png else b"") + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
         cached = load_memory(pk) if mem else ""
         raw = cached
         if not raw:
             try:
                 if mem:
                     prog("Pinpointing every plant on the new angle...")
-                    raw = ask(key, PIN_SYSTEM, user_ + "\nSCENE MEMORY (fixed and authoritative):\n" + mem, 3500, small_pngs, low=False)
+                    raw = ask(key, SAM_PIN_SYSTEM if sam_png else PIN_SYSTEM, user_ + "\nSCENE MEMORY (fixed and authoritative):\n" + mem, 3500, small_pngs, low=False)
                 else:
                     prog("Remembering the finished view and pinpointing every plant...")      # one call, not two
                     raw = ask(key, FIRST_SYSTEM, user_, 6000, small_pngs, low=False)
                     mem = memory_of(raw)
-                    pk = "pin:" + hashlib.sha1(new_png + (b"sam" if sam_png else b"") + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
+                    pk = "pin:" + hashlib.sha1(new_png + ((b"sam2" + sam_inv.encode("utf-8", "ignore")) if sam_png else b"") + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
             except RuntimeError:
                 raw = ""
         pins = parse_pins(raw)
+        if pins and sam_png and sam_inv:
+            pins = reconcile_sam(pins, sam_inv)
         if not mem:                                           # the one-go answer carried no memory: write it on its own
             prog("Remembering where everything stands in the finished view...")
             mem = ask(key, MEMORY_SYSTEM, "Write the scene memory of the finished view.", 3500, small_pngs[1:]).strip()
-            pk = "pin:" + hashlib.sha1(new_png + (b"sam" if sam_png else b"") + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
+            pk = "pin:" + hashlib.sha1(new_png + ((b"sam2" + sam_inv.encode("utf-8", "ignore")) if sam_png else b"") + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
         if pins and not cached:
             save_memory(pk, raw)
         text = ""

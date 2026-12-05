@@ -1,3 +1,12 @@
+## 1.0.221
+
+Match Angle, SAM 3 plants: the planting plan now matches what SAM 3 found.
+- With SAM 3 plants on, the plan's trees, shrubs, hedges and lawn are exactly the SAM 3 groups: one item per group (T1 tree, S2 shrubs, L1 lawn ...), each with the note "from T1" and a box for where that group stands in the new view. The planner no longer uses the scene memory's own plant lines for them.
+- If the planner leaves a group out, it is added to the plan as a hidden item ("the planner did not place it: show it and draw its box"), so nothing from the finished view is lost silently.
+- Old plans made before this (from the scene memory) are not reused: the cached plan now depends on the SAM 3 result.
+
+Needs the full installer, not a quick code update.
+
 ## 1.0.220
 
 Match Angle, SAM 3 plants: the lawn comes from the finished view too.
