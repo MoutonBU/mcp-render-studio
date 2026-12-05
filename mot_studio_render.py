@@ -511,6 +511,11 @@ class MainWindow(QMainWindow):
         self.users_btn.hide()
         self.users_btn.clicked.connect(lambda: __import__("account").UsersDialog(self).exec())
         lay.addWidget(self.users_btn, 0, Qt.AlignmentFlag.AlignTop)
+        self.models_btn = QPushButton("Check new AI models")
+        self.models_btn.setToolTip("Asks the Comfy cloud which picture and video models your key can use now and adds any new ones to every model list in the tool.")
+        self.models_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.models_btn.clicked.connect(lambda: self.catalog_refresh(manual=True))
+        lay.addWidget(self.models_btn, 0, Qt.AlignmentFlag.AlignTop)
         self.out_btn = QPushButton("Sign out")
         self.out_btn.setToolTip("Signed in as " + (SETTINGS.get("acct_email") or "-"))
         self.out_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -938,6 +943,9 @@ class MainWindow(QMainWindow):
         if getattr(self, "_cat_busy", False):
             return
         self._cat_busy = True
+        if manual and getattr(self, "models_btn", None) is not None:
+            self.models_btn.setText("Checking...")
+            self.models_btn.setEnabled(False)
 
         def work():
             try:
@@ -948,14 +956,24 @@ class MainWindow(QMainWindow):
 
         def done(data):
             self._cat_busy = False
+            if getattr(self, "models_btn", None) is not None:
+                self.models_btn.setText("Check new AI models")
+                self.models_btn.setEnabled(True)
             if not data or data.get("error"):
                 if manual:
                     QMessageBox.warning(self, APP_NAME, "Could not read the model list:\n%s" % ((data or {}).get("error") or "no answer"))
                 return
+            before = set(cloud_client.MODELS) | set(cloud_client.VIDEO_MODELS)
             cloud_catalog.apply(data)
             self.refresh_workflows()
+            if getattr(self, "models_btn", None) is not None:
+                self.models_btn.setText("Check new AI models")
+                self.models_btn.setEnabled(True)
             if manual:
-                QMessageBox.information(self, APP_NAME, "Found %d picture models and %d video models for your key." % (len(cloud_client.MODELS), len(cloud_client.VIDEO_MODELS)))
+                fresh = sorted((set(cloud_client.MODELS) | set(cloud_client.VIDEO_MODELS)) - before)
+                msg = "Found %d picture models and %d video models for your key." % (len(cloud_client.MODELS), len(cloud_client.VIDEO_MODELS))
+                msg += ("\n\nNew since last time (%d):\n%s" % (len(fresh), "\n".join(fresh[:25]))) if fresh else "\n\nNothing new: the lists are up to date."
+                QMessageBox.information(self, APP_NAME, msg)
         th.got.connect(done)
         th.finished.connect(th.deleteLater)
         self._cat_th = th

@@ -1,3 +1,7 @@
+## 1.0.203
+
+- **"Check new AI models" button next to Sign out.** One click asks the Comfy cloud which picture and video models your key can use now, adds any new ones to every model list in the tool, and tells you which ones are new (or that nothing is new). It also still checks by itself when the app starts.
+
 ## 1.0.202
 
 - **The logo is always in the middle of the screen.** It now floats over the exact centre of the header, so the buttons beside it (credits, Admin, Sign out, downloads) can no longer push it sideways.
