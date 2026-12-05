@@ -272,3 +272,41 @@ def render(parts, cam, W, H, backdrop=None):
     arr = np.clip(img, 0, 255).astype(np.uint8)
     q = QImage(arr.data, W, H, W * 3, QImage.Format.Format_RGB888)
     return q.copy()
+
+
+def skyline_360(lat, lon, h_cam, km=30.0, step=1.0, progress=None):
+    """The skyline all the way round (one value per degree of compass), worked out once: [(bearing, elevation angle, distance)]."""
+    terr = S.Terrain()
+    prof = S.skyline(terr, lat, lon, h_cam, 180.0, 358.0, km * 1000.0, step)
+    return prof
+
+
+def make_backdrop(profile, ground_col=(150, 168, 120)):
+    """Sky, the real hills on the horizon and flat ground below, as a function the renderer calls."""
+    if not profile:
+        return None
+    b = np.array([p["bearing"] % 360.0 for p in profile])
+    o = np.argsort(b)
+    b, ang, dist = b[o], np.array([p["ang"] for p in profile])[o], np.array([p["dist"] for p in profile])[o]
+
+    def fn(W, H, cam):
+        f = (W / 2.0) / math.tan(math.radians(cam.fov / 2.0))
+        xs = np.arange(W)
+        bear = (cam.heading() + np.degrees(np.arctan((xs + 0.5 - W / 2.0) / f))) % 360.0
+        a_ = np.interp(bear, b, ang, period=360.0)
+        d_ = np.interp(bear, b, dist, period=360.0)
+        horizon = H / 2.0 - f * math.tan(math.radians(cam.pitch))      # the camera looks down by cam.pitch, so the horizon rides up the frame
+        ytop = horizon - f * np.tan(np.radians(a_))
+        ys = np.arange(H)[:, None]
+        g = np.linspace(0, 1, H)[:, None, None]
+        out = np.array([196, 214, 236]) * (1 - g) + np.array([238, 243, 248]) * g
+        out = np.broadcast_to(out, (H, W, 3)).copy()
+        t = np.clip(d_ / 25000.0, 0, 1)[None, :, None]
+        hill = np.array([92, 104, 108]) * (1 - t) + np.array([176, 190, 196]) * t
+        hill = np.broadcast_to(hill, (H, W, 3))
+        m = (ys >= ytop[None, :]) & (ys <= horizon + 2)
+        out[np.broadcast_to(m, (H, W))] = hill[np.broadcast_to(m, (H, W))]
+        below = np.broadcast_to(ys > horizon + 2, (H, W))
+        out[below] = np.array(ground_col, float)
+        return out
+    return fn

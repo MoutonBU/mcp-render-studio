@@ -1,0 +1,388 @@
+"""Site viewer window: a 3D model placed on the real terrain and neighbours of a location; orbit to the view you want and send it to the canvas."""
+import hashlib
+import json
+import math
+import os
+
+import numpy as np
+from PySide6.QtCore import QPoint, QTimer, Qt
+from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget)
+
+import site_guide as S
+import viewer3d as V
+from node_canvas import _Work
+
+SIZES = {"1600 x 900 (16:9)": (1600, 900), "1920 x 1080 (16:9)": (1920, 1080), "1536 x 1024 (3:2)": (1536, 1024), "1200 x 1200 (square)": (1200, 1200), "1024 x 1536 (portrait)": (1024, 1536)}
+
+
+class View(QLabel):
+    def __init__(self, owner):
+        super().__init__()
+        self.o = owner
+        self.setMinimumSize(560, 360)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setStyleSheet("background:#1b1b1b;")
+        self.last = None
+        self.setMouseTracking(False)
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+
+    def mousePressEvent(self, e):
+        self.last = e.position().toPoint()
+        self.o.dragging = True
+
+    def mouseMoveEvent(self, e):
+        p = e.position().toPoint()
+        if self.last is None:
+            return
+        dx, dy = p.x() - self.last.x(), p.y() - self.last.y()
+        self.last = p
+        cam = self.o.cam
+        if e.buttons() & Qt.MouseButton.LeftButton and not (e.modifiers() & Qt.KeyboardModifier.ShiftModifier):
+            cam.orbit(-dx * 0.4, dy * 0.3)
+        else:
+            k = cam.dist / 600.0
+            cam.pan(-dx * k, dy * k)
+        self.o.redraw()
+
+    def mouseReleaseEvent(self, e):
+        self.last = None
+        self.o.dragging = False
+        self.o.redraw()
+
+    def wheelEvent(self, e):
+        self.o.cam.zoom(0.88 if e.angleDelta().y() > 0 else 1 / 0.88)
+        self.o.redraw()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.o.redraw()
+
+
+class SiteViewer(QDialog):
+    def __init__(self, canvas):
+        super().__init__(canvas.window())
+        self.c = canvas
+        self.setWindowTitle("Site viewer")
+        self.resize(1240, 760)
+        self.cam = V.Camera()
+        self.model = None                       # (vertices, faces, colours)
+        self.site = None                        # dict: lat, lon, terrain, buildings, backdrop
+        self.dragging = False
+        self.state_path = os.path.join(S.cache_dir("viewer"), "state.json")
+        st = {}
+        try:
+            with open(self.state_path, encoding="utf-8") as f:
+                st = json.load(f)
+        except Exception:
+            pass
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self._paint)
+        row = QHBoxLayout(self)
+        self.view = View(self)
+        row.addWidget(self.view, 1)
+        side = QWidget()
+        side.setFixedWidth(380)
+        v = QVBoxLayout(side)
+        form = QFormLayout()
+
+        self.loc = QLineEdit(st.get("loc", ""))
+        self.loc.setPlaceholderText("Coordinates, a Google Maps link or a place name")
+        form.addRow("Where it stands", self.loc)
+        self.half = QDoubleSpinBox()
+        self.half.setRange(150, 1500)
+        self.half.setDecimals(0)
+        self.half.setSuffix(" m")
+        self.half.setValue(st.get("half", 400))
+        self.half.setToolTip("How far around the building the ground and neighbours are built.")
+        form.addRow("Ground around it", self.half)
+        self.load_btn = QPushButton("Load the site")
+        self.load_btn.clicked.connect(self.load_site)
+        form.addRow(self.load_btn)
+        self.open_btn = QPushButton("Open 3D model...  (IFC, GLB, OBJ, STL, PLY)")
+        self.open_btn.clicked.connect(self.open_model)
+        form.addRow(self.open_btn)
+        self.model_lbl = QLabel("No model yet. From 3ds Max or Houdini, export glTF (.glb) or OBJ; ArchiCAD: save as IFC.")
+        self.model_lbl.setWordWrap(True)
+        form.addRow(self.model_lbl)
+        self.scale = self._spin(0.001, 1000, 3, 1.0, "", "Extra scale. 1 = as loaded (units are guessed: millimetre models are scaled to metres).")
+        form.addRow("Scale", self.scale)
+        self.rot = self._spin(-180, 180, 0, 0, " deg", "Turns the building about its vertical axis. 0 = the model's own north (its +Y) points to true north.")
+        form.addRow("Turn (true north)", self.rot)
+        self.ox = self._spin(-500, 500, 1, 0, " m", "Move the building east (+) or west (-).")
+        form.addRow("Move east", self.ox)
+        self.oy = self._spin(-500, 500, 1, 0, " m", "Move the building north (+) or south (-).")
+        form.addRow("Move north", self.oy)
+        self.oz = self._spin(-50, 50, 2, 0, " m", "Up (+) or down (-). Pushing it down sinks it into the slope.")
+        form.addRow("Height", self.oz)
+        gr = QHBoxLayout()
+        self.drop_btn = QPushButton("Drop onto ground")
+        self.drop_btn.setToolTip("Puts the lowest point of the model on the ground at the building spot.")
+        self.drop_btn.clicked.connect(self.drop)
+        self.sink_btn = QPushButton("Sink 0.3 m")
+        self.sink_btn.clicked.connect(lambda: (self.oz.setValue(self.oz.value() - 0.3), None))
+        gr.addWidget(self.drop_btn)
+        gr.addWidget(self.sink_btn)
+        form.addRow(gr)
+        self.fov = self._spin(20, 120, 0, 60, " deg", "Field of view of the camera.")
+        self.fov.valueChanged.connect(lambda x: (setattr(self.cam, "fov", x), self.redraw()))
+        form.addRow("Field of view", self.fov)
+        self.eye_btn = QPushButton("Eye level view")
+        self.eye_btn.setToolTip("Drops the camera to about 1.6 m above the ground and levels it.")
+        self.eye_btn.clicked.connect(self.eye_level)
+        form.addRow(self.eye_btn)
+        self.show_n = QCheckBox("Neighbouring buildings")
+        self.show_n.setChecked(True)
+        self.show_m = QCheckBox("Real hills and mountains")
+        self.show_m.setChecked(True)
+        for cb in (self.show_n, self.show_m):
+            cb.toggled.connect(lambda _=False: self.redraw())
+        sr = QHBoxLayout()
+        sr.addWidget(self.show_n)
+        sr.addWidget(self.show_m)
+        form.addRow(sr)
+        self.size = QComboBox()
+        self.size.addItems(list(SIZES))
+        form.addRow("Capture size", self.size)
+        v.addLayout(form)
+        self.info = QLabel("Drag to orbit, Shift+drag or right-drag to move, wheel to zoom.")
+        self.info.setWordWrap(True)
+        v.addWidget(self.info)
+        self.cap_btn = QPushButton("Capture view to the canvas")
+        self.cap_btn.clicked.connect(lambda: self.capture(False))
+        self.capg_btn = QPushButton("Capture view + site guide")
+        self.capg_btn.setToolTip("Also makes the matching site guide (real mountains and neighbours) from this exact camera, and connects it to the Match angle card.")
+        self.capg_btn.clicked.connect(lambda: self.capture(True))
+        v.addWidget(self.cap_btn)
+        v.addWidget(self.capg_btn)
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        v.addWidget(self.status)
+        cr = QLabel("Terrain: Mapzen / AWS Terrain Tiles. Buildings: (c) OpenStreetMap contributors (ODbL).")
+        cr.setWordWrap(True)
+        v.addWidget(cr)
+        v.addStretch(1)
+        row.addWidget(side)
+        for w in (self.scale, self.rot, self.ox, self.oy, self.oz):
+            w.valueChanged.connect(lambda _=0: (self._place(), self.redraw()))
+        self.cam.fov = self.fov.value()
+        self.parts_model = None
+        self.eye_level()
+
+    def _spin(self, lo, hi, dec, val, suf, tip):
+        s = QDoubleSpinBox()
+        s.setRange(lo, hi)
+        s.setDecimals(dec)
+        s.setSuffix(suf)
+        s.setValue(val)
+        s.setToolTip(tip)
+        s.setKeyboardTracking(False)
+        return s
+
+    # ---- site and model
+    def save_state(self):
+        try:
+            with open(self.state_path, "w", encoding="utf-8") as f:
+                json.dump({"loc": self.loc.text(), "half": self.half.value()}, f)
+        except Exception:
+            pass
+
+    def load_site(self):
+        text = self.loc.text().strip()
+        if not text:
+            self.status.setText("Type or paste where the building stands.")
+            return
+        self.save_state()
+        half = self.half.value()
+        self.load_btn.setEnabled(False)
+
+        def work(prog):
+            pos = S.parse_location(text)
+            if pos is None:
+                prog("Looking up the place...")
+                lat, lon, _n = S.geocode(text)
+            else:
+                lat, lon = pos
+            prog("Building the terrain...")
+            tv, tf, tc, z0 = V.terrain_mesh(lat, lon, half=half, step=max(8.0, half / 40.0))
+            bv = (np.zeros((0, 3), np.float32), np.zeros((0, 3), np.int32), np.zeros((0, 3), np.uint8))
+            warn = ""
+            try:
+                prog("Reading the neighbouring buildings...")
+                bl = S.prepare_buildings(S.fetch_buildings(lat, lon, int(min(half, 600))), lat, lon, lat, lon, S.Terrain())
+                bv = V.building_meshes(bl, lat, lon, z0)
+            except Exception as ex:
+                warn = " Neighbours could not be read (%s)." % str(ex)[:90]
+            prog("Working out the hills and mountains...")
+            try:
+                prof = V.skyline_360(lat, lon, z0 + 1.6, 30.0, 1.0)
+            except Exception:
+                prof = []
+            return dict(lat=lat, lon=lon, terrain=(tv, tf, tc), buildings=bv, profile=prof, z0=z0, warn=warn)
+
+        th = _Work(work, self.c)
+        th.progress.connect(self.status.setText)
+
+        def fin(res, err):
+            self.c._threads = [t for t in self.c._threads if t.isRunning()]
+            self.load_btn.setEnabled(True)
+            if err or not res:
+                self.status.setText(str(err or "Could not load the site.")[:300])
+                return
+            self.site = res
+            res["backdrop"] = V.make_backdrop(res["profile"])
+            self.status.setText("Site loaded: %d terrain triangles, %d neighbouring buildings.%s" % (len(res["terrain"][1]), len(res["buildings"][1]) // 14 if len(res["buildings"][1]) else 0, res["warn"]))
+            self.redraw()
+        th.done.connect(fin)
+        th.finished.connect(th.deleteLater)
+        self.c._threads.append(th)
+        th.start()
+
+    def open_model(self):
+        fp, _ = QFileDialog.getOpenFileName(self, "Open 3D model", os.path.expanduser("~"), "3D models (*.ifc *.glb *.gltf *.obj *.stl *.ply);;All files (*.*)")
+        if not fp:
+            return
+        self.status.setText("Reading the model...")
+        self.open_btn.setEnabled(False)
+        th = _Work(lambda prog: V.load_model(fp), self.c)
+
+        def fin(res, err):
+            self.c._threads = [t for t in self.c._threads if t.isRunning()]
+            self.open_btn.setEnabled(True)
+            if err or not res:
+                self.status.setText(str(err or "Could not read that model.")[:300])
+                return
+            v, f, col, info = res
+            self.model = (v, f, col if col is not None else np.full((len(f), 3), 200, np.uint8))
+            c = (v.max(axis=0) + v.min(axis=0)) / 2.0
+            self.model = (v - np.array([c[0], c[1], 0.0], np.float32), f, self.model[2])          # centred on its footprint, bottom left where it was
+            self.model_lbl.setText("%s: %s" % (os.path.basename(fp), info))
+            self.status.setText("")
+            self.drop()
+            self._fit_camera()
+        th.done.connect(fin)
+        th.finished.connect(th.deleteLater)
+        self.c._threads.append(th)
+        th.start()
+
+    def drop(self):
+        if self.model is not None:
+            self.oz.setValue(round(-float(self.model[0][:, 2].min()) * self.scale.value(), 2))
+        self._place()
+        self.redraw()
+
+    def _place(self):
+        if self.model is None:
+            self.parts_model = None
+            return
+        v, f, col = self.model
+        self.parts_model = (V.transform(v * self.scale.value(), -self.rot.value(), (self.ox.value(), self.oy.value(), self.oz.value())), f, col)
+
+    def _fit_camera(self):
+        if self.model is None:
+            return
+        v = self.model[0] * self.scale.value()
+        size = float((v.max(axis=0) - v.min(axis=0)).max())
+        self.cam.target = np.array([self.ox.value(), self.oy.value(), self.oz.value() + (v[:, 2].max() - v[:, 2].min()) * 0.4])
+        self.cam.dist = max(12.0, size * 2.6)
+        self.cam.pitch = 12.0
+        self.redraw()
+
+    def eye_level(self):
+        self.cam.pitch = 2.0
+        self.cam.target = np.array([self.ox.value(), self.oy.value(), 1.6])
+        self.cam.dist = max(self.cam.dist, 30.0)
+        self.redraw()
+
+    # ---- drawing
+    def _parts(self):
+        parts = []
+        if self.site:
+            parts.append(self.site["terrain"])
+            if self.show_n.isChecked() and len(self.site["buildings"][1]):
+                parts.append(self.site["buildings"])
+        if self.parts_model is not None:
+            parts.append(self.parts_model)
+        return parts
+
+    def redraw(self):
+        if not self.timer.isActive():
+            self.timer.start(25)
+
+    def _paint(self):
+        W = max(320, self.view.width())
+        H = max(200, self.view.height())
+        k = 0.5 if self.dragging else 0.85
+        w, h = int(W * k), int(H * k)
+        bd = self.site["backdrop"] if (self.site and self.show_m.isChecked()) else None
+        img = V.render(self._parts(), self.cam, w, h, backdrop=bd)
+        self.view.setPixmap(QPixmap.fromImage(img).scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.FastTransformation if self.dragging else Qt.TransformationMode.SmoothTransformation))
+        e = self.cam.eye()
+        self.info.setText("Camera faces %d deg (%s), %.0f m from the target, %.1f m above ground. Drag to orbit, Shift+drag to move, wheel to zoom." % (round(self.cam.heading()), S.compass(self.cam.heading()), self.cam.dist, e[2]))
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            return
+        super().keyPressEvent(e)
+
+    # ---- capture
+    def capture(self, with_guide):
+        if not self.site:
+            self.status.setText("Load the site first.")
+            return
+        W, H = SIZES[self.size.currentText()]
+        bd = self.site["backdrop"] if self.show_m.isChecked() else None
+        img = V.render(self._parts(), self.cam, W, H, backdrop=bd)
+        n = len([x for x in os.listdir(S.cache_dir("captures")) if x.endswith(".png")]) + 1
+        fp = os.path.join(S.cache_dir("captures"), "site_view_%03d.png" % n)
+        img.save(fp, "PNG")
+        node = self.c.add_image(fp, self.c._view_center(), None, "Site view %d" % n)
+        self.c.touch()
+        msg = "Captured to the canvas as 'Site view %d'. Wire it into Match angle as the new angle." % n
+        if not with_guide:
+            self.status.setText(msg)
+            return
+        s = self.site
+        e = self.cam.eye()
+        bd_, dd_ = S.bearing_dist(float(e[0]), float(e[1]))
+        cam_lat, cam_lon = S.dest(s["lat"], s["lon"], bd_, dd_) if dd_ > 0.01 else (s["lat"], s["lon"])
+        heading, pitch, fov, cz = self.cam.heading(), self.cam.pitch, self.cam.fov, float(e[2])
+        sh = self.status
+        sh.setText("Making the site guide...")
+        self.capg_btn.setEnabled(False)
+
+        def work(prog):
+            im, facts, _i = S.make_guide(s["lat"], s["lon"], heading, fov=fov, ratio=W / float(H), width=W, neighbours=self.show_n.isChecked(), mountains=self.show_m.isChecked(), progress=prog, cam=(cam_lat, cam_lon), pitch=-pitch, cam_z=cz)
+            gp = os.path.join(S.cache_dir("guides"), "site_guide_view_%03d.png" % n)
+            im.save(gp, "PNG")
+            return gp, facts
+        th = _Work(work, self.c)
+        th.progress.connect(sh.setText)
+
+        def fin(res, err):
+            self.c._threads = [t for t in self.c._threads if t.isRunning()]
+            self.capg_btn.setEnabled(True)
+            if err or not res:
+                sh.setText((msg + "  The site guide failed: " + str(err or "no result"))[:360])
+                return
+            import node_angle as A
+            angs = [x for x in self.c.nodes if isinstance(x, A.AngleNode)]
+            sel = [x for x in angs if x.isSelected()]
+            g = (sel or angs[-1:] or [None])[0]
+            A.add_site_guide(self.c, g, res[0], res[1], "Site guide view %d" % n)
+            sh.setText(msg + "  The site guide for this exact camera is added" + (" and connected to the Match angle card." if g is not None else " (no Match angle card on the canvas yet, so it is not connected)."))
+        th.done.connect(fin)
+        th.finished.connect(th.deleteLater)
+        self.c._threads.append(th)
+        th.start()
+
+
+def open_viewer(c):
+    d = getattr(c, "_site_viewer", None)
+    if d is None or not d.isVisible():
+        d = SiteViewer(c)
+        c._site_viewer = d
+    d.show()
+    d.raise_()
+    return d

@@ -1,3 +1,11 @@
+## 1.0.185
+- New: Site viewer. Add it from the node list (right-click empty canvas > Site viewer) or the Match angle card's right-click menu. Open a 3D model (IFC from ArchiCAD, or GLB / OBJ / STL / PLY exported from 3ds Max or Houdini), type where it stands, and it is placed on the real terrain with the neighbouring buildings (from OpenStreetMap) and the real hills on the horizon.
+- Place the model: turn it to true north, move it east / north / up / down, "Drop onto ground" or sink it into the slope. Orbit with the mouse (drag), move with Shift+drag, zoom with the wheel, "Eye level view" for a person's-eye camera.
+- "Capture view to the canvas" saves the view as a picture node (wire it into Match angle as the new angle). "Capture view + site guide" also makes the matching site guide from that exact camera and connects it to the Match angle card, so the mountains and neighbours line up.
+- It draws with plain shading on any computer (no graphics card needed). It is a placement and framing tool; the AI render makes the final look. Units are guessed (millimetre models are scaled to metres); use Scale if it still looks wrong.
+- Not yet tested with real ArchiCAD / 3ds Max files or the live map services. FBX / 3ds files are not read directly: export glTF (GLB) or OBJ. The site guide assumes a level camera for the neighbours when the view is tilted.
+- New packages: trimesh, ifcopenshell (already in requirements.txt).
+
 ## 1.0.184
 - Fix: the Site guide stopped with "Expecting value: line 1 column 1" when the OpenStreetMap building service answered with an empty or error page (it is often busy). It now tries three servers, twice, and if none answers it still makes the guide with the mountains and tells Match Angle the neighbours are unknown (so it does not invent them). Press Make again later to add the neighbours.
 

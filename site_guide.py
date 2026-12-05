@@ -349,10 +349,17 @@ def pct(bearing, heading, fov):
     return 50.0 + math.tan(math.radians(d)) / math.tan(math.radians(fov / 2.0)) * 50.0
 
 
+def _site_pct(lat, lon, cam_lat, cam_lon, heading, fov):
+    e, n = to_local(cam_lat, cam_lon, lat, lon)
+    return pct(bearing_dist(e, n)[0], heading, fov)
+
+
 def facts_text(info):
     c = info
     L = ["SITE FACTS from open map data, exact for this camera angle. The camera stands about %d m from the building site, facing %d degrees (%s), horizontal field of view %d degrees. "
          "Positions across the frame are percentages from the left edge (0%%) to the right edge (100%%); heights above the horizon are angles in degrees." % (c["cam_dist"], round(c["heading"]), compass(c["heading"]), round(c["fov"]))]
+    if abs(c.get("pitch", 0.0)) >= 2.0:
+        L.append("The camera is tilted %s %d degrees, so the horizon sits %s the middle of the frame." % ("up" if c["pitch"] > 0 else "down", round(abs(c["pitch"])), "below" if c["pitch"] > 0 else "above"))
     prof = c["profile"]
     if prof:
         def mean(lo, hi):
@@ -378,20 +385,27 @@ def facts_text(info):
         L.append("NEIGHBOURING BUILDINGS: none mapped in this view (the area may be open land, or not yet mapped).")
     if c["outside"]:
         L.append("%d other mapped building%s lie outside this frame and must not appear." % (c["outside"], "" if c["outside"] == 1 else "s"))
-    L.append("THE BUILDING SITE itself is at about %d%% across the frame, %d m ahead." % (round(c["site_pct"]), c["cam_dist"]))
+    L.append("THE BUILDING SITE itself is at about %d%% across the frame, %d m ahead." % (round(c["site_pct"]), round(c["cam_dist"])))
     return "\n".join(L)
 
 
-def make_guide(lat, lon, heading, fov=60.0, cam_dist=40.0, eye=1.6, ratio=16 / 9.0, width=1600, terrain_km=30.0, neighbours=True, mountains=True, radius=300, progress=None):
+def make_guide(lat, lon, heading, fov=60.0, cam_dist=40.0, eye=1.6, ratio=16 / 9.0, width=1600, terrain_km=30.0, neighbours=True, mountains=True, radius=300, progress=None, cam=None, pitch=0.0, cam_z=None):
     """Works out the site for one camera angle. Returns (QImage, facts text, info dict)."""
     say = progress or (lambda s: None)
-    cam_lat, cam_lon = dest(lat, lon, heading + 180.0, cam_dist)
+    if cam:                                                      # the camera is somewhere specific (from the 3D viewer): (latitude, longitude)
+        cam_lat, cam_lon = cam
+        ce, cn = to_local(lat, lon, cam_lat, cam_lon)
+        cam_dist = max(1.0, math.hypot(ce, cn))
+    else:
+        cam_lat, cam_lon = dest(lat, lon, heading + 180.0, cam_dist)
     terr = Terrain()
     say("Reading the terrain around the site...")
     e0 = terr.elev(cam_lat, cam_lon, 13)
     if e0 is None:
         raise RuntimeError("Could not read terrain data for this place. Check the coordinates and your internet connection.")
     h_cam = e0 + eye
+    if cam_z is not None:                                        # height of the camera above the ground at the building spot
+        h_cam = (terr.elev(lat, lon, 13) or e0) + cam_z
     prof = []
     if mountains:
         say("Working out the skyline (hills and mountains)...")
@@ -427,14 +441,14 @@ def make_guide(lat, lon, heading, fov=60.0, cam_dist=40.0, eye=1.6, ratio=16 / 9
         width_m = max(math.hypot(b["loc"][i][0] - b["loc"][j][0], b["loc"][i][1] - b["loc"][j][1]) for i in range(len(cam)) for j in range(i + 1, len(cam)))
         visible.append(dict(b, dist=dist, width=width_m, x0=max(0, round(x0 / W * 100)), x1=min(100, round(x1 / W * 100))))
     visible.sort(key=lambda b: b["dist"])
-    info = dict(heading=heading, fov=fov, cam_dist=cam_dist, profile=[p for p in prof if abs(p["bearing"] - heading) <= fov / 2.0], peaks=peaks, visible=visible, outside=outside, site_pct=50.0, bld_err=bld_err)
+    info = dict(heading=heading, fov=fov, cam_dist=cam_dist, profile=[p for p in prof if abs(p["bearing"] - heading) <= fov / 2.0], peaks=peaks, visible=visible, outside=outside, site_pct=_site_pct(lat, lon, cam_lat, cam_lon, heading, fov), bld_err=bld_err, pitch=pitch)
     text = facts_text(info)
     say("Drawing the site guide...")
     img = QImage(W, H, QImage.Format.Format_RGB32)
     p = QPainter(img)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.fillRect(0, 0, W, H, QColor(246, 249, 252))
-    hy = H / 2.0
+    hy = H / 2.0 + f * math.tan(math.radians(pitch))
     p.fillRect(QRectF(0, hy, W, H - hy), QColor(176, 188, 166))
     if prof:
         def skyline_y(x):

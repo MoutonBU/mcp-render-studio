@@ -733,18 +733,21 @@ def site_dialog(c, g):
 
 
 def add_site_guide(c, g, path, facts, title):
-    """Adds the guide picture as a Site context picture connected to the card; an older guide on this card is disconnected (its facts belong to another angle)."""
+    """Adds the guide picture as a Site context picture, connected to the Match angle card when there is one; an older guide on that card is disconnected (its facts belong to another angle)."""
     from PySide6.QtCore import QPointF
-    for x in list(c.wires):
-        if x.dst is g and getattr(x.src, "site_facts", ""):
-            c.wires.remove(x)
-            c.scene().removeItem(x)
-    n = c.add_image(path, QPointF(g.pos().x() - 380, g.pos().y() + 330), None, title)
+    if g is not None:
+        for x in list(c.wires):
+            if x.dst is g and getattr(x.src, "site_facts", ""):
+                c.wires.remove(x)
+                c.scene().removeItem(x)
+    pos = QPointF(g.pos().x() - 380, g.pos().y() + 330) if g is not None else c._view_center()
+    n = c.add_image(path, pos, None, title)
     if n is None:
         return None
     n.site = True
     n.site_facts = facts
-    c.connect_nodes(n, g)
+    if g is not None:
+        c.connect_nodes(n, g)
     c.touch()
     c.refresh_costs()
     return n
@@ -807,6 +810,7 @@ def menu_hook(c, m, it):
     if isinstance(it, AngleNode):
         m.addSeparator()
         m.addAction("Site guide from a location (real mountains and neighbours)...", lambda: site_dialog(c, it))
+        m.addAction("Site viewer: place a 3D model on the real site...", lambda: __import__("site_viewer").open_viewer(c))
         m.addAction("Show / edit the scene memory", lambda: show_memory(c, it))
         m.addAction("Show where it placed everything (planting plan)", lambda: show_plan(c, it))
         m.addAction("Place everything again (new planting plan next run)", lambda: forget_pins(c, it))
@@ -872,6 +876,16 @@ def install():
     NodeCanvas.TOOLS["angle"] = (AngleNode, "Match Angle")
     RUNNERS["angle"] = run_angle
     COSTERS["angle"] = _cost
+    EXTRA_ENTRIES.append(("siteview", "Site viewer", "Place a 3D model (IFC, GLB, OBJ) on the real terrain and neighbours, then capture the view to render", ()))
+    _at = NodeCanvas.add_tool
+
+    def add_tool(self, kind, pos, nid=None, title=None):
+        if kind == "siteview":
+            import site_viewer
+            site_viewer.open_viewer(self)
+            return None
+        return _at(self, kind, pos, nid, title)
+    NodeCanvas.add_tool = add_tool
     EXTRA_ENTRIES.append(("angle", "Match angle", "Puts the plants, trees and surroundings of a finished view onto a new camera angle", ("image",)))
     _rc = NodeCanvas.refresh_costs
 
