@@ -1,3 +1,9 @@
+## 1.0.181
+- New: Site context for Match Angle, so the surroundings are true to the real location. Right-click any picture > "Use as Site context" (an aerial or satellite view, a terrain or 3D map capture, a street view, any picture of the real surroundings; a small SITE CONTEXT tag marks it) and wire it into the Match Angle card as a third picture.
+- Match Angle reads the site picture(s) once, with the finished view, and writes a Site memory: where the building sits, every neighbouring building, road, boundary and big tree group (kind, size, distance, direction), and the terrain, hills, mountains and skyline. It is saved and reused for every new angle, and the prompt says which real neighbours and which part of the skyline fall inside each new angle. Nothing that is listed as outside the frame is drawn, and no extra hills or buildings are invented.
+- The site picture is read, not pasted: it is not sent to the image model and is never mistaken for the finished view or the new angle.
+- Please make sure you are allowed to use the site picture you drop in (Google Earth imagery, for example, has its own terms; open or licensed sources are safest).
+
 ## 1.0.180
 - Match Angle always sends the finished view to the image model in the normal method. Cards saved by earlier builds could have "Reference picture" switched off, which left the model with only a written description and made it invent materials such as the rock wall. That setting now only applies together with Planting boxes; with boxes off, the two extra tick boxes are greyed out and the finished view is always included.
 - Old cards that had it unticked are corrected the first time they load.

@@ -2988,6 +2988,8 @@ class NodeCanvas(QGraphicsView):
             if n is not None and d.get("orig_path"):
                 n.orig_path = d["orig_path"]
                 n.mark_legend = list(d.get("mark_legend") or [])
+            if n is not None and d.get("site"):
+                n.site = True
             return n
         return None
 

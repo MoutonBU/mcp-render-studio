@@ -36,7 +36,7 @@ SYSTEM = ("You compare two or more pictures of the same scene (a building, inter
           "(plants, trees, ground cover, paving, water, rocks, walls, fences, vehicles, furniture, props, characters, effects, sky or backdrop), giving its kind or material, its size relative to the main subject and its position relative to FIXED parts of the "
           "scene (for example 'two tall palms at the corner nearest the entrance, a low hedge along the left side of the driveway'); (2) for each, say where it now appears in picture 1 "
           "(left, centre, right, foreground, background, beside which structure or opening) or that it is hidden or out of frame; (3) for EVERY material or surface visible in picture 1 (stone, brick, render, timber, roof, paving, ground, glazing, metal) say what it is in the reference and describe that reference texture precisely (type, colour, coursing and block size, joints, grain, finish) and state that picture 1's own texture is only a placeholder to be replaced; (4) say what the unseen parts of picture 1's surroundings should contain, "
-          "continuing the reference's style. Be exhaustive: name every individual tree and every shrub, hedge or planting group with its count, size, fullness and density, and never summarise several groups as 'some planting' or 'various plants'. Write plain sentences, 220 to 380 words, no headings, no lists, no markdown. Output only that text.")
+          "continuing the reference's style. Be exhaustive: name every individual tree and every shrub, hedge or planting group with its count, size, fullness and density, and never summarise several groups as 'some planting' or 'various plants'. If a SITE MEMORY is supplied, also say which of its real neighbouring buildings, roads, boundaries and which stretch of terrain, mountains and skyline fall inside picture 1's frame and where, and which fall outside it. Write plain sentences, 220 to 380 words, no headings, no lists, no markdown. Output only that text.")
 
 
 
@@ -45,6 +45,17 @@ MEMORY_SYSTEM = ("You study a finished render of any kind of scene (a building, 
                  "Then list EVERY individual tree, plant, shrub group, hedge, flower bed, lawn or ground-cover area, path, paving, water, rock, wall, fence, vehicle, prop, piece of furniture, character and effect. For each give a number, what it is (species, kind or material), its size "
                  "relative to the main structure, its fullness and density, and its position anchored to the scene frame: which side or corner, how far from the structure in wall-widths or metres, and what it stands next to. Never group things as 'some planting': count and place them. "
                  "Then add a MATERIALS section of numbered lines: every wall finish, cladding, stone, brick, roof, paving, timber, metal and glazing, with its exact type, colour, coursing and block size, joint width, grain and finish, and where it is used. Also note the sky or backdrop, time of day, light direction and the main materials and colours. Plain numbered lines, no headings, no markdown, 200 to 500 words. Output only the memory.")
+
+
+SITE_SYSTEM = ("You study the REAL LOCATION of a scene from site pictures (an aerial or satellite view, a terrain or 3D map capture, street views or photos of the surroundings) and write down its SITE MEMORY, "
+               "so a render of the scene can later show the true surroundings from any camera angle. The LAST picture is the finished render of the main building or scene; the pictures before it are the site pictures. "
+               "Use the finished render to find the main building in the site pictures and work out which way it faces. Write numbered lines covering: (1) how the building sits on its plot and which side faces which way (use the render's own sides, for example 'the entrance side faces the road'); "
+               "(2) every neighbouring building, wall, road, driveway, boundary and large tree group visible in the site pictures, with its kind, size, distance and direction relative to the main building (for example 'a single-storey house about 25 m to the left of the entrance side, roof dark grey'); "
+               "(3) the terrain and skyline: slope of the ground, hills or mountains with their direction from the building, how far away, how high they stand on the horizon and their shape and colour, and the water, fields or open land. "
+               "Only state what the pictures actually show; if something is not visible say it is unknown. Plain numbered lines, no headings, no markdown, 200 to 450 words. Output only the memory.")
+
+SITE_RULE = ("THE REAL SITE: the surroundings of this scene are known and listed in the site description below. Show the real neighbouring buildings, roads, boundaries, hills and mountains exactly where it says they are, "
+             "seen from the new camera angle, and do not invent buildings, hills or mountains that are not listed. What the site description says is outside the frame stays out of the frame. ")
 
 
 def _memory_file():
@@ -273,9 +284,14 @@ def pins_dir():
     return d
 
 
+def site_nodes(c, g):
+    """The pictures connected to this card that are marked as Site context (aerial, terrain or street pictures of the real location)."""
+    return [n for n in c.inputs_of(g) if n.out_type == "image" and getattr(n, "site", False) and getattr(n, "path", "") and os.path.exists(n.path)]
+
+
 def roles(c, g):
     """(references, new_angle) among the pictures connected to this card. A picture made by a generator counts as the reference, a captured or loaded one as the new angle; "Swap" reverses them."""
-    ins = [n for n in c.inputs_of(g) if n.out_type == "image" and getattr(n, "path", "") and os.path.exists(n.path)]
+    ins = [n for n in c.inputs_of(g) if n.out_type == "image" and getattr(n, "path", "") and os.path.exists(n.path) and not getattr(n, "site", False)]
     if len(ins) < 2:
         return ins, None
     ins.sort(key=lambda n: 0 if isinstance(n, GenNode) else 1)          # stable: generated first, otherwise the order they were connected
@@ -351,7 +367,8 @@ class AngleNode(GenNode):
         if new is None:
             self.status.setText("Connect the finished view and the new angle.")
         else:
-            self.status.setText("Reference: %s  ·  New angle: %s" % (", ".join(r.title for r in refs), new.title))
+            ns = len(site_nodes(self.canvas, self))
+            self.status.setText("Reference: %s  ·  New angle: %s" % (", ".join(r.title for r in refs), new.title) + ("  ·  Site: %d picture%s" % (ns, "" if ns == 1 else "s") if ns else ""))
 
     def extra_json(self):
         return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped, plan_first=self.plan_btn.isChecked(), ref_pic=self.pic_btn.isChecked(), boxes=self.boxes_btn.isChecked(), iopts=self.image_opts())
@@ -402,9 +419,26 @@ def run_angle(c, g):
     g.used = None
 
     boxes = g.boxes_btn.isChecked()
+    sites = site_nodes(c, g)
+    site_pngs = [c._png_of(n.path)[0] for n in sites[:4]]
+    skey = "site:" + hashlib.sha1(b"".join(site_pngs) + (pngs[1] if len(pngs) > 1 else b"")).hexdigest()[:16] if site_pngs else ""
+    site_hold = {"mem": ""}
 
     def work(prog):
         mem = memory
+        site_mem = ""
+        if site_pngs:
+            site_mem = load_memory(skey)
+            if not site_mem:
+                prog("Reading the site pictures (neighbours, terrain, skyline)...")
+                try:
+                    site_mem = ask(key, SITE_SYSTEM, "The site pictures come first; the finished render of the building is the last picture.", 6000, [small(p, 1800) for p in site_pngs] + [small(pngs[1], 1800)], low=False).strip() if len(pngs) > 1 else ""
+                except RuntimeError:
+                    site_mem = ""
+                if site_mem:
+                    save_memory(skey, site_mem)
+        site_hold["mem"] = site_mem
+        user_ = user + ("\nSITE MEMORY (the real location: neighbours, roads, terrain, skyline; authoritative):\n" + site_mem if site_mem else "")
         small_pngs = [small(p) for p in pngs]
         if not boxes:
             small_pngs = list(pngs)       # the written method looks closely: bigger pictures and the model's normal thinking
@@ -412,40 +446,40 @@ def run_angle(c, g):
             if not mem:
                 prog("Remembering where everything stands in the finished view...")
                 mem = ask(key, MEMORY_SYSTEM, "Write the scene memory of the finished view.", 6000, small_pngs[1:], low=False).strip()
-            ck = "txt:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore")).hexdigest()[:16]
+            ck = "txt:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
             text = load_memory(ck)
             if not text:
                 prog("Working out where everything now falls...")
-                text = ask(key, SYSTEM, user + ("\nSCENE MEMORY of the finished view (fixed and authoritative, the same for every angle):\n" + mem if mem else ""), 6000, small_pngs, low=False)
+                text = ask(key, SYSTEM, user_ + ("\nSCENE MEMORY of the finished view (fixed and authoritative, the same for every angle):\n" + mem if mem else ""), 6000, small_pngs, low=False)
                 if (text or "").strip():
                     save_memory(ck, text.strip())
             return mem, None, text, ck
-        pk = "pin:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore")).hexdigest()[:16]
+        pk = "pin:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
         cached = load_memory(pk) if mem else ""
         raw = cached
         if not raw:
             try:
                 if mem:
                     prog("Pinpointing every plant on the new angle...")
-                    raw = ask(key, PIN_SYSTEM, user + "\nSCENE MEMORY (fixed and authoritative):\n" + mem, 3500, small_pngs)
+                    raw = ask(key, PIN_SYSTEM, user_ + "\nSCENE MEMORY (fixed and authoritative):\n" + mem, 3500, small_pngs)
                 else:
                     prog("Remembering the finished view and pinpointing every plant...")      # one call, not two
-                    raw = ask(key, FIRST_SYSTEM, user, 6000, small_pngs)
+                    raw = ask(key, FIRST_SYSTEM, user_, 6000, small_pngs)
                     mem = memory_of(raw)
-                    pk = "pin:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore")).hexdigest()[:16]
+                    pk = "pin:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
             except RuntimeError:
                 raw = ""
         pins = parse_pins(raw)
         if not mem:                                           # the one-go answer carried no memory: write it on its own
             prog("Remembering where everything stands in the finished view...")
             mem = ask(key, MEMORY_SYSTEM, "Write the scene memory of the finished view.", 3500, small_pngs[1:]).strip()
-            pk = "pin:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore")).hexdigest()[:16]
+            pk = "pin:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
         if pins and not cached:
             save_memory(pk, raw)
         text = ""
         if not pins:                                         # the pins could not be read: fall back to a written description of where things go
             prog("Describing where everything goes...")
-            u = user + ("\nSCENE MEMORY of the finished view (fixed and authoritative, the same for every angle):\n" + mem if mem else "")
+            u = user_ + ("\nSCENE MEMORY of the finished view (fixed and authoritative, the same for every angle):\n" + mem if mem else "")
             text = ask(key, SYSTEM, u, 3500, small_pngs)
         return mem, pins, text, pk
 
@@ -473,10 +507,12 @@ def run_angle(c, g):
             with_pic = g.pic_btn.isChecked()
             order = [_Pic(mp)] + (refs if with_pic else [])           # the picture with the plan on it is picture 1; the finished view goes in only when asked
             prompt = pin_prompt(camera, items, unseen, extra, mem, with_pic)
+            if site_hold["mem"]:
+                prompt += "\n" + SITE_RULE + "SITE DESCRIPTION: " + site_hold["mem"]
         else:
             g.plan_path = ""
             order = ordered                                           # the written method always sends the finished view: it is what the real textures and planting are copied from
-            prompt = PREAMBLE + ("\n" + text.strip() if text and text.strip() else "") + ("\n" + extra if extra else "")
+            prompt = (SITE_RULE if site_hold["mem"] else "") + PREAMBLE + ("\n" + text.strip() if text and text.strip() else "") + ("\n" + extra if extra else "")
             if not (text or "").strip():
                 g.status.setToolTip("The placing step failed (%s); the picture was made from the reference directly." % (err or "empty reply")[:100])
         g.last_prompt = prompt
@@ -562,6 +598,13 @@ def forget_pins(c, g):
 
 
 def menu_hook(c, m, it):
+    from node_canvas import ImageNode
+    if isinstance(it, ImageNode) and not isinstance(it, AngleNode):
+        m.addSeparator()
+        if getattr(it, "site", False):
+            m.addAction("Stop using as Site context", lambda: set_site(c, it, False))
+        else:
+            m.addAction("Use as Site context (aerial, terrain or street picture of the real location)", lambda: set_site(c, it, True))
     if isinstance(it, AngleNode):
         m.addSeparator()
         m.addAction("Show / edit the scene memory", lambda: show_memory(c, it))
@@ -583,7 +626,47 @@ def _cost(c, g):
     return w["router"], body, 1
 
 
+def set_site(c, n, on):
+    """Marks a picture as Site context: a Match Angle card reads it for the real neighbours, terrain and skyline instead of treating it as the finished view or the new angle."""
+    n.site = bool(on)
+    n.update()
+    try:
+        c.touch()
+        c.refresh_costs()
+    except Exception:
+        pass
+
+
 def install():
+    from node_canvas import ImageNode
+    _tj = ImageNode.to_json
+
+    def to_json(self):
+        d = _tj(self)
+        if getattr(self, "site", False):
+            d["site"] = True
+        return d
+    ImageNode.to_json = to_json
+    _pb = ImageNode.paint_body
+
+    def paint_body(self, p, ir, c):
+        _pb(self, p, ir, c)
+        if getattr(self, "site", False):
+            from PySide6.QtCore import QRectF, Qt
+            from PySide6.QtGui import QColor, QFont
+            p.save()
+            r = QRectF(ir.x() + 8, ir.y() + 8, 92, 22)
+            p.setPen(QColor(255, 255, 255, 90))
+            p.setBrush(QColor(20, 18, 14, 215))
+            p.drawRoundedRect(r, 11, 11)
+            f = QFont(p.font())
+            f.setPixelSize(11)
+            f.setBold(True)
+            p.setFont(f)
+            p.setPen(QColor("#e0cf94"))
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, "SITE CONTEXT")
+            p.restore()
+    ImageNode.paint_body = paint_body
     NodeCanvas.TOOLS["angle"] = (AngleNode, "Match Angle")
     RUNNERS["angle"] = run_angle
     COSTERS["angle"] = _cost
