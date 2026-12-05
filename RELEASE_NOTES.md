@@ -1,3 +1,10 @@
+## 1.0.216
+
+Fix: SAM 3 never ran (1.0.213 to 1.0.215). The program's own Python has no numpy, so the SAM 3 step stopped before it started and the run carried on silently. It now uses only Qt drawing (tint, soft edge), no extra packages.
+- If SAM 3 fails for any other reason in Match Angle, the card now says why ("SAM 3 did not run: ...") and the plan carries on without it.
+
+Needs the full installer, not a quick code update.
+
 ## 1.0.215
 
 You can now see what SAM 3 found:

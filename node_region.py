@@ -36,16 +36,7 @@ def region_prompt(own, has_text, tinted=False):
 
 def tinted_image(img, mask):
     """A copy of the picture with the found area tinted red (what the model is shown as picture 2 when SAM 3 outlined the part)."""
-    import numpy as np
-    out = img.convertToFormat(QImage.Format.Format_RGB32)
-    w, h = out.width(), out.height()
-    m = node_sam._gray(mask, w, h).astype(np.float32) / 255.0
-    a = np.frombuffer(bytes(out.constBits()), dtype=np.uint8).reshape(h, out.bytesPerLine() // 4, 4)[:, :w, :].astype(np.float32).copy()     # B, G, R, X
-    t = 0.55 * m[:, :, None]
-    red = np.array([60.0, 77.0, 255.0, 255.0], dtype=np.float32)
-    a = a * (1 - t) + red * t
-    a = np.ascontiguousarray(np.clip(a, 0, 255).astype(np.uint8))
-    return QImage(a.data, w, h, w * 4, QImage.Format.Format_RGB32).copy()
+    return node_sam.tint(img, mask, (255, 77, 60), 0.55).convertToFormat(QImage.Format.Format_RGB32)
 
 
 def paste_mask(orig, new, mask):

@@ -76,31 +76,45 @@ def _as_png(path):
     return bytes(ba)
 
 
-def _gray(img, w=None, h=None):
-    """The picture as a numpy array of grey values (rows x columns)."""
-    import numpy as np
-    g = img.convertToFormat(QImage.Format.Format_Grayscale8)
-    if w and h:
-        g = g.scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).convertToFormat(QImage.Format.Format_Grayscale8)
-    a = np.frombuffer(bytes(g.constBits()), dtype=np.uint8).reshape(g.height(), g.bytesPerLine())
-    return a[:, :g.width()].copy()
-
-
 def coverage(img):
     """Share of the mask picture that is white (0..1), looked at on a small copy."""
-    return float((_gray(img, 128, 128) > 127).mean())
+    s = img.convertToFormat(QImage.Format.Format_Grayscale8).scaled(64, 64, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    n = 0
+    for y in range(s.height()):
+        for x in range(s.width()):
+            if (s.pixel(x, y) & 0xFF) > 127:
+                n += 1
+    return n / float(s.width() * s.height())
+
+
+def tint(base, mask, rgb, strength=0.55):
+    """`base` (QImage) with the white part of `mask` tinted the colour `rgb`; no extra packages needed, only Qt drawing."""
+    from PySide6.QtGui import QColor, QPainter
+    out = base.convertToFormat(QImage.Format.Format_ARGB32)
+    w, h = out.width(), out.height()
+    m = mask.convertToFormat(QImage.Format.Format_Grayscale8).scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    layer = QImage(w, h, QImage.Format.Format_ARGB32)
+    layer.fill(QColor(rgb[0], rgb[1], rgb[2]))
+    layer.setAlphaChannel(m)
+    p = QPainter(out)
+    p.setOpacity(strength)
+    p.drawImage(0, 0, layer)
+    p.end()
+    return out
 
 
 def soft_mask(mask_img, w, h, grow=0.012):
     """The SAM mask made the size of the picture, a little bigger and with a soft edge, for pasting a redone part back: returns a grey QImage."""
-    import numpy as np
+    from PySide6.QtGui import QPainter
     m = mask_img.convertToFormat(QImage.Format.Format_Grayscale8).scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
     k = max(2, int(min(w, h) * grow * 3))
     sw, sh = max(8, w // k), max(8, h // k)
     for _ in range(2):                                   # shrink and grow back: a cheap soft blur
         m = m.scaled(sw, sh, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).scaled(
             w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
-    a = np.minimum(_gray(m).astype(np.uint16) * 2, 255).astype(np.uint8)      # lift the blurred edge: the mask grows a little and the paste hides any seam
-    a = np.ascontiguousarray(a)
-    out = QImage(a.data, w, h, w, QImage.Format.Format_Grayscale8).copy()
-    return out
+    m = m.convertToFormat(QImage.Format.Format_Grayscale8)
+    p = QPainter(m)                                      # add the picture to itself: the edge is lifted, so the mask grows a little and the paste hides any seam
+    p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
+    p.drawImage(0, 0, m.copy())
+    p.end()
+    return m

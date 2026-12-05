@@ -577,7 +577,6 @@ SAM_PLANTS = (("trees", (80, 220, 80)), ("shrubs and hedges", (240, 220, 40)), (
 
 def sam_plants(c, ref_path, prog, folder):
     """The finished view with its plants outlined exactly by SAM 3: trees green, shrubs and hedges yellow, lawn blue. Returns (png bytes, [what was found]) or (None, [])."""
-    import numpy as np
     import node_sam
     from PySide6.QtGui import QImage
     try:
@@ -589,28 +588,24 @@ def sam_plants(c, ref_path, prog, folder):
     img = QImage(ref_path).convertToFormat(QImage.Format.Format_RGB32)
     if img.isNull():
         return None, []
-    w, h = img.width(), img.height()
-    a = np.frombuffer(bytes(img.constBits()), dtype=np.uint8).reshape(h, img.bytesPerLine() // 4, 4)[:, :w, :].astype(np.float32).copy()      # B, G, R, X
     found = []
+    last = ""
     for words, rgb in SAM_PLANTS:
         if c._stopped:
             break
         try:
             mp, share = node_sam.sam_mask(c, ref_path, words, prog, folder)
         except RuntimeError as ex:
-            if "missing" in str(ex) or "engine" in str(ex).lower():
-                raise
-            continue                                     # that kind is not in this picture
-        m = node_sam._gray(QImage(mp), w, h).astype(np.float32) / 255.0
-        t = 0.5 * m[:, :, None]
-        a = a * (1 - t) + np.array([rgb[2], rgb[1], rgb[0], 255.0], dtype=np.float32) * t
+            last = str(ex)
+            if "did not find" in last:
+                continue                                 # that kind is not in this picture
+            raise
+        img = node_sam.tint(img, QImage(mp), rgb, 0.5)
         found.append(words)
     if not found:
         return None, []
-    a = np.ascontiguousarray(np.clip(a, 0, 255).astype(np.uint8))
-    out = QImage(a.data, w, h, w * 4, QImage.Format.Format_RGB32).copy()
     from node_canvas import _png
-    res = (_png(out), found)
+    res = (_png(img), found)
     if ck:
         _SAM_CACHE[ck] = res
     return res
@@ -657,7 +652,7 @@ def run_angle(c, g):
     site_hold = {"mem": ""}
 
     notes_hold = {"t": ""}
-    sam_hold = {"path": "", "found": []}
+    sam_hold = {"path": "", "found": [], "err": ""}
 
     def work(prog):
         mem = memory
@@ -685,9 +680,10 @@ def run_angle(c, g):
             prog("Outlining the plants of the finished view with SAM 3...")
             try:
                 sam_png, got = sam_plants(c, refs[0].path, prog, c.win.outputs_dir())
-            except RuntimeError as ex:
+            except Exception as ex:                       # whatever went wrong, the plan goes on without SAM 3 and the reason stays on the card
                 sam_png, got = None, []
-                prog("SAM 3 is not available (%s): going on without it." % str(ex)[:70])
+                sam_hold["err"] = "%s: %s" % (type(ex).__name__, str(ex)[:160])
+                prog("SAM 3 did not run (%s). Going on without it." % sam_hold["err"][:90])
             if sam_png:
                 try:
                     sp_ = os.path.join(c.win.outputs_dir(), "sam_plants_%s.png" % hashlib.sha1(sam_png).hexdigest()[:10])
@@ -758,6 +754,8 @@ def run_angle(c, g):
             c._finish(g, False, "Stopped.")
             return
         mem, pins, text, pk = res if res and not err else ("", None, "", "")
+        if sam_hold["err"]:
+            g.status.setText("SAM 3 did not run: " + sam_hold["err"])
         if sam_hold["path"] and os.path.exists(sam_hold["path"]):          # show what SAM 3 found: a picture next to the card (not wired in)
             have = [n for n in c.nodes if getattr(n, "path", "") == sam_hold["path"]]
             if not have:
