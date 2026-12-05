@@ -371,6 +371,12 @@ class AngleNode(GenNode):
                                   "On (experimental): numbered boxes showing where each plant stands are also drawn onto your capture.")
         self.boxes_btn.toggled.connect(lambda _=False: self.canvas.touch())
         self.row2.addWidget(self.boxes_btn)
+        self.sam_btn = QCheckBox("SAM 3 plants")
+        self.sam_btn.setChecked(False)
+        self.sam_btn.setToolTip("With the planting boxes: SAM 3 (on this computer, no credits) cuts the exact outlines of the trees, shrubs and lawn in the finished view, and the assistant gets that tinted copy "
+                                "(green trees, yellow shrubs and hedges, blue lawn) so the boxes start from the real size and count of each plant. Needs the SAM 3 file; takes a minute the first time.")
+        self.sam_btn.toggled.connect(lambda _=False: self.canvas.touch())
+        self.row2.addWidget(self.sam_btn)
         self.quick_btn = QCheckBox("Quick")
         self.quick_btn.setChecked(False)
         self.quick_btn.setToolTip("Skips the two reading steps (the finished view's memory and the written plan for this angle) and sends the pictures and rules straight to the image model: about a minute faster and fewer credits, "
@@ -385,6 +391,7 @@ class AngleNode(GenNode):
         on = self.boxes_btn.isChecked()
         self.plan_btn.setEnabled(on)
         self.pic_btn.setEnabled(on)
+        self.sam_btn.setEnabled(on)
         if not on:
             self.pic_btn.blockSignals(True)
             self.pic_btn.setChecked(True)
@@ -417,7 +424,7 @@ class AngleNode(GenNode):
             self.status.setText("Reference: %s  ·  New angle: %s" % (", ".join(r.title for r in refs), new.title) + ("  ·  Site: %d picture%s" % (ns, "" if ns == 1 else "s") if ns else ""))
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped, plan_first=self.plan_btn.isChecked(), ref_pic=self.pic_btn.isChecked(), boxes=self.boxes_btn.isChecked(), iopts=self.image_opts(), site_params=dict(getattr(self, "site_params", {}) or {}), quick=self.quick_btn.isChecked())
+        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped, plan_first=self.plan_btn.isChecked(), ref_pic=self.pic_btn.isChecked(), boxes=self.boxes_btn.isChecked(), sam=self.sam_btn.isChecked(), iopts=self.image_opts(), site_params=dict(getattr(self, "site_params", {}) or {}), quick=self.quick_btn.isChecked())
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
@@ -426,6 +433,7 @@ class AngleNode(GenNode):
         self.pic_btn.setChecked(bool(d.get("ref_pic", True)))
         self.boxes_btn.setChecked(bool(d.get("boxes", False)))
         self.quick_btn.setChecked(bool(d.get("quick", False)))
+        self.sam_btn.setChecked(bool(d.get("sam", False)))
         self.site_params = dict(d.get("site_params") or {})
         self._sync_boxes()
         self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
@@ -562,6 +570,51 @@ def read_markups(key, png):
     return "" if t.upper().startswith("NONE") else t
 
 
+_SAM_CACHE = {}
+SAM_PLANTS = (("trees", (80, 220, 80)), ("shrubs and hedges", (240, 220, 40)), ("lawn and grass", (60, 140, 255)))
+
+
+def sam_plants(c, ref_path, prog, folder):
+    """The finished view with its plants outlined exactly by SAM 3: trees green, shrubs and hedges yellow, lawn blue. Returns (png bytes, [what was found]) or (None, [])."""
+    import numpy as np
+    import node_sam
+    from PySide6.QtGui import QImage
+    try:
+        ck = (ref_path, os.path.getmtime(ref_path))
+    except OSError:
+        ck = None
+    if ck and ck in _SAM_CACHE:
+        return _SAM_CACHE[ck]
+    img = QImage(ref_path).convertToFormat(QImage.Format.Format_RGB32)
+    if img.isNull():
+        return None, []
+    w, h = img.width(), img.height()
+    a = np.frombuffer(bytes(img.constBits()), dtype=np.uint8).reshape(h, img.bytesPerLine() // 4, 4)[:, :w, :].astype(np.float32).copy()      # B, G, R, X
+    found = []
+    for words, rgb in SAM_PLANTS:
+        if c._stopped:
+            break
+        try:
+            mp, share = node_sam.sam_mask(c, ref_path, words, prog, folder)
+        except RuntimeError as ex:
+            if "missing" in str(ex) or "engine" in str(ex).lower():
+                raise
+            continue                                     # that kind is not in this picture
+        m = node_sam._gray(QImage(mp), w, h).astype(np.float32) / 255.0
+        t = 0.5 * m[:, :, None]
+        a = a * (1 - t) + np.array([rgb[2], rgb[1], rgb[0], 255.0], dtype=np.float32) * t
+        found.append(words)
+    if not found:
+        return None, []
+    a = np.ascontiguousarray(np.clip(a, 0, 255).astype(np.uint8))
+    out = QImage(a.data, w, h, w * 4, QImage.Format.Format_RGB32).copy()
+    from node_canvas import _png
+    res = (_png(out), found)
+    if ck:
+        _SAM_CACHE[ck] = res
+    return res
+
+
 def run_angle(c, g):
     w = c.win.workflow_by_name(g.model.currentText())
     if not w or not w.get("router"):
@@ -592,6 +645,7 @@ def run_angle(c, g):
     g.used = None
 
     boxes = g.boxes_btn.isChecked()
+    sam_on = g.sam_btn.isChecked()
     quick = g.quick_btn.isChecked() and not boxes
     sites = site_nodes(c, g)
     fact_nodes = [n for n in sites if getattr(n, "site_facts", "")]
@@ -623,7 +677,22 @@ def run_angle(c, g):
             site_mem = (site_mem + "\n" if site_mem else "") + site_facts
         site_hold["mem"] = site_mem
         user_ = user + (("\nMARKUPS DRAWN ON PICTURE 1 (instructions from the user; place and honour them, but they are not part of the scene and must not be drawn):\n" + notes_hold["t"]) if notes_hold["t"] else "") + ("\nSITE MEMORY (the real location: neighbours, roads, terrain, skyline; authoritative):\n" + site_mem if site_mem else "")
+        sam_note = ""
+        sam_png = None
+        if boxes and sam_on and refs:
+            prog("Outlining the plants of the finished view with SAM 3...")
+            try:
+                sam_png, got = sam_plants(c, refs[0].path, prog, c.win.outputs_dir())
+            except RuntimeError as ex:
+                sam_png, got = None, []
+                prog("SAM 3 is not available (%s): going on without it." % str(ex)[:70])
+            if sam_png:
+                sam_note = ("\nThe LAST picture is the finished view with its plants outlined exactly by SAM 3 (tinted: " + ", ".join("%s %s" % (n, col) for (n, _c), col in zip([x for x in SAM_PLANTS if x[0] in got], ["green" if x[0] == "trees" else "yellow" if x[0].startswith("shrub") else "blue" for x in SAM_PLANTS if x[0] in got])) +
+                            "). Use it for the true size, shape and count of each plant group; do not copy its tint.")
+                user_ += sam_note
         small_pngs = [small(p, 1600) for p in pngs]          # the boxes method places things by position, so it gets bigger pictures than before (1024)
+        if sam_png:
+            small_pngs.append(small(sam_png, 1600))
         if not boxes:
             small_pngs = list(pngs)       # the written method looks closely: bigger pictures and the model's normal thinking
         if not boxes and quick:
@@ -632,7 +701,7 @@ def run_angle(c, g):
             if not mem:
                 prog("Remembering where everything stands in the finished view...")
                 mem = ask(key, MEMORY_SYSTEM, "Write the scene memory of the finished view.", 6000, small_pngs[1:], low=False).strip()
-            ck = "txt:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
+            ck = "txt:" + hashlib.sha1(new_png + (b"sam" if sam_png else b"") + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
             text = load_memory(ck)
             if not text:
                 prog("Working out where everything now falls...")
@@ -640,7 +709,7 @@ def run_angle(c, g):
                 if (text or "").strip():
                     save_memory(ck, text.strip())
             return mem, None, text, ck
-        pk = "pin:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
+        pk = "pin:" + hashlib.sha1(new_png + (b"sam" if sam_png else b"") + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
         cached = load_memory(pk) if mem else ""
         raw = cached
         if not raw:
@@ -652,14 +721,14 @@ def run_angle(c, g):
                     prog("Remembering the finished view and pinpointing every plant...")      # one call, not two
                     raw = ask(key, FIRST_SYSTEM, user_, 6000, small_pngs, low=False)
                     mem = memory_of(raw)
-                    pk = "pin:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
+                    pk = "pin:" + hashlib.sha1(new_png + (b"sam" if sam_png else b"") + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
             except RuntimeError:
                 raw = ""
         pins = parse_pins(raw)
         if not mem:                                           # the one-go answer carried no memory: write it on its own
             prog("Remembering where everything stands in the finished view...")
             mem = ask(key, MEMORY_SYSTEM, "Write the scene memory of the finished view.", 3500, small_pngs[1:]).strip()
-            pk = "pin:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
+            pk = "pin:" + hashlib.sha1(new_png + (b"sam" if sam_png else b"") + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
         if pins and not cached:
             save_memory(pk, raw)
         text = ""

@@ -1,3 +1,12 @@
+## 1.0.214
+
+Match Angle, Planting boxes method: new "SAM 3 plants" tick (needs Planting boxes on):
+- SAM 3 (on this computer's own ComfyUI, no credits) cuts the exact outlines of the trees, shrubs and hedges, and lawn in the finished view. The assistant that plans the boxes gets that tinted copy as an extra last picture (green trees, yellow shrubs, blue lawn) and is told to take the true size, shape and count of each plant group from it, so the boxes start from the real plants instead of a guess.
+- A kind that is not in the picture is skipped. If SAM 3 or its file is not available, the plan carries on without it and says so.
+- The outlines are remembered per finished view, so a rerun does not run SAM 3 again; a plan made with SAM 3 is cached separately from one made without.
+
+Needs the full installer, not a quick code update.
+
 ## 1.0.213
 
 SAM 3 on single pictures (new, runs on this computer's own ComfyUI with the SAM 3 file the video editor already uses; no cloud credits):
