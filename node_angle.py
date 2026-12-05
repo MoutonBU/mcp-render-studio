@@ -143,8 +143,8 @@ PIN_SYSTEM = ("You place a finished scene onto a new camera angle. Picture 1 is 
               "Keep the same ids and order as the memory.")
 
 SAM_PIN_SYSTEM = PIN_SYSTEM.replace("Keep the same ids and order as the memory.",
-                                    "PLANTS: the trees, shrubs, hedges and lawn of the plan are EXACTLY the SAM 3 groups listed in the user text (T = tree, S = shrubs and hedges, L = lawn): one item per group, in that order, with ids 1, 2, 3 ... "
-                                    "for them, name = the label and the kind (for example 'T1 tree', 'S2 shrubs', 'L1 lawn'), note = 'from T1' plus the species and real size, and box_2d = where that group stands in picture 1 (hidden if out of frame). "
+                                    "PLANTS: the trees, shrubs, hedges, planters, flower beds and lawn of the plan are EXACTLY the SAM 3 groups listed in the user text (T = tree, S = shrubs and hedges, L = lawn): one item per group, in that order, with ids 1, 2, 3 ... "
+                                    "for them, name = the label and the kind (for example 'T1 tree', 'S2 shrubs', 'B1 planter', 'L1 lawn'), note = 'from T1' plus the species and real size, and box_2d = where that group stands in picture 1 (hidden if out of frame). "
                                     "Do NOT use the memory's own tree, shrub, hedge or lawn lines, and never add a plant that is not in the SAM list. After the plants you may add items for paths, paving, driveway, walls, fences and other surfaces from the memory, with the next ids.")
 
 FIRST_SYSTEM = ("You place a finished scene onto a new camera angle, in one go. Picture 1 is a plain model view of a scene (a building, interior, landscape, set or any designed environment) from the NEW camera position, with no landscaping. The other picture(s) are the finished render of the same house from another angle. "
@@ -278,18 +278,18 @@ def draw_pins(src_png, items):
     return bytes(ba)
 
 
-SHEET_RULE = ("PICTURE_N IS THE PLANT SHEET: the exact plants cut out of the finished render, each with a label (T = tree, S = shrubs and hedges, L = lawn). Wherever the plan has a tree, shrub or hedge, draw exactly the plant from the sheet "
+SHEET_RULE = ("PICTURE_N IS THE PLANT SHEET: the exact plants cut out of the finished render, each with a label (T = tree, S = shrubs and hedges, B = planter or flower bed, L = lawn). Wherever the plan has a tree, shrub or hedge, draw exactly the plant from the sheet "
               "that the item's note names (or, if it names none, the sheet plant of the same kind and nearest size): the same species, leaf shape, colour, trunk, density and growth habit, scaled to its box. Never invent a different species or a generic bush. Every lawn or grass area of the plan is covered with exactly the grass shown in the L tiles: the same green, blade length, density, mowing pattern and patchiness, never a different or generic lawn. "
-              "The sheet is a reference only: never draw its grey background, its labels or its cut-out edges.")
+              "Every planter or flower bed box is drawn as exactly the bed of its B tile: the same shape, stone edging, soil and plants. The sheet is a reference only: never draw its grey background, its labels or its cut-out edges.")
 
 
 def reconcile_sam(pins, inv):
     """Makes the plan carry every SAM 3 group: a group the planner left out is added as a hidden item ("not placed: add its box"), so nothing from the finished view is lost silently."""
     camera, items, unseen = pins
-    labels = re.findall(r"\b([TSL]\d+):", inv)
+    labels = re.findall(r"\b([TSBL]\d+):", inv)
     have = " ".join((it["name"] + " " + it.get("note", "")) for it in items).upper()
     nid = max([it["id"] for it in items] + [0]) + 1
-    kinds = {"T": ("tree", "tree"), "S": ("shrub", "shrubs"), "L": ("lawn", "lawn")}
+    kinds = {"T": ("tree", "tree"), "S": ("shrub", "shrubs"), "B": ("bed", "planter"), "L": ("lawn", "lawn")}
     for lb in labels:
         if re.search(r"\b%s\b" % lb, have):
             continue
@@ -610,10 +610,11 @@ def read_markups(key, png):
 
 
 _SAM_CACHE = {}
-SAM_PLANTS = (("trees", (80, 220, 80)), ("shrubs and hedges", (240, 220, 40)), ("lawn and grass", (60, 140, 255)))
+SAM_PLANTS = (("trees", (80, 220, 80)), ("shrubs and hedges", (240, 220, 40)), ("planter or flower bed", (255, 140, 40)), ("lawn and grass", (60, 140, 255)))
+SAM_COLOURS = {"trees": "green", "shrubs and hedges": "yellow", "planter or flower bed": "orange", "lawn and grass": "blue"}
 
 
-SAM_TAGS = {"trees": "T", "shrubs and hedges": "S", "lawn and grass": "L"}
+SAM_TAGS = {"trees": "T", "shrubs and hedges": "S", "planter or flower bed": "B", "lawn and grass": "L"}
 
 
 def pos_words(box):
@@ -713,6 +714,7 @@ def run_angle(c, g):
     memory = load_memory(mkey)
     ref_pngs = pngs[1:]
     new_png = pngs[0]
+    depth_png = c._png_of(depth_pics[0].path)[0] if depth_pics else None
     g.set_busy(True, "Comparing the two views..." if memory else "Remembering the finished view...")
     g.used = None
 
@@ -777,13 +779,17 @@ def run_angle(c, g):
                 except OSError:
                     pass
                 prog("SAM 3 outlined: %s." % ", ".join(got))
-                sam_note = ("\nThe LAST picture is the finished view with its plants outlined exactly by SAM 3 (tinted: " + ", ".join("%s %s" % (n, col) for (n, _c), col in zip([x for x in SAM_PLANTS if x[0] in got], ["green" if x[0] == "trees" else "yellow" if x[0].startswith("shrub") else "blue" for x in SAM_PLANTS if x[0] in got])) +
-                            "). Each group is numbered on it (T = tree, S = shrubs and hedges, L = lawn). Use it for the true size, shape and count of each plant group; do not copy its tint. PLANT ITEMS: the plan's trees, shrubs, hedges and lawn must be EXACTLY these groups, one item each, named with the label (for example 'T1 tree'), with the note 'from T1' and the box where that group stands in picture 1; do not use the memory's own plant lines.\nSAM 3 INVENTORY OF THE FINISHED VIEW (exact, measured from the outlines; positions and sizes are as a share of the picture):\n" + sam_inv +
+                sam_note = ("\nThe LAST picture is the finished view with its plants outlined exactly by SAM 3 (tinted: " + ", ".join("%s %s" % (w_, SAM_COLOURS.get(w_, "")) for w_, _c in SAM_PLANTS if w_ in got) +
+                            "). Each group is numbered on it (T = tree, S = shrubs and hedges, B = planter or flower bed, L = lawn). Use it for the true size, shape and count of each plant group; do not copy its tint. PLANT ITEMS: the plan's trees, shrubs, hedges and lawn must be EXACTLY these groups, one item each, named with the label (for example 'T1 tree'), with the note 'from T1' and the box where that group stands in picture 1; do not use the memory's own plant lines.\nSAM 3 INVENTORY OF THE FINISHED VIEW (exact, measured from the outlines; positions and sizes are as a share of the picture):\n" + sam_inv +
                             "\nFor EVERY group listed, the plan must contain a matching item (or say it is out of frame in the new angle) with the same kind, a similar real-world size and count. Do not invent trees or shrubs that are not in this list, and do not drop any.")
                 user_ += sam_note
         small_pngs = [small(p, 1600) for p in pngs]          # the boxes method places things by position, so it gets bigger pictures than before (1024)
         if sam_png:
             small_pngs.append(small(sam_png, 1600))
+        if boxes and depth_png:
+            small_pngs.append(small(depth_png, 1600))
+            user_ += ("\nPicture %d is the DEPTH MAP of picture 1 (made from the same 3D model and camera: white is near, black is far; it is not a reference). Use it to place every item: the bottom edge of an item's box sits on the ground at the depth the map shows there, "
+                      "and its height and width follow that distance (an item twice as far is half the size). Nothing may stand in front of a nearer wall, fence or building that hides it: set such items to hidden." % len(small_pngs))
         if not boxes:
             small_pngs = list(pngs)       # the written method looks closely: bigger pictures and the model's normal thinking
         if not boxes and quick:
@@ -885,6 +891,8 @@ def run_angle(c, g):
                 with open(mp_, "wb") as f:
                     f.write(marked)
                 g.plan_path = mp_
+                g.plan_items = [dict(it) for it in its]
+                g.plan_sheet = sam_hold["sheet"] if sam_hold["sheet"] and os.path.exists(sam_hold["sheet"]) else ""
                 order_ = [_Pic(mp_)] + depth_pics + (board_refs if with_pic else [])           # the picture with the plan on it is picture 1; the finished view goes in only when asked
                 sheet_ = sam_hold["sheet"] if sam_hold["sheet"] and os.path.exists(sam_hold["sheet"]) else ""
                 if sheet_:
@@ -1689,3 +1697,49 @@ def install():
 
 
 install()
+
+
+PLANT_LABEL = re.compile(r"\b([TSBL]\d+)\b")
+
+
+def fix_plant(c, g):
+    """Redo only one planted item of a Match angle result: pick it from the last plan, and the box is redrawn with exactly that plant from the plant sheet. The rest of the picture stays identical."""
+    items = [it for it in (getattr(g, "plan_items", None) or []) if it.get("visible") and it.get("box") and it.get("kind") in ("tree", "shrub", "hedge", "lawn", "bed")]
+    hist = g.history[g.hi] if g.history and 0 <= g.hi < len(g.history) else ""
+    if not items or not hist or not os.path.exists(str(hist)):
+        g.status.setText("Make a picture with the planting boxes first; then you can fix one plant of it.")
+        return None
+    names = ["%d  %s  (%s)" % (it["id"], it["name"], it.get("note", "")[:40] or it["kind"]) for it in items]
+    name, ok = QInputDialog.getItem(c.window(), "Fix a plant", "Which item should be redrawn?", names, 0, False)
+    if not ok:
+        return None
+    it = items[names.index(name)]
+    lab = PLANT_LABEL.search(it["name"] + " " + it.get("note", ""))
+    sheet = getattr(g, "plan_sheet", "")
+    import node_region as R
+    from PySide6.QtCore import QPointF
+    x0, y0, x1, y1 = it["box"]
+    pw, ph = (x1 - x0) * 0.12, (y1 - y0) * 0.12
+    reg = (max(0.0, x0 - pw), max(0.0, y0 - ph), min(1.0, x1 + pw), min(1.0, y1 + ph))
+    r = c.add_tool("redo", QPointF(g.pos().x() + g.w + 200, g.pos().y()))
+    c.connect_nodes(g, r)
+    if sheet and os.path.exists(sheet):
+        have = [n_ for n_ in c.nodes if getattr(n_, "path", "") == sheet]
+        sn = have[0] if have else c.add_image(sheet, QPointF(g.pos().x(), g.pos().y() + g.h + 60))
+        c.connect_nodes(sn, r)
+    r.region = reg
+    what = ("Redraw %s exactly as it should look: " % it["name"]) + (("use exactly the plant labelled %s on the plant sheet (the last picture): the same species, leaf shape, colour, trunk and density. " % lab.group(1)) if lab and sheet else "") + \
+           "Scale it to fill the red rectangle with its base on the ground at the bottom edge. Change nothing else."
+    r.prompt.setPlainText(what)
+    r.status.setText("Ready: press Redo region to redraw %s." % it["name"])
+    c.touch()
+    return r
+
+
+def angle_menu_hook(c, m, it):
+    if isinstance(it, AngleNode) and getattr(it, "plan_items", None):
+        m.addAction("Fix one planted item of this result...", lambda n=it: fix_plant(c, n))
+
+
+import node_canvas as _NC2  # noqa: E402
+_NC2.MENU_HOOKS.append(angle_menu_hook)

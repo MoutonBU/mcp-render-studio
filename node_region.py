@@ -232,7 +232,7 @@ def run_redo(c, g):
     if not subject:
         mp = os.path.join(folder, "region_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
         boxed_image(QImage(pics[0].path), g.region).save(mp, "PNG")
-        return c._start_batch(g, w, [pics[0], SimpleNamespace(path=mp)], region_prompt(own, bool(texts)), [""])
+        return c._start_batch(g, w, [pics[0], SimpleNamespace(path=mp)] + list(pics[1:3]), region_prompt(own, bool(texts)) + (("\nPicture 3 is a reference sheet; use it only as the prompt says.") if len(pics) > 1 else ""), [""])
     key = "%s|%s|%s" % (pics[0].path, os.path.getmtime(pics[0].path) if os.path.exists(pics[0].path) else 0, subject.lower())
     if g.sam_path and g.sam_key == key and os.path.exists(g.sam_path):         # the same words on the same picture: the outline is already made
         return _go_sam(c, g, w, pics, own, folder)

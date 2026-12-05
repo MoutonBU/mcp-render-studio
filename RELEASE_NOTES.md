@@ -1,3 +1,13 @@
+## 1.0.223
+
+Match Angle, planting boxes: planters, depth for the planner, and fixing one plant.
+- SAM 3 now also finds planters and flower beds (orange on the tinted picture, B1, B2 ... on the plant sheet and in the plan). Before, a curved stone planter with plants was not a SAM group, so the planner could leave it out as hidden. A planter box is drawn as exactly the bed of its B tile: same shape, stone edging, soil and plants.
+- The planner now also gets the depth map of the new view (when the Site viewer made one): the bottom of each box sits on the ground at the depth the map shows, size follows distance, and anything hidden behind a nearer wall or pillar is set to hidden.
+- New right-click entry on a Match Angle card with a finished plan: "Fix one planted item of this result...". Pick an item from the plan; a Redo Region card is made with that item's box and the plant sheet connected, set to redraw only that box with exactly the plant from the sheet. Everything outside the box stays identical.
+- The plant sheet is laid out to be as sharp as possible inside 2048 px (1.0.222).
+
+Needs the full installer, not a quick code update.
+
 ## 1.0.222
 
 Match Angle, SAM 3 plants: a sharper plant sheet.
