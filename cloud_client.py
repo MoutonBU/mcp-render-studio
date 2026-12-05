@@ -83,11 +83,12 @@ def _post(key, model_id, body, progress=None, msg=""):
         progress(msg)
     body = {k: v for k, v in body.items() if k not in DROPPED.get(model_id, ())}
     data = None
-    for attempt in (0, 1):
+    idem = uuid.uuid4().hex          # the same key on a retry, so a slow job is never charged twice
+    for attempt in (0, 1, 2):
         req = urllib.request.Request(BASE + model_id, data=json.dumps(body).encode("utf-8"), method="POST",
-                                     headers={"X-API-Key": key, "Content-Type": "application/json", "Idempotency-Key": uuid.uuid4().hex, "User-Agent": "MOT-Studio-Render"})
+                                     headers={"X-API-Key": key, "Content-Type": "application/json", "Idempotency-Key": idem, "User-Agent": "MOT-Studio-Render"})
         try:
-            with urllib.request.urlopen(req, timeout=620) as r:
+            with urllib.request.urlopen(req, timeout=(200 if attempt < 2 else 420)) as r:
                 data = json.loads(r.read().decode("utf-8"))
                 _add_credits(r.headers)
             break
@@ -101,6 +102,10 @@ def _post(key, model_id, body, progress=None, msg=""):
                 continue
             raise CloudError(_explain(ex.code, txt, ex.headers.get("X-Comfy-Error-Type", "")))
         except Exception as ex:
+            if attempt < 2 and ("timed out" in str(ex).lower() or isinstance(ex, TimeoutError)):
+                if progress:
+                    progress("The cloud is slow - sending the job again (not charged twice)...")
+                continue
             raise CloudError("Could not reach the Comfy cloud: %s" % ex)
     if isinstance(data, dict) and data.get("error"):
         e = data["error"]

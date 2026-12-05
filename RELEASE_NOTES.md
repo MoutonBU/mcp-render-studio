@@ -1,3 +1,7 @@
+## 1.0.199
+
+- **A stuck cloud picture no longer hangs for minutes.** If the cloud does not answer within about 3 minutes, the job is sent again with the same job key, so it is never charged twice, and the status line says so. Before, the app waited silently for up to 10 minutes.
+
 ## 1.0.198
 
 - **Depth map is remembered and labelled.** A depth map on the canvas now says "DEPTH MAP" instead of "SITE CONTEXT", and it is saved with the project, so after reopening it is still used as the depth map and not read as an aerial picture.
