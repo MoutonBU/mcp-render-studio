@@ -1,3 +1,11 @@
+## 1.0.222
+
+Match Angle, SAM 3 plants: a sharper plant sheet.
+- The sheet is now laid out to use the full 2048 px the image model receives (pictures sent to it are capped at 2048 px, so a bigger sheet would have been shrunk again). The number of columns is chosen to give the biggest tiles: with eight plants each tile is about 640 px, up from 420.
+- A plant is only ever shrunk to fit its tile, never enlarged, so its pixels stay exactly those of the finished view.
+
+Needs the full installer, not a quick code update.
+
 ## 1.0.221
 
 Match Angle, SAM 3 plants: the planting plan now matches what SAM 3 found.

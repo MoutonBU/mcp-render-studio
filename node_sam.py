@@ -155,23 +155,32 @@ def groups(mask, min_share=0.0015, edge=160):
     return out[:14]
 
 
-def plant_sheet(orig, items, cols=4, tile=420, bg=(214, 214, 210)):
+def plant_sheet(orig, items, limit=2048, bg=(214, 214, 210)):
     """A sheet of cut-out plants: `items` is [(label, mask QImage, box (x0, y0, x1, y1) as 0..1)]. Each plant is cut out of the original picture (its own pixels, nothing redrawn) on a plain grey, with its label under it.
+    The sheet is laid out to be as sharp as possible inside `limit` pixels (pictures sent to the image model are capped at 2048 px, so it is never shrunk again), and a plant is never enlarged beyond its own pixels.
     Returns a QImage or None."""
     from PySide6.QtCore import QRect
     from PySide6.QtGui import QColor, QFont, QPainter
     if not items:
         return None
     W, H = orig.width(), orig.height()
-    rows = (len(items) + cols - 1) // cols
-    pad, lab = 10, 26
+    n = len(items)
+    pad, lab = 10, 30
+    best = (0, 1)
+    for cols in range(1, n + 1):
+        rows = (n + cols - 1) // cols
+        t = min((limit - pad * (cols + 1)) // cols, (limit - pad * (rows + 1)) // rows - lab)
+        if t > best[0]:
+            best = (t, cols)
+    tile, cols = min(best[0], 1000), best[1]
+    rows = (n + cols - 1) // cols
     sheet = QImage(cols * (tile + pad) + pad, rows * (tile + lab + pad) + pad, QImage.Format.Format_RGB32)
     sheet.fill(QColor(*bg))
     p = QPainter(sheet)
     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
     f = QFont("Arial")
     f.setBold(True)
-    f.setPixelSize(18)
+    f.setPixelSize(20)
     p.setFont(f)
     for i, (name, mask, box) in enumerate(items):
         x0, y0, x1, y1 = box
@@ -181,7 +190,8 @@ def plant_sheet(orig, items, cols=4, tile=420, bg=(214, 214, 210)):
         m = mask.convertToFormat(QImage.Format.Format_Grayscale8).scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).copy(r)
         crop = orig.convertToFormat(QImage.Format.Format_ARGB32).copy(r)
         crop.setAlphaChannel(m)
-        crop = crop.scaled(tile, tile, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        if crop.width() > tile or crop.height() > tile:                  # only ever shrink
+            crop = crop.scaled(tile, tile, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
         cx, cy = pad + (i % cols) * (tile + pad), pad + (i // cols) * (tile + lab + pad)
         p.drawImage(cx + (tile - crop.width()) // 2, cy + (tile - crop.height()), crop)
         p.setPen(QColor(20, 20, 20))
