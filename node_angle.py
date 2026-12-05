@@ -9,9 +9,9 @@ import random
 import re
 import tempfile
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
-from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
 import cloud_client
 import cloud_llm
@@ -623,7 +623,7 @@ def run_angle(c, g):
             site_mem = (site_mem + "\n" if site_mem else "") + site_facts
         site_hold["mem"] = site_mem
         user_ = user + (("\nMARKUPS DRAWN ON PICTURE 1 (instructions from the user; place and honour them, but they are not part of the scene and must not be drawn):\n" + notes_hold["t"]) if notes_hold["t"] else "") + ("\nSITE MEMORY (the real location: neighbours, roads, terrain, skyline; authoritative):\n" + site_mem if site_mem else "")
-        small_pngs = [small(p) for p in pngs]
+        small_pngs = [small(p, 1600) for p in pngs]          # the boxes method places things by position, so it gets bigger pictures than before (1024)
         if not boxes:
             small_pngs = list(pngs)       # the written method looks closely: bigger pictures and the model's normal thinking
         if not boxes and quick:
@@ -647,10 +647,10 @@ def run_angle(c, g):
             try:
                 if mem:
                     prog("Pinpointing every plant on the new angle...")
-                    raw = ask(key, PIN_SYSTEM, user_ + "\nSCENE MEMORY (fixed and authoritative):\n" + mem, 3500, small_pngs)
+                    raw = ask(key, PIN_SYSTEM, user_ + "\nSCENE MEMORY (fixed and authoritative):\n" + mem, 3500, small_pngs, low=False)
                 else:
                     prog("Remembering the finished view and pinpointing every plant...")      # one call, not two
-                    raw = ask(key, FIRST_SYSTEM, user_, 6000, small_pngs)
+                    raw = ask(key, FIRST_SYSTEM, user_, 6000, small_pngs, low=False)
                     mem = memory_of(raw)
                     pk = "pin:" + hashlib.sha1(new_png + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
             except RuntimeError:
@@ -698,19 +698,24 @@ def run_angle(c, g):
         looked = board_refs is not refs
         if pins:
             camera, items, unseen = pins
-            marked = draw_pins(new_png, items)
-            mp = os.path.join(pins_dir(), "plan_%s.png" % pk[4:])
-            with open(mp, "wb") as f:
-                f.write(marked)
-            g.plan_path = mp
             from node_media import _Pic
             with_pic = g.pic_btn.isChecked()
-            order = [_Pic(mp)] + depth_pics + (board_refs if with_pic else [])           # the picture with the plan on it is picture 1; the finished view goes in only when asked
-            prompt = pin_prompt(camera, items, unseen, extra, mem, with_pic) + (("\n" + NOTES_RULE + notes_txt) if notes_txt else "")
-            if site_hold["mem"]:
-                prompt += "\n" + SITE_RULE + "SITE DESCRIPTION: " + site_hold["mem"]
-            if siteview:
-                prompt = SITEVIEW_RULE + (DEPTH_RULE if depth_pics else "") + bg_rule + (LOOKBOARD_RULE if looked else "") + prompt
+
+            def build_pins(its):
+                """Draws the plan on the new capture and builds the picture order and the prompt for it (used for the first plan and again after your corrections)."""
+                marked = draw_pins(new_png, its)
+                mp_ = os.path.join(pins_dir(), "plan_%s.png" % (pk[4:] or "x"))
+                with open(mp_, "wb") as f:
+                    f.write(marked)
+                g.plan_path = mp_
+                order_ = [_Pic(mp_)] + depth_pics + (board_refs if with_pic else [])           # the picture with the plan on it is picture 1; the finished view goes in only when asked
+                prompt_ = pin_prompt(camera, its, unseen, extra, mem, with_pic) + (("\n" + NOTES_RULE + notes_txt) if notes_txt else "")
+                if site_hold["mem"]:
+                    prompt_ += "\n" + SITE_RULE + "SITE DESCRIPTION: " + site_hold["mem"]
+                if siteview:
+                    prompt_ = SITEVIEW_RULE + (DEPTH_RULE if depth_pics else "") + bg_rule + (LOOKBOARD_RULE if looked else "") + prompt_
+                return order_, prompt_
+            order, prompt = build_pins(items)
         else:
             g.plan_path = ""
             order = [new] + depth_pics + board_refs                   # the written method always sends the finished view: it is what the real textures and planting are copied from
@@ -720,7 +725,28 @@ def run_angle(c, g):
         g.last_prompt = prompt
         g.prompt.setToolTip("Prompt used for the last picture:\n\n" + prompt)
         if pins and g.plan_btn.isChecked():
-            ask_plan(c, g, mp, lambda: c._start_batch(g, w, order, prompt, [""]))
+            def go(its):
+                o2, pr2 = build_pins(its)
+                g.last_prompt = pr2
+                g.prompt.setToolTip("Prompt used for the last picture:\n\n" + pr2)
+                c._start_batch(g, w, o2, pr2, [""])
+
+            def checker(its, done):
+                """Asks the vision model to look at every box again; done(items, error) gets the corrected items."""
+                boxed = draw_pins(new_png, its)
+                listing = json.dumps([{"id": it["id"], "name": it["name"], "kind": it["kind"], "visible": it["visible"], "note": it.get("note", "")} for it in its])
+                txt = "The plan has these items (their boxes are drawn on picture 2): " + listing + ("\nSCENE MEMORY (fixed and authoritative):\n" + mem if mem else "")
+                th2 = _Work(lambda prog: ask(key, PLAN_CHECK_SYSTEM, txt, 3500, [small(new_png), small(boxed)] + [small(x) for x in ref_pngs], low=False), c)
+
+                def fin2(res, err, th2=th2):
+                    c._threads = [t for t in c._threads if t.isRunning()]
+                    c.add_used(g, getattr(th2, "credits", None))
+                    parsed = parse_pins(res) if not err else None
+                    done(parsed[1] if parsed else None, err)
+                th2.done.connect(fin2)
+                c._threads.append(th2)
+                th2.start()
+            ask_plan(c, g, new_png, camera, items, unseen, go, pk, checker)
             return
         c._start_batch(g, w, order, prompt, [""])
     th.done.connect(fin)
@@ -748,41 +774,342 @@ def show_plan(c, g):
     return d
 
 
-def ask_plan(c, g, plan_path, go):
-    """Shows the planting plan and waits: nothing is spent on the picture until you press Make the picture."""
-    from PySide6.QtGui import QPixmap
+PLAN_CHECK_SYSTEM = ("You check and correct a PLANTING PLAN. Picture 1 is a plain model view of a scene from a NEW camera position. Picture 2 is the same view with a plan drawn on it: numbered, coloured boxes, one per planted item or surface. "
+                     "The remaining picture(s) are the finished render of the same scene from another angle; the SCENE MEMORY says where every item stands relative to fixed parts of the main structure. "
+                     "Look at every box against picture 1 and decide whether it is in the right place and the right size. A box must enclose the WHOLE item as it will appear; its bottom edge sits on the ground where the item is rooted; "
+                     "items further away are smaller and higher in the picture, items nearer the camera are larger and lower; items on the same ground line share one perspective; nothing floats above the ground or sinks below it; "
+                     "an item behind the main structure is hidden by it (visible false, box [0,0,0,0]); lawn, path and paving boxes cover the ground area they occupy, following the perspective of the ground. "
+                     "Correct every box that is wrong and keep the right ones exactly as they are. Answer with ONLY a JSON object, no markdown: "
+                     '{"items": [{"id": 1, "name": "short name", "kind": "tree|shrub|hedge|bed|lawn|path|paving|vehicle|other", "visible": true, "box_2d": [ymin, xmin, ymax, xmax], "note": "what changed or why it stays"}]} '
+                     "for ALL items with the same ids and order. box_2d uses whole numbers from 0 to 1000 across the picture (0,0 is the top-left).")
+
+
+def items_to_raw(camera, items, unseen):
+    """The plan as the JSON the pinning step returns, so an edited plan can be saved and reused on the next run."""
+    out = []
+    for it in items:
+        b = it["box"] if it["visible"] and it.get("box") else [0, 0, 0, 0]
+        out.append({"id": it["id"], "name": it["name"], "kind": it["kind"], "visible": bool(it["visible"]), "box_2d": [int(round(x * 1000)) for x in b], "note": it.get("note", "")})
+    return json.dumps({"camera": camera, "items": out, "unseen": unseen})
+
+
+class PlanView(QWidget):
+    """The new capture with the planting boxes on it; drag a box to move it, drag its corners to resize it, drag on empty ground to add one, Delete removes the selected one."""
+    changed = Signal()
+    picked = Signal(int)
+
+    def __init__(self, png, items, parent=None):
+        super().__init__(parent)
+        self.img = QImage.fromData(png).convertToFormat(QImage.Format.Format_ARGB32)
+        self.items = items
+        self.sel = -1
+        self.kind = "shrub"
+        self._mode, self._a, self._orig = None, None, None
+        self.setMinimumSize(520, 360)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    def rect_(self):
+        r = QRectF(self.rect()).adjusted(4, 4, -4, -4)
+        s = min(r.width() / max(1, self.img.width()), r.height() / max(1, self.img.height()))
+        w, h = self.img.width() * s, self.img.height() * s
+        return QRectF(r.center().x() - w / 2, r.center().y() - h / 2, w, h)
+
+    def _px(self, it):
+        r = self.rect_()
+        y0, x0, y1, x1 = it["box"]
+        return QRectF(r.left() + x0 * r.width(), r.top() + y0 * r.height(), (x1 - x0) * r.width(), (y1 - y0) * r.height())
+
+    def _norm(self, pt):
+        r = self.rect_()
+        return min(1.0, max(0.0, (pt.x() - r.left()) / max(1.0, r.width()))), min(1.0, max(0.0, (pt.y() - r.top()) / max(1.0, r.height())))
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.fillRect(self.rect(), QColor("#101010"))
+        r = self.rect_()
+        p.drawImage(r, self.img)
+        f = QFont(p.font())
+        f.setBold(True)
+        f.setPixelSize(13)
+        p.setFont(f)
+        for i, it in enumerate(self.items):
+            if not it["visible"] or not it.get("box"):
+                continue
+            q = self._px(it)
+            col = QColor(KIND_COLOUR.get(it["kind"], KIND_COLOUR["other"]))
+            fill = QColor(col)
+            fill.setAlpha(70 if i == self.sel else 40)
+            pen = QPen(QColor("#ffd84d") if i == self.sel else col, 3 if i == self.sel else 2)
+            if it["kind"] in GROUND:
+                pen.setStyle(Qt.PenStyle.DashLine)
+            p.setPen(pen)
+            p.setBrush(fill)
+            p.drawRect(q)
+            tag = "%d %s" % (it["id"], it["name"])
+            tw, th = p.fontMetrics().horizontalAdvance(tag) + 10, p.fontMetrics().height() + 2
+            chip = QRectF(q.left(), q.top() - th if q.top() - th > r.top() else q.top(), tw, th)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(col)
+            p.drawRect(chip)
+            p.setPen(QColor("white"))
+            p.drawText(chip, Qt.AlignmentFlag.AlignCenter, tag)
+            if i == self.sel:
+                p.setPen(QPen(QColor("#ffd84d"), 1))
+                p.setBrush(QColor("#ffd84d"))
+                for hx, hy in ((q.left(), q.top()), (q.right(), q.top()), (q.left(), q.bottom()), (q.right(), q.bottom())):
+                    p.drawEllipse(QPointF(hx, hy), 5, 5)
+        if self._mode == "new" and self._a is not None and getattr(self, "_b", None) is not None:
+            p.setPen(QPen(QColor("#ffd84d"), 2, Qt.PenStyle.DashLine))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRect(QRectF(self._a, self._b).normalized())
+
+    def _hit_handle(self, pt):
+        if not (0 <= self.sel < len(self.items)) or not self.items[self.sel]["visible"] or not self.items[self.sel].get("box"):
+            return None
+        q = self._px(self.items[self.sel])
+        for name, (hx, hy) in (("tl", (q.left(), q.top())), ("tr", (q.right(), q.top())), ("bl", (q.left(), q.bottom())), ("br", (q.right(), q.bottom()))):
+            if abs(pt.x() - hx) < 10 and abs(pt.y() - hy) < 10:
+                return name
+        return None
+
+    def mousePressEvent(self, e):
+        pt = e.position()
+        self.setFocus()
+        h = self._hit_handle(pt)
+        if h:
+            self._mode, self._a, self._orig = h, pt, list(self.items[self.sel]["box"])
+            return
+        best, area = -1, 1e18
+        for i, it in enumerate(self.items):
+            if it["visible"] and it.get("box"):
+                q = self._px(it)
+                if q.contains(pt) and q.width() * q.height() < area:
+                    best, area = i, q.width() * q.height()
+        if best >= 0:
+            self.sel = best
+            self._mode, self._a, self._orig = "move", pt, list(self.items[best]["box"])
+            self.picked.emit(best)
+        elif self.rect_().contains(pt):
+            self.sel = -1
+            self._mode, self._a, self._b = "new", pt, pt
+            self.picked.emit(-1)
+        self.update()
+
+    def mouseMoveEvent(self, e):
+        pt = e.position()
+        if self._mode is None:
+            h = self._hit_handle(pt)
+            self.setCursor(Qt.CursorShape.SizeFDiagCursor if h in ("tl", "br") else Qt.CursorShape.SizeBDiagCursor if h else Qt.CursorShape.ArrowCursor)
+            return
+        r = self.rect_()
+        if self._mode == "new":
+            self._b = pt
+            self.update()
+            return
+        it = self.items[self.sel]
+        dx, dy = (pt.x() - self._a.x()) / max(1.0, r.width()), (pt.y() - self._a.y()) / max(1.0, r.height())
+        y0, x0, y1, x1 = self._orig
+        if self._mode == "move":
+            w, h = x1 - x0, y1 - y0
+            nx, ny = min(1.0 - w, max(0.0, x0 + dx)), min(1.0 - h, max(0.0, y0 + dy))
+            it["box"] = [ny, nx, ny + h, nx + w]
+        else:
+            if "l" in self._mode:
+                x0 = min(x1 - 0.01, max(0.0, x0 + dx))
+            else:
+                x1 = max(x0 + 0.01, min(1.0, x1 + dx))
+            if "t" in self._mode:
+                y0 = min(y1 - 0.01, max(0.0, y0 + dy))
+            else:
+                y1 = max(y0 + 0.01, min(1.0, y1 + dy))
+            it["box"] = [y0, x0, y1, x1]
+        self.changed.emit()
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        if self._mode == "new" and getattr(self, "_b", None) is not None:
+            a, b = self._norm(self._a), self._norm(self._b)
+            x0, x1, y0, y1 = min(a[0], b[0]), max(a[0], b[0]), min(a[1], b[1]), max(a[1], b[1])
+            if x1 - x0 > 0.015 and y1 - y0 > 0.015:
+                nid = max([it["id"] for it in self.items] + [0]) + 1
+                self.items.append(dict(id=nid, name="new item", kind=self.kind, visible=True, box=[y0, x0, y1, x1], note=""))
+                self.sel = len(self.items) - 1
+                self.picked.emit(self.sel)
+                self.changed.emit()
+        if self._mode in ("move", "tl", "tr", "bl", "br"):
+            self.changed.emit()
+        self._mode, self._b = None, None
+        self.update()
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and 0 <= self.sel < len(self.items):
+            self.items[self.sel]["visible"], self.items[self.sel]["box"] = False, None
+            self.changed.emit()
+            self.update()
+        else:
+            super().keyPressEvent(e)
+
+
+def ask_plan(c, g, base_png, camera, items, unseen, rebuild, pk="", checker=None):
+    """Shows the planting plan and lets you correct it: drag a box to move it, drag its corners to resize, drag on empty ground to add one, Delete removes one.
+    "Check with the assistant" asks the vision model to look at every box again. Nothing is spent on the picture until you press Make the picture."""
+    import copy
+    first = copy.deepcopy(items)
+    items = copy.deepcopy(items)
     d = QDialog(c.window())
-    d.setWindowTitle("Planting plan: does this look right?")
-    v = QVBoxLayout(d)
-    lab = QLabel()
-    lab.setPixmap(QPixmap(plan_path).scaledToWidth(900, Qt.TransformationMode.SmoothTransformation))
-    v.addWidget(lab)
-    t = QLabel("Boxes show where every plant and surface will go. Only the cheap planning step has been paid so far. If it looks right, make the picture. "
-               "If not, cancel; Place everything again (right-click the card) makes a fresh plan, or correct the scene memory.")
+    d.setWindowTitle("Planting plan: correct it if it is wrong")
+    d.resize(1180, 740)
+    h = QHBoxLayout(d)
+    h.setContentsMargins(14, 14, 14, 14)
+    view = PlanView(base_png, items)
+    h.addWidget(view, 1)
+    side = QVBoxLayout()
+    h.addLayout(side)
+    t = QLabel("Drag a box to move it, drag its corners to resize it, drag on empty ground to add a box, press Delete to remove one. Only the cheap planning step has been paid so far.")
     t.setWordWrap(True)
-    v.addWidget(t)
+    t.setMaximumWidth(290)
+    side.addWidget(t)
+    lst = QListWidget()
+    lst.setMaximumWidth(290)
+    side.addWidget(lst, 1)
+    kc = QComboBox()
+    kc.addItems(list(KIND_COLOUR))
+    kc.setCurrentText("shrub")
+    side.addWidget(kc)
+    state = {"busy": False}
+
+    def refill():
+        lst.blockSignals(True)
+        lst.clear()
+        for i, it in enumerate(view.items):
+            li = QListWidgetItem("%d  %s  (%s)%s" % (it["id"], it["name"], it["kind"], "" if it["visible"] else "   hidden"))
+            li.setData(Qt.ItemDataRole.UserRole, i)
+            lst.addItem(li)
+            if i == view.sel:
+                lst.setCurrentItem(li)
+        lst.blockSignals(False)
+    view.changed.connect(refill)
+    view.picked.connect(lambda _i: refill())
+
+    def on_list():
+        li = lst.currentItem()
+        if li is not None:
+            view.sel = li.data(Qt.ItemDataRole.UserRole)
+            if not view.items[view.sel]["visible"]:
+                pass
+            kc.blockSignals(True)
+            kc.setCurrentText(view.items[view.sel]["kind"] if view.items[view.sel]["kind"] in KIND_COLOUR else "other")
+            kc.blockSignals(False)
+            view.update()
+    lst.currentItemChanged.connect(lambda *_a: on_list())
+
+    def on_kind(k):
+        view.kind = k
+        if 0 <= view.sel < len(view.items):
+            view.items[view.sel]["kind"] = k
+            refill()
+            view.update()
+    kc.currentTextChanged.connect(on_kind)
+    row1 = QHBoxLayout()
+    side.addLayout(row1)
+    rn, sh = QPushButton("Rename..."), QPushButton("Show or hide")
+    row1.addWidget(rn)
+    row1.addWidget(sh)
+
+    def rename():
+        if 0 <= view.sel < len(view.items):
+            tx, ok = QInputDialog.getText(d, "Rename", "Name of this item:", text=view.items[view.sel]["name"])
+            if ok and tx.strip():
+                view.items[view.sel]["name"] = tx.strip()[:40]
+                refill()
+                view.update()
+
+    def showhide():
+        if 0 <= view.sel < len(view.items):
+            it = view.items[view.sel]
+            it["visible"] = not it["visible"]
+            it["box"] = it.get("box") or ([0.4, 0.4, 0.6, 0.6] if it["visible"] else None)
+            if not it["visible"]:
+                it["box"] = None
+            refill()
+            view.update()
+    rn.clicked.connect(rename)
+    sh.clicked.connect(showhide)
+    stat = QLabel("")
+    stat.setWordWrap(True)
+    stat.setMaximumWidth(290)
+    ai = QPushButton("Check the boxes with the assistant")
+    ai.setToolTip("The vision model looks at every box again against the new view and the reference and corrects the ones that are wrong (a small extra cost).")
+    rs = QPushButton("Back to the first plan")
+    side.addWidget(ai)
+    side.addWidget(rs)
+    side.addWidget(stat)
+
+    def reset():
+        view.items[:] = copy.deepcopy(first)
+        view.sel = -1
+        refill()
+        view.update()
+    rs.clicked.connect(reset)
+
+    def check():
+        if state["busy"] or checker is None:
+            return
+        state["busy"] = True
+        ai.setEnabled(False)
+        stat.setText("The assistant is checking every box...")
+
+        def done(new_items, err):
+            state["busy"] = False
+            ai.setEnabled(True)
+            if err or not new_items:
+                stat.setText("Could not check: %s" % ((err or "no usable answer")[:100]))
+                return
+            by = {it["id"]: it for it in new_items}
+            moved = 0
+            for it in view.items:
+                n = by.get(it["id"])
+                if n is None:
+                    continue
+                if n["visible"] != it["visible"] or (n["visible"] and it.get("box") and max(abs(a - b) for a, b in zip(n["box"], it["box"])) > 0.01):
+                    moved += 1
+                it["visible"], it["box"] = n["visible"], n["box"]
+            refill()
+            view.update()
+            stat.setText("Checked: %d box%s changed. Look it over, then make the picture." % (moved, "" if moved == 1 else "es"))
+        checker(view.items, done)
+    ai.clicked.connect(check)
     r = QHBoxLayout()
     cancel, ok = QPushButton("Cancel (nothing more is spent)"), QPushButton("Make the picture")
-    r.addStretch(1)
+    ok.setProperty("accent", True)
     r.addWidget(cancel)
     r.addWidget(ok)
-    v.addLayout(r)
-    done = {"x": False}
+    side.addLayout(r)
+    refill()
+    done_ = {"x": False}
 
     def yes():
-        done["x"] = True
+        done_["x"] = True
         d.close()
-        go()
+        its = copy.deepcopy(view.items)
+        if pk:
+            try:
+                save_memory(pk, items_to_raw(camera, its, unseen))         # your corrections are kept for this view
+            except Exception:
+                pass
+        rebuild(its)
 
     def no():
-        if not done["x"]:
-            done["x"] = True
+        if not done_["x"]:
+            done_["x"] = True
             d.close()
             c._finish(g, False, "Plan only: nothing was spent on the picture.")
     ok.clicked.connect(yes)
     cancel.clicked.connect(no)
     d.rejected.connect(no)
-    d.resize(960, 700)
     d.show()
     c._ask_plan_dlg = d
     g._plan_ok, g._plan_no = yes, no

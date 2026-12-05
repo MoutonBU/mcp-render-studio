@@ -1,3 +1,13 @@
+## 1.0.212
+
+Match Angle, Planting boxes method:
+- The planting plan is now editable before the picture is made. Drag a box to move it, drag its corners to resize it, drag on empty ground to add a box, press Delete (or Show or hide) to remove one, rename it or change its type in the list. Press "Back to the first plan" to undo your changes. Your corrections are saved for that view, so a rerun uses them instead of asking the assistant again.
+- New "Check the boxes with the assistant" button: the vision model looks at every box again against the new view and the reference and corrects the ones that are wrong (a small extra cost, only when you press it).
+- The first plan itself is more careful: the boxes method now sends bigger pictures (1600 px instead of 1024) and asks the model to think normally instead of at low effort, which costs a little more per plan.
+- Nothing is spent on the picture until you press Make the picture, as before.
+
+Needs the full installer, not a quick code update.
+
 ## 1.0.211
 
 - Redo Region: re-draw only a boxed part of a picture and keep the rest exactly as it was. Right-click a picture and choose "Redo a region of this picture...", draw a box, and say what should change (or leave it empty to redo that part with fresh detail). The model is shown the picture and a copy with a red box and told to change only the box; the program then pastes only the boxed part (with a soft edge) onto your original, so every pixel outside the box stays identical whatever the model does. The project's style lock, when on, keeps the new part in the same look. Also in the Add menu as "Redo region". Each run costs one picture edit.
