@@ -386,6 +386,14 @@ def compare_pair(c, n):
     sel = [x for x in c.scene().selectedItems() if isinstance(x, Node) and x.path and not x.is_video and os.path.exists(x.path)]
     if len(sel) >= 2:
         return sel[0], sel[1]
+    if getattr(n, "kind", "") == "angle" and n.path and os.path.exists(n.path) and not n.is_video:       # Match angle: before = the new angle that was captured (the second picture), not the finished reference
+        try:
+            import node_angle
+            _refs, new = node_angle.roles(c, n)
+            if new is not None:
+                return new, n
+        except Exception:
+            pass
     ins = [x for x in c.inputs_of(n) if x.out_type == "image" and x.path and os.path.exists(x.path)]
     if ins and n.path and os.path.exists(n.path) and not n.is_video:
         return ins[0], n

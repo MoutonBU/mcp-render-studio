@@ -1,3 +1,9 @@
+## 1.0.224
+
+Match Angle, Compare before / after: the "before" is now the new angle you captured (the site view, the second picture), not the finished reference from the Image Generator. It follows Swap: if you swap which picture is the new angle, the compare does too. Other cards compare as before.
+
+Needs the full installer, not a quick code update.
+
 ## 1.0.223
 
 Match Angle, planting boxes: planters, depth for the planner, and fixing one plant.
