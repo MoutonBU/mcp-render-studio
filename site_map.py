@@ -44,7 +44,25 @@ def build_map(lat, lon, half=350.0, step=7.0, progress=None):
         vec = S.fetch_map_vectors(lat, lon, int(half * 1.45))
     except Exception as ex:
         warn = str(ex)
-    return dict(lat=lat, lon=lon, half=half, es=es, zs=zs, z0=z0, vec=vec, warn=warn)
+    erven = []
+    try:
+        say("Reading the official stand boundaries (Surveyor General)...")
+        for e in S.fetch_erven(lat, lon, int(half * 1.3)):
+            erven.append({"pts": [S.to_local(lat, lon, la, lo) for la, lo in e["ring"]], "erf": e.get("erf"), "portion": e.get("portion"), "area": e.get("area"), "key": e.get("key")})
+    except Exception as ex:
+        warn = (warn + " " if warn else "") + "Official stand boundaries could not be read here (%s)." % str(ex)[:80]
+    return dict(lat=lat, lon=lon, half=half, es=es, zs=zs, z0=z0, vec=vec, erven=erven, warn=warn)
+
+
+def point_in(poly, x, y):
+    c = False
+    j = len(poly) - 1
+    for i in range(len(poly)):
+        (xi, yi), (xj, yj) = poly[i], poly[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi + 1e-12) + xi:
+            c = not c
+        j = i
+    return c
 
 
 def poly_area(pts):
@@ -137,6 +155,7 @@ class MapView(QWidget):
         self.drag = None
         self.vdrag = None
         self.cursor_m = None
+        self.official = None
         self._base = None
         self._key = None
         self._contours = None
@@ -240,6 +259,21 @@ class MapView(QWidget):
             p.setPen(QPen(QColor(90, 90, 90), 1))
             p.setBrush(QColor(205, 195, 185))
             p.drawPolygon(QPolygonF([self.to_screen(q) for q in bd["pts"]]))
+        ef = QFont()
+        ef.setPixelSize(11)
+        ef.setBold(True)
+        for ev_ in d.get("erven") or []:
+            poly = QPolygonF([self.to_screen(q) for q in ev_["pts"]])
+            hot = self.mode == "erf" and self.cursor_m is not None and point_in(ev_["pts"], self.cursor_m[0], self.cursor_m[1])
+            pen = QPen(QColor(150, 60, 200, 230 if hot else 190), 2.4 if hot else 1.3, Qt.PenStyle.SolidLine if hot else Qt.PenStyle.DashLine)
+            p.setPen(pen)
+            p.setBrush(QColor(170, 90, 220, 55) if hot else Qt.BrushStyle.NoBrush)
+            p.drawPolygon(poly)
+            if self.scale > 1.6 and ev_.get("erf") and not (self.closed and self.official is ev_):
+                p.setFont(ef)
+                c = self.to_screen(centroid(ev_["pts"]))
+                p.setPen(QColor(110, 30, 160))
+                p.drawText(QPointF(c.x() - 14, c.y() + 4), "Erf %s" % ev_["erf"])
         small = QFont()
         small.setPixelSize(11)
         p.setFont(small)
@@ -336,6 +370,11 @@ class MapView(QWidget):
             self.stand.append(w)
             self._changed()
             return
+        if not right and self.mode == "erf":
+            hit = self.erf_at(w)
+            if hit is not None:
+                self.use_erf(hit)
+            return
         if not right and self.mode == "spot":
             self.spot = w
             self._changed()
@@ -384,12 +423,26 @@ class MapView(QWidget):
         self.center = (self.center[0] + before[0] - after[0], self.center[1] + before[1] - after[1])
         self.update()
 
+    def erf_at(self, w):
+        for ev_ in (self.data or {}).get("erven") or []:
+            if point_in(ev_["pts"], w[0], w[1]):
+                return ev_
+        return None
+
+    def use_erf(self, ev_):
+        """Take an official erf as the stand: its exact surveyed corners."""
+        self.stand = [tuple(q) for q in ev_["pts"]]
+        self.closed = True
+        self.front = nearest_road_edge(self.stand, self.data["vec"]["roads"])
+        self.official = ev_
+        self._changed()
+
     def _changed(self):
         self.update()
         self.on_change()
 
     def clear_stand(self):
-        self.stand, self.closed, self.front, self.spot = [], False, None, None
+        self.stand, self.closed, self.front, self.spot, self.official = [], False, None, None, None
         self._changed()
 
     def target(self):

@@ -263,6 +263,10 @@ class View(Gizmo, QWidget):
         p.end()
 
 
+def poly_area_(pts):
+    return SM.poly_area(pts)
+
+
 class SiteViewer(QDialog):
     def __init__(self, canvas):
         super().__init__(canvas.window())
@@ -318,7 +322,8 @@ class SiteViewer(QDialog):
         tl = QHBoxLayout(self.tools)
         tl.setContentsMargins(0, 0, 0, 0)
         self.tool_btns = {}
-        for key, lab, tip in (("move", "Move map", "Drag to move the map, wheel to zoom."), ("spot", "Mark the spot", "Click where the building stands."),
+        for key, lab, tip in (("move", "Move map", "Drag to move the map, wheel to zoom."), ("erf", "Official stand", "Click a stand (the purple dashed outlines are the registered erven from the Surveyor General, the data CapeFarmMapper shows) to use its exact surveyed boundary. Western Cape only."),
+                              ("spot", "Mark the spot", "Click where the building stands."),
                               ("stand", "Draw the stand", "Click each corner of the stand in order. Click the first corner again (or double-click) to finish. Right-click removes the last corner. Compare the side lengths and area with your title deed or survey."),
                               ("front", "Street side", "After the stand is drawn: click the side that faces the street, so the building is turned to face it.")):
             b_ = QPushButton(lab)
@@ -524,7 +529,7 @@ class SiteViewer(QDialog):
         self.map.mode = key
         for k, b_ in self.tool_btns.items():
             b_.setChecked(k == key)
-        self.map.setCursor(Qt.CursorShape.CrossCursor if key in ("spot", "stand", "front") else Qt.CursorShape.ArrowCursor)
+        self.map.setCursor(Qt.CursorShape.CrossCursor if key in ("spot", "stand", "front", "erf") else Qt.CursorShape.ArrowCursor)
 
     def _map_changed(self):
         m = self.map
@@ -572,10 +577,18 @@ class SiteViewer(QDialog):
                 loc = [S.to_local(res["lat"], res["lon"], la, lo) for la, lo in self.stand_ll]
                 if all(abs(x) < res["half"] * 1.2 and abs(y) < res["half"] * 1.2 for x, y in loc):
                     self.map.stand, self.map.closed, self.map.front = loc, True, self.front_idx
+            official = None
+            if not self.map.closed:                                         # the stand that holds the typed spot, from the official cadastre
+                official = self.map.erf_at((0.0, 0.0))
+                if official is not None:
+                    self.map.use_erf(official)
             self._show("map")
             self._tool("stand" if not self.map.closed else "move")
             self._map_changed()
-            self.status.setText("Map ready. Draw the stand: click each corner, then the first corner again to finish." + ((" " + res["warn"]) if res["warn"] else ""))
+            if official is not None:
+                self.status.setText("Map ready. Official boundary of erf %s (%s m², Surveyor General) is marked in red; click \"Official stand\" and another purple outline to use a different one, then \"Use this stand\"." % (official.get("erf"), format(round(official.get("area") or poly_area_(official["pts"])), ",")) + ((" " + res["warn"]) if res["warn"] else ""))
+            else:
+                self.status.setText("Map ready. " + ("Click a purple outline (\"Official stand\") for its exact surveyed boundary, or draw the stand: click each corner, then the first corner again to finish." if res.get("erven") else "Draw the stand: click each corner, then the first corner again to finish.") + ((" " + res["warn"]) if res["warn"] else ""))
             self.map.fit()
         th.done.connect(fin)
         th.finished.connect(th.deleteLater)
@@ -636,8 +649,12 @@ class SiteViewer(QDialog):
                 prof = V.skyline_360(lat, lon, z0 + 1.6, 30.0, 1.0)
             except Exception:
                 prof = []
+            try:
+                layers = V.skyline_layers(lat, lon, z0 + 1.6)
+            except Exception:
+                layers = []
             outline = V.outline_mesh([S.to_local(lat, lon, la, lo) for la, lo in stand], grid) if len(stand) >= 3 else ([], [], [])
-            return dict(lat=lat, lon=lon, terrain=tmesh, buildings=bv, bl=bl, profile=prof, z0=z0, warn=warn, grid=grid, nbld=nb, outline=outline)
+            return dict(lat=lat, lon=lon, terrain=tmesh, buildings=bv, bl=bl, profile=prof, layers=layers, z0=z0, warn=warn, grid=grid, nbld=nb, outline=outline)
 
         th = _Work(work, self.c)
         th.progress.connect(self.status.setText)
@@ -668,6 +685,7 @@ class SiteViewer(QDialog):
                     self.stand_cut_cb.setChecked(True)
                 self._show("3d")
             self._place_all()
+            self._lift_neighbours()
             self.status.setText("Site loaded: %d terrain triangles, %d neighbouring buildings.%s%s" % (len(res["terrain"][1]), res["nbld"], res["warn"], " The stand's boundary is outlined in red." if len(res["outline"][1]) else ""))
             self.redraw()
         th.done.connect(fin)
@@ -812,6 +830,9 @@ class SiteViewer(QDialog):
     def gizmo_done(self):
         self._gz = None
         self._reset_ground()
+        o = self.active()
+        if o is not None and o["kind"] == "terrain":
+            self._lift_neighbours()
 
     def gizmo_origin(self):
         o = self.active()
@@ -829,6 +850,8 @@ class SiteViewer(QDialog):
 
     def _place_obj(self, o):
         o["placed"] = None if self._gpu_active() else V.transform(o["mesh"], -o["rot"], (o["ox"], o["oy"], o["oz"]), o["scale"])
+        if o["kind"] == "terrain" and not self.dragging:
+            self._lift_neighbours()
 
     def _place_obj_now(self, o):
         o["placed"] = V.transform(o["mesh"], -o["rot"], (o["ox"], o["oy"], o["oz"]), o["scale"])
@@ -946,9 +969,49 @@ class SiteViewer(QDialog):
         return ("NEIGHBOURING BUILDINGS' ARCHITECTURE: in the site model the neighbours are simple stand-ins. Build each one as a real finished building of the local type: %s. "
                 "Keep each at exactly the position, size, height and orientation it has in the model." % st["notes"])
 
+    def _apply_lifts(self):
+        """Neighbours stand on the real ground; where your own terrain model is higher than that, they are lifted onto it so it cannot bury them. Returns True when anything changed."""
+        if not self.site or self.site.get("bl") is None:
+            return False
+        fns = []
+        for o in self.objs:
+            if o["kind"] == "terrain":
+                try:
+                    key = (id(o["mesh"]), o["rot"], o["ox"], o["oy"], o["oz"], o["scale"])
+                    if getattr(self, "_hf_key", None) != key or getattr(self, "_hf", None) is None:
+                        self._hf = V.height_func(V.transform(o["mesh"], -o["rot"], (o["ox"], o["oy"], o["oz"]), o["scale"]))
+                        self._hf_key = key
+                    fns.append(self._hf)
+                except Exception:
+                    pass
+        z0 = self.site["z0"]
+        changed = False
+        for b in self.site["bl"]:
+            lift = 0.0
+            if fns:
+                real = (b.get("ground", z0) or z0) - z0
+                pts = list(b["loc"]) + [(sum(p[0] for p in b["loc"]) / len(b["loc"]), sum(p[1] for p in b["loc"]) / len(b["loc"]))]
+                top = None
+                for fn in fns:
+                    for x, y in pts:
+                        h = fn(x, y)
+                        if h is not None and (top is None or h > top):
+                            top = h
+                if top is not None and top > real:
+                    lift = round(top - real, 2)
+            if abs(lift - b.get("lift", 0.0)) > 0.01:
+                b["lift"] = lift
+                changed = True
+        return changed
+
+    def _lift_neighbours(self):
+        if self.site and self._apply_lifts():
+            self._rebuild_neighbours()
+
     def _rebuild_neighbours(self):
         if not self.site or self.site.get("bl") is None:
             return
+        self._apply_lifts()
         self.site["buildings"] = V.building_meshes(self.site["bl"], self.site["lat"], self.site["lon"], self.site["z0"], self._style())
         self.redraw()
 
@@ -1089,7 +1152,7 @@ class SiteViewer(QDialog):
             return None
         k = self._look()
         if k not in self._bd:
-            self._bd[k] = V.make_backdrop(self.site["profile"], k)
+            self._bd[k] = V.make_backdrop(self.site["profile"], k, self.site.get("layers"))
         return self._bd[k]
 
     def redraw(self):

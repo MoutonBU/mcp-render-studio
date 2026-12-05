@@ -10,6 +10,7 @@ The facts are percentages across the frame, so a render of the new angle can put
 Data: terrain from Mapzen / AWS Terrain Tiles (SRTM, USGS, Copernicus and other open sources); buildings (c) OpenStreetMap contributors (ODbL);
 place names from Nominatim (one request per search, identified by a User-Agent, results cached).
 """
+import bisect
 import hashlib
 import json
 import math
@@ -267,6 +268,40 @@ def skyline(terr, lat, lon, h_cam, heading, fov, max_m=30000.0, step=0.5):
     return out
 
 
+def skyline_bands(terr, lat, lon, h_cam, edges=(60.0, 2500.0, 6000.0, 12000.0, 22000.0, 45000.0), step=0.5):
+    """The skyline all the way round, one outline per distance band (near ridges to far ranges): [[{bearing, ang, dist}, ...], ...]. Painted far to near they give the view its depth."""
+    n = int(360.0 / step)
+    bearings = [i * step for i in range(n)]
+    dists, d = [], edges[0]
+    while d < edges[-1]:
+        dists.append(d)
+        d *= 1.045
+    keys, pts = set(), {}
+    for b in bearings:
+        for d in dists:
+            la, lo = dest(lat, lon, b, d)
+            z = zoom_for(d)
+            pts[(b, d)] = (la, lo, z)
+            x, y = tile_of(la, lo, z)
+            keys.add((z, int(x) % (2 ** z), int(y)))
+    terr.prefetch(keys)
+    out = [[] for _ in range(len(edges) - 1)]
+    for b in bearings:
+        best = [(-90.0, 0.0)] * (len(edges) - 1)
+        for d in dists:
+            la, lo, z = pts[(b, d)]
+            e = terr.elev(la, lo, z)
+            if e is None:
+                continue
+            k = max(0, min(len(edges) - 2, bisect.bisect_right(edges, d) - 1))
+            ang = math.degrees(math.atan2(e - h_cam - d * d / (2 * R_EARTH) * 0.87, d))
+            if ang > best[k][0]:
+                best[k] = (ang, d)
+        for k in range(len(edges) - 1):
+            out[k].append({"bearing": b, "ang": best[k][0], "dist": best[k][1]})
+    return out
+
+
 def find_peaks(prof, heading, fov, limit=5):
     """The distinct summits and ridges in the frame: local highs of the skyline, at least 4 degrees apart."""
     inside = [p for p in prof if abs(p["bearing"] - heading) <= fov / 2.0]
@@ -332,6 +367,52 @@ def fetch_map_vectors(lat, lon, radius):
             out["roads"].append({"pts": pts, "name": t.get("name", ""), "cls": t["highway"]})
         elif t.get("natural") == "water" or "waterway" in t:
             out["water"].append({"pts": pts, "closed": t.get("natural") == "water"})
+    with open(fp, "w", encoding="utf-8") as f:
+        json.dump(out, f)
+    return out
+
+
+ERF_URL = "https://gis.westerncape.gov.za/server2/rest/services/SpatialDataWarehouse/SG_PlanningCadastre/MapServer/12/query"
+
+
+def _erf_number(key):
+    """The erf number out of the Surveyor General's parcel key (for example W045C054000300000675000000 is erf 675, portion 0)."""
+    k = (key or "").strip()
+    try:
+        return int(k[12:20]), int(k[20:26] or 0)
+    except Exception:
+        return None, 0
+
+
+def fetch_erven(lat, lon, radius=450):
+    """The registered erven (stand boundaries from the Surveyor General, the data CapeFarmMapper shows) around a spot: [{ring: [(lat, lon)], erf, portion, area, key}]. Western Cape only. Cached."""
+    key = hashlib.sha1(("erf2|%.5f,%.5f,%d" % (lat, lon, radius)).encode()).hexdigest()[:16]
+    fp = os.path.join(cache_dir("erven"), key + ".json")
+    if os.path.exists(fp):
+        try:
+            with open(fp, encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    dlat = math.degrees(radius / R_EARTH)
+    dlon = dlat / max(0.2, math.cos(math.radians(lat)))
+    q = urllib.parse.urlencode({"geometry": "%.6f,%.6f,%.6f,%.6f" % (lon - dlon, lat - dlat, lon + dlon, lat + dlat), "geometryType": "esriGeometryEnvelope", "inSR": 4326, "spatialRel": "esriSpatialRelIntersects",
+                                "outFields": "PRCL_KEY,PRCL_TYPE,GEOM_AREA", "returnGeometry": "true", "outSR": 4326, "resultRecordCount": 1000, "f": "json"})
+    raw = http_get(ERF_URL + "?" + q, timeout=40)
+    js = json.loads(raw.decode("utf-8", "ignore"))
+    if js.get("error"):
+        raise RuntimeError("The cadastre service said: %s" % str(js["error"].get("message", ""))[:100])
+    out = []
+    for ft in js.get("features", []):
+        rings = (ft.get("geometry") or {}).get("rings") or []
+        if not rings or len(rings[0]) < 4:
+            continue
+        a = ft.get("attributes", {})
+        erf, portion = _erf_number(a.get("PRCL_KEY"))
+        ring = [(pt[1], pt[0]) for pt in rings[0]]
+        if ring[0] == ring[-1]:
+            ring = ring[:-1]
+        out.append({"ring": ring, "erf": erf, "portion": portion, "area": a.get("GEOM_AREA"), "key": a.get("PRCL_KEY"), "type": a.get("PRCL_TYPE")})
     with open(fp, "w", encoding="utf-8") as f:
         json.dump(out, f)
     return out

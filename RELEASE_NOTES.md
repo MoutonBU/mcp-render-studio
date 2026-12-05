@@ -1,3 +1,9 @@
+## 1.0.194
+
+- **Official stand boundaries.** The Site map now reads the Surveyor General's registered erven (the data CapeFarmMapper shows) and draws every erf around the spot as a purple dashed outline with its number. When you show the map for a spot, the erf that holds it is marked as the stand automatically, with its exact surveyed corners and area. The new "Official stand" tool picks any other erf. Western Cape only for now; elsewhere you draw the stand as before.
+- **Neighbours no longer buried.** When your own terrain model is higher than the map ground, the neighbouring buildings are lifted onto it instead of hiding underneath.
+- **Far mountains with depth.** The horizon is now built from several distance bands (near ridges to ranges up to 45 km away). They are painted far to near, each hazier and lighter than the one in front, so the 3D view and its captures have real depth. Loading a site takes a little longer the first time while the far terrain downloads.
+
 ## 1.0.193
 
 - **Match Angle, Site view: smaller look-board patches.** The reference now goes in as 18 small patches (a sixth of the picture wide) instead of 9 large ones, so the AI can no longer rebuild the reference's composition from them. Materials, colours and planting still come through; the Site view decides the layout and the background hills.

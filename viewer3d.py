@@ -10,7 +10,7 @@ import math
 import os
 import struct
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPen, QPolygonF, QTransform
 
 import site_guide as S
@@ -837,7 +837,7 @@ def building_meshes(blds, lat, lon, ground, style=None):
         n = len(loc)
         if n < 3:
             continue
-        z0 = (b.get("ground", ground) or ground) - ground
+        z0 = (b.get("ground", ground) or ground) - ground + b.get("lift", 0.0)
         h = b["height"]
         if style is None:
             off = len(verts)
@@ -946,6 +946,42 @@ def outline_mesh(poly, grid, width=0.3, lift=0.08, step=2.0):
     return Mesh(verts, faces, cols)
 
 
+def height_func(mesh, cell=8.0):
+    """A function (x, y) -> the highest surface height of a mesh at that spot (None where the mesh is not)."""
+    m = as_mesh(mesh)
+    v = m.v
+    grid = {}
+    tris = []
+    for a, b, c in m.f:
+        pa, pb, pc = v[a], v[b], v[c]
+        if abs((pb[0] - pa[0]) * (pc[1] - pa[1]) - (pc[0] - pa[0]) * (pb[1] - pa[1])) < 1e-9:
+            continue
+        k = len(tris)
+        tris.append((pa, pb, pc))
+        x0, x1 = min(pa[0], pb[0], pc[0]), max(pa[0], pb[0], pc[0])
+        y0, y1 = min(pa[1], pb[1], pc[1]), max(pa[1], pb[1], pc[1])
+        for i in range(int(math.floor(x0 / cell)), int(math.floor(x1 / cell)) + 1):
+            for j in range(int(math.floor(y0 / cell)), int(math.floor(y1 / cell)) + 1):
+                grid.setdefault((i, j), []).append(k)
+
+    def fn(x, y):
+        best = None
+        for k in grid.get((int(math.floor(x / cell)), int(math.floor(y / cell))), ()):
+            pa, pb, pc = tris[k]
+            d = (pb[1] - pc[1]) * (pa[0] - pc[0]) + (pc[0] - pb[0]) * (pa[1] - pc[1])
+            if abs(d) < 1e-12:
+                continue
+            l1 = ((pb[1] - pc[1]) * (x - pc[0]) + (pc[0] - pb[0]) * (y - pc[1])) / d
+            l2 = ((pc[1] - pa[1]) * (x - pc[0]) + (pa[0] - pc[0]) * (y - pc[1])) / d
+            l3 = 1.0 - l1 - l2
+            if l1 >= -1e-6 and l2 >= -1e-6 and l3 >= -1e-6:
+                z = l1 * pa[2] + l2 * pb[2] + l3 * pc[2]
+                if best is None or z > best:
+                    best = z
+        return best
+    return fn
+
+
 def transform(mesh, yaw_deg, offset, scale=1.0):
     """Places a model: scale, turn about the vertical axis, move."""
     m = as_mesh(mesh)
@@ -1003,8 +1039,15 @@ LOOKS = {"archicad": {"sky_top": (255, 255, 255), "sky_bot": (255, 255, 255), "g
          "natural": {"sky_top": (196, 214, 236), "sky_bot": (238, 243, 248), "ground": (150, 168, 120), "hill0": (92, 104, 108), "hill1": (176, 190, 196), "light": (0.42, 0.58)}}
 
 
-def make_backdrop(profile, look="natural"):
-    """The real hills on the horizon, as a function the renderer calls (painter, W, H, camera, focal length)."""
+def skyline_layers(lat, lon, h_cam):
+    """The real ridges round the compass in distance bands, near to far."""
+    return S.skyline_bands(S.Terrain(), lat, lon, h_cam)
+
+
+def make_backdrop(profile, look="natural", layers=None):
+    """The real hills on the horizon, as a function the renderer calls (painter, W, H, camera, focal length). With `layers` (distance bands, near to far) the ranges are painted far to near, each hazier than the one in front, so the view has depth."""
+    if layers and look == "natural":
+        return _layered_backdrop(layers, look)
     if not profile:
         return None
     pr = sorted((p["bearing"] % 360.0, p["ang"], p["dist"]) for p in profile)
@@ -1032,6 +1075,47 @@ def make_backdrop(profile, look="natural"):
             t = max(0.0, min(1.0, d / 25000.0))
             c0, c1 = L["hill0"], L["hill1"]
             p.fillRect(x, int(top), step, int(horizon - top) + 3, QColor(int(c0[0] + (c1[0] - c0[0]) * t), int(c0[1] + (c1[1] - c0[1]) * t), int(c0[2] + (c1[2] - c0[2]) * t)))
+    return fn
+
+
+def _layered_backdrop(layers, look):
+    L = LOOKS.get(look, LOOKS["natural"])
+    sets = []
+    for lay in layers:
+        pr = sorted((p["bearing"] % 360.0, p["ang"], p["dist"]) for p in lay)
+        sets.append(([p[0] for p in pr], pr))
+
+    def at(bs, pr, b, k):
+        i = bisect.bisect_left(bs, b)
+        lo, hi = pr[(i - 1) % len(pr)], pr[i % len(pr)]
+        b0, b1 = lo[0], hi[0]
+        if b1 <= b0:
+            b1 += 360.0
+        bb = b if b >= b0 else b + 360.0
+        t = (bb - b0) / (b1 - b0) if b1 != b0 else 0.0
+        return lo[k] * (1 - t) + hi[k] * t
+
+    def fn(p, W, H, cam, f):
+        horizon = H / 2.0 - f * math.tan(math.radians(cam.pitch))
+        head = cam.heading()
+        step = max(2, W // 500)
+        c0, c1 = L["hill0"], L["hill1"]
+        sky = L["sky_bot"]
+        for li in range(len(sets) - 1, -1, -1):               # far to near
+            bs, pr = sets[li]
+            for x in range(0, W, step):
+                b = (head + math.degrees(math.atan((x + step / 2.0 - W / 2.0) / f))) % 360.0
+                ang, d = at(bs, pr, b, 1), at(bs, pr, b, 2)
+                if d <= 0.0 or ang < -3.0:
+                    continue
+                top = horizon - f * math.tan(math.radians(ang))
+                t = max(0.0, min(1.0, d / 30000.0)) ** 0.7
+                col = [c0[i] + (c1[i] - c0[i]) * t for i in range(3)]
+                bot = [col[i] + (sky[i] - col[i]) * (0.35 + 0.35 * t) for i in range(3)]      # the foot of each ridge fades into haze
+                g = QLinearGradient(0, top, 0, horizon + 3)
+                g.setColorAt(0.0, QColor(int(col[0]), int(col[1]), int(col[2])))
+                g.setColorAt(1.0, QColor(int(bot[0]), int(bot[1]), int(bot[2])))
+                p.fillRect(QRectF(x, int(top), step, max(1.0, horizon - top + 3)), QBrush(g))
     return fn
 
 
