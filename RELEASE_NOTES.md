@@ -1,3 +1,11 @@
+## 1.0.217
+
+Match Angle, SAM 3 plants: more accurate boxes.
+- Every plant group SAM 3 finds in the finished view (each tree, each patch of shrubs, the lawn) is now numbered on the tinted picture (T1, S1, L1 ...).
+- The assistant also gets a measured inventory in words: for each group, where it is, how wide and tall it is, and how much of the picture it covers. It is told the plan must contain a matching item for every group (or say it is out of frame in the new angle), with the same kind and a similar real-world size and count, and must not invent or drop plants.
+
+Needs the full installer, not a quick code update.
+
 ## 1.0.216
 
 Fix: SAM 3 never ran (1.0.213 to 1.0.215). The program's own Python has no numpy, so the SAM 3 step stopped before it started and the run carried on silently. It now uses only Qt drawing (tint, soft edge), no extra packages.

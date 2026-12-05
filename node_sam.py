@@ -118,3 +118,38 @@ def soft_mask(mask_img, w, h, grow=0.012):
     p.drawImage(0, 0, m.copy())
     p.end()
     return m
+
+
+def groups(mask, min_share=0.0015, edge=160):
+    """The separate pieces of a mask (each tree, each patch of shrubs): a list of dicts with the box (x0, y0, x1, y1 as 0..1 of the picture), the centre and the share of the picture it covers, biggest first.
+    Found on a small copy, so it is fast and needs no extra packages."""
+    g = mask.convertToFormat(QImage.Format.Format_Grayscale8)
+    sc = edge / float(max(g.width(), g.height()))
+    w, h = max(8, int(g.width() * sc)), max(8, int(g.height() * sc))
+    g = g.scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    on = [[(g.pixel(x, y) & 0xFF) > 127 for x in range(w)] for y in range(h)]
+    seen = [[False] * w for _ in range(h)]
+    out = []
+    for y0 in range(h):
+        for x0 in range(w):
+            if not on[y0][x0] or seen[y0][x0]:
+                continue
+            st = [(x0, y0)]
+            seen[y0][x0] = True
+            n = 0
+            bx0, by0, bx1, by1, sx, sy = x0, y0, x0, y0, 0, 0
+            while st:
+                x, y = st.pop()
+                n += 1
+                sx += x
+                sy += y
+                bx0, bx1, by0, by1 = min(bx0, x), max(bx1, x), min(by0, y), max(by1, y)
+                for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                    if 0 <= nx < w and 0 <= ny < h and on[ny][nx] and not seen[ny][nx]:
+                        seen[ny][nx] = True
+                        st.append((nx, ny))
+            share = n / float(w * h)
+            if share >= min_share:
+                out.append(dict(box=(bx0 / float(w), by0 / float(h), (bx1 + 1) / float(w), (by1 + 1) / float(h)), cx=sx / float(n) / w, cy=sy / float(n) / h, share=share))
+    out.sort(key=lambda d: -d["share"])
+    return out[:14]

@@ -575,10 +575,19 @@ _SAM_CACHE = {}
 SAM_PLANTS = (("trees", (80, 220, 80)), ("shrubs and hedges", (240, 220, 40)), ("lawn and grass", (60, 140, 255)))
 
 
+SAM_TAGS = {"trees": "T", "shrubs and hedges": "S", "lawn and grass": "L"}
+
+
+def pos_words(box):
+    cx = (box[0] + box[2]) / 2.0
+    return "far left" if cx < 0.2 else "left" if cx < 0.4 else "centre" if cx < 0.6 else "right" if cx < 0.8 else "far right"
+
+
 def sam_plants(c, ref_path, prog, folder):
-    """The finished view with its plants outlined exactly by SAM 3: trees green, shrubs and hedges yellow, lawn blue. Returns (png bytes, [what was found]) or (None, [])."""
+    """The finished view with its plants outlined exactly by SAM 3: trees green, shrubs and hedges yellow, lawn blue, every group numbered.
+    Returns (png bytes, [what was found], inventory text) or (None, [], "")."""
     import node_sam
-    from PySide6.QtGui import QImage
+    from PySide6.QtGui import QColor, QFont, QImage, QPainter
     try:
         ck = (ref_path, os.path.getmtime(ref_path))
     except OSError:
@@ -587,25 +596,49 @@ def sam_plants(c, ref_path, prog, folder):
         return _SAM_CACHE[ck]
     img = QImage(ref_path).convertToFormat(QImage.Format.Format_RGB32)
     if img.isNull():
-        return None, []
-    found = []
-    last = ""
+        return None, [], ""
+    found, lines, labels = [], [], []
     for words, rgb in SAM_PLANTS:
         if c._stopped:
             break
         try:
             mp, share = node_sam.sam_mask(c, ref_path, words, prog, folder)
         except RuntimeError as ex:
-            last = str(ex)
-            if "did not find" in last:
+            if "did not find" in str(ex):
                 continue                                 # that kind is not in this picture
             raise
-        img = node_sam.tint(img, QImage(mp), rgb, 0.5)
+        m = QImage(mp)
+        img = node_sam.tint(img, m, rgb, 0.5)
         found.append(words)
+        tag = SAM_TAGS.get(words, "P")
+        parts = []
+        for i, gd in enumerate(node_sam.groups(m), 1):
+            x0, y0, x1, y1 = gd["box"]
+            nm = "%s%d" % (tag, i)
+            labels.append((nm, gd["cx"], gd["cy"]))
+            parts.append("%s: %s, spans %d%% of the picture width and %d%% of its height, left edge at %d%%, top at %d%%, covers %.1f%% of the picture" % (nm, pos_words(gd["box"]), round((x1 - x0) * 100), round((y1 - y0) * 100), round(x0 * 100), round(y0 * 100), gd["share"] * 100))
+        if parts:
+            lines.append("%s (%d groups): %s" % (words.upper(), len(parts), "; ".join(parts)))
     if not found:
-        return None, []
+        return None, [], ""
+    p = QPainter(img)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    f = QFont("Arial")
+    f.setBold(True)
+    f.setPixelSize(max(14, int(img.width() / 70)))
+    p.setFont(f)
+    fm = p.fontMetrics()
+    for nm, cx, cy in labels:
+        x, y = cx * img.width(), cy * img.height()
+        wd, ht = fm.horizontalAdvance(nm) + 10, fm.height() + 2
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 170))
+        p.drawRoundedRect(int(x - wd / 2), int(y - ht / 2), wd, ht, 4, 4)
+        p.setPen(QColor(255, 255, 255))
+        p.drawText(int(x - wd / 2), int(y - ht / 2), wd, ht, int(Qt.AlignmentFlag.AlignCenter), nm)
+    p.end()
     from node_canvas import _png
-    res = (_png(img), found)
+    res = (_png(img), found, "\n".join(lines))
     if ck:
         _SAM_CACHE[ck] = res
     return res
@@ -676,12 +709,13 @@ def run_angle(c, g):
         user_ = user + (("\nMARKUPS DRAWN ON PICTURE 1 (instructions from the user; place and honour them, but they are not part of the scene and must not be drawn):\n" + notes_hold["t"]) if notes_hold["t"] else "") + ("\nSITE MEMORY (the real location: neighbours, roads, terrain, skyline; authoritative):\n" + site_mem if site_mem else "")
         sam_note = ""
         sam_png = None
+        sam_inv = ""
         if boxes and sam_on and refs:
             prog("Outlining the plants of the finished view with SAM 3...")
             try:
-                sam_png, got = sam_plants(c, refs[0].path, prog, c.win.outputs_dir())
+                sam_png, got, sam_inv = sam_plants(c, refs[0].path, prog, c.win.outputs_dir())
             except Exception as ex:                       # whatever went wrong, the plan goes on without SAM 3 and the reason stays on the card
-                sam_png, got = None, []
+                sam_png, got, sam_inv = None, [], ""
                 sam_hold["err"] = "%s: %s" % (type(ex).__name__, str(ex)[:160])
                 prog("SAM 3 did not run (%s). Going on without it." % sam_hold["err"][:90])
             if sam_png:
@@ -694,7 +728,8 @@ def run_angle(c, g):
                     pass
                 prog("SAM 3 outlined: %s." % ", ".join(got))
                 sam_note = ("\nThe LAST picture is the finished view with its plants outlined exactly by SAM 3 (tinted: " + ", ".join("%s %s" % (n, col) for (n, _c), col in zip([x for x in SAM_PLANTS if x[0] in got], ["green" if x[0] == "trees" else "yellow" if x[0].startswith("shrub") else "blue" for x in SAM_PLANTS if x[0] in got])) +
-                            "). Use it for the true size, shape and count of each plant group; do not copy its tint.")
+                            "). Each group is numbered on it (T = tree, S = shrubs and hedges, L = lawn). Use it for the true size, shape and count of each plant group; do not copy its tint.\nSAM 3 INVENTORY OF THE FINISHED VIEW (exact, measured from the outlines; positions and sizes are as a share of the picture):\n" + sam_inv +
+                            "\nFor EVERY group listed, the plan must contain a matching item (or say it is out of frame in the new angle) with the same kind, a similar real-world size and count. Do not invent trees or shrubs that are not in this list, and do not drop any.")
                 user_ += sam_note
         small_pngs = [small(p, 1600) for p in pngs]          # the boxes method places things by position, so it gets bigger pictures than before (1024)
         if sam_png:
