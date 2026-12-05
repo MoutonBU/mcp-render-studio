@@ -1,0 +1,203 @@
+"""Redo Region: re-draw only a boxed part of a picture and leave the rest exactly as it was.
+
+The edit model gets the picture and a copy with a red box on it, and is told to change only what is inside the box. Whatever it sends back, the program
+pastes only the boxed part (with a soft edge) onto the original, so every pixel outside the box stays identical. The project's style lock, when it is on,
+is added by the normal job start, so the new part keeps the same look.
+"""
+import os
+import time
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QImage, QPainter, QPen
+from PySide6.QtWidgets import QPushButton, QSpinBox
+
+import node_media
+from node_canvas import COSTERS, EXTRA_ENTRIES, RUNNERS, ENTRY_STYLE, GenNode, Node, NodeCanvas, _png
+import node_mark
+from node_mark import MarkDialog, SourceOverlay, add_preset_button
+from node_media import _img_cost, pics_in
+
+BOX = "#ff4d4d"
+
+
+def region_prompt(own, has_text):
+    what = own.strip() or "draw it again with fresh detail, in the same style, lighting, materials and colour grade as the rest of the picture"
+    return ("Picture 1 is the original architectural image. Picture 2 is the same image with a red rectangle drawn on it. "
+            "Redo ONLY what is inside the red rectangle: " + what + ".\n"
+            "Everything outside the red rectangle must stay exactly as in picture 1: same camera, framing, composition, perspective, lighting and geometry. "
+            "The new part must blend in with its surroundings at the edges of the rectangle. The result must be the same picture at the same size and must not contain the red rectangle.")
+
+
+def boxed_image(img, region):
+    """A copy of the picture with the red box drawn on it (what the model is shown as picture 2)."""
+    out = img.convertToFormat(QImage.Format.Format_RGB32)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    u = max(out.width(), out.height()) / 1000.0
+    p.setPen(QPen(QColor(BOX), max(3.0, 4.0 * u)))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    x, y, x2, y2 = region
+    p.drawRect(QRectF(x * out.width(), y * out.height(), (x2 - x) * out.width(), (y2 - y) * out.height()))
+    p.end()
+    return out
+
+
+def feather_mask(w, h, region, feather):
+    """A grey mask the size of the picture: white inside the region, fading to black over `feather` pixels at its edge."""
+    x, y, x2, y2 = region
+    m = QImage(w, h, QImage.Format.Format_Grayscale8)
+    m.fill(QColor(0, 0, 0))
+    p = QPainter(m)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(255, 255, 255))
+    f = feather / 2.0
+    p.drawRect(QRectF(x * w + f, y * h + f, max(1.0, (x2 - x) * w - 2 * f), max(1.0, (y2 - y) * h - 2 * f)))
+    p.end()
+    k = max(2, int(feather / 3))
+    sw, sh = max(8, w // k), max(8, h // k)
+    for _ in range(2):                                   # shrink and grow back: a cheap soft blur
+        m = m.scaled(sw, sh, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).scaled(
+            w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    return m.convertToFormat(QImage.Format.Format_Grayscale8)
+
+
+def paste_region(orig, new, region):
+    """The original with only the boxed part taken from the model's picture."""
+    base = orig.convertToFormat(QImage.Format.Format_ARGB32)
+    w, h = base.width(), base.height()
+    if new.width() != w or new.height() != h:
+        new = new.scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    top = new.convertToFormat(QImage.Format.Format_ARGB32)
+    x, y, x2, y2 = region
+    feather = max(6, int(min((x2 - x) * w, (y2 - y) * h) * 0.08))
+    top.setAlphaChannel(feather_mask(w, h, region, feather))
+    p = QPainter(base)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    p.drawImage(0, 0, top)
+    p.end()
+    return base
+
+
+class RegionNode(SourceOverlay, GenNode):
+    """Redo Region: draw a box on a picture, say what should change (or nothing), and only the box is redone."""
+    kind = "redo"
+    in_types = ("image", "text")
+    PANEL_H = 150
+
+    def build_panel(self):
+        self.region = None
+        self.prompt.setPlaceholderText("What should change in the box? (empty: redo it with fresh detail, same look)")
+        self.count = QSpinBox()
+        self.count.hide()
+        self.region_btn = QPushButton("Select region...")
+        self.region_btn.setToolTip("Open the picture and draw a box around the part to redo")
+        self.region_btn.clicked.connect(self.pick_region)
+        self.row.insertWidget(1, self.region_btn)
+        add_preset_button(self)
+
+    def empty_text(self):
+        return "Connect a picture, press Select region...,\ndraw a box around the part to redo"
+
+    def run_label(self):
+        return "Redo region"
+
+    def overlay(self, p, r):
+        if self.region:
+            x, y, x2, y2 = self.region
+            p.setPen(QPen(QColor(BOX), 2))
+            p.setBrush(QColor(255, 77, 77, 36))
+            p.drawRect(QRectF(x * r.width(), y * r.height(), (x2 - x) * r.width(), (y2 - y) * r.height()))
+
+    def pick_region(self):
+        sp = self.source_path()
+        if not sp:
+            self.status.setText("Connect a picture first.")
+            return
+        marks = []
+        if self.region:
+            marks = [dict(kind="box", x=self.region[0], y=self.region[1], x2=self.region[2], y2=self.region[3])]
+        d = MarkDialog(self.canvas.window(), QImage(sp), marks, region=True)
+        if d.exec():
+            m = d.marks[0] if d.marks else None
+            self.region = (min(m["x"], m["x2"]), min(m["y"], m["y2"]), max(m["x"], m["x2"]), max(m["y"], m["y2"])) if m else None
+            self.status.setText("Region selected." if m else "No region selected.")
+            self.canvas.touch()
+            self.update()
+
+    def mouseDoubleClickEvent(self, e):
+        if self.pix is None and self.source_path() and e.pos().y() < self.IMG_H:
+            self.pick_region()
+            return
+        super().mouseDoubleClickEvent(e)
+
+    def post_process(self, imgs):
+        """Pastes only the boxed part of each result onto the original."""
+        sp = self.source_path()
+        if not sp or not self.region:
+            return imgs
+        orig = QImage(sp)
+        out = []
+        for b in imgs:
+            try:
+                new = QImage.fromData(b if isinstance(b, (bytes, bytearray)) else bytes(b))
+                if new.isNull():
+                    out.append(b)
+                    continue
+                out.append(_png(paste_region(orig, new, self.region)))
+            except Exception:
+                out.append(b)
+        return out
+
+    def extra_json(self):
+        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), region=list(self.region) if self.region else None, n=1)
+
+    def load_extra(self, d):
+        self.prompt.setPlainText(d.get("prompt", ""))
+        self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
+        r = d.get("region")
+        self.region = tuple(r) if r else None
+
+
+def run_redo(c, g):
+    w = c.win.workflow_by_name(g.model.currentText())
+    pics = pics_in(c, g)
+    if not w:
+        g.status.setText("Pick an edit model first.")
+        return False
+    if not pics:
+        g.status.setText("Connect a picture first.")
+        return False
+    if not g.region:
+        g.status.setText("Press Select region... and draw a box.")
+        return False
+    texts, _l, _p = c._gather(g)
+    own = "\n".join(texts + ([g.prompt.toPlainText().strip()] if g.prompt.toPlainText().strip() else []))
+    folder = c.win.outputs_dir()
+    os.makedirs(folder, exist_ok=True)
+    mp = os.path.join(folder, "region_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
+    boxed_image(QImage(pics[0].path), g.region).save(mp, "PNG")
+    from types import SimpleNamespace
+    ordered = [pics[0], SimpleNamespace(path=mp)]
+    return c._start_batch(g, w, ordered, region_prompt(own, bool(texts)), [""])
+
+
+def menu_hook(c, m, it):
+    if not isinstance(it, Node) or not getattr(it, "path", "") or getattr(it, "is_video", False) or not os.path.exists(it.path):
+        return
+    m.addAction("Redo a region of this picture...", lambda n=it: redo_from(c, n))
+
+
+def redo_from(c, src):
+    g = c.add_tool("redo", QPointF(src.pos().x() + src.w + 200, src.pos().y()))
+    c.connect_nodes(src, g)
+    g.pick_region()
+    return g
+
+
+COSTERS["redo"] = lambda c, g: _img_cost(c, g, runs=1)
+NodeCanvas.TOOLS["redo"] = (RegionNode, "Redo Region")
+RUNNERS["redo"] = run_redo
+ENTRY_STYLE["Redo region"] = ("edit", "Image")
+EXTRA_ENTRIES.append(("redo", "Redo region", "Re-draw only a boxed part of a picture; the rest stays identical", ("image", "text")))
+import node_canvas as _NC  # noqa: E402
+_NC.MENU_HOOKS.append(menu_hook)

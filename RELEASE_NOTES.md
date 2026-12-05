@@ -1,3 +1,9 @@
+## 1.0.211
+
+- Redo Region: re-draw only a boxed part of a picture and keep the rest exactly as it was. Right-click a picture and choose "Redo a region of this picture...", draw a box, and say what should change (or leave it empty to redo that part with fresh detail). The model is shown the picture and a copy with a red box and told to change only the box; the program then pastes only the boxed part (with a soft edge) onto your original, so every pixel outside the box stays identical whatever the model does. The project's style lock, when on, keeps the new part in the same look. Also in the Add menu as "Redo region". Each run costs one picture edit.
+
+Needs the full installer, not a quick code update.
+
 ## 1.0.210
 
 - Time-of-day set: right-click a picture and choose "Time-of-day set". Tick sunrise, morning, midday, golden hour, dusk or night. One Image Generator card is made for each, wired to that picture, with a tested prompt that changes only the light and sky and keeps the building, camera and landscaping. Make the cards only, or make them and run them one after another.

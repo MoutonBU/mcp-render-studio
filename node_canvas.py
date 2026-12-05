@@ -3468,6 +3468,7 @@ import node_rtx  # noqa: E402,F401  (Neural Enhancer: DLSS through Visual Enhanc
 import node_vedit  # noqa: E402,F401  (the Video Editor)  (registers the video nodes and the picture-editing nodes)
 import node_timeline  # noqa: E402,F401  (the Video Timeline)
 import node_mark  # noqa: E402,F401  (Mark & Edit, Area Upscale, Video Frame)
+import node_region  # noqa: E402,F401  (Redo Region: redo only a boxed part of a picture)
 import ai_ui  # noqa: E402,F401  (Prompt Agent, voice)
 import node_extras  # noqa: E402,F401  (backups, chains, batch, compare, check, client sheet, health light)
 import node_looklock  # noqa: E402,F401  (time-of-day set and the project style lock)
