@@ -1,3 +1,8 @@
+## 1.0.192
+
+- **Numbered picture slots.** On Match Angle, Image Generator and Video Generator the picture inputs now carry numbers 1, 2, 3, 4. Delete the picture in slot 2 and wire a new one to that port, or drop a new picture onto an occupied port, and it takes that slot's place. Slots are saved with the project.
+- **Match Angle follows the Site view.** When the new angle is a Site view, the reference picture is no longer sent whole (the AI copied its layout). It is sent as a shuffled look board of patches, so you get materials, colours and style while the Site view decides the layout, mountains and background.
+
 ## 1.0.191
 
 Site viewer and Match angle: exact stand cut, real-looking neighbours, and the site view now leads.

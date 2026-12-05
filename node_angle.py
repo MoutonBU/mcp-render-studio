@@ -5,6 +5,7 @@ Step 2: the image model makes the new angle from the new capture (geometry) with
 import hashlib
 import json
 import os
+import random
 import re
 import tempfile
 
@@ -406,6 +407,42 @@ SITEVIEW_RULE = ("PICTURE 1 COMES FROM A 3D SITE MODEL, and it is the AUTHORITY 
                  "Where the finished reference shows something at a different place, size or angle than picture 1 (the house position, how much ground is visible, the gate, wall, fence, paving and neighbours), follow picture 1 and use the reference ONLY for materials, colours, planting style, sky and light. ")
 
 
+LOOKBOARD_RULE = ("THE OTHER PICTURE IS A LOOK BOARD, NOT A VIEW: it is a mosaic of small patches cut from the finished reference render and shuffled, so it has no layout, no camera angle and no composition to copy. "
+                  "Take from it ONLY the real materials (stone, brick, render, roofing, timber, paving, grass), the colours, the planting species and style, the sky and the light and atmosphere. Never reproduce its patches, grid lines, gaps or arrangement. "
+                  "Where picture 1 shows hills or mountains in the background, draw THOSE hills with the shape, size and position they have in picture 1, not any seen in the look board. ")
+
+
+def look_board(paths, seed, out_dir):
+    """A mosaic of shuffled patches cut from the reference picture(s): the materials, colours and planting stay, the composition cannot be copied. Returns the file path."""
+    cells = []
+    for p in paths[:2]:
+        im = QImage(p)
+        if im.isNull():
+            continue
+        w, h = im.width(), im.height()
+        for r in range(3):
+            for k in range(3):
+                cells.append(im.copy(k * w // 3, r * h // 3, w // 3, h // 3))
+    if not cells:
+        return ""
+    order = sorted(range(len(cells)), key=lambda i: hashlib.sha1((seed + str(i)).encode()).hexdigest())[:12]
+    cw, ch, gap = 384, 256, 10
+    cols = 4
+    rows = (len(order) + cols - 1) // cols
+    out = QImage(cols * cw + (cols + 1) * gap, rows * ch + (rows + 1) * gap, QImage.Format.Format_RGB32)
+    out.fill(QColor(120, 120, 120))
+    pt = QPainter(out)
+    for n, i in enumerate(order):
+        c = cells[i].scaled(cw, ch, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
+        x, y = gap + (n % cols) * (cw + gap), gap + (n // cols) * (ch + gap)
+        pt.drawImage(x, y, c, (c.width() - cw) // 2, (c.height() - ch) // 2, cw, ch)
+    pt.end()
+    os.makedirs(out_dir, exist_ok=True)
+    fp = os.path.join(out_dir, "lookboard_%s.png" % hashlib.sha1(seed.encode()).hexdigest()[:12])
+    out.save(fp, "PNG")
+    return fp
+
+
 def is_site_view(n):
     return os.path.basename(getattr(n, "path", "") or "").lower().startswith("site_view_")
 
@@ -520,6 +557,16 @@ def run_angle(c, g):
         if mem and mem != memory:
             save_memory(mkey, mem)
         order = ordered
+        board_refs = refs
+        if siteview and refs:                                         # the layout comes from the site view alone: the reference goes in as a shuffled look board, so it cannot be copied
+            try:
+                from node_media import _Pic as _P
+                lb = look_board([r.path for r in refs], "|".join(r.path for r in refs), pins_dir())
+                if lb:
+                    board_refs = [_P(lb)]
+            except Exception:
+                board_refs = refs
+        looked = board_refs is not refs
         if pins:
             camera, items, unseen = pins
             marked = draw_pins(new_png, items)
@@ -529,16 +576,16 @@ def run_angle(c, g):
             g.plan_path = mp
             from node_media import _Pic
             with_pic = g.pic_btn.isChecked()
-            order = [_Pic(mp)] + (refs if with_pic else [])           # the picture with the plan on it is picture 1; the finished view goes in only when asked
+            order = [_Pic(mp)] + (board_refs if with_pic else [])           # the picture with the plan on it is picture 1; the finished view goes in only when asked
             prompt = pin_prompt(camera, items, unseen, extra, mem, with_pic)
             if site_hold["mem"]:
                 prompt += "\n" + SITE_RULE + "SITE DESCRIPTION: " + site_hold["mem"]
             if siteview:
-                prompt = SITEVIEW_RULE + prompt
+                prompt = SITEVIEW_RULE + (LOOKBOARD_RULE if looked else "") + prompt
         else:
             g.plan_path = ""
-            order = ordered                                           # the written method always sends the finished view: it is what the real textures and planting are copied from
-            prompt = (SITEVIEW_RULE if siteview else "") + (SITE_RULE if site_hold["mem"] else "") + PREAMBLE + ("\n" + text.strip() if text and text.strip() else "") + ("\n" + extra if extra else "")
+            order = [new] + board_refs                                # the written method always sends the finished view: it is what the real textures and planting are copied from
+            prompt = (SITEVIEW_RULE + (LOOKBOARD_RULE if looked else "") if siteview else "") + (SITE_RULE if site_hold["mem"] else "") + PREAMBLE + ("\n" + text.strip() if text and text.strip() else "") + ("\n" + extra if extra else "")
             if not (text or "").strip():
                 g.status.setToolTip("The placing step failed (%s); the picture was made from the reference directly." % (err or "empty reply")[:100])
         g.last_prompt = prompt

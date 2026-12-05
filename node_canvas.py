@@ -86,7 +86,7 @@ class _Work(QThread):
 TYPE_COL = {"image": "#d4a373", "text": "#a99fc4", "video": "#8fb3a6", "audio": "#8aa5c4"}          # port colours by data type, as in Magnific (image purple, text blue)
 
 
-def draw_port(p, pos, t, c, enabled, n):
+def draw_port(p, pos, t, c, enabled, n, label=None):
     """A round port with the kind of media on it (text T, picture, video camera, speaker); a small number shows how many wires are connected."""
     col = QColor(TYPE_COL.get(t, c["wire"]))
     p.save()
@@ -117,6 +117,17 @@ def draw_port(p, pos, t, c, enabled, n):
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(col, 1.6))
         p.drawArc(QRectF(x - 2, y - 4.5, 9, 9), -60 * 16, 120 * 16)
+    if label is not None:                                      # the number of this slot: pictures are picture 1, 2, 3 ... in the order of these ports
+        p.setOpacity(1.0)
+        p.setPen(QPen(col if n else QColor(c["edge"]), 1))
+        p.setBrush(QColor(ACCENT) if n else QColor(c["card"]))
+        p.drawEllipse(QPointF(x - 13, y - 14), 8, 8)
+        f = QFont(p.font())
+        f.setPixelSize(11)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(QColor("#1b1814") if n else QColor(c["sub"]))
+        p.drawText(QRectF(x - 21, y - 22, 16, 16), Qt.AlignmentFlag.AlignCenter, str(label))
     p.restore()
     if n > 1:
         p.save()
@@ -309,15 +320,17 @@ class Node(QGraphicsItem):
         return [t for t in self.PORT_ORDER if t in self.in_types]
 
     def wires_in(self, t):
-        return [w for w in self.wires if w.dst is self and w.src.out_type == t]
+        return sorted((w for w in self.wires if w.dst is self and w.src.out_type == t), key=lambda w: getattr(w, "slot", 0))
 
     def slot_list(self):
-        """Every input port that is shown: one per kind, and one more for each extra wire of that kind (a second picture gets a second picture port)."""
-        return [(t, i) for t in self.in_ports() for i in range(max(1, len(self.wires_in(t))))]
+        """Every input port that is shown: one per kind, numbered, and as many as the highest numbered one in use (an emptied slot stays visible so the next picture takes its place)."""
+        return [(t, i) for t in self.in_ports() for i in range(max(1, max([getattr(w, "slot", 0) for w in self.wires_in(t)] + [-1]) + 1))]
 
     def slot_of(self, wire):
-        ws = self.wires_in(wire.src.out_type)
-        return ws.index(wire) if wire in ws else 0
+        return getattr(wire, "slot", 0)
+
+    def slot_used(self, t, i):
+        return any(getattr(w, "slot", 0) == i for w in self.wires_in(t))
 
     def pitch(self):
         """Distance between ports: 44, squeezed (never below 36) so many ports stay beside the card."""
@@ -431,7 +444,7 @@ class Node(QGraphicsItem):
         if self.has_out:
             draw_port(p, QPointF(self.w + 30, 26), self.out_type, c, True, 0)
         for t, i in self.slot_list():
-            draw_port(p, self.port_point(t, i), t, c, self.port_enabled(t), 1 if i < len(self.wires_in(t)) else 0)
+            draw_port(p, self.port_point(t, i), t, c, self.port_enabled(t), 1 if self.slot_used(t, i) else 0, (i + 1) if t != "text" else None)
 
     def paint_body(self, p, ir, c):
         p.fillRect(ir, QColor(c["img"]))
@@ -1481,9 +1494,15 @@ class EntryDelegate(QStyledItemDelegate):
 
 
 class Wire(QGraphicsPathItem):
-    def __init__(self, src, dst):
+    def __init__(self, src, dst, slot=None):
         super().__init__()
         self.src, self.dst = src, dst
+        if slot is None:                                     # the lowest free numbered slot of this kind
+            used = {getattr(w, "slot", 0) for w in dst.wires_in(src.out_type)}
+            slot = 0
+            while slot in used:
+                slot += 1
+        self.slot = slot
         self.setZValue(1)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
         src.wires.append(self)
@@ -1923,7 +1942,10 @@ class NodeCanvas(QGraphicsView):
 
     # ---------- wiring
     def inputs_of(self, g):
-        return [w.src for w in self.wires if w.dst is g]
+        order = {t: k for k, t in enumerate(g.PORT_ORDER)} if hasattr(g, "PORT_ORDER") else {}
+        ws = [w for w in self.wires if w.dst is g]
+        ws.sort(key=lambda w: (order.get(w.src.out_type, 9), getattr(w, "slot", 0)))          # slot order: a picture put in slot 2 stays picture 2
+        return [w.src for w in ws]
 
     def _upstream(self, n, seen=None):
         seen = seen if seen is not None else set()
@@ -1933,16 +1955,24 @@ class NodeCanvas(QGraphicsView):
                 self._upstream(w.src, seen)
         return seen
 
-    def connect_nodes(self, src, dst):
-        """Ports only join matching types (image purple, text blue); no loops; a single-input node replaces its old source."""
-        if src is dst or not src.has_out or src.out_type not in dst.in_types or not dst.port_enabled(src.out_type) or any(w.src is src and w.dst is dst for w in self.wires):
+    def connect_nodes(self, src, dst, slot=None):
+        """Ports only join matching types (image purple, text blue); no loops; a single-input node replaces its old source. Dropped on a numbered port, the new picture REPLACES what was in that slot; otherwise it takes the lowest empty slot."""
+        if src is dst or not src.has_out or src.out_type not in dst.in_types or not dst.port_enabled(src.out_type):
             return None
+        same = [w for w in self.wires if w.src is src and w.dst is dst]
+        if same:
+            if slot is None or getattr(same[0], "slot", 0) == slot:
+                return None
+            self._drop_wire(same[0])                           # the same picture dragged to another slot: it moves there
+        if slot is not None:
+            for w in [w for w in dst.wires_in(src.out_type) if getattr(w, "slot", 0) == slot]:
+                self._drop_wire(w)
         if src in self._downstream(dst):
             return None                                       # a loop
         if dst.single_input:
             for w in [w for w in self.wires if w.dst is dst]:
                 self._drop_wire(w)
-        w = Wire(src, dst)
+        w = Wire(src, dst, slot)
         self.scene().addItem(w)
         self.wires.append(w)
         if isinstance(dst, GenNode):
@@ -2068,6 +2098,7 @@ class NodeCanvas(QGraphicsView):
     # ---------- mouse: wires, panning
     def _port_at(self, sp, out):
         self._hit_type = None
+        self._hit_slot = None
         for n in reversed(self.nodes):
             if out:
                 pos = n.out_pos() if n.has_out else None
@@ -2077,6 +2108,7 @@ class NodeCanvas(QGraphicsView):
                 for t, i in n.slot_list():
                     if (n.in_pos(t, i) - sp).manhattanLength() < PORT_HIT * 1.5:
                         self._hit_type = t
+                        self._hit_slot = i
                         return n
         return None
 
@@ -2139,6 +2171,7 @@ class NodeCanvas(QGraphicsView):
             self.scene().removeItem(self._tmp)
             self._tmp = None
             dst = self._port_at(sp, False)
+            port_dst = dst
             src0 = self._from
             if dst is not None and self._hit_type and (self._hit_type != src0.out_type or not dst.port_enabled(self._hit_type)):
                 self._from = None
@@ -2150,7 +2183,8 @@ class NodeCanvas(QGraphicsView):
                 dst = it if isinstance(it, Node) and it.has_in else None
             src, self._from = self._from, None
             if dst is not None:
-                self.connect_nodes(src, dst)
+                slot = self._hit_slot if (dst is port_dst and self._hit_type == src.out_type) else None          # dropped right on a numbered port: that slot
+                self.connect_nodes(src, dst, slot)
             else:                                             # dropped on empty canvas: search only the nodes that accept this output (like Magnific)
                 self.spotlight(sp, src)
             return
@@ -2850,11 +2884,11 @@ class NodeCanvas(QGraphicsView):
     # ---------- saving the workspace
     # ---------- undo / redo (snapshots of the whole board, taken a moment after each change)
     def _snap(self):
-        return {"next": self._next, "nodes": [dict(n.to_json(), kind=n.kind, **({"sz": [n.w, n.h]} if n.user_size else {})) for n in self.nodes], "wires": [[w.src.nid, w.dst.nid] for w in self.wires]}
+        return {"next": self._next, "nodes": [dict(n.to_json(), kind=n.kind, **({"sz": [n.w, n.h]} if n.user_size else {})) for n in self.nodes], "wires": [[w.src.nid, w.dst.nid] for w in self.wires], "slots": [getattr(w, "slot", 0) for w in self.wires]}
 
     @staticmethod
     def _snap_key(d):
-        return json.dumps({"n": [{k: v for k, v in x.items() if k not in ("history", "hi", "used", "took")} for x in d["nodes"]], "w": d["wires"]}, sort_keys=True, default=str)
+        return json.dumps({"n": [{k: v for k, v in x.items() if k not in ("history", "hi", "used", "took")} for x in d["nodes"]], "w": d["wires"], "s": d.get("slots")}, sort_keys=True, default=str)
 
     def _push_undo(self):
         if self._loading or any(getattr(n, "busy", False) for n in self.nodes):
@@ -2893,9 +2927,10 @@ class NodeCanvas(QGraphicsView):
             n = self._make(d, QPointF(d.get("x", 0), d.get("y", 0)), d["id"])
             if n:
                 by[d["id"]] = n
-        for a, b in data.get("wires", []):
+        sl = data.get("slots") or []
+        for k, (a, b) in enumerate(data.get("wires", [])):
             if a in by and b in by:
-                self.connect_nodes(by[a], by[b])
+                self.connect_nodes(by[a], by[b], sl[k] if k < len(sl) else None)
         self._loading = False
         self.hint.setVisible(not self.nodes)
         self._cost_t.start(300)
@@ -2925,7 +2960,7 @@ class NodeCanvas(QGraphicsView):
     def save(self):
         try:
             os.makedirs(os.path.dirname(self.store), exist_ok=True)
-            data = {"next": self._next, "nodes": [dict(n.to_json(), kind=n.kind, **({"sz": [n.w, n.h]} if n.user_size else {})) for n in self.nodes], "wires": [[w.src.nid, w.dst.nid] for w in self.wires],
+            data = {"next": self._next, "nodes": [dict(n.to_json(), kind=n.kind, **({"sz": [n.w, n.h]} if n.user_size else {})) for n in self.nodes], "wires": [[w.src.nid, w.dst.nid] for w in self.wires], "slots": [getattr(w, "slot", 0) for w in self.wires],
                     "view": [self.horizontalScrollBar().value(), self.verticalScrollBar().value(), self.transform().m11()]}
             with open(self.store, "w", encoding="utf-8") as f:
                 json.dump(data, f)
@@ -2945,9 +2980,10 @@ class NodeCanvas(QGraphicsView):
             n = self._make(d, QPointF(d.get("x", 0), d.get("y", 0)), d["id"])
             if n:
                 by[d["id"]] = n
-        for a, b in data.get("wires", []):
+        sl = data.get("slots") or []
+        for k, (a, b) in enumerate(data.get("wires", [])):
             if a in by and b in by:
-                self.connect_nodes(by[a], by[b])
+                self.connect_nodes(by[a], by[b], sl[k] if k < len(sl) else None)
         self._loading = False
         self._cost_t.start(1500)
         self.hint.setVisible(not self.nodes)
