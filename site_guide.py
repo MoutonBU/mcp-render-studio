@@ -15,6 +15,7 @@ import json
 import math
 import os
 import re
+import time
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -25,7 +26,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPolygonF
 UA = "MOTStudioRender/1.0 (archviz tool; github.com/MoutonBU/mcp-render-studio)"
 R_EARTH = 6371008.8
 TERRAIN_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
-OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter")
+OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter")
 NOMINATIM = "https://nominatim.openstreetmap.org/search"
 ATTRIBUTION = "Terrain: Mapzen / AWS Terrain Tiles (SRTM, USGS, Copernicus and others). Buildings: (c) OpenStreetMap contributors (ODbL)."
 FETCH = None                       # tests replace this: function(url, data=None) -> bytes
@@ -263,16 +264,20 @@ def fetch_buildings(lat, lon, radius=300):
         except Exception:
             pass
     q = '[out:json][timeout:25];(way["building"](around:%d,%.6f,%.6f););out tags geom;' % (radius, lat, lon)
-    raw, err = None, None
-    for url in OVERPASS:
-        try:
-            raw = http_get(url, data=urllib.parse.urlencode({"data": q}).encode())
+    els, err = None, None
+    for attempt in range(2):
+        for url in OVERPASS:
+            try:
+                raw = http_get(url, data=urllib.parse.urlencode({"data": q}).encode(), timeout=40)
+                els = json.loads(raw.decode("utf-8", "ignore")).get("elements", [])
+                break
+            except Exception as e:
+                err = e
+        if els is not None:
             break
-        except Exception as e:
-            err = e
-    if raw is None:
-        raise RuntimeError("Could not reach the OpenStreetMap building service (%s)." % (str(err)[:80] or "no answer"))
-    els = json.loads(raw.decode("utf-8", "ignore")).get("elements", [])
+        time.sleep(2)
+    if els is None:
+        raise RuntimeError("The OpenStreetMap building service did not give a usable answer (%s). It is often busy: try again in a minute." % (str(err)[:80] or "no answer"))
     out = []
     for el in els:
         geom = el.get("geometry") or []
@@ -361,7 +366,9 @@ def facts_text(info):
     else:
         L.append("HILLS AND MOUNTAINS: none stand out above the horizon in this direction; the land is level or gently rolling.")
     vis = c["visible"]
-    if vis:
+    if c.get("bld_err"):
+        L.append("NEIGHBOURING BUILDINGS: could not be read from the map this time, so they are unknown; do not invent specific neighbours.")
+    elif vis:
         L.append("NEIGHBOURING BUILDINGS (OpenStreetMap; heights are estimated where the map has none):")
         for i, b in enumerate(vis[:14], 1):
             L.append("%d. building about %.0f m tall%s, %.0f m wide, %.0f m from the camera, covering %d%% to %d%% across the frame." % (i, b["height"], " (estimated)" if b["est"] else "", b["width"], b["dist"], b["x0"], b["x1"]))
@@ -391,9 +398,16 @@ def make_guide(lat, lon, heading, fov=60.0, cam_dist=40.0, eye=1.6, ratio=16 / 9
         prof = skyline(terr, cam_lat, cam_lon, h_cam, heading, fov, terrain_km * 1000.0)
     peaks = find_peaks(prof, heading, fov) if prof else []
     blds = []
+    bld_err = ""
     if neighbours:
         say("Reading the neighbouring buildings from OpenStreetMap...")
-        blds = prepare_buildings(fetch_buildings(lat, lon, radius), lat, lon, cam_lat, cam_lon, terr)
+        try:
+            blds = prepare_buildings(fetch_buildings(lat, lon, radius), lat, lon, cam_lat, cam_lon, terr)
+        except Exception as ex:
+            if not mountains:
+                raise
+            bld_err = str(ex)
+            say("Neighbouring buildings could not be read; continuing with the mountains only.")
     H = int(width / ratio)
     W = width
     f = (W / 2.0) / math.tan(math.radians(fov / 2.0))
@@ -413,7 +427,7 @@ def make_guide(lat, lon, heading, fov=60.0, cam_dist=40.0, eye=1.6, ratio=16 / 9
         width_m = max(math.hypot(b["loc"][i][0] - b["loc"][j][0], b["loc"][i][1] - b["loc"][j][1]) for i in range(len(cam)) for j in range(i + 1, len(cam)))
         visible.append(dict(b, dist=dist, width=width_m, x0=max(0, round(x0 / W * 100)), x1=min(100, round(x1 / W * 100))))
     visible.sort(key=lambda b: b["dist"])
-    info = dict(heading=heading, fov=fov, cam_dist=cam_dist, profile=[p for p in prof if abs(p["bearing"] - heading) <= fov / 2.0], peaks=peaks, visible=visible, outside=outside, site_pct=50.0)
+    info = dict(heading=heading, fov=fov, cam_dist=cam_dist, profile=[p for p in prof if abs(p["bearing"] - heading) <= fov / 2.0], peaks=peaks, visible=visible, outside=outside, site_pct=50.0, bld_err=bld_err)
     text = facts_text(info)
     say("Drawing the site guide...")
     img = QImage(W, H, QImage.Format.Format_RGB32)

@@ -1,3 +1,6 @@
+## 1.0.184
+- Fix: the Site guide stopped with "Expecting value: line 1 column 1" when the OpenStreetMap building service answered with an empty or error page (it is often busy). It now tries three servers, twice, and if none answers it still makes the guide with the mountains and tells Match Angle the neighbours are unknown (so it does not invent them). Press Make again later to add the neighbours.
+
 ## 1.0.183
 - New: "Check this picture against the site guide" (right-click a finished picture). It compares the render with the newest site guide on the canvas and lists only what is wrong: a mountain missing or in the wrong place, a neighbour missing or the wrong size, anything the site does not have. Each problem comes with a one-line fix you can paste into the Match Angle card's extra text before running again.
 - It costs one vision call (the finished picture plus the guide). It only appears once a site guide exists. Tested with simulated answers, not yet with the live model.
