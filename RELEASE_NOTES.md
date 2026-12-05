@@ -1,3 +1,9 @@
+## 1.0.202
+
+- **The logo is always in the middle of the screen.** It now floats over the exact centre of the header, so the buttons beside it (credits, Admin, Sign out, downloads) can no longer push it sideways.
+- **Mouse wheel zoom works again on the canvas.** When the canvas was zoomed right out (or in) to its limit, the wheel got stuck there. It now always zooms back, zooms toward the mouse, and also works with touchpads and wheels that report fine steps. The same fix is in the Site viewer's 3D view and map.
+- **Site viewer redesigned in steps.** The side panel is now six numbered cards in the same style as the rest of the app: 1 Find the place, 2 Add your building, 3 Place the building, 4 Set the view, 5 Neighbours and background, 6 Capture and generate. Labels sit above long fields, the panel is wider and never scrolls sideways, so no text is cut off.
+
 ## 1.0.201
 
 - **Check the planting.** Right-click the new picture (any picture on the canvas that is not the finished view) and choose "Check the planting against the finished view". It lists every tree, shrub, hedge, bed, path and prop that the finished view has but the new picture lost, shrank or moved, and "Put the fix into the Match angle text" adds ready-made instructions to the card.

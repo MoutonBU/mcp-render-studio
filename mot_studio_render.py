@@ -439,6 +439,16 @@ class MainWindow(QMainWindow):
         v.setSpacing(8)
         return g, v
 
+    def _place_logo(self):
+        w = getattr(self, "mid_w", None)
+        h = getattr(self, "_hdr", None)
+        if w is None or h is None:
+            return
+        w.adjustSize()
+        h.setMinimumHeight(w.height() + 14)          # the header keeps room for the logo now that it floats over the middle
+        w.move(max(0, (h.width() - w.width()) // 2), 8)
+        w.raise_()
+
     # ---------- header and menu
     def _build_header(self):
         h = QWidget()
@@ -450,7 +460,9 @@ class MainWindow(QMainWindow):
         self.sheet(self.mode_btn, "QPushButton{background:#151412;border:1px solid #3a352b;border-radius:15px;padding:5px 14px;}")
         lay.addWidget(self.mode_btn, 0, Qt.AlignmentFlag.AlignTop)
         lay.addStretch(1)
-        mid = QVBoxLayout()
+        self.mid_w = QWidget(h)                      # the logo and title sit over the middle of the header, exactly centred whatever the buttons beside it need
+        mid = QVBoxLayout(self.mid_w)
+        mid.setContentsMargins(0, 0, 0, 0)
         mid.setSpacing(2)
         self.logo_lab = QLabel()
         self.logo_lab.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -464,8 +476,20 @@ class MainWindow(QMainWindow):
         t.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.title_lab = t
         mid.addWidget(t)
-        lay.addLayout(mid)
         lay.addStretch(1)
+        self._hdr = h
+        from PySide6.QtCore import QObject, QEvent
+
+        class _Centre(QObject):
+            def __init__(s_, owner):
+                super().__init__(owner)
+                s_.o = owner
+
+            def eventFilter(s_, obj, ev):
+                if ev.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+                    s_.o._place_logo()
+                return False
+        self._hdr.installEventFilter(_Centre(self))
         self.bal = QPushButton("")
         self.bal.setCursor(Qt.CursorShape.PointingHandCursor)
         self.bal.setToolTip("Credits left on your Comfy account. Click to refresh.")
@@ -527,6 +551,7 @@ class MainWindow(QMainWindow):
     def _style_header(self):
         compact = getattr(self, "_compact", False)          # inside a tool the header shrinks, as in the Practice Suite
         self.logo_lab.setPixmap(look.logo_pixmap().scaledToHeight(30 if compact else 64, Qt.TransformationMode.SmoothTransformation))
+        self._place_logo()
         self.title_lab.setVisible(not compact)
         self.mode_btn.setIcon(look.make_icon("sun", "#eceef0", 16))
         self.mode_btn.setText("  Dark" if look.light() else "  Light")

@@ -417,8 +417,11 @@ class MapView(QWidget):
         self.vdrag = None
 
     def wheelEvent(self, e):
+        dy = e.angleDelta().y() or e.pixelDelta().y()
+        if not dy:
+            return
         before = self.to_world(e.position())
-        self.scale = max(0.2, min(40.0, self.scale * (1.15 if e.angleDelta().y() > 0 else 1 / 1.15)))
+        self.scale = max(0.2, min(40.0, self.scale * (1.15 if dy > 0 else 1 / 1.15)))
         after = self.to_world(e.position())
         self.center = (self.center[0] + before[0] - after[0], self.center[1] + before[1] - after[1])
         self.update()

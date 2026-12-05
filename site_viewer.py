@@ -6,7 +6,7 @@ import os
 
 from PySide6.QtCore import QPointF, QTimer, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QPixmap, QPolygonF
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget)
 
 import site_guide as S
 import site_map as SM
@@ -232,7 +232,10 @@ class Gizmo:
         self.update()
 
     def wheelEvent(self, e):
-        self.o.cam.zoom(0.88 if e.angleDelta().y() > 0 else 1 / 0.88)
+        dy = e.angleDelta().y() or e.pixelDelta().y()
+        if not dy:
+            return
+        self.o.cam.zoom(0.88 if dy > 0 else 1 / 0.88)
         self.o.redraw()
 
     def resizeEvent(self, e):
@@ -344,12 +347,14 @@ class SiteViewer(QDialog):
         row.addLayout(left, 1)
         side = QWidget()
         v = QVBoxLayout(side)
-        form = QFormLayout()
+        v.setContentsMargins(4, 4, 10, 8)
+        v.setSpacing(12)
 
         how = QPushButton("How to use the Site viewer (step by step)")
         how.setToolTip("An illustrated walk through: place, stand, models, neighbours, gizmo, capture and Match angle.")
         how.clicked.connect(lambda: self.show_tour(True))
-        form.addRow(how)
+        v.addWidget(how)
+        form = self._step(v, 1, "Find the place")
         self.loc = QLineEdit(st.get("loc", ""))
         self.loc.setPlaceholderText("Coordinates, a Google Maps link or a place name")
         form.addRow("Where it stands", self.loc)
@@ -375,6 +380,7 @@ class SiteViewer(QDialog):
         self.use_btn.setEnabled(False)
         form.addRow(self.use_btn)
         form.addRow(self.load_btn)
+        form = self._step(v, 2, "Add your building")
         mr = QHBoxLayout()
         self.open_btn = QPushButton("Open building...")
         self.open_btn.setToolTip("OBJ (with its .mtl and textures), 3DS, GLB/glTF, STL or PLY. ArchiCAD: in the 3D window, File > Save as > Wavefront (.obj) or 3D Studio (.3ds). 3ds Max / Houdini: export glTF (.glb) or OBJ.")
@@ -407,6 +413,7 @@ class SiteViewer(QDialog):
         self.up_box.addItems(["Z is up (ArchiCAD, 3ds Max)", "Y is up (some OBJ files)"])
         self.up_box.setToolTip("If the opened model lies on its side, pick the other one and open it again.")
         form.addRow("Model's up direction", self.up_box)
+        form = self._step(v, 3, "Place the building", wrap=False)
         self.scale = self._spin(0.001, 1000, 3, 1.0, "", "Extra scale. 1 = as loaded (units are guessed: millimetre models are scaled to metres).")
         form.addRow("Scale", self.scale)
         self.rot = self._spin(-180, 180, 0, 0, " deg", "Turns the building about its vertical axis. 0 = the model's own north (its +Y) points to true north.")
@@ -426,6 +433,7 @@ class SiteViewer(QDialog):
         gr.addWidget(self.drop_btn)
         gr.addWidget(self.sink_btn)
         form.addRow(gr)
+        form = self._step(v, 4, "Set the view")
         self.fov = self._spin(20, 120, 0, 60, " deg", "Field of view of the camera.")
         self.fov.valueChanged.connect(lambda x: (setattr(self.cam, "fov", x), self.redraw()))
         form.addRow("Field of view", self.fov)
@@ -450,6 +458,7 @@ class SiteViewer(QDialog):
         self.gpu_cb.setChecked(False)
         self.gpu_cb.toggled.connect(self._gpu_toggled)
         form.addRow(self.gpu_cb)
+        form = self._step(v, 5, "Neighbours and background")
         self.style_box = QComboBox()
         self.style_box.addItems(["Plain grey blocks", "South African", "Mediterranean", "Northern European", "Flat-roofed modern", "From the place (AI)"])
         self.style_box.setCurrentIndex(max(0, min(5, int(self._style_idx))))
@@ -470,10 +479,10 @@ class SiteViewer(QDialog):
         sr.addWidget(self.show_n)
         sr.addWidget(self.show_m)
         form.addRow(sr)
+        form = self._step(v, 6, "Capture and generate")
         self.size_box = QComboBox()
         self.size_box.addItems(list(SIZES))
         form.addRow("Capture size", self.size_box)
-        v.addLayout(form)
         self.info = QLabel("Drag to orbit, Shift+drag or right-drag to pan, wheel to zoom. Drag the arrows, square and ring on the model to move and turn it.")
         self.info.setWordWrap(True)
         v.addWidget(self.info)
@@ -485,9 +494,9 @@ class SiteViewer(QDialog):
         self.send_btn = QPushButton("Send to image generator")
         self.send_btn.setToolTip("Captures this view with its depth map and site guide, and sets up an Assistant (it writes the prompt from them) wired into an Image Generator on the canvas. Press Run on the generator when ready.")
         self.send_btn.clicked.connect(self.send_to_generator)
-        v.addWidget(self.cap_btn)
-        v.addWidget(self.capg_btn)
-        v.addWidget(self.send_btn)
+        form.addRow(self.cap_btn)
+        form.addRow(self.capg_btn)
+        form.addRow(self.send_btn)
         self.status = QLabel("")
         self.status.setWordWrap(True)
         v.addWidget(self.status)
@@ -498,7 +507,8 @@ class SiteViewer(QDialog):
         sc = QScrollArea()
         sc.setWidget(side)
         sc.setWidgetResizable(True)
-        sc.setFixedWidth(410)
+        sc.setFixedWidth(480)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         sc.setFrameShape(QScrollArea.Shape.NoFrame)
         row.addWidget(sc)
         for w in (self.scale, self.rot, self.ox, self.oy, self.oz):
@@ -509,6 +519,19 @@ class SiteViewer(QDialog):
             QTimer.singleShot(700, lambda: self.show_tour(False))
         if self._gpu_want:
             QTimer.singleShot(500, lambda: self.gpu_cb.setChecked(True))
+
+    def _step(self, v, n, title, wrap=True):
+        """One numbered section of the side panel, in the same card style as the rest of the app; labels sit above long fields so nothing is cut off."""
+        g = QGroupBox("Step %d   %s" % (n, title))
+        g.setObjectName("xaGroup")
+        f = QFormLayout(g)
+        f.setContentsMargins(14, 10, 14, 12)
+        f.setSpacing(8)
+        f.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        f.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows if wrap else QFormLayout.RowWrapPolicy.DontWrapRows)
+        f.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        v.addWidget(g)
+        return f
 
     def _spin(self, lo, hi, dec, val, suf, tip):
         s = QDoubleSpinBox()

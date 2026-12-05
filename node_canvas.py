@@ -2043,10 +2043,15 @@ class NodeCanvas(QGraphicsView):
             self.centerOn(self.scene().itemsBoundingRect().center())
 
     def wheelEvent(self, e):
-        k = 1.15 if e.angleDelta().y() > 0 else 1 / 1.15
-        s = self.transform().m11() * k
-        if 0.15 < s < 3.0:
-            self.scale(k, k)
+        dy = e.angleDelta().y() or e.pixelDelta().y()
+        if not dy:
+            return
+        s0 = self.transform().m11()
+        k = 1.15 if dy > 0 else 1 / 1.15
+        s1 = max(0.05, min(3.0, s0 * k))                 # always allowed to move back toward the middle range, never stuck at a limit
+        if abs(s1 - s0) > 1e-6:
+            self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
+            self.scale(s1 / s0, s1 / s0)
 
     def _toggle_snap(self):
         self.snap = self.snap_btn.isChecked()
