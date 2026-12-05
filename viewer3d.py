@@ -1201,6 +1201,7 @@ def skyline_360(lat, lon, h_cam, km=30.0, step=1.0):
 
 
 LOOKS = {"archicad": {"sky_top": (255, 255, 255), "sky_bot": (255, 255, 255), "ground": (228, 234, 238), "hill0": (214, 222, 228), "hill1": (232, 238, 242), "light": (0.62, 0.38), "terrain_mix": 0.65},
+         "depth": {"sky_top": (0, 0, 0), "sky_bot": (0, 0, 0), "ground": (10, 10, 10), "hill0": (34, 34, 34), "hill1": (20, 20, 20), "light": (1.0, 0.0)},
          "natural": {"sky_top": (196, 214, 236), "sky_bot": (238, 243, 248), "ground": (150, 168, 120), "hill0": (92, 104, 108), "hill1": (176, 190, 196), "light": (0.42, 0.58)}}
 
 
@@ -1333,11 +1334,16 @@ def render_background(W, H, cam, backdrop=None, look="natural"):
     return img
 
 
-def render(parts, cam, W, H, backdrop=None, lod=False, look="natural", textures=True):
+def render(parts, cam, W, H, backdrop=None, lod=False, look="natural", textures=True, mode="color"):
     """parts: list of (mesh, kind) with kind 'terrain' (the map's ground, drawn first), 'ground' (your own terrain model) or 'solid'; a solid may carry a ground clip height as a third item.
-    Painter's algorithm (far to near), simple sun shading, texture-mapped triangles. Returns a QImage."""
+    Painter's algorithm (far to near), simple sun shading, texture-mapped triangles. mode "depth" draws a depth map instead (near is white, far is black, sky is black). Returns a QImage."""
     L = LOOKS.get(look, LOOKS["natural"])
-    img = render_background(W, H, cam, backdrop, look)
+    depth_mode = mode == "depth"
+    if depth_mode:
+        textures = False
+        img = render_background(W, H, cam, backdrop, "depth")
+    else:
+        img = render_background(W, H, cam, backdrop, look)
     p = QPainter(img)
     p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
     f = (W / 2.0) / math.tan(math.radians(cam.fov / 2.0))
@@ -1354,7 +1360,9 @@ def render(parts, cam, W, H, backdrop=None, lod=False, look="natural", textures=
     tris = {"terrain": [], "ground": [], "solid": []}
     for part in order:
         m, kind = as_mesh(part[0]), part[1]
-        if kind != "terrain":
+        if depth_mode:
+            m = refined(Mesh(m.v, m.f, m.c, m.uv, m.tx, m.tex), 3.0)             # small triangles, so the flat depth of each one stays smooth
+        elif kind != "terrain":
             m = refined(m)
         clipz = part[2] if len(part) > 2 else None
         v, fa, col, uvs, txs = m.v, m.f, m.c, m.uv, m.tx
@@ -1430,6 +1438,22 @@ def render(parts, cam, W, H, backdrop=None, lod=False, look="natural", textures=
             p.setBrush(QColor(0, 0, 0, int((1 - sh) * 230)))
             p.drawPolygon(poly)
 
+    if depth_mode:
+        allt = tris["terrain"] + tris["ground"] + tris["solid"]
+        allt.sort(key=lambda t: -t[0])
+        zn = max(1.0, min((t[0] for t in allt), default=1.0))
+        ds = sorted(t[0] for t in allt)
+        zf = max(zn * 3.0, ds[int(len(ds) * 0.93)] if ds else 100.0)          # the far end of the grey scale is where most of the picture ends, so the greys use their full range
+        lg = math.log(zf / zn)
+        p.setPen(Qt.PenStyle.NoPen)
+        for dpt, poly, _c, _sh, _tx, _tex in allt:
+            g = int(255 * max(0.0, 1.0 - math.log(max(dpt, zn) / zn) / lg))
+            colr = QColor(g, g, g)
+            p.setBrush(colr)
+            p.setPen(QPen(colr, 1))
+            p.drawPolygon(QPolygonF([QPointF(*project(q)) for q in poly]))
+        p.end()
+        return img
     for key in ("terrain", "ground", "solid"):
         lst = tris[key]
         lst.sort(key=lambda t: -t[0])

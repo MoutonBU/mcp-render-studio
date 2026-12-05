@@ -275,7 +275,7 @@ def pin_prompt(camera, items, unseen, extra="", memory="", with_picture=False):
     look = "" if with_picture or not memory else "\nTHE PLACE TO MATCH (materials, colours, sky, light and every planted item, as built in the finished version): " + memory[:2500]
     return (head + look + (" Camera: " + camera if camera else "") + (" The plan: " + legend + "." if legend else "")
             + (" Out of frame or hidden in this view, so do not draw them: " + hidden + "." if hidden else "")
-            + (" Unseen surroundings: " + unseen if unseen else "") + (" " + extra if extra else ""))
+            + (" Unseen surroundings: " + unseen if unseen else "") + ("\n" + USER_RULE + extra if extra else ""))
 
 
 def pins_dir():
@@ -287,7 +287,41 @@ def pins_dir():
 
 def site_nodes(c, g):
     """The pictures connected to this card that are marked as Site context (aerial, terrain or street pictures of the real location)."""
-    return [n for n in c.inputs_of(g) if n.out_type == "image" and getattr(n, "site", False) and getattr(n, "path", "") and os.path.exists(n.path)]
+    return [n for n in c.inputs_of(g) if n.out_type == "image" and getattr(n, "site", False) and not getattr(n, "depth", False) and getattr(n, "path", "") and os.path.exists(n.path)]
+
+
+def depth_nodes(c, g):
+    """The depth map(s) of the new angle connected to this card (made by the Site viewer from the same camera)."""
+    return [n for n in c.inputs_of(g) if n.out_type == "image" and getattr(n, "depth", False) and getattr(n, "path", "") and os.path.exists(n.path)]
+
+
+DEPTH_RULE = ("THE SECOND PICTURE IS THE DEPTH MAP OF PICTURE 1, made from the same 3D model and camera: white is NEAR, black is FAR, sky is black. It is not a reference and its look must never appear in the result. "
+              "Use it to get the depth order exactly right: a surface that is nearer hides everything behind it. A wall, fence, gate, pillar, building or hill in front of something stays SOLID and opaque, and nothing behind it may be drawn through it, over it or around it, "
+              "so never show interior rooms, windows, balconies or garden through a wall, and never invent openings, doors or gaps in a nearer surface. Objects keep the relative distances and sizes the depth map gives them. ")
+
+
+USER_RULE = ("THE USER ASKS FOR THE FOLLOWING TO BE INCLUDED. Follow it exactly, it is part of the picture and overrides the reference wherever they differ (but never move or reshape anything that picture 1 fixes). If it names mountains, hills, buildings, plants or any other feature, draw exactly that, inside the outline, position and size that picture 1 gives that part of the view: ")
+
+
+def add_site_depth(c, g, path, title):
+    """Adds the depth map picture, connected to the Match angle card when there is one; an older depth map on that card is disconnected."""
+    from PySide6.QtCore import QPointF
+    if g is not None:
+        for x in list(c.wires):
+            if x.dst is g and getattr(x.src, "depth", False):
+                c.wires.remove(x)
+                c.scene().removeItem(x)
+    pos = QPointF(g.pos().x() - 380, g.pos().y() + 640) if g is not None else c._view_center()
+    n = c.add_image(path, pos, None, title)
+    if n is None:
+        return None
+    n.site = True
+    n.depth = True
+    if g is not None:
+        c.connect_nodes(n, g)
+    c.touch()
+    c.refresh_costs()
+    return n
 
 
 def roles(c, g):
@@ -309,7 +343,7 @@ class AngleNode(GenNode):
     swapped = False
 
     def build_panel(self):
-        self.prompt.setPlaceholderText("Optional: anything to add (for example: keep the lawn lighter).")
+        self.prompt.setPlaceholderText("Optional: anything the picture must include or change (for example: the Swartberg mountains in the background, keep the lawn lighter).")
         self.swap_btn = QPushButton("Swap")
         self.swap_btn.setToolTip("Swap which picture is the finished reference and which is the new angle.")
         self.swap_btn.clicked.connect(self._swap)
@@ -398,7 +432,7 @@ class AngleNode(GenNode):
 
 
 def fallback_prompt(extra=""):
-    return PREAMBLE + (" " + extra if extra else "")
+    return PREAMBLE + ("\n" + USER_RULE + extra if extra else "")
 
 
 SITEVIEW_RULE = ("PICTURE 1 COMES FROM A 3D SITE MODEL, and it is the AUTHORITY for the layout. Its camera, framing, the position, size and angle of the main building in the frame, the ground, and every neighbouring building are exact. "
@@ -499,6 +533,7 @@ def run_angle(c, g):
     if siteview:
         user += " NOTE: picture 1 is a 3D site model view. The plain blocks around the main building are real neighbouring buildings; say where each now falls in the frame and how it must be built as a real building of the local style, exactly where it stands in picture 1."
     bg_rule = background_rule(pngs[0]) if siteview else ""
+    depth_pics = depth_nodes(c, g)[-1:] if siteview else []
     mkey = memory_key([r.path for r in refs])
     memory = load_memory(mkey)
     ref_pngs = pngs[1:]
@@ -608,16 +643,16 @@ def run_angle(c, g):
             g.plan_path = mp
             from node_media import _Pic
             with_pic = g.pic_btn.isChecked()
-            order = [_Pic(mp)] + (board_refs if with_pic else [])           # the picture with the plan on it is picture 1; the finished view goes in only when asked
+            order = [_Pic(mp)] + depth_pics + (board_refs if with_pic else [])           # the picture with the plan on it is picture 1; the finished view goes in only when asked
             prompt = pin_prompt(camera, items, unseen, extra, mem, with_pic)
             if site_hold["mem"]:
                 prompt += "\n" + SITE_RULE + "SITE DESCRIPTION: " + site_hold["mem"]
             if siteview:
-                prompt = SITEVIEW_RULE + bg_rule + (LOOKBOARD_RULE if looked else "") + prompt
+                prompt = SITEVIEW_RULE + (DEPTH_RULE if depth_pics else "") + bg_rule + (LOOKBOARD_RULE if looked else "") + prompt
         else:
             g.plan_path = ""
-            order = [new] + board_refs                                # the written method always sends the finished view: it is what the real textures and planting are copied from
-            prompt = (SITEVIEW_RULE + bg_rule + (LOOKBOARD_RULE if looked else "") if siteview else "") + (SITE_RULE if site_hold["mem"] else "") + PREAMBLE + ("\n" + text.strip() if text and text.strip() else "") + ("\n" + extra if extra else "")
+            order = [new] + depth_pics + board_refs                   # the written method always sends the finished view: it is what the real textures and planting are copied from
+            prompt = (SITEVIEW_RULE + (DEPTH_RULE if depth_pics else "") + bg_rule + (LOOKBOARD_RULE if looked else "") if siteview else "") + (SITE_RULE if site_hold["mem"] else "") + PREAMBLE + ("\n" + text.strip() if text and text.strip() else "") + ("\n" + USER_RULE + extra if extra else "")
             if not (text or "").strip():
                 g.status.setToolTip("The placing step failed (%s); the picture was made from the reference directly." % (err or "empty reply")[:100])
         g.last_prompt = prompt

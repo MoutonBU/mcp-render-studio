@@ -1186,6 +1186,40 @@ class SiteViewer(QDialog):
         super().keyPressEvent(e)
 
     # ---- capture
+    def _make_depth(self, n, W, H):
+        """A depth map of this exact camera (near white, far black), so the AI knows what is in front of what; added to the canvas and connected to the Match angle card."""
+        parts = list(self._parts())
+        cam = V.Camera(self.cam.target, self.cam.yaw, self.cam.pitch, self.cam.dist, self.cam.fov)
+        dw = min(W, 1280)
+        dh = int(round(dw * H / float(W)))
+        tail = self.status
+        bd = V.make_backdrop(self.site["profile"], "depth") if self.site and self.site.get("profile") else None
+
+        def work(prog):
+            prog("Making the depth map...")
+            im = V.render(parts, cam, dw, dh, backdrop=bd, mode="depth")
+            if dw != W:
+                im = im.scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            fp = os.path.join(S.cache_dir("captures"), "site_depth_%03d.png" % n)
+            im.save(fp, "PNG")
+            return fp
+        th = _Work(work, self.c)
+
+        def fin(res, err):
+            self.c._threads = [t for t in self.c._threads if t.isRunning()]
+            if err or not res:
+                tail.setText("The depth map could not be made: %s" % str(err or "no result")[:200])
+                return
+            import node_angle as A
+            angs = [x for x in self.c.nodes if isinstance(x, A.AngleNode)]
+            sel = [x for x in angs if x.isSelected()]
+            g = (sel or angs[-1:] or [None])[0]
+            A.add_site_depth(self.c, g, res, "Site depth %d" % n)
+        th.done.connect(fin)
+        th.finished.connect(th.deleteLater)
+        self.c._threads.append(th)
+        th.start()
+
     def capture(self, with_guide):
         if not self.site and not self.objs:
             self.status.setText("Load the site or open a model first.")
@@ -1205,7 +1239,8 @@ class SiteViewer(QDialog):
         img.save(fp, "PNG")
         node = self.c.add_image(fp, self.c._view_center(), None, "Site view %d" % n)
         self.c.touch()
-        msg = "Captured to the canvas as 'Site view %d'. Wire it into Match angle as the new angle." % n
+        self._make_depth(n, W, H)
+        msg = "Captured to the canvas as 'Site view %d'. Wire it into Match angle as the new angle (its depth map is made too and connected)." % n
         if not with_guide:
             self.status.setText(msg)
             return

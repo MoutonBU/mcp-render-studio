@@ -1,3 +1,8 @@
+## 1.0.197
+
+- **Depth map for Match Angle.** Every Site view capture now also makes a matching depth map (near is white, far is black, sky black, hills dark grey) from the same camera, adds it to the canvas as "Site depth N" and connects it to the Match angle card (a newer one replaces the older). Match Angle sends it as picture 2 with a rule that nearer surfaces hide everything behind them: a wall in front of the house stays solid, and nothing is drawn through it or around it.
+- **Your own words are a firm instruction.** The optional text on Match Angle (for example "the Swartberg mountains in the background") is now sent as an explicit requirement that overrides the reference, drawn inside the outline and position the Site view fixes.
+
 ## 1.0.196
 
 - **Detailed neighbours in the local style.** The neighbouring buildings now have textured walls (plaster or brick) and roofs (corrugated sheet, tile or slate, chosen by the regional style, or read from the AI style notes). The 40 nearest (within 90 m) get the full detail: window frames with mullions, sills and lintels, shutters where the style has them, door frames, a plinth, eaves boards, a ridge cap and chimneys. Further away they keep simpler windows and roofs, so the viewport stays quick (a whole street renders in about half a second, and faster while you orbit).
