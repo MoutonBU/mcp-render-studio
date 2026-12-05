@@ -1,3 +1,12 @@
+## 1.0.219
+
+Match Angle, SAM 3 plants: the plants in the new view now come from the finished view.
+- SAM 3 cuts every tree and shrub group out of the finished view (its own pixels, nothing redrawn) and lays them on a plant sheet, each with its label (T1, S1 ...). The sheet appears as a picture below the card, next to the tinted one.
+- The sheet goes to the image model as the last picture, with the rule: wherever the plan has a tree, shrub or hedge, draw exactly the plant the item's note names (same species, leaf shape, colour, trunk, density), scaled to its box; never invent a different species.
+- The planner is asked to write in each tree or shrub item's note which group it comes from ("from T2").
+
+Needs the full installer, not a quick code update.
+
 ## 1.0.218
 
 Match Angle: choose the planner.

@@ -273,6 +273,11 @@ def draw_pins(src_png, items):
     return bytes(ba)
 
 
+SHEET_RULE = ("PICTURE_N IS THE PLANT SHEET: the exact plants cut out of the finished render, each with a label (T = tree, S = shrubs and hedges). Wherever the plan has a tree, shrub or hedge, draw exactly the plant from the sheet "
+              "that the item's note names (or, if it names none, the sheet plant of the same kind and nearest size): the same species, leaf shape, colour, trunk, density and growth habit, scaled to its box. Never invent a different species or a generic bush. "
+              "The sheet is a reference only: never draw its grey background, its labels or its cut-out edges.")
+
+
 def pin_prompt(camera, items, unseen, extra="", memory="", with_picture=False):
     legend = "; ".join("%d = %s (%s)" % (it["id"], it["name"], it["note"] or it["kind"]) for it in items if it["visible"])
     hidden = ", ".join("%d %s" % (it["id"], it["name"]) for it in items if not it["visible"])
@@ -608,8 +613,9 @@ def sam_plants(c, ref_path, prog, folder):
         return _SAM_CACHE[ck]
     img = QImage(ref_path).convertToFormat(QImage.Format.Format_RGB32)
     if img.isNull():
-        return None, [], ""
-    found, lines, labels = [], [], []
+        return None, [], "", None
+    found, lines, labels, cuts = [], [], [], []
+    orig = QImage(img)
     for words, rgb in SAM_PLANTS:
         if c._stopped:
             break
@@ -628,11 +634,13 @@ def sam_plants(c, ref_path, prog, folder):
             x0, y0, x1, y1 = gd["box"]
             nm = "%s%d" % (tag, i)
             labels.append((nm, gd["cx"], gd["cy"]))
+            if tag != "L":
+                cuts.append((nm, m, gd["box"]))
             parts.append("%s: %s, spans %d%% of the picture width and %d%% of its height, left edge at %d%%, top at %d%%, covers %.1f%% of the picture" % (nm, pos_words(gd["box"]), round((x1 - x0) * 100), round((y1 - y0) * 100), round(x0 * 100), round(y0 * 100), gd["share"] * 100))
         if parts:
             lines.append("%s (%d groups): %s" % (words.upper(), len(parts), "; ".join(parts)))
     if not found:
-        return None, [], ""
+        return None, [], "", None
     p = QPainter(img)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     f = QFont("Arial")
@@ -650,7 +658,8 @@ def sam_plants(c, ref_path, prog, folder):
         p.drawText(int(x - wd / 2), int(y - ht / 2), wd, ht, int(Qt.AlignmentFlag.AlignCenter), nm)
     p.end()
     from node_canvas import _png
-    res = (_png(img), found, "\n".join(lines))
+    sheet = node_sam.plant_sheet(orig, cuts[:12])
+    res = (_png(img), found, "\n".join(lines), _png(sheet) if sheet is not None else None)
     if ck:
         _SAM_CACHE[ck] = res
     return res
@@ -698,7 +707,7 @@ def run_angle(c, g):
     site_hold = {"mem": ""}
 
     notes_hold = {"t": ""}
-    sam_hold = {"path": "", "found": [], "err": ""}
+    sam_hold = {"path": "", "found": [], "err": "", "sheet": ""}
 
     def work(prog):
         mem = memory
@@ -723,12 +732,13 @@ def run_angle(c, g):
         sam_note = ""
         sam_png = None
         sam_inv = ""
+        sam_sheet = None
         if boxes and sam_on and refs:
             prog("Outlining the plants of the finished view with SAM 3...")
             try:
-                sam_png, got, sam_inv = sam_plants(c, refs[0].path, prog, c.win.outputs_dir())
+                sam_png, got, sam_inv, sam_sheet = sam_plants(c, refs[0].path, prog, c.win.outputs_dir())
             except Exception as ex:                       # whatever went wrong, the plan goes on without SAM 3 and the reason stays on the card
-                sam_png, got, sam_inv = None, [], ""
+                sam_png, got, sam_inv, sam_sheet = None, [], "", None
                 sam_hold["err"] = "%s: %s" % (type(ex).__name__, str(ex)[:160])
                 prog("SAM 3 did not run (%s). Going on without it." % sam_hold["err"][:90])
             if sam_png:
@@ -737,11 +747,16 @@ def run_angle(c, g):
                     if not os.path.exists(sp_):
                         open(sp_, "wb").write(sam_png)
                     sam_hold["path"], sam_hold["found"] = sp_, list(got)
+                    if sam_sheet:
+                        sh_ = os.path.join(c.win.outputs_dir(), "plant_sheet_%s.png" % hashlib.sha1(sam_sheet).hexdigest()[:10])
+                        if not os.path.exists(sh_):
+                            open(sh_, "wb").write(sam_sheet)
+                        sam_hold["sheet"] = sh_
                 except OSError:
                     pass
                 prog("SAM 3 outlined: %s." % ", ".join(got))
                 sam_note = ("\nThe LAST picture is the finished view with its plants outlined exactly by SAM 3 (tinted: " + ", ".join("%s %s" % (n, col) for (n, _c), col in zip([x for x in SAM_PLANTS if x[0] in got], ["green" if x[0] == "trees" else "yellow" if x[0].startswith("shrub") else "blue" for x in SAM_PLANTS if x[0] in got])) +
-                            "). Each group is numbered on it (T = tree, S = shrubs and hedges, L = lawn). Use it for the true size, shape and count of each plant group; do not copy its tint.\nSAM 3 INVENTORY OF THE FINISHED VIEW (exact, measured from the outlines; positions and sizes are as a share of the picture):\n" + sam_inv +
+                            "). Each group is numbered on it (T = tree, S = shrubs and hedges, L = lawn). Use it for the true size, shape and count of each plant group; do not copy its tint. In the note of every tree, shrub or hedge item, write which group it comes from, for example 'from T2' (the species and look are copied from that exact plant).\nSAM 3 INVENTORY OF THE FINISHED VIEW (exact, measured from the outlines; positions and sizes are as a share of the picture):\n" + sam_inv +
                             "\nFor EVERY group listed, the plan must contain a matching item (or say it is out of frame in the new angle) with the same kind, a similar real-world size and count. Do not invent trees or shrubs that are not in this list, and do not drop any.")
                 user_ += sam_note
         small_pngs = [small(p, 1600) for p in pngs]          # the boxes method places things by position, so it gets bigger pictures than before (1024)
@@ -811,7 +826,12 @@ def run_angle(c, g):
                     c.add_image(sam_hold["path"], QPointF(g.pos().x(), g.pos().y() + g.h + 60))
                 except Exception:
                     pass
-            g.status.setText("SAM 3 outlined: %s. The picture is below the card." % ", ".join(sam_hold["found"]))
+            if sam_hold["sheet"] and os.path.exists(sam_hold["sheet"]) and not [n_ for n_ in c.nodes if getattr(n_, "path", "") == sam_hold["sheet"]]:
+                try:
+                    c.add_image(sam_hold["sheet"], QPointF(g.pos().x() + 420, g.pos().y() + g.h + 60))
+                except Exception:
+                    pass
+            g.status.setText("SAM 3 outlined: %s. The pictures are below the card." % ", ".join(sam_hold["found"]))
         if mem and mem != memory:
             save_memory(mkey, mem)
         order = ordered
@@ -842,9 +862,14 @@ def run_angle(c, g):
                     f.write(marked)
                 g.plan_path = mp_
                 order_ = [_Pic(mp_)] + depth_pics + (board_refs if with_pic else [])           # the picture with the plan on it is picture 1; the finished view goes in only when asked
+                sheet_ = sam_hold["sheet"] if sam_hold["sheet"] and os.path.exists(sam_hold["sheet"]) else ""
+                if sheet_:
+                    order_.append(_Pic(sheet_))                                                # the exact plants cut out of the finished view: last picture
                 prompt_ = pin_prompt(camera, its, unseen, extra, mem, with_pic) + (("\n" + NOTES_RULE + notes_txt) if notes_txt else "")
                 if site_hold["mem"]:
                     prompt_ += "\n" + SITE_RULE + "SITE DESCRIPTION: " + site_hold["mem"]
+                if sheet_:
+                    prompt_ += "\n" + SHEET_RULE.replace("PICTURE_N", "picture %d" % len(order_))
                 if siteview:
                     prompt_ = SITEVIEW_RULE + (DEPTH_RULE if depth_pics else "") + bg_rule + (LOOKBOARD_RULE if looked else "") + prompt_
                 return order_, prompt_

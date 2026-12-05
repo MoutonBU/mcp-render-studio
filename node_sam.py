@@ -153,3 +153,38 @@ def groups(mask, min_share=0.0015, edge=160):
                 out.append(dict(box=(bx0 / float(w), by0 / float(h), (bx1 + 1) / float(w), (by1 + 1) / float(h)), cx=sx / float(n) / w, cy=sy / float(n) / h, share=share))
     out.sort(key=lambda d: -d["share"])
     return out[:14]
+
+
+def plant_sheet(orig, items, cols=4, tile=420, bg=(214, 214, 210)):
+    """A sheet of cut-out plants: `items` is [(label, mask QImage, box (x0, y0, x1, y1) as 0..1)]. Each plant is cut out of the original picture (its own pixels, nothing redrawn) on a plain grey, with its label under it.
+    Returns a QImage or None."""
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QColor, QFont, QPainter
+    if not items:
+        return None
+    W, H = orig.width(), orig.height()
+    rows = (len(items) + cols - 1) // cols
+    pad, lab = 10, 26
+    sheet = QImage(cols * (tile + pad) + pad, rows * (tile + lab + pad) + pad, QImage.Format.Format_RGB32)
+    sheet.fill(QColor(*bg))
+    p = QPainter(sheet)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    f = QFont("Arial")
+    f.setBold(True)
+    f.setPixelSize(18)
+    p.setFont(f)
+    for i, (name, mask, box) in enumerate(items):
+        x0, y0, x1, y1 = box
+        r = QRect(int(x0 * W), int(y0 * H), max(2, int((x1 - x0) * W)), max(2, int((y1 - y0) * H))).intersected(QRect(0, 0, W, H))
+        if r.width() < 2 or r.height() < 2:
+            continue
+        m = mask.convertToFormat(QImage.Format.Format_Grayscale8).scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).copy(r)
+        crop = orig.convertToFormat(QImage.Format.Format_ARGB32).copy(r)
+        crop.setAlphaChannel(m)
+        crop = crop.scaled(tile, tile, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        cx, cy = pad + (i % cols) * (tile + pad), pad + (i // cols) * (tile + lab + pad)
+        p.drawImage(cx + (tile - crop.width()) // 2, cy + (tile - crop.height()), crop)
+        p.setPen(QColor(20, 20, 20))
+        p.drawText(cx, cy + tile + 2, tile, lab, int(Qt.AlignmentFlag.AlignCenter), name)
+    p.end()
+    return sheet
