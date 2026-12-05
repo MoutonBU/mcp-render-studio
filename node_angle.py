@@ -54,7 +54,7 @@ SITE_SYSTEM = ("You study the REAL LOCATION of a scene from site pictures (an ae
                "(3) the terrain and skyline: slope of the ground, hills or mountains with their direction from the building, how far away, how high they stand on the horizon and their shape and colour, and the water, fields or open land. "
                "Only state what the pictures actually show; if something is not visible say it is unknown. Plain numbered lines, no headings, no markdown, 200 to 450 words. Output only the memory.")
 
-SITE_RULE = ("THE REAL SITE: the surroundings of this scene are known and listed in the site description below. Show the real neighbouring buildings, roads, boundaries, hills and mountains exactly where it says they are, "
+SITE_RULE = ("THE REAL SITE: the surroundings of this scene are known and listed in the site description below. Positions given as percentages across the frame are exact: put each hill, mountain and neighbouring building at that position. Show the real neighbouring buildings, roads, boundaries, hills and mountains exactly where it says they are, "
              "seen from the new camera angle, and do not invent buildings, hills or mountains that are not listed. What the site description says is outside the frame stays out of the frame. ")
 
 
@@ -313,6 +313,11 @@ class AngleNode(GenNode):
         self.swap_btn.setToolTip("Swap which picture is the finished reference and which is the new angle.")
         self.swap_btn.clicked.connect(self._swap)
         self.row.insertWidget(0, self.swap_btn)
+        self.site_btn = QPushButton("Site...")
+        self.site_btn.setToolTip("Make a site guide from a real location: the real mountains and neighbouring buildings, worked out for this camera angle from open map data. "
+                                 "You can also right-click any picture > Use as Site context to give an aerial or street picture instead.")
+        self.site_btn.clicked.connect(lambda: site_dialog(self.canvas, self))
+        self.row.insertWidget(1, self.site_btn)
         self.row2 = QHBoxLayout()
         self.plan_btn = QCheckBox("Plan first")
         self.plan_btn.setChecked(True)
@@ -371,7 +376,7 @@ class AngleNode(GenNode):
             self.status.setText("Reference: %s  ·  New angle: %s" % (", ".join(r.title for r in refs), new.title) + ("  ·  Site: %d picture%s" % (ns, "" if ns == 1 else "s") if ns else ""))
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped, plan_first=self.plan_btn.isChecked(), ref_pic=self.pic_btn.isChecked(), boxes=self.boxes_btn.isChecked(), iopts=self.image_opts())
+        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped, plan_first=self.plan_btn.isChecked(), ref_pic=self.pic_btn.isChecked(), boxes=self.boxes_btn.isChecked(), iopts=self.image_opts(), site_params=dict(getattr(self, "site_params", {}) or {}))
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
@@ -379,6 +384,7 @@ class AngleNode(GenNode):
         self.plan_btn.setChecked(bool(d.get("plan_first", True)))
         self.pic_btn.setChecked(bool(d.get("ref_pic", True)))
         self.boxes_btn.setChecked(bool(d.get("boxes", False)))
+        self.site_params = dict(d.get("site_params") or {})
         self._sync_boxes()
         self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
         if d.get("iopts"):
@@ -420,6 +426,9 @@ def run_angle(c, g):
 
     boxes = g.boxes_btn.isChecked()
     sites = site_nodes(c, g)
+    fact_nodes = [n for n in sites if getattr(n, "site_facts", "")]
+    site_facts = fact_nodes[-1].site_facts if fact_nodes else ""            # the newest site guide: exact map facts for one camera angle
+    sites = [n for n in sites if not getattr(n, "site_facts", "")]           # a guide's own picture is not read by the vision step: its facts are exact
     site_pngs = [c._png_of(n.path)[0] for n in sites[:4]]
     skey = "site:" + hashlib.sha1(b"".join(site_pngs) + (pngs[1] if len(pngs) > 1 else b"")).hexdigest()[:16] if site_pngs else ""
     site_hold = {"mem": ""}
@@ -437,6 +446,8 @@ def run_angle(c, g):
                     site_mem = ""
                 if site_mem:
                     save_memory(skey, site_mem)
+        if site_facts:
+            site_mem = (site_mem + "\n" if site_mem else "") + site_facts
         site_hold["mem"] = site_mem
         user_ = user + ("\nSITE MEMORY (the real location: neighbours, roads, terrain, skyline; authoritative):\n" + site_mem if site_mem else "")
         small_pngs = [small(p) for p in pngs]
@@ -597,6 +608,148 @@ def forget_pins(c, g):
     g.status.setText("It will pinpoint everything again on the next run.")
 
 
+def site_dialog(c, g):
+    """Asks for a location and a camera direction, works out the real mountains and neighbouring buildings for that angle, and wires the result in as Site context."""
+    from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QLineEdit
+    import site_guide as S
+    sp = dict(getattr(g, "site_params", {}) or {})
+    d = QDialog(c.window())
+    d.setWindowTitle("Site guide from a location")
+    d.resize(600, 10)
+    v = QVBoxLayout(d)
+    note = QLabel("Works out the real mountains and neighbouring buildings of a place for one camera angle, from open map data. Make one guide per camera angle (change the direction and press Make again). "
+                  "It is added as a Site picture and used by Match angle.")
+    note.setWordWrap(True)
+    v.addWidget(note)
+    form = QFormLayout()
+    loc = QLineEdit(sp.get("loc", ""))
+    loc.setPlaceholderText("Coordinates (-33.95, 22.48), a Google Maps link, or a place name")
+    loc.setToolTip("The spot where the building stands. In Google Maps: right-click the spot, click the numbers at the top to copy them, and paste here.")
+    form.addRow("Where the building stands", loc)
+    head = QDoubleSpinBox()
+    head.setRange(0, 359.9)
+    head.setDecimals(0)
+    head.setSuffix(" deg")
+    head.setValue(float(sp.get("heading", 0)))
+    head.setToolTip("The compass direction the camera looks toward: 0 = north, 90 = east, 180 = south, 270 = west. Use the north arrow of your model or a map to work it out.")
+    pre = QComboBox()
+    pre.addItems(["North 0", "North-east 45", "East 90", "South-east 135", "South 180", "South-west 225", "West 270", "North-west 315"])
+    pre.setCurrentIndex(-1)
+    pre.setPlaceholderText("Quick pick")
+    pre.activated.connect(lambda i: head.setValue(i * 45.0))
+    hr = QHBoxLayout()
+    hr.addWidget(head)
+    hr.addWidget(pre)
+    form.addRow("Camera faces", hr)
+    fov = QDoubleSpinBox()
+    fov.setRange(20, 120)
+    fov.setDecimals(0)
+    fov.setSuffix(" deg")
+    fov.setValue(float(sp.get("fov", 60)))
+    fov.setToolTip("The horizontal angle of view of your camera. 60 is a normal perspective; lower is zoomed in, higher is wide.")
+    form.addRow("Field of view", fov)
+    dist = QDoubleSpinBox()
+    dist.setRange(5, 400)
+    dist.setDecimals(0)
+    dist.setSuffix(" m")
+    dist.setValue(float(sp.get("dist", 40)))
+    dist.setToolTip("How far in front of the building the camera stands.")
+    form.addRow("Camera distance from the building", dist)
+    ratio = QComboBox()
+    ratio.addItems(["16:9", "3:2", "4:3", "1:1"])
+    ratio.setCurrentText(sp.get("ratio", "16:9"))
+    form.addRow("Picture shape", ratio)
+    mts = QCheckBox("Hills and mountains")
+    mts.setChecked(bool(sp.get("mountains", True)))
+    nb = QCheckBox("Neighbouring buildings")
+    nb.setChecked(bool(sp.get("neighbours", True)))
+    cr = QHBoxLayout()
+    cr.addWidget(mts)
+    cr.addWidget(nb)
+    form.addRow("Include", cr)
+    km = QDoubleSpinBox()
+    km.setRange(5, 60)
+    km.setDecimals(0)
+    km.setSuffix(" km")
+    km.setValue(float(sp.get("km", 30)))
+    km.setToolTip("How far away to look for hills and mountains.")
+    form.addRow("Look as far as", km)
+    v.addLayout(form)
+    status = QLabel("")
+    status.setWordWrap(True)
+    v.addWidget(status)
+    credit = QLabel("Data: Mapzen / AWS Terrain Tiles, OpenStreetMap contributors (ODbL), place search by Nominatim (one search, cached).")
+    credit.setWordWrap(True)
+    v.addWidget(credit)
+    r = QHBoxLayout()
+    go, cl = QPushButton("Make site guide"), QPushButton("Close")
+    r.addStretch(1)
+    r.addWidget(cl)
+    r.addWidget(go)
+    v.addLayout(r)
+    cl.clicked.connect(d.reject)
+
+    def run():
+        text = loc.text().strip()
+        if not text:
+            status.setText("Type or paste where the building stands.")
+            return
+        g.site_params = dict(loc=text, heading=head.value(), fov=fov.value(), dist=dist.value(), ratio=ratio.currentText(), mountains=mts.isChecked(), neighbours=nb.isChecked(), km=km.value())
+        p = dict(g.site_params)
+        rw, rh = (float(x) for x in p["ratio"].split(":"))
+        go.setEnabled(False)
+
+        def work(prog):
+            pos = S.parse_location(p["loc"])
+            if pos is None:
+                prog("Looking up the place...")
+                lat, lon, _name = S.geocode(p["loc"])
+            else:
+                lat, lon = pos
+            img, facts, _info = S.make_guide(lat, lon, p["heading"], fov=p["fov"], cam_dist=p["dist"], ratio=rw / rh, terrain_km=p["km"], neighbours=p["neighbours"], mountains=p["mountains"], progress=prog)
+            fp = os.path.join(S.cache_dir("guides"), "site_guide_%s.png" % hashlib.sha1((p["loc"] + str(p["heading"]) + str(os.urandom(4))).encode()).hexdigest()[:10])
+            img.save(fp, "PNG")
+            return fp, facts
+
+        th = _Work(work, c)
+        th.progress.connect(status.setText)
+
+        def fin(res, err):
+            c._threads = [t for t in c._threads if t.isRunning()]
+            go.setEnabled(True)
+            if err or not res:
+                status.setText(str(err or "Could not make the site guide.")[:300])
+                return
+            add_site_guide(c, g, res[0], res[1], "Site guide %d deg" % round(p["heading"]))
+            status.setText("Done: the site guide is added next to the card and connected to it. Change the direction and press Make again for another angle.")
+        th.done.connect(fin)
+        th.finished.connect(th.deleteLater)
+        c._threads.append(th)
+        th.start()
+    go.clicked.connect(run)
+    d.show()
+    c._site_dlg = d
+    return d
+
+
+def add_site_guide(c, g, path, facts, title):
+    """Adds the guide picture as a Site context picture connected to the card; an older guide on this card is disconnected (its facts belong to another angle)."""
+    from PySide6.QtCore import QPointF
+    for x in list(c.wires):
+        if x.dst is g and getattr(x.src, "site_facts", ""):
+            c.wires.remove(x)
+            c.scene().removeItem(x)
+    n = c.add_image(path, QPointF(g.pos().x() - 380, g.pos().y() + 330), None, title)
+    if n is None:
+        return None
+    n.site = True
+    n.site_facts = facts
+    c.connect_nodes(n, g)
+    c.touch()
+    c.refresh_costs()
+    return n
+
+
 def menu_hook(c, m, it):
     from node_canvas import ImageNode
     if isinstance(it, ImageNode) and not isinstance(it, AngleNode):
@@ -607,6 +760,7 @@ def menu_hook(c, m, it):
             m.addAction("Use as Site context (aerial, terrain or street picture of the real location)", lambda: set_site(c, it, True))
     if isinstance(it, AngleNode):
         m.addSeparator()
+        m.addAction("Site guide from a location (real mountains and neighbours)...", lambda: site_dialog(c, it))
         m.addAction("Show / edit the scene memory", lambda: show_memory(c, it))
         m.addAction("Show where it placed everything (planting plan)", lambda: show_plan(c, it))
         m.addAction("Place everything again (new planting plan next run)", lambda: forget_pins(c, it))
@@ -645,6 +799,8 @@ def install():
         d = _tj(self)
         if getattr(self, "site", False):
             d["site"] = True
+        if getattr(self, "site_facts", ""):
+            d["site_facts"] = self.site_facts
         return d
     ImageNode.to_json = to_json
     _pb = ImageNode.paint_body
