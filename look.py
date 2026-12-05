@@ -60,9 +60,51 @@ def tint_hex(hx):
     return out
 
 
+# the button and field design that goes with each look (written in the dark look's colours; they are tinted with the look)
+DESIGNS = {
+    "midnight": """
+QPushButton { background: #1e1c18; border: 1px solid #3a352b; border-radius: 17px; padding: 7px 20px; }
+QPushButton:hover { background: #2a2721; border: 1px solid #b39a55; }
+QPushButton:pressed { background: #0a0a09; }
+QPushButton[accent="true"], QDialogButtonBox QPushButton:default { background: #b39a55; border: 1px solid #cdb675; border-radius: 17px; color: #0a0a09; }
+QPushButton[accent="true"]:hover, QDialogButtonBox QPushButton:default:hover { background: #cdb675; }
+QComboBox, QLineEdit, QDoubleSpinBox, QSpinBox { border-radius: 15px; padding-left: 14px; }
+QGroupBox#xaGroup { border-radius: 18px; border-left: 1px solid #4a4435; }
+""",
+    "violet": """
+QPushButton { background: #2a2721; border: none; border-bottom: 2px solid #3a352b; border-radius: 12px; padding: 8px 18px; }
+QPushButton:hover { background: #3a352b; border-bottom: 2px solid #b39a55; }
+QPushButton:pressed { background: #121110; border-bottom: 2px solid #121110; }
+QPushButton[accent="true"], QDialogButtonBox QPushButton:default { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #b39a55, stop:1 #cdb675); border: none; border-bottom: 2px solid #8f7a3e; border-radius: 12px; color: #0a0a09; }
+QComboBox, QLineEdit, QDoubleSpinBox, QSpinBox { border: none; border-bottom: 2px solid #524b3a; border-radius: 10px; }
+QLineEdit:focus, QDoubleSpinBox:focus, QSpinBox:focus { border: none; border-bottom: 2px solid #b39a55; }
+QGroupBox#xaGroup { border: none; border-left: none; border-top: 2px solid #b39a55; border-radius: 14px; }
+""",
+    "forest": """
+QPushButton { background: #151412; border: 1px solid #524b3a; border-radius: 3px; padding: 7px 16px; }
+QPushButton:hover { background: #1e1c18; border: 1px solid #b39a55; border-left: 4px solid #b39a55; }
+QPushButton:pressed { background: #0a0a09; }
+QPushButton[accent="true"], QDialogButtonBox QPushButton:default { background: #b39a55; border: 1px solid #b39a55; border-radius: 3px; color: #0a0a09; font-weight: 700; }
+QPushButton[accent="true"]:hover, QDialogButtonBox QPushButton:default:hover { background: #cdb675; border-left: 4px solid #e0cf94; }
+QComboBox, QLineEdit, QDoubleSpinBox, QSpinBox { border-radius: 3px; border: 1px solid #524b3a; }
+QGroupBox#xaGroup { border-radius: 3px; border-left: 4px solid #b39a55; }
+""",
+    "ember": """
+QPushButton { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #3a352b, stop:1 #2a2721); border: 1px solid #121110; border-bottom: 4px solid #0a0a09; border-radius: 8px; padding: 6px 18px 4px 18px; }
+QPushButton:hover { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #4a4435, stop:1 #3a352b); border-bottom: 4px solid #8f7a3e; }
+QPushButton:pressed { background: #1e1c18; border-bottom: 1px solid #0a0a09; padding-top: 9px; }
+QPushButton[accent="true"], QDialogButtonBox QPushButton:default { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #cdb675, stop:1 #b39a55); border: 1px solid #8f7a3e; border-bottom: 4px solid #6e5c2c; border-radius: 8px; color: #1a1608; }
+QComboBox, QLineEdit, QDoubleSpinBox, QSpinBox { border-radius: 8px; border: 1px solid #121110; border-bottom: 2px solid #524b3a; }
+QGroupBox#xaGroup { border-radius: 10px; }
+""",
+}
+
+
 def theme_qss(qss):
-    if not theme():
+    t = theme()
+    if not t:
         return qss
+    qss = qss + DESIGNS.get(t, "")
     return re.sub(r"#[0-9a-fA-F]{6}\b", lambda m: tint_hex(m.group(0)), qss)
 
 

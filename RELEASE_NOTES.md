@@ -1,6 +1,6 @@
 ## 1.0.204
 
-- **Four new looks.** The Dark / Light button at the top left is now a Look menu with six choices: Studio Dark (black and gold), Studio Light, and four new ones: **Midnight Blue**, **Graphite Violet**, **Deep Forest** and **Ember Red**. Each one recolours the whole program (menus, buttons, cards, the canvas background and glow, the selected-tool highlight) and is remembered next time you open the app.
+- **Four new looks.** The Dark / Light button at the top left is now a Look menu with six choices: Studio Dark (black and gold), Studio Light, and four new ones: **Midnight Blue**, **Graphite Violet**, **Deep Forest** and **Ember Red**. Each one recolours the whole program (menus, buttons, cards, the canvas background and glow, the selected-tool highlight) and is remembered next time you open the app. Each look also has its own **button and field design**: Studio is soft rounded, Midnight Blue is glassy pills, Graphite Violet is flat with a coloured underline, Deep Forest is square and technical with a side bar on hover, and Ember Red is raised 3D keys that press down.
 
 ## 1.0.203
 
