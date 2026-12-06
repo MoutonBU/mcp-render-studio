@@ -532,7 +532,15 @@ def _take_icon(path, sec):
         return QPixmap()
 
 
+def _pend(self):
+    p = getattr(self, "pending", None)
+    return p if p and p.get("takes") else None
+
+
 def _takes(self):
+    p = _pend(self)
+    if p:
+        return -1, None, [dict(t) for t in p["takes"]]
     r, it = self._picked()
     if it is None or it.get("ref"):
         return r, it, []
@@ -548,23 +556,88 @@ def _takes_rebuild(self):
             w.setParent(None)
             w.deleteLater()
     r, it, tk = _takes(self)
+    pend = _pend(self)
     self.tk_sel = max(0, min(getattr(self, "tk_sel", 0), len(tk) - 1)) if tk else 0
-    if len(tk) < 2:
-        hint = QLabel("No other takes of this clip. Press Hunt seeds to make several versions to choose from." if it is not None else "Pick a clip in the list.")
+    if not tk or (len(tk) < 2 and not pend):
+        hint = QLabel("No other takes of this clip. Press Hunt seeds to make 4 quick drafts to choose from." if it is not None else "Pick a clip in the list, or press Hunt seeds.")
         hint.setStyleSheet("color:#6c7078;font-size:11px;")
         lay.addWidget(hint)
         lay.addStretch(1)
         return
     for k, t in enumerate(tk):
-        b = QPushButton("Take %d%s" % (k + 1, " (in use)" if k == 0 else ""))
+        b = QPushButton("Take %d%s" % (k + 1, " (draft)" if pend and pend.get("draft") else (" (in use)" if k == 0 else "")))
         b.setCheckable(True)
         b.setChecked(k == self.tk_sel)
-        b.setIcon(QIcon(_take_icon(t["path"], 1.0)))
+        b.setIcon(QIcon(_take_icon(t.get("preview") or t["path"], 1.0)))
         b.setIconSize(QSize(128, 72))
         b.setStyleSheet("QPushButton{text-align:bottom;padding:3px;} QPushButton:checked{border:1px solid #b39a55;}")
         b.clicked.connect(lambda _=False, k=k: (setattr(self, "tk_sel", k), _takes_rebuild(self)))
         lay.addWidget(b)
     lay.addStretch(1)
+
+
+def _final_join(c, g):
+    """The last passes with nothing left to generate: join the row, then Finish (enlarge) and Flicker, as set on the card."""
+    items = [it for it in g.items if not it.get("ref")]
+    refs = [it for it in g.items if it.get("ref")]
+
+    def work(prog):
+        prog("Joining the clips...")
+        tmp = tempfile.mkdtemp()
+        _s, wd, ht = node_vedit._clip_info(items[0]["path"])[:3]
+        norm = []
+        for k, it in enumerate(items):
+            dst = os.path.join(tmp, "n%d.mp4" % k)
+            T._norm(it["path"], dst, wd, ht)
+            norm.append(dst)
+        pieces, prev = [], None
+        for it, p in zip(items, norm):
+            n = T._frames(p)
+            ov = 0
+            if prev is not None:
+                ov = it.get("ctx", CTX) if (it.get("gen") and it.get("head")) else (prev.get("ctx", CTX) if (prev.get("gen") and prev.get("tail")) else int(round(float(it.get("xfade", 0) or 0) * 24)))
+            pieces.append((p, n, min(ov, n, pieces[-1][1] if pieces else n), (float(it.get("fade_in", 0) or 0), float(it.get("fade_out", 0) or 0))))
+            prev = it
+        loop = bool(items and items[-1].get("loop"))
+        out = node_media.new_video_path(c, "timeline")
+        T.join_pieces(pieces, out, drop_end=(items[-1].get("ctx", CTX) if loop else 0))
+        node_media.make_poster(out)
+        return dict(final=node_vedit._finish(c, g, out, prog))
+
+    def done(r):
+        g.add_result(r["final"])
+    return node_media.local_call(c, g, work, done, "Done. The take is on the timeline and the final passes are finished.")
+
+
+def _take_add(self):
+    """Add to timeline: put the picked take in the row, then the final passes (full-quality remake of that seed when it was a draft, then Finish and Flicker)."""
+    p = _pend(self)
+    if p:
+        k = max(0, min(self.tk_sel, len(p["takes"]) - 1))
+        t = p["takes"][k]
+        item = dict(path=t["path"], gen=True, head=bool(p.get("head")), tail=bool(p.get("tail")), loop=bool(p.get("loop")), recipe=t.get("recipe"), ctx=p.get("ctx", CTX), draft=bool(p.get("draft")), alts=[dict(path=o["path"], recipe=o.get("recipe")) for j, o in enumerate(p["takes"]) if j != k])
+        at = max(0, min(int(p.get("at", len(self.items))), len(self.items)))
+        self.items.insert(at, item)
+        self.pending = None
+        self.tk_sel = 0
+        self.refresh(at)
+        self.lst.setCurrentRow(at)
+        drafted = item["draft"]
+    else:
+        r, it, tk = _takes(self)
+        if it is None:
+            self.status.setText("Pick a clip in the list, or press Hunt seeds first.")
+            return
+        _take_use(self)
+        r, it = self._picked()
+        drafted = bool(it and it.get("draft"))
+    if drafted:
+        self.status.setText("Take added. Making it again at full quality with the same seed...")
+        self.action.setCurrentIndex(5)
+        self.canvas.run_node(self)
+    else:
+        self.status.setText("Take added. Running the final passes...")
+        _final_join(self.canvas, self)
 
 
 def _take_use(self, k=None):
@@ -582,6 +655,16 @@ def _take_use(self, k=None):
 
 
 def _take_dismiss(self):
+    p = _pend(self)
+    if p:
+        k = max(0, min(self.tk_sel, len(p["takes"]) - 1))
+        del p["takes"][k]
+        if not p["takes"]:
+            self.pending = None
+        self.tk_sel = 0
+        _takes_rebuild(self)
+        self.status.setText("Take dismissed (the file stays on disk)." + ("" if self.pending else " No takes left. Press Hunt seeds to try again."))
+        return
     r, it, tk = _takes(self)
     if it is None or len(tk) < 2:
         self.status.setText("This is the only take. Use Remove to take the clip out of the row.")
@@ -599,21 +682,12 @@ def _take_play(self):
     import video_viewer
     r, it, tk = _takes(self)
     if tk:
-        video_viewer.open_full(tk[min(self.tk_sel, len(tk) - 1)]["path"], self.canvas.window())
-
-
-def _take_full(self):
-    r, it, tk = _takes(self)
-    if it is None or not it.get("recipe") and not (tk and tk[self.tk_sel].get("recipe")):
-        self.status.setText("Pick a clip that was made here (marked 'new') to make it at full quality.")
-        return
-    _take_use(self)
-    self.action.setCurrentIndex(5)
-    self.canvas.run_node(self)
+        t = tk[min(self.tk_sel, len(tk) - 1)]
+        video_viewer.open_full(t.get("preview") or t["path"], self.canvas.window())
 
 
 def _hunt(self):
-    """Seed hunt: four quick drafts to choose from, then Full quality remakes the one you like with the same seed."""
+    """Seed hunt: four quick drafts, each previewed joined to its neighbours. Add to timeline puts the one you like in and runs the final passes."""
     if self.action.currentIndex() in (3, 5, 7):
         self.status.setText("Choose Extend, Bridge, Loop, Prepend or Generate first, say what happens, then press Hunt seeds.")
         return
@@ -622,6 +696,7 @@ def _hunt(self):
         return
     self.takes.setCurrentIndex(3)
     self.draft.setCurrentIndex(1)
+    self.steps.setCurrentIndex(0)
     self.status.setText("Making 4 quick drafts...")
     self.canvas.run_node(self)
 
@@ -637,11 +712,12 @@ def _takes_panel(self):
     head.addWidget(lab)
     head.addStretch(1)
     for text, tip, fn in (("Hunt seeds", "Seed hunt: makes 4 quick drafts of the action chosen above (Extend, Bridge, Loop, Prepend or Generate) so you can pick the best one", lambda: _hunt(self)),
-                          ("Play", "Plays the chosen take full size", lambda: _take_play(self)),
-                          ("Use this take", "Puts the chosen take in the row and on the timeline", lambda: _take_use(self)),
-                          ("Full quality", "Makes the chosen take again at full quality with the same seed", lambda: _take_full(self)),
-                          ("Dismiss", "Throws the chosen take out (the file stays on disk)", lambda: _take_dismiss(self))):
+                          ("Play", "Plays the chosen take joined to the clips next to it", lambda: _take_play(self)),
+                          ("Dismiss", "Throws the chosen take out (the file stays on disk)", lambda: _take_dismiss(self)),
+                          ("Add to timeline", "Puts the chosen take on the timeline, then runs the final passes: it is made again at full quality with the same seed, then your Finish and Flicker settings", lambda: _take_add(self))):
         b = QPushButton(text)
+        if text == "Add to timeline":
+            b.setObjectName("run")
         b.setToolTip(tip)
         b.clicked.connect(fn)
         head.addWidget(b)
@@ -805,7 +881,7 @@ def _act_changed(self):
 
 def extra_json(self):
     d = _orig_extra(self)
-    d.update(ed_area=self.ed_area.text(), ed_paint=self.ed_paint_path, ed_crop=self.ed_crop.isChecked(), ed_margin=self.ed_margin.value(), ed_keep=self.ed_keep.isChecked(), ed_win=self.ed_win.value(), masks=list(self.masks), tl_model=self.tl_model)
+    d.update(ed_area=self.ed_area.text(), ed_paint=self.ed_paint_path, ed_crop=self.ed_crop.isChecked(), ed_margin=self.ed_margin.value(), ed_keep=self.ed_keep.isChecked(), ed_win=self.ed_win.value(), masks=list(self.masks), tl_model=self.tl_model, pending=getattr(self, "pending", None))
     return d
 
 
@@ -818,6 +894,8 @@ def load_extra(self, d):
     self.ed_keep.setChecked(bool(d.get("ed_keep", False)))
     self.ed_win.setValue(int(d.get("ed_win", 8)))
     _paint_state(self)
+    pd = d.get("pending")
+    self.pending = pd if isinstance(pd, dict) and all(os.path.exists(t.get("path", "")) for t in pd.get("takes", [])) and pd.get("takes") else None
     self.masks = [p for p in (d.get("masks") or []) if isinstance(p, str)]
     self.tl_model = d.get("tl_model") if isinstance(d.get("tl_model"), dict) else None
     _rebind(self)
@@ -853,5 +931,6 @@ T.TimelineNode._act_changed = _act_changed
 T.TimelineNode.extra_json = extra_json
 T.TimelineNode.load_extra = load_extra
 T.TimelineNode.refresh = refresh
+T.TimelineNode.pending = None
 T.TimelineNode.PANEL_H = T.TimelineNode.PANEL_H + 60 + 300
 T.RUNNERS["timeline"] = run

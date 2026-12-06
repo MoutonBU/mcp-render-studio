@@ -1,3 +1,9 @@
+## 1.0.233
+- **Seed hunt works like the original Result Preview.** Hunt seeds (or Takes set above 1) no longer drops the first take into the row. The 4 takes wait in the Takes strip, and each one has a preview that plays it joined to the clips next to it.
+- **Add to timeline** is the button for the take you like. It puts it on the timeline and then runs the final passes by itself: a draft is made again at full quality with the same seed, then Finish (1080p / 4K) and Flicker run. Dismiss throws a take out (the file stays on disk).
+- Fixed: after a full-quality remake the timeline showed the clip twice.
+- Same install: no new modules.
+
 ## 1.0.232
 - Takes strip tidy-up: no leftover hint text drawn over the clip list, the strip uses the app's dark background, and the Seed hunt hint in the card now points at the Takes strip.
 - Same install: no new modules.

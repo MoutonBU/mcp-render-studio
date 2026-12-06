@@ -203,7 +203,7 @@ class TimelineNode(SoundMixin, GenNode):
         self.upk.setToolTip("Which H3 latent upscaler enlarges the dual-stage footage. 3D is the one tuned for 2x. 2D is the newer one by the same author: any size from 1.1x to 4x and a sharper look. The 2D node comes with the program and is added to the engine the first time (the engine restarts once).")
         self.takes = combo(["Takes: 1", "Takes: 2", "Takes: 3", "Takes: 4"], t)
         self.takes.setFixedWidth(84)
-        self.takes.setToolTip("Makes this many versions with different seeds. The first goes into the row; press 'Next take' to swap in another, then Make it with 'Join only'.")
+        self.takes.setToolTip("Makes this many versions with different seeds. With more than one, the takes wait in the Takes strip until you press Add to timeline.")
         self.steps = combo(["Chain: 1", "Chain: 2", "Chain: 3", "Chain: 4"], t)
         self.steps.setFixedWidth(84)
         self.steps.setToolTip("Extend only: keeps going. Each new piece starts from the end of the one before, for a longer take (each chain step adds the length chosen above).")
@@ -433,7 +433,7 @@ class TimelineNode(SoundMixin, GenNode):
         self.ratio.setVisible(a == 6)
         self.info.setText(("Pick a clip, say what happens next, then press Make it." if a == 0 else
                            "Pick the first of the two clips, say what happens in between, then press Make it." if a == 1 else
-                           "Say how the last clip leads back to the first, then press Make it." if a == 2 else "Pick a clip, say what happens just before it, then press Make it." if a == 4 else "Write the scene. Every connected picture (up to 9), every clip marked Ref (up to 3, with their sound) and every connected audio (up to 3) is a reference: call them @picturename, @ref1, @ref2 or @audioname in the prompt. The result is added to the row." if a == 6 else "Seed hunt: use the Takes strip below the timeline. Hunt seeds makes 4 quick drafts, pick the one you like, then Full quality remakes it." if a == 5 else "Press Make it to put the clips together, one after the other, with plain cuts."))
+                           "Say how the last clip leads back to the first, then press Make it." if a == 2 else "Pick a clip, say what happens just before it, then press Make it." if a == 4 else "Write the scene. Every connected picture (up to 9), every clip marked Ref (up to 3, with their sound) and every connected audio (up to 3) is a reference: call them @picturename, @ref1, @ref2 or @audioname in the prompt. The result is added to the row." if a == 6 else "Seed hunt: use the Takes strip below the timeline. Hunt seeds makes 4 quick drafts. Play them, then Add to timeline on the one you like: it is remade at full quality and the final passes run." if a == 5 else "Press Make it to put the clips together, one after the other, with plain cuts."))
         self.canvas.touch()
 
     def empty_text(self):
@@ -726,12 +726,38 @@ def run_timeline(c, g):
                     hd = os.path.join(tmp, "chain%d.mp4" % step)
                     _cut(outs[0][1], hd, max(0, nG - ctx), min(ctx, nG))
             new_items, new_norm = list(items), list(norm)
+            if nt > 1 and nc == 1 and act in (0, 1, 2, 4, 6):          # seed hunt: the takes wait in the strip, each with a preview joined to its neighbours
+                outs = made[0]
+                at = (sel + 1 if items else 0) if act == 6 else (len(items) if act == 2 else (sel if act == 4 else a + 1))
+                prev_secs = 3
+                takes_ = []
+                for k_, o in enumerate(outs):
+                    prog("Building the preview of take %d..." % (k_ + 1))
+                    pcs = []
+                    if o[3] and a is not None:
+                        nl = _frames(norm[a])
+                        lp = os.path.join(tmp, "pv%d_l.mp4" % k_)
+                        _cut(norm[a], lp, max(0, nl - prev_secs * 24), min(prev_secs * 24, nl))
+                        pcs.append((lp, _frames(lp), 0, (0.0, 0.0)))
+                    ng = _frames(o[1])
+                    pcs.append((o[1], ng, min(ctx, ng, pcs[-1][1]) if pcs else 0, (0.0, 0.0)))
+                    if tail is not None:
+                        nr = _frames(norm[b])
+                        rp = os.path.join(tmp, "pv%d_r.mp4" % k_)
+                        _cut(norm[b], rp, 0, min(prev_secs * 24, nr))
+                        pcs.append((rp, _frames(rp), min(ctx, _frames(rp), ng), (0.0, 0.0)))
+                    pv = new_video_path(c, "preview")
+                    join_pieces(pcs, pv, drop_end=0)
+                    make_poster(pv)
+                    takes_.append(dict(path=o[0], preview=pv, recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=base_p, pins=[(x["path"], x["sec"]) for x in pin_src])))
+                return dict(items=items + refs, pending=dict(act=act, at=at, draft=bool(dr), loop=(act == 2), ctx=ctx, head=bool(head) and a is not None, tail=bool(tail), takes=takes_))
             for step, outs in enumerate(made):
                 tl_ = tail if step == len(made) - 1 else None
                 mk = lambda o: dict(head=o[3], tail=tl_, seed=o[2], total=total, prompt=base_p, pins=[(x["path"], x["sec"]) for x in pin_src])
-                item = dict(path=outs[0][0], gen=True, head=bool(o_head(outs[0])), tail=bool(tl_), loop=(act == 2 or (act == 5 and items[sel].get("loop"))), recipe=mk(outs[0]), ctx=ctx, alts=[dict(path=o[0], recipe=mk(o)) for o in outs[1:]])
+                item = dict(path=outs[0][0], gen=True, head=bool(o_head(outs[0])), tail=bool(tl_), loop=(act == 2 or (act == 5 and items[sel].get("loop"))), recipe=mk(outs[0]), ctx=ctx, draft=bool(dr), alts=[dict(path=o[0], recipe=mk(o)) for o in outs[1:]])
                 gn = outs[0][1]
                 if act == 5:
+                    item["orig"] = items[sel]["path"]            # the timeline swaps the old file for this one
                     new_items[sel] = item
                     new_norm[sel] = gn
                 elif act == 6:
@@ -765,9 +791,14 @@ def run_timeline(c, g):
 
     def done(r):
         g.items = r["items"]
+        if r.get("pending"):
+            g.pending = r["pending"]
+            g.refresh()
+            return
+        g.pending = None
         g.refresh()
         g.add_result(r["final"])
-    return local_call(c, g, work, done, "Done. The clips are joined. Pick another clip to extend or bridge, or double-click to play.")
+    return local_call(c, g, work, done, lambda r: ("%d takes are ready in the Takes strip. Play each one, then press Add to timeline on the one you like." % len(r["pending"]["takes"])) if r.get("pending") else "Done. The clips are joined. Pick another clip to extend or bridge, or double-click to play.")
 
 
 COSTERS["timeline"] = lambda c, g: "Free (this computer)"
