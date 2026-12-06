@@ -267,6 +267,21 @@ class TimelineView(QWidget):
         self._fit()
         self.update()
 
+    def snapshot(self):
+        """Remembers the timeline so Ctrl+Z can go back (up to 40 steps)."""
+        self.undo = getattr(self, "undo", [])
+        self.undo.append(copy.deepcopy({k: self.m[k] for k in ("tracks", "clips", "next")}))
+        del self.undo[:-40]
+
+    def undo_last(self):
+        if getattr(self, "undo", None):
+            self.m.update(self.undo.pop())
+            self.sel = None
+            self.on_select(None)
+            self.changed()
+            return True
+        return False
+
     def changed(self):
         self._fit()
         self.update()
@@ -323,6 +338,9 @@ class TimelineView(QWidget):
             if c.get("fade_out", 0) > 0:
                 w = min(r.width(), c["fade_out"] * self.pps)
                 p.drawPolygon([QPointF(r.right(), r.top()), QPointF(r.right() - w, r.top()), QPointF(r.right(), r.bottom())])
+        if not self.m["clips"]:
+            p.setPen(QColor("#6c7078"))
+            p.drawText(QRectF(HEAD_W + 10, RULER_H, 520, 40), Qt.AlignmentFlag.AlignVCenter, "Drop video or audio files here, or press Add clip...")
         x = self.x_of(self.t)
         p.setPen(QPen(QColor("#b39a55"), 2))
         p.drawLine(int(x), 0, int(x), self.height())
@@ -334,6 +352,8 @@ class TimelineView(QWidget):
     # --- the mouse
     def mousePressEvent(self, e):
         pt = e.position()
+        if e.button() == Qt.MouseButton.RightButton:
+            return self.context_menu(pt, e.globalPosition().toPoint())
         if pt.y() < RULER_H or pt.x() < HEAD_W and self.clip_at(pt) is None and not self._switch_hit(pt):
             if pt.x() >= HEAD_W:
                 self.set_playhead(self.t_of(pt.x()))
@@ -350,12 +370,14 @@ class TimelineView(QWidget):
             return
         r = self.clip_rect(c)
         mode = "left" if pt.x() - r.left() < EDGE else "right" if r.right() - pt.x() < EDGE else "move"
+        self.snapshot()
         self.drag = (mode, c["id"], pt.x(), pt.y(), dict(c))
 
     def _switch_hit(self, pt):
         for tr, y, _h in self.rows()[0]:
             for i, key in enumerate(("ref", "mask", "mute")):
                 if self.switch_rect(y, i).contains(pt):
+                    self.snapshot()
                     tr[key] = not tr.get(key)
                     if key == "ref" and tr[key]:
                         tr["mask"] = False
@@ -368,6 +390,7 @@ class TimelineView(QWidget):
     def mouseMoveEvent(self, e):
         pt = e.position()
         if not self.drag:
+            self.tip_at(pt, e.globalPosition().toPoint())
             c = self.clip_at(pt)
             if c:
                 r = self.clip_rect(c)
@@ -420,9 +443,14 @@ class TimelineView(QWidget):
             e.ignore()
 
     def keyPressEvent(self, e):
-        if e.key() == Qt.Key.Key_Delete and self.sel is not None:
+        if e.key() == Qt.Key.Key_Z and e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self.undo_last()
+        elif e.key() == Qt.Key.Key_D and e.modifiers() & Qt.KeyboardModifier.ControlModifier and self.sel is not None:
+            self.duplicate_selected()
+        elif e.key() == Qt.Key.Key_Delete and self.sel is not None:
             c = self.get(self.sel)
             if c:
+                self.snapshot()
                 remove_clip(self.m, c)
                 self.sel = None
                 self.changed()
@@ -433,6 +461,56 @@ class TimelineView(QWidget):
         else:
             super().keyPressEvent(e)
 
+    def duplicate_selected(self):
+        c = self.get(self.sel) if self.sel is not None else None
+        if c is None:
+            return
+        self.snapshot()
+        b = copy.deepcopy(c)
+        b["id"] = self.m.get("next", 1)
+        self.m["next"] = b["id"] + 1
+        b["start"] = clip_end(c)
+        self.m["clips"].append(b)
+        self.sel = b["id"]
+        self.on_select(b)
+        self.changed()
+
+    def context_menu(self, pt, gpos):
+        from PySide6.QtWidgets import QMenu
+        c = self.clip_at(pt)
+        if c is None:
+            return
+        self.sel = c["id"]
+        self.on_select(c)
+        self.update()
+        mn = QMenu(self)
+        a_split, a_dup, a_fade, a_del = (mn.addAction(t) for t in ("Split at the playhead", "Duplicate", "Remove the fades", "Delete"))
+        pick = mn.exec(gpos)
+        if pick is a_split:
+            self.split_selected()
+        elif pick is a_dup:
+            self.duplicate_selected()
+        elif pick is a_fade:
+            self.snapshot()
+            c["fade_in"] = c["fade_out"] = 0.0
+            self.changed()
+        elif pick is a_del:
+            self.snapshot()
+            remove_clip(self.m, c)
+            self.sel = None
+            self.changed()
+
+    def tip_at(self, pt, gpos):
+        from PySide6.QtWidgets import QToolTip
+        for tr, y, _h in self.rows()[0]:
+            for i, (key, text) in enumerate((("ref", "Ref: a reference track. Its clips guide new footage (Extend, Bridge, Generate) and are not in the finished video."),
+                                             ("mask", "Mask: a mask track. White = the part Edit part redoes. Not in the finished video."),
+                                             ("mute", "Mute: leave this track's sound out."))):
+                if self.switch_rect(y, i).contains(pt):
+                    QToolTip.showText(gpos, text, self)
+                    return
+        QToolTip.hideText()
+
     def set_playhead(self, t):
         self.t = max(0.0, t)
         self.update()
@@ -442,7 +520,10 @@ class TimelineView(QWidget):
         c = self.get(self.sel) if self.sel is not None else None
         if c is None:
             return None
+        self.snapshot()
         b = split_clip(self.m, c, self.t)
+        if b is None:
+            self.undo.pop()
         if b is not None:
             self.changed()
         return b
@@ -454,6 +535,7 @@ class TimelineDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Timeline")
         self.setStyleSheet(QSS)
+        self.setAcceptDrops(True)
         self.resize(1180, 640)
         self.m = model
         self.on_render = on_render
@@ -489,7 +571,7 @@ class TimelineDialog(QDialog):
         self.view.on_select = self._selected
         self.view.on_playhead = self._head
         for text, fn in (("+ Video track", lambda: self._add_track("video")), ("+ Audio track", lambda: self._add_track("audio")), ("Add clip...", self.add_clip_dialog),
-                         ("Split at playhead (S)", lambda: self.view.split_selected()), ("Delete (Del)", lambda: self.view.keyPressEvent(_Key(Qt.Key.Key_Delete))), ("Zoom -", lambda: self.view.zoom(1 / 1.3)), ("Zoom +", lambda: self.view.zoom(1.3))):
+                         ("Split at playhead (S)", lambda: self.view.split_selected()), ("Undo (Ctrl+Z)", lambda: self.view.undo_last()), ("Delete (Del)", lambda: self.view.keyPressEvent(_Key(Qt.Key.Key_Delete))), ("Zoom -", lambda: self.view.zoom(1 / 1.3)), ("Zoom +", lambda: self.view.zoom(1.3))):
             b = QPushButton(text)
             b.clicked.connect(fn)
             bar.addWidget(b)
@@ -502,6 +584,9 @@ class TimelineDialog(QDialog):
         end = QHBoxLayout()
         self.status = QLabel("")
         end.addWidget(self.status, 1)
+        self.help = QLabel("Click the ruler to move the playhead. Drag a clip to move it, drag its edges to trim. Right-click a clip for more. Ctrl+wheel zooms.")
+        self.help.setStyleSheet("color:#6c7078;font-size:11px;")
+        v.addWidget(self.help)
         cancel, save, render = QPushButton("Cancel"), QPushButton("Save"), QPushButton("Render the video")
         render.setStyleSheet("QPushButton{background:#b39a55;color:#121110;border:none;font-weight:600;} QPushButton:hover{background:#cdb675;}")
         render.setStyleSheet("QPushButton{background:#b39a55;color:#121110;border:none;font-weight:600;} QPushButton:hover{background:#cdb675;}")
@@ -516,6 +601,16 @@ class TimelineDialog(QDialog):
         self._timer.timeout.connect(self._show_frame)
         self._changed()
 
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        for u in e.mimeData().urls():
+            if u.isLocalFile():
+                self.view.snapshot()
+                self.add_path(u.toLocalFile())
+
     def _add_track(self, kind):
         add_track(self.m, kind)
         self.view.changed()
@@ -524,6 +619,7 @@ class TimelineDialog(QDialog):
         import node_vedit
         paths, _ = QFileDialog.getOpenFileNames(self, "Add clips", "", "Video and audio (*.mp4 *.mov *.mkv *.webm *.mp3 *.wav *.m4a)")
         for pth in paths:
+            self.view.snapshot()
             self.add_path(pth)
 
     def add_path(self, pth, tid=None):
@@ -537,6 +633,7 @@ class TimelineDialog(QDialog):
         start = max([clip_end(c) for c in clips_on(self.m, tid)] + [0.0])
         c = add_clip(self.m, tid, pth, secs, start=start)
         self.view.changed()
+        self.view.set_playhead(start)
         return c
 
     def _set(self, key, val):

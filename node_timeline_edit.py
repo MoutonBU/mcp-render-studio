@@ -132,7 +132,7 @@ def run_edit_part(c, g):
     pk = g.items[row]["path"] if 0 <= row < len(g.items) else ""
     sel = next((i for i, it in enumerate(items) if it["path"] == pk), len(items) - 1)
     if not items:
-        g.status.setText("Add the clip first (Add connected clips), then pick it.")
+        g.status.setText("Connect your video, press Add connected clips, then pick it in the list.")
         return False
     own = g.prompt.toPlainText().strip()
     subject = g.ed_area.text().strip()
@@ -140,10 +140,10 @@ def run_edit_part(c, g):
     masks = [m for m in getattr(g, "masks", []) if os.path.exists(m)]
     mask_clip = masks[0] if (masks and not subject and not paint) else ""
     if not (subject or paint or mask_clip):
-        g.status.setText("Say which part to redo: type its name (for example: the sofa), paint it, or put a mask clip on the editor's Mask track.")
+        g.status.setText("Tell me which part to change: type its name (for example: the sofa) or press Paint it instead.")
         return False
     if not own:
-        g.status.setText("Say what the area becomes (for example: a green velvet sofa).")
+        g.status.setText("Say what it should become in the box above (for example: a green velvet sofa).")
         return False
     names = g.h3_names()
     pick = g.h3.currentText() if g.h3.currentIndex() > 0 else ""
@@ -327,7 +327,22 @@ def _paint_area(self):
         d.mask.save(out, "PNG")
         self.ed_paint_path = out if node_region.mask_bbox(d.mask) else ""
         self.status.setText("Area painted on the first frame. It is used instead of the name." if self.ed_paint_path else "Nothing painted.")
+        _paint_state(self)
         self.canvas.touch()
+
+
+def _paint_state(self):
+    on = bool(self.ed_paint_path and os.path.exists(self.ed_paint_path))
+    self.ed_paintb.setText("Painted: change..." if on else "Paint it instead...")
+    self.ed_clear.setVisible(on)
+    self.ed_area.setEnabled(not on)
+    self.ed_area.setToolTip("You painted the area, so the name is not used. Press Clear paint to use a name again." if on else "SAM 3 finds this in the clip and follows it through every frame. Leave empty if you paint the area or use a mask clip.")
+
+
+def _clear_paint(self):
+    self.ed_paint_path = ""
+    _paint_state(self)
+    self.canvas.touch()
 
 
 def _open_editor(self):
@@ -384,21 +399,22 @@ def build_panel(self):
     hl.setContentsMargins(0, 0, 0, 0)
     self.ed_area = QLineEdit()
     self.ed_area.setStyleSheet("QLineEdit{background:#0d0d0c;color:#eceef0;border:1px solid #2a2a26;border-radius:6px;padding:4px 8px;}")
-    self.ed_area.setPlaceholderText("Part to redo: its name (the sofa)")
+    self.ed_area.setPlaceholderText("What to change: its name, e.g. the sofa, the left wall, the car")
     self.ed_area.setToolTip("SAM 3 finds this in the clip and follows it through every frame. Leave empty if you paint the area or use a mask clip.")
     self.ed_area.textChanged.connect(lambda _=0: self.canvas.touch())
-    self.ed_paintb = QPushButton("Paint...")
+    self.ed_paintb = QPushButton("Paint it instead...")
     self.ed_paintb.setToolTip("Paint the area on the first frame of the picked clip. It is used instead of the name.")
     self.ed_paintb.clicked.connect(lambda: _paint_area(self))
-    self.ed_crop = QCheckBox("Crop")
+    self.ed_crop = QCheckBox("Zoom in on it")
     self.ed_crop.setChecked(True)
-    self.ed_crop.setToolTip("Only a crop around the area goes to MiniMax H3, so the area is made at full detail, then it is put back into the full clip.")
+    self.ed_crop.setToolTip("Sharper result for small areas: only the part around it goes to MiniMax H3 (so it is made at full detail), then it is put back into the whole clip. Turn off for large areas.")
     self.ed_margin = QSpinBox()
     self.ed_margin.setRange(5, 100)
     self.ed_margin.setValue(25)
     self.ed_margin.setSuffix(" %")
+    self.ed_margin.setFixedWidth(70)
     self.ed_margin.setToolTip("Room around the area inside the crop")
-    self.ed_keep = QCheckBox("Keep it")
+    self.ed_keep = QCheckBox("Redo the rest instead")
     self.ed_keep.setToolTip("Turns it round: the named, painted or masked part is kept as it is and everything else is redone (no crop).")
     self.ed_win = QSpinBox()
     self.ed_win.setRange(3, 15)
@@ -406,10 +422,20 @@ def build_panel(self):
     self.ed_win.setSuffix(" s")
     self.ed_win.setToolTip("Long clips are edited in windows of this length. Each window starts from the end of the one before, so a long edit stays one continuous piece.")
     vl.addWidget(self.ed_area)
-    for wdg in (self.ed_paintb, self.ed_crop, self.ed_margin, self.ed_keep, QLabel("window"), self.ed_win):
+    self.ed_clear = QPushButton("Clear paint")
+    self.ed_clear.clicked.connect(lambda: _clear_paint(self))
+    self.ed_clear.hide()
+    self.ed_win.setFixedWidth(70)
+    for wdg in (self.ed_paintb, self.ed_clear, self.ed_crop, self.ed_margin):
         hl.addWidget(wdg)
     hl.addStretch(1)
     vl.addLayout(hl)
+    h2 = QHBoxLayout()
+    h2.setContentsMargins(0, 0, 0, 0)
+    for wdg in (self.ed_keep, QLabel("Long clips: pieces of"), self.ed_win):
+        h2.addWidget(wdg)
+    h2.addStretch(1)
+    vl.addLayout(h2)
     self.ed_row = row
     self.vbox.insertWidget(max(0, self.vbox.indexOf(self.h3)), row)
     eb = QPushButton("Timeline editor...")
@@ -432,7 +458,7 @@ def _act_changed(self):
     if a == ACT_EDIT:
         self.length.setVisible(False)
         self.prompt.setVisible(True)
-        self.info.setText("Pick the clip. Name the part (the sofa), paint it, or use a mask clip. Say what it becomes, then press Make it. Only that part is redone; with Crop on, only a crop around it goes to MiniMax H3.")
+        self.info.setText("1. Pick the clip in the list.  2. Type the name of the part (the sofa) or paint it.  3. Say below what it becomes, then press Generate. Only that part changes; the rest of the clip stays as it was.")
 
 
 def extra_json(self):
@@ -449,6 +475,7 @@ def load_extra(self, d):
     self.ed_margin.setValue(int(d.get("ed_margin", 25)))
     self.ed_keep.setChecked(bool(d.get("ed_keep", False)))
     self.ed_win.setValue(int(d.get("ed_win", 8)))
+    _paint_state(self)
     self.masks = [p for p in (d.get("masks") or []) if isinstance(p, str)]
     self.tl_model = d.get("tl_model") if isinstance(d.get("tl_model"), dict) else None
     self._act_changed()
@@ -476,5 +503,5 @@ T.TimelineNode._act_changed = _act_changed
 T.TimelineNode.extra_json = extra_json
 T.TimelineNode.load_extra = load_extra
 T.TimelineNode.refresh = refresh
-T.TimelineNode.PANEL_H = T.TimelineNode.PANEL_H + 96
+T.TimelineNode.PANEL_H = T.TimelineNode.PANEL_H + 120
 T.RUNNERS["timeline"] = run
