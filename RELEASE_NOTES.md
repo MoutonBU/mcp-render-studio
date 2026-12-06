@@ -1,3 +1,12 @@
+## 1.0.228
+
+Video part of the obvpm Timeline post, built into the Video Timeline card: edit only part of a clip, long edits in windows, and a multi-track timeline editor. Needs the full installer (new modules: timeline_editor, node_timeline_edit).
+- Edit part (new action on the Video Timeline card): redo only a named or painted area of the picked clip. Name it (SAM 3 finds it and follows it through every frame), paint it on the first frame, or use a mask clip (white = redo). "Keep it" turns it round (keep the area, redo the rest). Say what the area becomes and press Make it. The rest of the clip stays as it was (the kept part is pasted back); the clip's own sound is kept. The original file stays on disk.
+- Crop: with "Crop" on, only a crop around the area (with the % room you set) goes to MiniMax H3, so the area is made at full detail, and the result is laid back into the whole clip through soft edges.
+- Long edits in windows: a clip longer than the window (3 to 15 s, default 8 s) is edited in windows. Each window starts from the last frames of the one before (MiniMax H3 clip anchors), and the windows are dissolved together, so a 30 s edit stays one continuous piece.
+- Timeline editor (button on the card): several video and audio tracks, layered (V1 at the bottom). Drag clips to move them, drag their edges to trim, S splits at the playhead, Delete removes, snap to neighbours, zoom with Ctrl+wheel, a preview of the frame under the playhead. Each clip has fade in, fade out and volume; a clip on a higher track with a fade cross-fades over the one below. Each track has Ref (a reference track: its clips become the card's reference videos for Extend, Bridge and Generate, and are not in the render), Mask (a mask track: its clip is used by Edit part) and Mute. "Render the video" joins everything into one video (picture layered, sound mixed) and puts it in the row.
+- Not tested on a real render: Edit part and the windows were tested with a stand-in engine and real ffmpeg. The first real run will show whether SAM 3 words and the crop room need tuning.
+
 ## 1.0.227
 
 Ideas from the obvpm Timeline "What's New" post, built into the program itself (no extra node packs): crop to the area, a brush, upscale options and fades.

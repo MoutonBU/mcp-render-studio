@@ -1,0 +1,472 @@
+"""Video Timeline: Edit part of a clip, and the Timeline editor.
+
+Edit part (a new action on the Video Timeline card): only a named or painted part of the picked clip is made again, the rest of the clip stays as it was.
+  - name it (SAM 3 finds it and follows it through the clip), paint it on the first frame, or use a mask clip from the editor's Mask track (white = redo)
+  - crop to the area: only a crop around the area goes to MiniMax H3 (so it is made at full detail), and it is put back into the full clip
+  - long clips are made in windows: each window starts from the last frames of the one before, so a 30 s edit stays one continuous piece
+The editor button opens the multi-track timeline (timeline_editor.py): several video and audio tracks, trims, splits, fades, Ref and Mask tracks."""
+import json
+import math
+import os
+import random
+import tempfile
+import time
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QWidget
+
+import node_timeline as T
+import node_vedit
+import node_region
+
+ACT_EDIT = 7
+T.ACTIONS = tuple(T.ACTIONS) + ("Edit part: redo only a named or painted area of the selected clip",)
+CTX = T.CTX
+
+
+# ------------------------------------------------------------------ plain helpers (no engine)
+def window_starts(n, length, ctx=CTX):
+    """Start frames of the windows that cover n frames, each `length` long (17k+5) and sharing at least ctx frames with the one before."""
+    if n <= length:
+        return [0]
+    out, s = [0], 0
+    while s + length < n:
+        s = min(s + max(length // 2, length - ctx), n - length)
+        out.append(s)
+    return out
+
+
+def window_length(n_frames, win_secs):
+    """Frames per window on MiniMax H3's grid (17k+5), as near win_secs as it fits, never more than the clip has."""
+    k = max(3, (int(win_secs * 24) - 5) // 17)
+    L = 17 * k + 5
+    while L > n_frames and k > 1:
+        k -= 1
+        L = 17 * k + 5
+    return min(L, 17 * 21 + 5)
+
+
+def feather_alpha(w, h, out, mask=None, inset=0.04):
+    """The soft-edged picture the edited crop is laid back with: the painted area (grown a little, blurred) when there is one, else the crop's rectangle with soft edges."""
+    img = QImage(w, h, QImage.Format.Format_Grayscale8)
+    img.fill(QColor(0, 0, 0))
+    if mask is not None:
+        g = mask.convertToFormat(QImage.Format.Format_Grayscale8).scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        img = g
+    else:
+        p = QPainter(img)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 255, 255))
+        dx, dy = max(1, int(w * inset)), max(1, int(h * inset))
+        p.drawRect(dx, dy, max(1, w - 2 * dx), max(1, h - 2 * dy))
+        p.end()
+    k = max(2, max(w, h) // 48)
+    small = img.scaled(max(1, w // k), max(1, h // k), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    small = small.scaled(max(1, w // k // 2), max(1, h // k // 2), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    soft = small.scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    soft.save(out, "PNG")
+    return out
+
+
+def _grab(src, t, out):
+    import node_media
+    node_media.run_ffmpeg(["-ss", "%.3f" % t, "-i", src, "-frames:v", "1", out], 120)
+    return out
+
+
+def area_of_video(c, src, secs, subject, paint, mask_clip, prog, tmp):
+    """The area to redo as fractions (x0, y0, x1, y1) of the picture, joined over the whole clip. None when it cannot be found."""
+    box = None
+    if paint and os.path.exists(paint):
+        return node_region.mask_bbox(QImage(paint))
+    times = [secs * f for f in (0.0, 0.25, 0.5, 0.75, 0.98)]
+    for k, t in enumerate(times):
+        prog("Looking for the area (%d of %d)..." % (k + 1, len(times)))
+        if mask_clip:
+            fr = _grab(mask_clip, t, os.path.join(tmp, "m%d.png" % k))
+            b = node_region.mask_bbox(QImage(fr))
+        else:
+            import node_sam
+            fr = _grab(src, t, os.path.join(tmp, "f%d.png" % k))
+            try:
+                mp, share = node_sam.sam_mask(c, fr, subject, prog, tmp)
+            except RuntimeError as ex:
+                if k == 0 and "missing" in str(ex).lower():
+                    raise
+                continue
+            b = node_region.mask_bbox(QImage(mp)) if share and share > 0 else None
+        if b:
+            box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3]))
+    return box
+
+
+def lay_back(orig, edited, out, rect, W, H, alpha_png=None):
+    """The edited crop (or whole clip) laid over the original at rect (x, y, w, h) through a soft alpha, picture only; the sound is the original's."""
+    import node_media
+    x, y, w, h = rect
+    if alpha_png:
+        fc = "[1:v]scale=%d:%d,format=yuva420p[e];[2:v]scale=%d:%d,format=gray[a];[e][a]alphamerge[ea];[0:v][ea]overlay=%d:%d:format=auto,format=yuv420p[v]" % (w, h, w, h, x, y)
+        args = ["-i", orig, "-i", edited, "-loop", "1", "-i", alpha_png, "-filter_complex", fc]
+    else:
+        fc = "[1:v]scale=%d:%d[e];[0:v][e]overlay=%d:%d:format=auto,format=yuv420p[v]" % (w, h, x, y)
+        args = ["-i", orig, "-i", edited, "-filter_complex", fc]
+    tail = ["-map", "[v]", "-shortest", "-c:v", "libx264", "-crf", "14", "-preset", "veryfast", "-pix_fmt", "yuv420p"]
+    try:
+        node_media.run_ffmpeg(args + tail + ["-map", "0:a?", "-c:a", "aac", out], 1800)
+    except RuntimeError:
+        node_media.run_ffmpeg(args + tail + ["-an", out], 1800)
+    return out
+
+
+# ------------------------------------------------------------------ the action
+def run_edit_part(c, g):
+    import mot_studio_render as M
+    import model_kits
+    import video_workflows as VW
+    from comfy_client import ComfyClient, ComfyError, fill_workflow
+    import node_media
+    from node_media import local_call, pics_in, run_ffmpeg, save_clip
+    items = [dict(it) for it in g.items if os.path.exists(it["path"]) and not it.get("ref")]
+    row = g.lst.currentRow()
+    pk = g.items[row]["path"] if 0 <= row < len(g.items) else ""
+    sel = next((i for i, it in enumerate(items) if it["path"] == pk), len(items) - 1)
+    if not items:
+        g.status.setText("Add the clip first (Add connected clips), then pick it.")
+        return False
+    own = g.prompt.toPlainText().strip()
+    subject = g.ed_area.text().strip()
+    paint = g.ed_paint_path if (g.ed_paint_path and os.path.exists(g.ed_paint_path)) else ""
+    masks = [m for m in getattr(g, "masks", []) if os.path.exists(m)]
+    mask_clip = masks[0] if (masks and not subject and not paint) else ""
+    if not (subject or paint or mask_clip):
+        g.status.setText("Say which part to redo: type its name (for example: the sofa), paint it, or put a mask clip on the editor's Mask track.")
+        return False
+    if not own:
+        g.status.setText("Say what the area becomes (for example: a green velvet sofa).")
+        return False
+    names = g.h3_names()
+    pick = g.h3.currentText() if g.h3.currentIndex() > 0 else ""
+    w = next((c.win.workflow_by_name(nm) for nm in ([pick] if pick else names)), None)
+    if not w:
+        g.status.setText("Install a MiniMax H3 reference model first (Models page: MiniMax H3 - reference to video).")
+        return False
+    texts, _l, _p = c._gather(g)
+    base = "\n".join(texts + [own]).strip()
+    pics = pics_in(c, g)[:9]
+    base = VW.tag_prompt(base, pics, [], [])
+    pngs = [c._png_of(p.path)[0] for p in pics]
+    src = items[sel]["path"]
+    res = g.res.currentText()
+    keep_painted = g.ed_keep.isChecked()
+    use_crop = g.ed_crop.isChecked()
+    win = g.ed_win.value()
+    url, folder = M.comfy_target()
+    wf_text = json.dumps(w["wf"])
+    steps_, loras_ = g.local_extras()
+
+    def work(prog):
+        prog("Preparing the clip...")
+        secs, W, H = node_vedit._clip_info(src)
+        if secs < 1.5:
+            raise RuntimeError("The clip is too short to edit (under 1.5 s).")
+        tmp = tempfile.mkdtemp()
+        norm = os.path.join(tmp, "full.mp4")
+        T._norm(src, norm, W // 2 * 2, H // 2 * 2)
+        W, H = W // 2 * 2, H // 2 * 2
+        N = T._frames(norm)
+        area = area_of_video(c, norm, secs, subject, paint, mask_clip, prog, tmp)
+        if not area:
+            raise RuntimeError("I could not find %s in the clip. Try other words, or paint the area." % (("'%s'" % subject) if subject else "the area"))
+        box = node_region.crop_box(area, W, H, margin=g.ed_margin.value() / 100.0, min_px=512) if use_crop and not keep_painted else None
+        rect = (box.x() // 2 * 2, box.y() // 2 * 2, box.width() // 2 * 2, box.height() // 2 * 2) if box else (0, 0, W, H)
+        fr = node_region.frac_rect(box, W, H) if box else (0.0, 0.0, 1.0, 1.0)
+        L = window_length(N, win)
+        starts = window_starts(N, L)
+        _n, wd, ht = node_vedit.h3_grid(L / 24.0, rect[2], rect[3], res)
+        prog("%d window(s) of %.1f s%s." % (len(starts), L / 24.0, ", cropped to the area" if box else ""))
+        pm = None
+        if paint:
+            pm = node_region.crop_fraction(QImage(paint), fr)
+            pm_path = os.path.join(tmp, "paint_crop.png")
+            pm.save(pm_path, "PNG")
+        msg = M.ensure_comfy(url, folder)
+        if msg:
+            raise RuntimeError(msg)
+        wf_run = w["wf"]
+        if "RenderStudio/" in wf_text:
+            wf_run = VW.strip_loras(wf_run)
+            if loras_:
+                wf_run = VW.customize(wf_run, loras=loras_)
+            wf_run = VW.quality(wf_run, VW.QUALITIES[0], "rs_nospeed" not in wf_text)
+            if steps_:
+                wf_run = VW.customize(wf_run, steps=steps_)
+            import engine as _eng
+            if not M.SETTINGS.get("one_gpu"):
+                wf_run = VW.multigpu(wf_run, _eng.gpu_count())
+        elif loras_ or steps_:
+            wf_run = VW.customize(wf_run, steps=steps_, loras=loras_)
+        cl = ComfyClient(url)
+        stamp = int(time.time())
+        if pngs:
+            wf_run = VW.set_references(wf_run, [cl.upload("rs_ed_%d_%d.png" % (stamp, k), png) for k, png in enumerate(pngs)])
+        seed = random.randint(0, 2 ** 31 - 1)
+        done_w, prev_path, prev_start = [], None, 0
+        for k, s in enumerate(starts):
+            if c._stopped:
+                raise ComfyError("Stopped.")
+            tag = "window %d of %d" % (k + 1, len(starts))
+            prog("Preparing %s..." % tag)
+            crop = ("crop=%d:%d:%d:%d," % (rect[2], rect[3], rect[0], rect[1])) if box else ""
+            vf = "trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,%sscale=%d:%d" % (s, s + L, crop, wd, ht)
+            sv = os.path.join(tmp, "src%d.mp4" % k)
+            try:
+                run_ffmpeg(["-i", norm, "-vf", vf, "-af", "atrim=start=%.4f:duration=%.4f,asetpts=PTS-STARTPTS" % (s / 24.0, L / 24.0), "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "aac", sv], 900)
+            except RuntimeError:
+                run_ffmpeg(["-i", norm, "-vf", vf, "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-an", sv], 900)
+            sname = cl.upload("rs_ed_%d_w%d_src.mp4" % (stamp, k), open(sv, "rb").read())
+            mname, hname = "", None
+            if mask_clip:
+                mv = os.path.join(tmp, "mask%d.mp4" % k)
+                run_ffmpeg(["-i", mask_clip, "-vf", "scale=%d:%d,fps=24,trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS,%sscale=%d:%d:flags=neighbor,format=gray,format=yuv420p" % (W, H, s, s + L, crop, wd, ht), "-an", "-c:v", "libx264", "-crf", "10", mv], 900)
+                mname = cl.upload("rs_ed_%d_w%d_mask.mp4" % (stamp, k), open(mv, "rb").read())
+            elif paint:
+                mv = os.path.join(tmp, "mask%d.mp4" % k)
+                run_ffmpeg(["-loop", "1", "-framerate", "24", "-i", pm_path, "-frames:v", str(L), "-vf", "scale=%d:%d:flags=neighbor,format=yuv420p" % (wd, ht), "-c:v", "libx264", "-crf", "10", "-an", mv], 900)
+                mname = cl.upload("rs_ed_%d_w%d_mask.mp4" % (stamp, k), open(mv, "rb").read())
+            if k > 0 and prev_path:                                # the window starts from the end of the one before, so a long edit stays one piece
+                hd = os.path.join(tmp, "head%d.mp4" % k)
+                T._cut(prev_path, hd, s - prev_start, CTX)
+                hname = cl.upload("rs_ed_%d_w%d_head.mp4" % (stamp, k), open(hd, "rb").read())
+            wf = VW.h3_context(wf_run, hname, None, CTX) if hname else json.loads(json.dumps(wf_run))
+            wf = VW.h3_mask_edit(wf, sname, mname, invert=keep_painted, subject=(subject if (subject and not paint and not mask_clip) else None)) if wf else None
+            if wf is None:
+                raise RuntimeError("This MiniMax H3 workflow cannot be used for editing. Pick a MiniMax H3 reference model.")
+            missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
+            if missing:
+                raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
+            wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=base, seed=seed, width=wd, height=ht, frames=L, fps=24, image=""))))
+            prog("%s queued in ComfyUI..." % tag.capitalize())
+            pid = cl.queue(wfx)
+
+            def tick(sec, tag=tag):
+                if c._stopped:
+                    cl.interrupt()
+                    raise ComfyError("Stopped.")
+                mm, ss = divmod(int(sec), 60)
+                prog("Editing %s on this computer...  %d:%02d%s" % (tag, mm, ss, ("   " + cl.step_text()) if cl.step_text() else ""))
+            info = cl.wait(pid, tick, timeout=3600, want="video")[0]
+            data = cl.fetch_image(info)
+            if not info["filename"].lower().endswith((".mp4", ".mov", ".webm")):
+                raise RuntimeError("The engine did not return a video.")
+            gp = save_clip(c, data, None)
+            gn = os.path.join(tmp, "win%d.mp4" % k)
+            T._norm(gp, gn, wd, ht)
+            done_w.append((gn, s))
+            prev_path, prev_start = gn, s
+        prog("Joining the windows...")
+        pieces, prev_end = [], 0
+        for k, (gn, s) in enumerate(done_w):
+            n = T._frames(gn)
+            pieces.append((gn, n, 0 if k == 0 else max(0, min(n, prev_end - s)), (0.0, 0.0)))
+            prev_end = s + n
+        edited = os.path.join(tmp, "edited.mp4")
+        T.join_pieces(pieces, edited)
+        prog("Putting the edit back into the clip...")
+        alpha = None
+        if paint and box:
+            alpha = feather_alpha(rect[2], rect[3], os.path.join(tmp, "alpha.png"), mask=pm)
+        elif paint:
+            alpha = feather_alpha(W, H, os.path.join(tmp, "alpha.png"), mask=QImage(paint))
+        elif box:
+            alpha = feather_alpha(rect[2], rect[3], os.path.join(tmp, "alpha.png"))
+        out = node_media.new_video_path(c, "edit")
+        lay_back(norm, edited, out, rect, W, H, alpha)
+        node_media.make_poster(out)
+        return dict(path=out, sel=sel, orig=src)
+
+    def done(r):
+        it = dict(path=r["path"], gen=True, edited=True, orig=r["orig"])
+        real = [i for i, x in enumerate(g.items) if x["path"] == r["orig"]]
+        if real:
+            g.items[real[0]] = it
+        else:
+            g.items.append(it)
+        g.refresh()
+        g.add_result(r["path"])
+    return local_call(c, g, work, done, "Done. The area is redone and the rest of the clip is as it was. The original file is still on disk.")
+
+
+# ------------------------------------------------------------------ card
+_orig_build = T.TimelineNode.build_panel
+_orig_act = T.TimelineNode._act_changed
+_orig_extra = T.TimelineNode.extra_json
+_orig_load = T.TimelineNode.load_extra
+_orig_refresh = T.TimelineNode.refresh
+
+
+def _paint_area(self):
+    import node_brush
+    row = self.lst.currentRow()
+    if not (0 <= row < len(self.items)) or not os.path.exists(self.items[row]["path"]):
+        self.status.setText("Pick the clip first.")
+        return
+    folder = self.canvas.win.outputs_dir()
+    os.makedirs(folder, exist_ok=True)
+    fr = os.path.join(folder, "edit_frame_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
+    try:
+        _grab(self.items[row]["path"], 0.0, fr)
+    except RuntimeError as ex:
+        self.status.setText("Could not read the clip: %s" % str(ex)[:120])
+        return
+    start = QImage(self.ed_paint_path) if (self.ed_paint_path and os.path.exists(self.ed_paint_path)) else None
+    d = node_brush.BrushDialog(self.canvas.window(), fr, start)
+    self._brush_dlg = d
+    if d.exec():
+        out = os.path.join(folder, "edit_area_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
+        d.mask.save(out, "PNG")
+        self.ed_paint_path = out if node_region.mask_bbox(d.mask) else ""
+        self.status.setText("Area painted on the first frame. It is used instead of the name." if self.ed_paint_path else "Nothing painted.")
+        self.canvas.touch()
+
+
+def _open_editor(self):
+    import timeline_editor as TE
+    import node_media
+    if not getattr(self, "tl_model", None):
+        size = (1280, 720)
+        first = next((it["path"] for it in self.items if os.path.exists(it["path"]) and not it.get("ref")), "")
+        if first:
+            _s, w_, h_ = node_vedit._clip_info(first)
+            size = (w_ // 2 * 2, h_ // 2 * 2)
+        self.tl_model = TE.from_row(self.items, getattr(self, "masks", []), size)
+
+    def render(m):
+        out = node_media.new_video_path(self.canvas, "timeline")
+        TE.compose(m, out)
+        node_media.make_poster(out)
+        return out
+    d = TE.TimelineDialog(self.canvas.window(), self.tl_model, render)
+    self._ted = d
+    d.exec()
+    self.tl_model = d.m
+    _sync_from_model(self, d.rendered)
+
+
+def _sync_from_model(self, rendered):
+    """Reference tracks become the card's reference clips (up to 3), Mask tracks its mask clips; a rendered video joins the row."""
+    import timeline_editor as TE
+    m = self.tl_model
+    have = {it["path"]: it for it in self.items}
+    refs = [c["path"] for t in m["tracks"] if t.get("ref") for c in TE.clips_on(m, t["id"])][:3]
+    for p in refs:
+        if p in have:
+            have[p]["ref"] = True
+        else:
+            self.items.append(dict(path=p, gen=False, ref=True))
+    self.masks = [c["path"] for t in m["tracks"] if t.get("mask") for c in TE.clips_on(m, t["id"])][:1]
+    if rendered:
+        self.items = [it for it in self.items if not it.get("rendered")] + [dict(path=rendered, gen=False, rendered=True)]
+    self.refresh()
+    self.info.setText("%d clip(s) in the row.%s%s" % (len([i for i in self.items if not i.get("ref")]), "  %d reference clip(s)." % len(refs) if refs else "", "  A mask clip is ready for Edit part." if self.masks else ""))
+    if rendered:
+        self.add_result(rendered)
+
+
+def build_panel(self):
+    r = _orig_build(self)
+    self.ed_paint_path, self.masks, self.tl_model = "", [], None
+    row = QWidget()
+    hl = QHBoxLayout(row)
+    hl.setContentsMargins(0, 0, 0, 0)
+    self.ed_area = QLineEdit()
+    self.ed_area.setPlaceholderText("Part to redo: its name (the sofa)")
+    self.ed_area.setToolTip("SAM 3 finds this in the clip and follows it through every frame. Leave empty if you paint the area or use a mask clip.")
+    self.ed_area.textChanged.connect(lambda _=0: self.canvas.touch())
+    self.ed_paintb = QPushButton("Paint...")
+    self.ed_paintb.setToolTip("Paint the area on the first frame of the picked clip. It is used instead of the name.")
+    self.ed_paintb.clicked.connect(lambda: _paint_area(self))
+    self.ed_crop = QCheckBox("Crop")
+    self.ed_crop.setChecked(True)
+    self.ed_crop.setToolTip("Only a crop around the area goes to MiniMax H3, so the area is made at full detail, then it is put back into the full clip.")
+    self.ed_margin = QSpinBox()
+    self.ed_margin.setRange(5, 100)
+    self.ed_margin.setValue(25)
+    self.ed_margin.setSuffix(" %")
+    self.ed_margin.setToolTip("Room around the area inside the crop")
+    self.ed_keep = QCheckBox("Keep it")
+    self.ed_keep.setToolTip("Turns it round: the named, painted or masked part is kept as it is and everything else is redone (no crop).")
+    self.ed_win = QSpinBox()
+    self.ed_win.setRange(3, 15)
+    self.ed_win.setValue(8)
+    self.ed_win.setSuffix(" s")
+    self.ed_win.setToolTip("Long clips are edited in windows of this length. Each window starts from the end of the one before, so a long edit stays one continuous piece.")
+    for wdg in (self.ed_area, self.ed_paintb, self.ed_crop, self.ed_margin, self.ed_keep, QLabel("window"), self.ed_win):
+        hl.addWidget(wdg)
+    hl.setStretch(0, 1)
+    self.ed_row = row
+    self.vbox.insertWidget(max(0, self.vbox.indexOf(self.h3)), row)
+    eb = QPushButton("Timeline editor...")
+    eb.setToolTip("Opens the multi-track timeline: video and audio tracks, trim, split, fades, reference and mask tracks, and one render of everything.")
+    eb.clicked.connect(lambda: _open_editor(self))
+    self.vbox.insertWidget(max(0, self.vbox.indexOf(self.h3)), eb)
+    self.ed_open = eb
+    self._act_changed()
+    return r
+
+
+def _act_changed(self):
+    _orig_act(self)
+    if not hasattr(self, "ed_row"):
+        return
+    a = self.action.currentIndex()
+    self.ed_row.setVisible(a == ACT_EDIT)
+    if a == ACT_EDIT:
+        self.length.setVisible(False)
+        self.prompt.setVisible(True)
+        self.info.setText("Pick the clip. Name the part (the sofa), paint it, or use a mask clip. Say what it becomes, then press Make it. Only that part is redone; with Crop on, only a crop around it goes to MiniMax H3.")
+
+
+def extra_json(self):
+    d = _orig_extra(self)
+    d.update(ed_area=self.ed_area.text(), ed_paint=self.ed_paint_path, ed_crop=self.ed_crop.isChecked(), ed_margin=self.ed_margin.value(), ed_keep=self.ed_keep.isChecked(), ed_win=self.ed_win.value(), masks=list(self.masks), tl_model=self.tl_model)
+    return d
+
+
+def load_extra(self, d):
+    _orig_load(self, d)
+    self.ed_area.setText(d.get("ed_area", ""))
+    self.ed_paint_path = d.get("ed_paint", "") if os.path.exists(d.get("ed_paint", "") or "") else ""
+    self.ed_crop.setChecked(bool(d.get("ed_crop", True)))
+    self.ed_margin.setValue(int(d.get("ed_margin", 25)))
+    self.ed_keep.setChecked(bool(d.get("ed_keep", False)))
+    self.ed_win.setValue(int(d.get("ed_win", 8)))
+    self.masks = [p for p in (d.get("masks") or []) if isinstance(p, str)]
+    self.tl_model = d.get("tl_model") if isinstance(d.get("tl_model"), dict) else None
+    self._act_changed()
+
+
+def refresh(self, keep=None):
+    _orig_refresh(self, keep)
+    if getattr(self, "lst", None) is not None:
+        for i, it in enumerate(self.items):
+            if it.get("edited") and i < self.lst.count():
+                self.lst.item(i).setText(self.lst.item(i).text() + "  (edited)")
+
+
+_orig_run = T.RUNNERS["timeline"]
+
+
+def run(c, g):
+    if g.action.currentIndex() == ACT_EDIT:
+        return run_edit_part(c, g)
+    return _orig_run(c, g)
+
+
+T.TimelineNode.build_panel = build_panel
+T.TimelineNode._act_changed = _act_changed
+T.TimelineNode.extra_json = extra_json
+T.TimelineNode.load_extra = load_extra
+T.TimelineNode.refresh = refresh
+T.TimelineNode.PANEL_H = T.TimelineNode.PANEL_H + 70
+T.RUNNERS["timeline"] = run

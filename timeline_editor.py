@@ -1,0 +1,580 @@
+"""The timeline editor: several video and audio tracks, clips you can move, trim, split and fade, and one render of everything.
+
+It follows the obvpm Timeline's way of working. Video tracks are layered (V1 at the bottom, higher tracks over it), audio tracks are mixed, and every track has switches:
+  Ref   the track is a reference (a clip other tracks are made from; it is not part of the finished video)
+  Mask  the track holds mask clips (white = the part to redo; used by "Edit part" on the Video Timeline card; not in the finished video)
+  Mute  its sound is left out
+A clip fades in and out (picture and sound), and a clip on a higher track fades over the one below it, which makes a cross fade between tracks.
+
+The model is a plain dict kept on the card:
+  {"tracks": [{"id": "V1", "kind": "video", "ref": False, "mask": False, "mute": False}, ...],
+   "clips":  [{"id": 1, "track": "V1", "path": ..., "name": ..., "start": 0.0, "in": 0.0, "dur": 3.0, "src": 5.0, "fade_in": 0.0, "fade_out": 0.0, "vol": 1.0}, ...],
+   "fps": 24, "size": [1280, 720]}
+All times are seconds on the timeline. `compose` renders the model with the video tool (ffmpeg), no extra packages.
+"""
+import copy
+import os
+import subprocess
+import tempfile
+
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import (QDialog, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget)
+
+HEAD_W = 130
+RULER_H = 26
+ROW_H = {"video": 50, "audio": 38}
+EDGE = 6
+MIN_DUR = 0.2
+
+
+# ------------------------------------------------------------------ the model
+def new_model(size=(1280, 720), fps=24):
+    return {"tracks": [dict(id="V1", kind="video", ref=False, mask=False, mute=False), dict(id="V2", kind="video", ref=False, mask=False, mute=False), dict(id="A1", kind="audio", ref=False, mask=False, mute=False)],
+            "clips": [], "fps": fps, "size": list(size), "next": 1}
+
+
+def from_row(items, masks=(), size=(1280, 720)):
+    """A model from the Video Timeline card: the row's clips one after the other on V1, reference clips on V2 (a Ref track), mask clips on V3 (a Mask track)."""
+    import node_vedit
+    m = new_model(size)
+    add_track(m, "video")
+    ends = {"V1": 0.0, "V2": 0.0, "V3": 0.0}
+    plan = [(it["path"], "V2" if it.get("ref") else "V1", it) for it in items] + [(p, "V3", {}) for p in masks]
+    for path, tid, it in plan:
+        if not path or not os.path.exists(path):
+            continue
+        secs = float(node_vedit._clip_info(path)[0] or 0)
+        if secs <= 0:
+            continue
+        add_clip(m, tid, path, secs, start=ends[tid], fade_in=it.get("fade_in", 0), fade_out=it.get("fade_out", 0))
+        ends[tid] += secs
+    track(m, "V2")["ref"] = any(c["track"] == "V2" for c in m["clips"])
+    track(m, "V3")["mask"] = any(c["track"] == "V3" for c in m["clips"])
+    return m
+
+
+def track(m, tid):
+    return next((t for t in m["tracks"] if t["id"] == tid), None)
+
+
+def add_track(m, kind):
+    n = sum(1 for t in m["tracks"] if t["kind"] == kind) + 1
+    tid = ("V" if kind == "video" else "A") + str(n)
+    m["tracks"].append(dict(id=tid, kind=kind, ref=False, mask=False, mute=False))
+    m["tracks"].sort(key=lambda t: (0 if t["kind"] == "video" else 1, int(t["id"][1:]) * (-1 if t["kind"] == "video" else 1)))
+    return tid
+
+
+def add_clip(m, tid, path, secs, start=0.0, **kw):
+    c = dict(id=m.get("next", 1), track=tid, path=path, name=os.path.basename(path), start=float(start), **{"in": 0.0}, dur=float(secs), src=float(secs), fade_in=0.0, fade_out=0.0, vol=1.0)
+    c.update({k: float(v or 0) for k, v in kw.items()})
+    m["next"] = c["id"] + 1
+    m["clips"].append(c)
+    return c
+
+
+def _off(m, c):
+    """True for a clip that is not part of the finished video: on a Ref (reference) or Mask (matte) track."""
+    t = track(m, c["track"]) or {}
+    return bool(t.get("ref") or t.get("mask"))
+
+
+def clip_end(c):
+    return c["start"] + c["dur"]
+
+
+def length(m, include_ref=False):
+    ends = [clip_end(c) for c in m["clips"] if include_ref or not _off(m, c)]
+    return max(ends) if ends else 0.0
+
+
+def split_clip(m, c, t):
+    """Cuts a clip in two at timeline time t. Returns the new second clip, or None when t is not inside it."""
+    if not (c["start"] + MIN_DUR < t < clip_end(c) - MIN_DUR):
+        return None
+    d = t - c["start"]
+    b = copy.deepcopy(c)
+    b["id"] = m.get("next", 1)
+    m["next"] = b["id"] + 1
+    b["start"], b["in"], b["dur"] = t, c["in"] + d, c["dur"] - d
+    b["fade_in"] = 0.0
+    c["dur"] = d
+    c["fade_out"] = 0.0
+    m["clips"].append(b)
+    return b
+
+
+def remove_clip(m, c):
+    m["clips"] = [x for x in m["clips"] if x["id"] != c["id"]]
+
+
+def clips_on(m, tid):
+    return sorted((c for c in m["clips"] if c["track"] == tid), key=lambda c: c["start"])
+
+
+# ------------------------------------------------------------------ render
+def _has_audio(path):
+    try:
+        import node_media
+        return bool(node_media.has_audio(path))
+    except Exception:
+        return False
+
+
+def compose_command(m, out):
+    """The ffmpeg arguments that render the model. Reference tracks are left out; muted tracks have no sound. Returns (args, total seconds)."""
+    W, H = (int(v) // 2 * 2 for v in m.get("size", (1280, 720)))
+    fps = int(m.get("fps", 24))
+    total = length(m)
+    if total <= 0:
+        raise RuntimeError("There is nothing on the video tracks to render.")
+    vids = [c for c in m["clips"] if (track(m, c["track"]) or {}).get("kind") == "video" and not _off(m, c)]
+    order = {t["id"]: i for i, t in enumerate(sorted((t for t in m["tracks"] if t["kind"] == "video"), key=lambda t: int(t["id"][1:])))}
+    vids.sort(key=lambda c: (order.get(c["track"], 0), c["start"]))
+    auds = []
+    for c in m["clips"]:
+        tr = track(m, c["track"]) or {}
+        if tr.get("mute") or _off(m, c):
+            continue
+        if tr.get("kind") == "audio" or (tr.get("kind") == "video" and _has_audio(c["path"])):
+            if tr.get("kind") == "audio" and not _has_audio(c["path"]):
+                continue
+            auds.append(c)
+    inputs, f, idx = [], ["color=c=black:s=%dx%d:r=%d:d=%.3f[b0]" % (W, H, fps, total)], {}
+    for c in vids + [x for x in auds if x not in vids]:
+        if c["id"] not in idx:
+            idx[c["id"]] = len(inputs) // 2
+            inputs += ["-i", c["path"]]
+    cur = "b0"
+    for k, c in enumerate(vids):
+        i = idx[c["id"]]
+        fx = ""
+        if c.get("fade_in", 0) > 0:
+            fx += ",fade=t=in:st=0:d=%.3f:alpha=1" % c["fade_in"]
+        if c.get("fade_out", 0) > 0:
+            fx += ",fade=t=out:st=%.3f:d=%.3f:alpha=1" % (max(0.0, c["dur"] - c["fade_out"]), c["fade_out"])
+        f.append("[%d:v]trim=start=%.3f:duration=%.3f,setpts=PTS-STARTPTS,fps=%d,scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=yuva420p%s,setpts=PTS+%.3f/TB[v%d]"
+                 % (i, c["in"], c["dur"], fps, W, H, W, H, fx, c["start"], k))
+        f.append("[%s][v%d]overlay=eof_action=pass:format=auto[b%d]" % (cur, k, k + 1))
+        cur = "b%d" % (k + 1)
+    f.append("[%s]format=yuv420p[vout]" % cur)
+    amap = []
+    for k, c in enumerate(auds):
+        i = idx[c["id"]]
+        fx = ""
+        if c.get("fade_in", 0) > 0:
+            fx += ",afade=t=in:st=0:d=%.3f" % c["fade_in"]
+        if c.get("fade_out", 0) > 0:
+            fx += ",afade=t=out:st=%.3f:d=%.3f" % (max(0.0, c["dur"] - c["fade_out"]), c["fade_out"])
+        ms = int(round(c["start"] * 1000))
+        f.append("[%d:a]atrim=start=%.3f:duration=%.3f,asetpts=PTS-STARTPTS,aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo%s,volume=%.3f,adelay=%d|%d[a%d]"
+                 % (i, c["in"], c["dur"], fx, float(c.get("vol", 1.0)), ms, ms, k))
+        amap.append("[a%d]" % k)
+    args = inputs + ["-filter_complex", ";".join(f + (["%samix=inputs=%d:normalize=0:duration=longest[aout]" % ("".join(amap), len(amap))] if amap else [])), "-map", "[vout]"]
+    if amap:
+        args += ["-map", "[aout]", "-c:a", "aac"]
+    args += ["-t", "%.3f" % total, "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", out]
+    return args, total
+
+
+def compose(m, out):
+    """Renders the model to a video file (picture layered by track, sound mixed). Returns the number of seconds written."""
+    import node_media
+    args, total = compose_command(m, out)
+    node_media.run_ffmpeg(args, 3600)
+    return total
+
+
+def frame_at(m, t, out_png, width=480):
+    """One picture of what the finished video shows at time t (the clip on the highest visible video track at that time). Returns True when it made one."""
+    import node_media
+    best = None
+    order = {tr["id"]: i for i, tr in enumerate(sorted((x for x in m["tracks"] if x["kind"] == "video"), key=lambda x: int(x["id"][1:])))}
+    for c in m["clips"]:
+        tr = track(m, c["track"]) or {}
+        if tr.get("kind") == "video" and c["start"] <= t < clip_end(c) and (best is None or order.get(c["track"], 0) > order.get(best["track"], 0)):
+            best = c
+    if best is None:
+        return False
+    try:
+        node_media.run_ffmpeg(["-ss", "%.3f" % (best["in"] + t - best["start"]), "-i", best["path"], "-frames:v", "1", "-vf", "scale=%d:-2" % width, out_png], 60)
+        return os.path.exists(out_png)
+    except Exception:
+        return False
+
+
+# ------------------------------------------------------------------ the widget
+class TimelineView(QWidget):
+    def __init__(self, model, on_change=None):
+        super().__init__()
+        self.m = model
+        self.pps = 60.0                 # pixels per second
+        self.t = 0.0                    # playhead
+        self.sel = None                 # selected clip id
+        self.drag = None
+        self.on_change = on_change or (lambda: None)
+        self.on_select = lambda c: None
+        self.on_playhead = lambda t: None
+        self.setMouseTracking(True)
+        self.setMinimumHeight(RULER_H + 40)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._fit()
+
+    # --- geometry
+    def rows(self):
+        out, y = [], RULER_H
+        for tr in self.m["tracks"]:
+            h = ROW_H[tr["kind"]]
+            out.append((tr, y, h))
+            y += h + 2
+        return out, y
+
+    def _fit(self):
+        _r, h = self.rows()
+        self.setFixedHeight(h + 8)
+        self.setFixedWidth(int(HEAD_W + max(length(self.m, True) + 6.0, 12.0) * self.pps))
+
+    def x_of(self, t):
+        return HEAD_W + t * self.pps
+
+    def t_of(self, x):
+        return max(0.0, (x - HEAD_W) / self.pps)
+
+    def clip_rect(self, c):
+        for tr, y, h in self.rows()[0]:
+            if tr["id"] == c["track"]:
+                return QRectF(self.x_of(c["start"]), y + 3, c["dur"] * self.pps, h - 6)
+        return QRectF()
+
+    def clip_at(self, p):
+        for c in reversed(self.m["clips"]):
+            if self.clip_rect(c).contains(p):
+                return c
+        return None
+
+    def get(self, cid):
+        return next((c for c in self.m["clips"] if c["id"] == cid), None)
+
+    def zoom(self, k):
+        self.pps = max(12.0, min(400.0, self.pps * k))
+        self._fit()
+        self.update()
+
+    def changed(self):
+        self._fit()
+        self.update()
+        self.on_change()
+
+    # --- painting
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor("#1b1c1e"))
+        rows, bottom = self.rows()
+        p.setPen(QColor("#8a8f98"))
+        f = QFont()
+        f.setPixelSize(10)
+        p.setFont(f)
+        step = 1 if self.pps >= 50 else 2 if self.pps >= 25 else 5
+        for s in range(0, int(self.width() / self.pps) + 2, step):
+            x = self.x_of(s)
+            p.drawLine(int(x), RULER_H - 8, int(x), RULER_H)
+            p.drawText(int(x) + 3, RULER_H - 11, "%ds" % s)
+        for tr, y, h in rows:
+            p.fillRect(QRectF(0, y, self.width(), h), QColor("#232427"))
+            p.fillRect(QRectF(0, y, HEAD_W - 4, h), QColor("#2c2d31"))
+            p.setPen(QColor("#e8e8e8"))
+            p.drawText(QRectF(8, y + 2, 40, 16), Qt.AlignmentFlag.AlignLeft, tr["id"])
+            for i, (key, lab) in enumerate((("ref", "Ref"), ("mask", "Mask"), ("mute", "Mute"))):
+                r = self.switch_rect(y, i)
+                on = bool(tr.get(key))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor({"ref": "#2f9e8f", "mask": "#c2437a", "mute": "#a06a2c"}[key]) if on else QColor("#3a3b40"))
+                p.drawRoundedRect(r, 3, 3)
+                p.setPen(QColor("#ffffff" if on else "#9a9ea6"))
+                p.drawText(r, Qt.AlignmentFlag.AlignCenter, lab)
+        for c in self.m["clips"]:
+            r = self.clip_rect(c)
+            if r.isNull():
+                continue
+            tr = track(self.m, c["track"]) or {}
+            base = {"video": "#3d6fb4", "audio": "#2f8f6f"}.get(tr.get("kind"), "#555")
+            if tr.get("ref"):
+                base = "#2f7f8f"
+            if tr.get("mask"):
+                base = "#a8407a"
+            p.setBrush(QColor(base))
+            p.setPen(QPen(QColor("#ffd45a"), 2) if c["id"] == self.sel else QPen(QColor("#10243d"), 1))
+            p.drawRoundedRect(r, 3, 3)
+            p.setPen(QColor("#ffffff"))
+            p.drawText(r.adjusted(5, 2, -4, -2), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, "%s  %.1fs" % (c.get("name", ""), c["dur"]))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 110))
+            if c.get("fade_in", 0) > 0:
+                w = min(r.width(), c["fade_in"] * self.pps)
+                p.drawPolygon([QPointF(r.left(), r.top()), QPointF(r.left() + w, r.top()), QPointF(r.left(), r.bottom())])
+            if c.get("fade_out", 0) > 0:
+                w = min(r.width(), c["fade_out"] * self.pps)
+                p.drawPolygon([QPointF(r.right(), r.top()), QPointF(r.right() - w, r.top()), QPointF(r.right(), r.bottom())])
+        x = self.x_of(self.t)
+        p.setPen(QPen(QColor("#ffb020"), 2))
+        p.drawLine(int(x), 0, int(x), self.height())
+        p.end()
+
+    def switch_rect(self, y, i):
+        return QRectF(8 + i * 38, y + 22, 34, 16)
+
+    # --- the mouse
+    def mousePressEvent(self, e):
+        pt = e.position()
+        if pt.y() < RULER_H or pt.x() < HEAD_W and self.clip_at(pt) is None and not self._switch_hit(pt):
+            if pt.x() >= HEAD_W:
+                self.set_playhead(self.t_of(pt.x()))
+                self.drag = ("head",)
+            return
+        if self._switch_hit(pt):
+            return
+        c = self.clip_at(pt)
+        self.sel = c["id"] if c else None
+        self.on_select(c)
+        self.update()
+        if c is None:
+            self.set_playhead(self.t_of(pt.x()))
+            return
+        r = self.clip_rect(c)
+        mode = "left" if pt.x() - r.left() < EDGE else "right" if r.right() - pt.x() < EDGE else "move"
+        self.drag = (mode, c["id"], pt.x(), pt.y(), dict(c))
+
+    def _switch_hit(self, pt):
+        for tr, y, _h in self.rows()[0]:
+            for i, key in enumerate(("ref", "mask", "mute")):
+                if self.switch_rect(y, i).contains(pt):
+                    tr[key] = not tr.get(key)
+                    if key == "ref" and tr[key]:
+                        tr["mask"] = False
+                    if key == "mask" and tr[key]:
+                        tr["ref"] = False
+                    self.changed()
+                    return True
+        return False
+
+    def mouseMoveEvent(self, e):
+        pt = e.position()
+        if not self.drag:
+            c = self.clip_at(pt)
+            if c:
+                r = self.clip_rect(c)
+                self.setCursor(Qt.CursorShape.SizeHorCursor if (pt.x() - r.left() < EDGE or r.right() - pt.x() < EDGE) else Qt.CursorShape.OpenHandCursor)
+            else:
+                self.setCursor(Qt.CursorShape.ArrowCursor)
+            return
+        if self.drag[0] == "head":
+            self.set_playhead(self.t_of(pt.x()))
+            return
+        mode, cid, x0, y0, orig = self.drag
+        c = self.get(cid)
+        if c is None:
+            return
+        dt = (pt.x() - x0) / self.pps
+        if mode == "move":
+            c["start"] = max(0.0, self._snap(c, orig["start"] + dt))
+            for tr, y, h in self.rows()[0]:
+                if y <= pt.y() < y + h and (track(self.m, c["track"]) or {}).get("kind") == tr["kind"]:
+                    c["track"] = tr["id"]
+        elif mode == "left":
+            d = max(-orig["in"], min(orig["dur"] - MIN_DUR, dt))
+            d = max(d, -orig["start"])
+            c["start"], c["in"], c["dur"] = orig["start"] + d, orig["in"] + d, orig["dur"] - d
+        else:
+            c["dur"] = max(MIN_DUR, min(orig["src"] - orig["in"], orig["dur"] + dt))
+        self.changed()
+
+    def _snap(self, c, t):
+        best = None
+        for o in self.m["clips"]:
+            if o["id"] == c["id"]:
+                continue
+            for edge in (o["start"], clip_end(o)):
+                for cand in (edge, edge - c["dur"]):
+                    if abs(cand - t) * self.pps < 8 and (best is None or abs(cand - t) < abs(best - t)):
+                        best = cand
+        if abs(t) * self.pps < 8:
+            best = 0.0
+        return t if best is None else best
+
+    def mouseReleaseEvent(self, _e):
+        self.drag = None
+
+    def wheelEvent(self, e):
+        if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self.zoom(1.15 if e.angleDelta().y() > 0 else 1 / 1.15)
+            e.accept()
+        else:
+            e.ignore()
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key.Key_Delete and self.sel is not None:
+            c = self.get(self.sel)
+            if c:
+                remove_clip(self.m, c)
+                self.sel = None
+                self.changed()
+        elif e.key() == Qt.Key.Key_S and self.sel is not None:
+            self.split_selected()
+        elif e.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
+            self.set_playhead(max(0.0, self.t + (1 if e.key() == Qt.Key.Key_Right else -1) / float(self.m.get("fps", 24))))
+        else:
+            super().keyPressEvent(e)
+
+    def set_playhead(self, t):
+        self.t = max(0.0, t)
+        self.update()
+        self.on_playhead(self.t)
+
+    def split_selected(self):
+        c = self.get(self.sel) if self.sel is not None else None
+        if c is None:
+            return None
+        b = split_clip(self.m, c, self.t)
+        if b is not None:
+            self.changed()
+        return b
+
+
+class TimelineDialog(QDialog):
+    """The editor window: the tracks, a preview of the frame under the playhead, the fade boxes of the selected clip, and Render."""
+    def __init__(self, parent, model, on_render=None):
+        super().__init__(parent)
+        self.setWindowTitle("Timeline")
+        self.resize(1180, 640)
+        self.m = model
+        self.on_render = on_render
+        self.rendered = None
+        v = QVBoxLayout(self)
+        top = QHBoxLayout()
+        self.prev = QLabel("")
+        self.prev.setFixedSize(480, 270)
+        self.prev.setStyleSheet("background:#000;color:#777;")
+        self.prev.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        top.addWidget(self.prev)
+        side = QVBoxLayout()
+        self.info = QLabel("")
+        self.info.setWordWrap(True)
+        side.addWidget(self.info)
+        self.fade_in, self.fade_out, self.vol = (QDoubleSpinBox() for _ in range(3))
+        for sp, lab, hi, st in ((self.fade_in, "Fade in", 10.0, 0.25), (self.fade_out, "Fade out", 10.0, 0.25), (self.vol, "Volume", 2.0, 0.1)):
+            sp.setRange(0.0, hi)
+            sp.setSingleStep(st)
+            sp.setDecimals(2)
+            row = QHBoxLayout()
+            row.addWidget(QLabel(lab))
+            row.addWidget(sp)
+            side.addLayout(row)
+        self.fade_in.valueChanged.connect(lambda x: self._set("fade_in", x))
+        self.fade_out.valueChanged.connect(lambda x: self._set("fade_out", x))
+        self.vol.valueChanged.connect(lambda x: self._set("vol", x))
+        side.addStretch(1)
+        top.addLayout(side, 1)
+        v.addLayout(top)
+        bar = QHBoxLayout()
+        self.view = TimelineView(model, self._changed)
+        self.view.on_select = self._selected
+        self.view.on_playhead = self._head
+        for text, fn in (("+ Video track", lambda: self._add_track("video")), ("+ Audio track", lambda: self._add_track("audio")), ("Add clip...", self.add_clip_dialog),
+                         ("Split at playhead (S)", lambda: self.view.split_selected()), ("Delete (Del)", lambda: self.view.keyPressEvent(_Key(Qt.Key.Key_Delete))), ("Zoom -", lambda: self.view.zoom(1 / 1.3)), ("Zoom +", lambda: self.view.zoom(1.3))):
+            b = QPushButton(text)
+            b.clicked.connect(fn)
+            bar.addWidget(b)
+        bar.addStretch(1)
+        v.addLayout(bar)
+        sc = QScrollArea()
+        sc.setWidget(self.view)
+        sc.setWidgetResizable(False)
+        v.addWidget(sc, 1)
+        end = QHBoxLayout()
+        self.status = QLabel("")
+        end.addWidget(self.status, 1)
+        cancel, save, render = QPushButton("Cancel"), QPushButton("Save"), QPushButton("Render the video")
+        cancel.clicked.connect(self.reject)
+        save.clicked.connect(self.accept)
+        render.clicked.connect(self.render_now)
+        for b in (cancel, save, render):
+            end.addWidget(b)
+        v.addLayout(end)
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self._show_frame)
+        self._changed()
+
+    def _add_track(self, kind):
+        add_track(self.m, kind)
+        self.view.changed()
+
+    def add_clip_dialog(self):
+        import node_vedit
+        paths, _ = QFileDialog.getOpenFileNames(self, "Add clips", "", "Video and audio (*.mp4 *.mov *.mkv *.webm *.mp3 *.wav *.m4a)")
+        for pth in paths:
+            self.add_path(pth)
+
+    def add_path(self, pth, tid=None):
+        import node_vedit
+        secs = float(node_vedit._clip_info(pth)[0] or 0)
+        if secs <= 0:
+            self.status.setText("Could not read %s." % os.path.basename(pth))
+            return None
+        kind = "audio" if pth.lower().endswith((".mp3", ".wav", ".m4a", ".aac", ".flac")) else "video"
+        tid = tid or next((t["id"] for t in self.m["tracks"] if t["kind"] == kind and not t.get("ref") and not t.get("mask")), None) or add_track(self.m, kind)
+        start = max([clip_end(c) for c in clips_on(self.m, tid)] + [0.0])
+        c = add_clip(self.m, tid, pth, secs, start=start)
+        self.view.changed()
+        return c
+
+    def _set(self, key, val):
+        c = self.view.get(self.view.sel) if self.view.sel is not None else None
+        if c is not None:
+            c[key] = float(val)
+            self.view.update()
+
+    def _selected(self, c):
+        for sp, key in ((self.fade_in, "fade_in"), (self.fade_out, "fade_out"), (self.vol, "vol")):
+            sp.blockSignals(True)
+            sp.setValue(float(c.get(key, 1.0 if key == "vol" else 0.0)) if c else 0.0)
+            sp.blockSignals(False)
+        self.info.setText("%s\nstarts %.2fs, plays %.2fs of %.2fs" % (c["name"], c["start"], c["dur"], c["src"]) if c else "Click a clip. Drag it to move it, drag its edges to trim, press S to split at the playhead.")
+
+    def _changed(self):
+        self.status.setText("%.1f s on the video tracks" % length(self.m))
+        self._selected(self.view.get(self.view.sel) if self.view.sel is not None else None)
+
+    def _head(self, t):
+        self._timer.start(120)
+
+    def _show_frame(self):
+        out = os.path.join(tempfile.gettempdir(), "rs_tl_preview.png")
+        if os.path.exists(out):
+            try:
+                os.remove(out)
+            except OSError:
+                pass
+        if frame_at(self.m, self.view.t, out):
+            self.prev.setPixmap(QPixmap(out).scaled(self.prev.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+        else:
+            self.prev.setText("nothing at %.1fs" % self.view.t)
+
+    def render_now(self):
+        try:
+            out = self.on_render(self.m) if self.on_render else None
+        except Exception as ex:
+            self.status.setText("Could not render: %s" % str(ex)[:200])
+            return
+        self.rendered = out
+        self.accept()
+
+
+class _Key:
+    def __init__(self, k):
+        self._k = k
+
+    def key(self):
+        return self._k

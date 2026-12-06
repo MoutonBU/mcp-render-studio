@@ -3476,4 +3476,5 @@ import node_angle  # noqa: E402,F401  (Match Angle: same plants and surroundings
 import node_context  # noqa: E402,F401  (Fill the surroundings: neighbours, empty plot and street, redrawn by name)
 import node_upscale_plus  # noqa: E402,F401  (Upscale presets, source matching, skin smoothing)
 import node_timeline_plus  # noqa: E402,F401  (Video Timeline: fades)
+import node_timeline_edit  # noqa: E402,F401  (Video Timeline: edit part of a clip, timeline editor)
 import ux_pack  # noqa: E402,F401  (guided start, samples, compact view, stars, shortcuts, What's new, reports)
