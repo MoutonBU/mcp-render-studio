@@ -65,6 +65,7 @@ IMAGE_MODELS = {                                    # name shown -> (Router mode
     "Seedream 5.0 Pro (cloud)": ("byteplus/seedream-5-0-pro-260628", "seedream"),
     "Seedream 5.0 Flash (cloud)": ("byteplus/seedream-5-0-flash-260915", "seedream"),
     "Seedream 4.5 (cloud)": ("byteplus/seedream-4-5-251128", "seedream"),
+    "FLUX 3.1 Image (cloud)": ("bfl/flux-3.1-image", "bfl31"),
     "FLUX.2 Pro (cloud)": ("bfl/flux-2-pro", "bfl"),
     "FLUX.2 Max (cloud)": ("bfl/flux-2-max", "bfl"),
     "GPT Image 2 (cloud)": ("openai/gpt-image-2", "openai"),
@@ -87,7 +88,7 @@ RECRAFT_SIZES = ("1024x1024", "1365x1024", "1024x1365", "1536x1024", "1024x1536"
 
 
 TIER_MP = {"0.5K": 0.25, "1K": 1.0, "1.5K": 2.25, "2K": 4.0, "3K": 9.0, "4K": 16.0}
-FAM_MAX_TIER = {"seedream": "2K", "bfl": "2K", "openai": "1K", "gemini": "4K", "grok": "2K", "ideogram": "1K", "recraft": "1K", "auto": "2K"}
+FAM_MAX_TIER = {"seedream": "2K", "bfl": "2K", "bfl31": "4K", "openai": "1K", "gemini": "4K", "grok": "2K", "ideogram": "1K", "recraft": "1K", "auto": "2K"}
 SEEDREAM_TRANSPARENT = ("seedream-5-5", "seedream-5-0-pro", "seedream-5-0-flash")        # their schema documents background: transparent
 IMAGE_RATIOS = ("Auto", "1:1", "4:3", "3:2", "16:9", "21:9", "3:4", "2:3", "9:16")
 
@@ -160,6 +161,12 @@ def image_body(model_id, prompt, pngs, seed, size, opts=None):
             body["seed"] = int(seed)
         for i, p in enumerate(pngs[:9]):
             body["input_image" if i == 0 else "input_image_%d" % (i + 1)] = b64(p)
+        return body
+    if fam == "bfl31":                                      # FLUX 3.1 Image: exact size up to 16 MP (4K), up to 10 reference pictures (field "images"), Quality mode (text, fine detail, 4K)
+        ww, hh = wh_for(size, max(1.0, min(16.0, TIER_MP.get(opts.get("tier") or "2K", 4.0))))
+        body = {"prompt": prompt, "width": ww, "height": hh, "mode": "quality", "output_format": "png"}
+        if pngs:
+            body["images"] = [b64(p) for p in pngs[:10]]
         return body
     if fam == "openai":
         osz = "auto" if (opts.get("ratio") in (None, "Auto") and not opts.get("tier")) else min(("1024x1024", "1536x1024", "1024x1536"), key=lambda s_: abs(math.log((_wh(s_)[0] / float(_wh(s_)[1])) / ratio)))

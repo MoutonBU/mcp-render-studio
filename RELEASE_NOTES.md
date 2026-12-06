@@ -1,3 +1,7 @@
+## 1.0.229
+
+- FLUX 3.1 Image (new cloud picture model, Black Forest Labs, released 3 December): in the model list as "FLUX 3.1 Image (cloud)", through your Comfy key like the other cloud models (no extra key). Quality mode, sizes from 1K up to 4K (about 16 MP), up to 10 reference pictures, so it works in the Image Generator, Match Angle, Fill the surroundings and every other card that takes a cloud model. Price is shown as usual before you run. Not added: the model's own mask edit (Redo Region already pastes the kept part back, pixel for pixel) and Fast mode.
+
 ## 1.0.228
 
 Video part of the obvpm Timeline post, built into the Video Timeline card: edit only part of a clip, long edits in windows, and a multi-track timeline editor. Needs the full installer (new modules: timeline_editor, node_timeline_edit).
