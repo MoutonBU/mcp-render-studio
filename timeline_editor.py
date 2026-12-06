@@ -222,6 +222,9 @@ class TimelineView(QWidget):
         self.on_change = on_change or (lambda: None)
         self.on_select = lambda c: None
         self.on_playhead = lambda t: None
+        self.on_action = None                                   # set by the card: (action number, clip) for Extend / Prepend / Bridge / Loop from the right-click menu
+        self._play = QTimer(self)
+        self._play.timeout.connect(self._tick)
         self.setMouseTracking(True)
         self.setMinimumHeight(RULER_H + 40)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -438,7 +441,26 @@ class TimelineView(QWidget):
         if was and was[0] != "head":
             getattr(self, "on_release", lambda: None)()
 
+    def toggle_play(self):
+        """Space: plays the picture from the playhead (a frame about four times a second) and pauses again."""
+        if self._play.isActive():
+            self._play.stop()
+        elif self.t < length(self.m, False):
+            self._play.start(250)
+        return self._play.isActive()
+
+    def _tick(self):
+        if self.t + 0.25 >= length(self.m, False):
+            self._play.stop()
+        self.set_playhead(self.t + 0.25)
+
     def wheelEvent(self, e):
+        dx = e.angleDelta().x()
+        if dx or (e.modifiers() & Qt.KeyboardModifier.ShiftModifier):                  # a sideways wheel (or Shift + wheel) moves the playhead
+            d = dx or e.angleDelta().y()
+            self.set_playhead(max(0.0, self.t + (d / 120.0) * 0.5))
+            e.accept()
+            return
         if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
             self.zoom(1.15 if e.angleDelta().y() > 0 else 1 / 1.15)
             e.accept()
@@ -450,6 +472,8 @@ class TimelineView(QWidget):
             self.undo_last()
         elif e.key() == Qt.Key.Key_D and e.modifiers() & Qt.KeyboardModifier.ControlModifier and self.sel is not None:
             self.duplicate_selected()
+        elif e.key() == Qt.Key.Key_Space:
+            self.toggle_play()
         elif e.key() == Qt.Key.Key_Delete and self.sel is not None:
             c = self.get(self.sel)
             if c:
@@ -487,8 +511,16 @@ class TimelineView(QWidget):
         self.on_select(c)
         self.update()
         mn = QMenu(self)
+        acts = {}
+        if self.on_action and (track(self.m, c["track"]) or {}).get("kind") == "video":
+            for label, n in (("Extend after this clip", 0), ("Prepend before this clip", 4), ("Bridge to the next clip", 1), ("Loop back to the first clip", 2)):
+                acts[mn.addAction(label)] = n
+            mn.addSeparator()
         a_split, a_dup, a_fade, a_del = (mn.addAction(t) for t in ("Split at the playhead", "Duplicate", "Remove the fades", "Delete"))
         pick = mn.exec(gpos)
+        if pick in acts:
+            self.on_action(acts[pick], c)
+            return
         if pick is a_split:
             self.split_selected()
         elif pick is a_dup:

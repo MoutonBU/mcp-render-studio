@@ -1,3 +1,11 @@
+## 1.0.230
+
+The timeline in the Video Timeline card now works more like the original obvpm Timeline.
+- Right-click a clip on the timeline: Extend after this clip, Prepend before it, Bridge to the next clip, Loop back to the first. It picks that clip in the list, sets the action and starts it (say what happens in the prompt box first; if it is empty you are told).
+- New takes appear on the timeline where they belong, next to the clip they come from, and push the later clips along: an extend or bridge goes after its clip and dissolves into it over the shared frames, a prepend goes before the clip it leads into, Edit part replaces the clip it edited. Nothing else on the timeline is moved or lost.
+- Space plays the picture from the playhead (about four frames a second) and pauses again. A sideways wheel, or Shift + wheel, moves the playhead; Ctrl + wheel zooms.
+- Still different from the original: no green seam links between clips, no pin row, no take preview with add/dismiss, and no full-quality playback (Space steps through frames).
+
 ## 1.0.229
 
 - FLUX 3.1 Image (new cloud picture model, Black Forest Labs, released 3 December): in the model list as "FLUX 3.1 Image (cloud)", through your Comfy key like the other cloud models (no extra key). Quality mode, sizes from 1K up to 4K (about 16 MP), up to 10 reference pictures, so it works in the Image Generator, Match Angle, Fill the surroundings and every other card that takes a cloud model. Price is shown as usual before you run. Not added: the model's own mask edit (Redo Region already pastes the kept part back, pixel for pixel) and Fast mode.

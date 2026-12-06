@@ -461,6 +461,65 @@ def copy_model(m):
     return copy.deepcopy(m)
 
 
+def _tl_action(self, act, clip):
+    """Right-click a clip on the timeline: Extend / Prepend / Bridge / Loop act on that clip, like the original Timeline's menu."""
+    names = {0: "next", 4: "just before it", 1: "in between", 2: "as the clip leads back to the first"}
+    row = next((i for i, it in enumerate(self.items) if it["path"] == clip["path"] and not it.get("ref")), -1)
+    if row < 0:
+        self.status.setText("That clip is not in the row. Press From the row, or add it to the list first.")
+        return
+    self.lst.setCurrentRow(row)
+    self.action.setCurrentIndex(act)
+    if not self.prompt.toPlainText().strip():
+        self.status.setText("Say what happens %s in the box above, then right-click the clip again." % names.get(act, ""))
+        return
+    self.canvas.run_node(self)
+
+
+def _insert_new(self):
+    """New takes made by Extend, Prepend, Bridge, Loop, Generate or Edit part appear on the timeline where they belong (next to the clip they come from), pushing later clips along."""
+    import timeline_editor as TE
+    m = _model(self)
+    v1 = lambda: TE.clips_on(m, "V1")                                           # noqa: E731
+    known = {c["path"] for c in m["clips"]}
+    ov = T.CTX / 24.0
+    rows = [it for it in self.items if not it.get("ref")]
+    for k, it in enumerate(rows):
+        p = it["path"]
+        if p in known or it.get("rendered") or not os.path.exists(p):
+            continue
+        secs = float(node_vedit._clip_info(p)[0] or 0)
+        if secs <= 0:
+            continue
+        old = next((c for c in m["clips"] if c["path"] == it.get("orig")), None) if it.get("orig") else None
+        if old is not None:                                                     # Edit part: the edited clip takes the old one's place
+            old.update(path=p, name=os.path.basename(p), src=secs, dur=min(old["dur"], secs))
+            known.add(p)
+            continue
+        prev = next((c for r in reversed(rows[:k]) for c in v1() if c["path"] == r["path"]), None)
+        nxt = next((c for r in rows[k + 1:] for c in v1() if c["path"] == r["path"]), None)
+        head, tail = bool(it.get("head")), bool(it.get("tail"))
+        if prev is None and nxt is not None:                                    # a prepend: it ends inside the clip it leads into
+            start = nxt["start"] - secs + (ov if tail else 0)
+            if start < 0:
+                for c in v1():
+                    c["start"] -= start
+                start = 0.0
+            c = TE.add_clip(m, "V1", p, secs, start=start)
+        else:
+            base = TE.clip_end(prev) if prev else 0.0
+            start = max(0.0, base - (ov if head else 0))
+            delta = secs - (ov if head else 0) - (ov if tail and not it.get("loop") else 0)
+            for c in v1():
+                if c["start"] >= base - 1e-3:
+                    c["start"] += max(0.0, delta)
+            c = TE.add_clip(m, "V1", p, secs, start=start)
+        if head:
+            c["fade_in"] = ov
+        known.add(p)
+    self.tl_view.changed()
+
+
 def _embed(self):
     """The timeline inside the card: tracks, clips, fades, a preview, and a button that renders it into the row."""
     import timeline_editor as TE
@@ -518,13 +577,14 @@ def _embed(self):
     rb.setToolTip("Joins everything on the video tracks (layered) and the audio tracks (mixed) into one video and puts it in the row. Ref and Mask tracks are left out.")
     rb.clicked.connect(lambda: _tl_render(self))
     side.addWidget(rb)
-    hint = QLabel("Ref track: guides new footage. Mask track: the part Edit part redoes. Mute: no sound. Right-click a clip for more.")
+    hint = QLabel("Right-click a clip: Extend, Prepend, Bridge, Loop. Space plays, Ctrl+wheel zooms, a sideways wheel moves the playhead. Ref track: guides new footage. Mask track: the part Edit part redoes.")
     hint.setWordWrap(True)
     hint.setStyleSheet("color:#6c7078;font-size:10px;")
     side.addWidget(hint)
     ctl.addLayout(side, 1)
     v.addLayout(ctl)
     box.setMinimumHeight(352)
+    self.tl_view.on_action = lambda act, c: _tl_action(self, act, c)
     self.tl_view.on_select = lambda c: _tl_selected(self, c)
     self.tl_view.on_release = lambda: _tl_release(self)
     self._tl_timer = QTimer()
@@ -622,8 +682,11 @@ def load_extra(self, d):
 
 def refresh(self, keep=None):
     _orig_refresh(self, keep)
-    if hasattr(self, "tl_view") and self.items and not _model(self)["clips"]:
-        _from_row(self)
+    if hasattr(self, "tl_view") and self.items:
+        if not _model(self)["clips"]:
+            _from_row(self)
+        else:
+            _insert_new(self)
     if getattr(self, "lst", None) is not None:
         for i, it in enumerate(self.items):
             if it.get("edited") and i < self.lst.count():
