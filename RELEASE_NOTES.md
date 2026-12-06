@@ -1,3 +1,10 @@
+## 1.0.231
+- **Seed hunt, like the original Timeline.** A new Takes strip sits under the timeline in the card. Press Hunt seeds and it makes 4 quick drafts of the action you chose (Extend, Bridge, Loop, Prepend or Generate). Every take shows as a picture. Pick one and press Play to watch it full size, Use this take to put it in the row and on the timeline, Full quality to remake that exact take with the same seed, or Dismiss to throw it out.
+- **Green seams.** Where a made clip joins its neighbour seamlessly (Extend, Prepend, Bridge) the strip shows a green edge. Moving the clip turns it into a plain cut and the green goes away.
+- Swapping a take replaces the clip on the timeline instead of adding a second one.
+- Extend, Prepend and the 4-draft hunt were run end to end against a stand-in engine with real ffmpeg joins. They have not been run on a real MiniMax H3 render yet.
+- Same install: no new modules.
+
 ## 1.0.230
 
 The timeline in the Video Timeline card now works more like the original obvpm Timeline.

@@ -12,8 +12,8 @@ import random
 import tempfile
 import time
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QCheckBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget
 import node_media
 
@@ -491,8 +491,9 @@ def _insert_new(self):
         secs = float(node_vedit._clip_info(p)[0] or 0)
         if secs <= 0:
             continue
-        old = next((c for c in m["clips"] if c["path"] == it.get("orig")), None) if it.get("orig") else None
-        if old is not None:                                                     # Edit part: the edited clip takes the old one's place
+        cand = ([it["orig"]] if it.get("orig") else []) + [a["path"] for a in (it.get("alts") or [])]
+        old = next((c for c in m["clips"] if c["path"] in cand), None)
+        if old is not None:                                                     # Edit part, or another take swapped in: the new file takes the old clip's place
             old.update(path=p, name=os.path.basename(p), src=secs, dur=min(old["dur"], secs))
             known.add(p)
             continue
@@ -516,13 +517,150 @@ def _insert_new(self):
             c = TE.add_clip(m, "V1", p, secs, start=start)
         if head:
             c["fade_in"] = ov
+        if head or tail:
+            (nxt if (prev is None and nxt is not None) else c)["seam"] = True          # a seamless join: shown green on the strip
         known.add(p)
     self.tl_view.changed()
+
+
+def _take_icon(path, sec):
+    out = os.path.join(tempfile.gettempdir(), "rs_take_%d.png" % (abs(hash(path)) % 10 ** 8))
+    try:
+        node_media.run_ffmpeg(["-ss", "%.2f" % sec, "-i", path, "-frames:v", "1", "-vf", "scale=128:-2", out], 60)
+        return QPixmap(out)
+    except Exception:
+        return QPixmap()
+
+
+def _takes(self):
+    r, it = self._picked()
+    if it is None or it.get("ref"):
+        return r, it, []
+    return r, it, [dict(path=it["path"], recipe=it.get("recipe"))] + [dict(a) for a in (it.get("alts") or [])]
+
+
+def _takes_rebuild(self):
+    lay = self.tk_lay
+    while lay.count():
+        w = lay.takeAt(0).widget()
+        if w is not None:
+            w.deleteLater()
+    r, it, tk = _takes(self)
+    self.tk_sel = max(0, min(getattr(self, "tk_sel", 0), len(tk) - 1)) if tk else 0
+    if len(tk) < 2:
+        hint = QLabel("No other takes of this clip. Press Hunt seeds to make several versions to choose from." if it is not None else "Pick a clip in the list.")
+        hint.setStyleSheet("color:#6c7078;font-size:11px;")
+        lay.addWidget(hint)
+        lay.addStretch(1)
+        return
+    for k, t in enumerate(tk):
+        b = QPushButton("Take %d%s" % (k + 1, " (in use)" if k == 0 else ""))
+        b.setCheckable(True)
+        b.setChecked(k == self.tk_sel)
+        b.setIcon(QIcon(_take_icon(t["path"], 1.0)))
+        b.setIconSize(QSize(128, 72))
+        b.setStyleSheet("QPushButton{text-align:bottom;padding:3px;} QPushButton:checked{border:1px solid #b39a55;}")
+        b.clicked.connect(lambda _=False, k=k: (setattr(self, "tk_sel", k), _takes_rebuild(self)))
+        lay.addWidget(b)
+    lay.addStretch(1)
+
+
+def _take_use(self, k=None):
+    r, it, tk = _takes(self)
+    k = self.tk_sel if k is None else k
+    if it is None or len(tk) < 2 or k <= 0 or k >= len(tk):
+        return bool(it is not None and len(tk) >= 1 and k == 0)
+    new = tk.pop(k)
+    it["path"], it["recipe"] = new["path"], new.get("recipe")
+    it["alts"] = tk
+    self.tk_sel = 0
+    self.refresh(r)
+    self.status.setText("Take %d is now in the row and on the timeline." % (k + 1))
+    return True
+
+
+def _take_dismiss(self):
+    r, it, tk = _takes(self)
+    if it is None or len(tk) < 2:
+        self.status.setText("This is the only take. Use Remove to take the clip out of the row.")
+        return
+    k = self.tk_sel
+    del tk[k]
+    it["path"], it["recipe"] = tk[0]["path"], tk[0].get("recipe")
+    it["alts"] = tk[1:]
+    self.tk_sel = 0
+    self.refresh(r)
+    self.status.setText("Take dismissed (the file stays on disk).")
+
+
+def _take_play(self):
+    import video_viewer
+    r, it, tk = _takes(self)
+    if tk:
+        video_viewer.open_full(tk[min(self.tk_sel, len(tk) - 1)]["path"], self.canvas.window())
+
+
+def _take_full(self):
+    r, it, tk = _takes(self)
+    if it is None or not it.get("recipe") and not (tk and tk[self.tk_sel].get("recipe")):
+        self.status.setText("Pick a clip that was made here (marked 'new') to make it at full quality.")
+        return
+    _take_use(self)
+    self.action.setCurrentIndex(5)
+    self.canvas.run_node(self)
+
+
+def _hunt(self):
+    """Seed hunt: four quick drafts to choose from, then Full quality remakes the one you like with the same seed."""
+    if self.action.currentIndex() in (3, 5, 7):
+        self.status.setText("Choose Extend, Bridge, Loop, Prepend or Generate first, say what happens, then press Hunt seeds.")
+        return
+    if not self.prompt.toPlainText().strip():
+        self.status.setText("Say what happens in the box above first, then press Hunt seeds.")
+        return
+    self.takes.setCurrentIndex(3)
+    self.draft.setCurrentIndex(1)
+    self.status.setText("Making 4 quick drafts...")
+    self.canvas.run_node(self)
+
+
+def _takes_panel(self):
+    box = QWidget()
+    v = QVBoxLayout(box)
+    v.setContentsMargins(0, 0, 0, 0)
+    v.setSpacing(4)
+    head = QHBoxLayout()
+    lab = QLabel("Takes of the picked clip")
+    lab.setStyleSheet("color:#c7cbd1;font-size:12px;")
+    head.addWidget(lab)
+    head.addStretch(1)
+    for text, tip, fn in (("Hunt seeds", "Seed hunt: makes 4 quick drafts of the action chosen above (Extend, Bridge, Loop, Prepend or Generate) so you can pick the best one", lambda: _hunt(self)),
+                          ("Play", "Plays the chosen take full size", lambda: _take_play(self)),
+                          ("Use this take", "Puts the chosen take in the row and on the timeline", lambda: _take_use(self)),
+                          ("Full quality", "Makes the chosen take again at full quality with the same seed", lambda: _take_full(self)),
+                          ("Dismiss", "Throws the chosen take out (the file stays on disk)", lambda: _take_dismiss(self))):
+        b = QPushButton(text)
+        b.setToolTip(tip)
+        b.clicked.connect(fn)
+        head.addWidget(b)
+    v.addLayout(head)
+    holder = QWidget()
+    self.tk_lay = QHBoxLayout(holder)
+    self.tk_lay.setContentsMargins(0, 0, 0, 0)
+    sc = QScrollArea()
+    sc.setWidget(holder)
+    sc.setWidgetResizable(True)
+    sc.setFixedHeight(122)
+    sc.setStyleSheet("QScrollArea{background:#121110;border:1px solid #3a352b;border-radius:6px;} QScrollBar:horizontal{background:#121110;height:10px;} QScrollBar::handle:horizontal{background:#3a352b;border-radius:4px;}")
+    v.addWidget(sc)
+    box.setMinimumHeight(170)
+    return box
 
 
 def _embed(self):
     """The timeline inside the card: tracks, clips, fades, a preview, and a button that renders it into the row."""
     import timeline_editor as TE
+    self.tk_sel = 0
     box = QWidget()
     v = QVBoxLayout(box)
     v.setContentsMargins(0, 0, 0, 0)
@@ -583,7 +721,8 @@ def _embed(self):
     side.addWidget(hint)
     ctl.addLayout(side, 1)
     v.addLayout(ctl)
-    box.setMinimumHeight(352)
+    v.addWidget(_takes_panel(self))
+    box.setMinimumHeight(352 + 176)
     self.tl_view.on_action = lambda act, c: _tl_action(self, act, c)
     self.tl_view.on_select = lambda c: _tl_selected(self, c)
     self.tl_view.on_release = lambda: _tl_release(self)
@@ -640,6 +779,8 @@ def build_panel(self):
     self.vbox.insertWidget(max(0, self.vbox.indexOf(self.h3)), row)
     self.w = max(self.w, 900)                       # wide, so the timeline has room and the options sit in one row
     self.ed_open = _embed(self)
+    self.lst.currentRowChanged.connect(lambda _=0, s=self: (setattr(s, "tk_sel", 0), _takes_rebuild(s)))
+    _takes_rebuild(self)
     self.vbox.insertWidget(max(0, self.vbox.indexOf(self.h3)), self.ed_open)
     self._act_changed()
     return r
@@ -682,6 +823,8 @@ def load_extra(self, d):
 
 def refresh(self, keep=None):
     _orig_refresh(self, keep)
+    if hasattr(self, "tk_lay"):
+        _takes_rebuild(self)
     if hasattr(self, "tl_view") and self.items:
         if not _model(self)["clips"]:
             _from_row(self)

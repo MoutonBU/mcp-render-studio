@@ -47,8 +47,13 @@ def from_row(items, masks=(), size=(1280, 720)):
         secs = float(node_vedit._clip_info(path)[0] or 0)
         if secs <= 0:
             continue
-        add_clip(m, tid, path, secs, start=ends[tid], fade_in=it.get("fade_in", 0), fade_out=it.get("fade_out", 0))
-        ends[tid] += secs
+        ov = 22 / 24.0                                                  # frames a made clip shares with its neighbours
+        join = tid == "V1" and ends[tid] > 0 and (it.get("gen") and (it.get("head") or it.get("tail")))
+        start = ends[tid] - (ov if join and it.get("head") else 0.0)
+        c = add_clip(m, tid, path, secs, start=start, fade_in=it.get("fade_in", 0) or (ov if join and it.get("head") else 0), fade_out=it.get("fade_out", 0))
+        if join:
+            c["seam"] = True                                             # a seamless join, shown green
+        ends[tid] = start + secs - (ov if (tid == "V1" and it.get("gen") and it.get("tail") and not it.get("loop")) else 0.0)
     track(m, "V2")["ref"] = any(c["track"] == "V2" for c in m["clips"])
     track(m, "V3")["mask"] = any(c["track"] == "V3" for c in m["clips"])
     return m
@@ -344,6 +349,13 @@ class TimelineView(QWidget):
         if not self.m["clips"]:
             p.setPen(QColor("#6c7078"))
             p.drawText(QRectF(HEAD_W + 10, RULER_H, 520, 40), Qt.AlignmentFlag.AlignVCenter, "Drop video or audio files here, or press Add clip...")
+        for c in self.m["clips"]:
+            if c.get("seam"):
+                r = self.clip_rect(c)
+                if not r.isNull():
+                    p.setPen(Qt.PenStyle.NoPen)
+                    p.setBrush(QColor("#4fae6b"))
+                    p.drawRect(QRectF(r.left() - 2, r.top(), 4, r.height()))
         x = self.x_of(self.t)
         p.setPen(QPen(QColor("#b39a55"), 2))
         p.drawLine(int(x), 0, int(x), self.height())
@@ -411,6 +423,8 @@ class TimelineView(QWidget):
         dt = (pt.x() - x0) / self.pps
         if mode == "move":
             c["start"] = max(0.0, self._snap(c, orig["start"] + dt))
+            if abs(c["start"] - orig["start"]) > 0.04:
+                c["seam"] = False                      # moving a clip breaks its seamless join (it becomes a plain cut)
             for tr, y, h in self.rows()[0]:
                 if y <= pt.y() < y + h and (track(self.m, c["track"]) or {}).get("kind") == tr["kind"]:
                     c["track"] = tr["id"]
