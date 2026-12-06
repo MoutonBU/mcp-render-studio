@@ -205,6 +205,12 @@ def frame_at(m, t, out_png, width=480):
 
 
 # ------------------------------------------------------------------ the widget
+QSS = ("QDialog{background:#121110;} QLabel{color:#c7cbd1;font-size:12px;} "
+       "QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:6px;padding:5px 10px;} QPushButton:hover{background:#2a261c;border-color:#b39a55;} "
+       "QDoubleSpinBox{background:#1b1a17;color:#eceef0;border:1px solid #3a352b;border-radius:4px;padding:2px 4px;} "
+       "QScrollArea{background:#121110;border:1px solid #3a352b;border-radius:6px;} QScrollBar:horizontal{background:#121110;height:12px;} QScrollBar::handle:horizontal{background:#3a352b;border-radius:5px;}")
+
+
 class TimelineView(QWidget):
     def __init__(self, model, on_change=None):
         super().__init__()
@@ -270,9 +276,9 @@ class TimelineView(QWidget):
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.fillRect(self.rect(), QColor("#1b1c1e"))
+        p.fillRect(self.rect(), QColor("#121110"))
         rows, bottom = self.rows()
-        p.setPen(QColor("#8a8f98"))
+        p.setPen(QColor("#9aa0a8"))
         f = QFont()
         f.setPixelSize(10)
         p.setFont(f)
@@ -282,15 +288,15 @@ class TimelineView(QWidget):
             p.drawLine(int(x), RULER_H - 8, int(x), RULER_H)
             p.drawText(int(x) + 3, RULER_H - 11, "%ds" % s)
         for tr, y, h in rows:
-            p.fillRect(QRectF(0, y, self.width(), h), QColor("#232427"))
-            p.fillRect(QRectF(0, y, HEAD_W - 4, h), QColor("#2c2d31"))
-            p.setPen(QColor("#e8e8e8"))
+            p.fillRect(QRectF(0, y, self.width(), h), QColor("#1b1a17"))
+            p.fillRect(QRectF(0, y, HEAD_W - 4, h), QColor("#24211c"))
+            p.setPen(QColor("#eceef0"))
             p.drawText(QRectF(8, y + 2, 40, 16), Qt.AlignmentFlag.AlignLeft, tr["id"])
             for i, (key, lab) in enumerate((("ref", "Ref"), ("mask", "Mask"), ("mute", "Mute"))):
                 r = self.switch_rect(y, i)
                 on = bool(tr.get(key))
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor({"ref": "#2f9e8f", "mask": "#c2437a", "mute": "#a06a2c"}[key]) if on else QColor("#3a3b40"))
+                p.setBrush(QColor({"ref": "#3f8a80", "mask": "#a8507a", "mute": "#8f7a3e"}[key]) if on else QColor("#3a352b"))
                 p.drawRoundedRect(r, 3, 3)
                 p.setPen(QColor("#ffffff" if on else "#9a9ea6"))
                 p.drawText(r, Qt.AlignmentFlag.AlignCenter, lab)
@@ -299,13 +305,13 @@ class TimelineView(QWidget):
             if r.isNull():
                 continue
             tr = track(self.m, c["track"]) or {}
-            base = {"video": "#3d6fb4", "audio": "#2f8f6f"}.get(tr.get("kind"), "#555")
+            base = {"video": "#4a6a8a", "audio": "#5a8a4a"}.get(tr.get("kind"), "#555")
             if tr.get("ref"):
-                base = "#2f7f8f"
+                base = "#3f8a80"
             if tr.get("mask"):
-                base = "#a8407a"
+                base = "#a8507a"
             p.setBrush(QColor(base))
-            p.setPen(QPen(QColor("#ffd45a"), 2) if c["id"] == self.sel else QPen(QColor("#10243d"), 1))
+            p.setPen(QPen(QColor("#cdb675"), 2) if c["id"] == self.sel else QPen(QColor("#0d0d0c"), 1))
             p.drawRoundedRect(r, 3, 3)
             p.setPen(QColor("#ffffff"))
             p.drawText(r.adjusted(5, 2, -4, -2), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, "%s  %.1fs" % (c.get("name", ""), c["dur"]))
@@ -318,7 +324,7 @@ class TimelineView(QWidget):
                 w = min(r.width(), c["fade_out"] * self.pps)
                 p.drawPolygon([QPointF(r.right(), r.top()), QPointF(r.right() - w, r.top()), QPointF(r.right(), r.bottom())])
         x = self.x_of(self.t)
-        p.setPen(QPen(QColor("#ffb020"), 2))
+        p.setPen(QPen(QColor("#b39a55"), 2))
         p.drawLine(int(x), 0, int(x), self.height())
         p.end()
 
@@ -447,6 +453,7 @@ class TimelineDialog(QDialog):
     def __init__(self, parent, model, on_render=None):
         super().__init__(parent)
         self.setWindowTitle("Timeline")
+        self.setStyleSheet(QSS)
         self.resize(1180, 640)
         self.m = model
         self.on_render = on_render
@@ -455,7 +462,7 @@ class TimelineDialog(QDialog):
         top = QHBoxLayout()
         self.prev = QLabel("")
         self.prev.setFixedSize(480, 270)
-        self.prev.setStyleSheet("background:#000;color:#777;")
+        self.prev.setStyleSheet("background:#0a0a09;color:#6c7078;border:1px solid #3a352b;border-radius:6px;")
         self.prev.setAlignment(Qt.AlignmentFlag.AlignCenter)
         top.addWidget(self.prev)
         side = QVBoxLayout()
@@ -496,6 +503,8 @@ class TimelineDialog(QDialog):
         self.status = QLabel("")
         end.addWidget(self.status, 1)
         cancel, save, render = QPushButton("Cancel"), QPushButton("Save"), QPushButton("Render the video")
+        render.setStyleSheet("QPushButton{background:#b39a55;color:#121110;border:none;font-weight:600;} QPushButton:hover{background:#cdb675;}")
+        render.setStyleSheet("QPushButton{background:#b39a55;color:#121110;border:none;font-weight:600;} QPushButton:hover{background:#cdb675;}")
         cancel.clicked.connect(self.reject)
         save.clicked.connect(self.accept)
         render.clicked.connect(self.render_now)

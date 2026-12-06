@@ -14,7 +14,7 @@ import time
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage, QPainter
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QWidget
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget
 
 import node_timeline as T
 import node_vedit
@@ -377,9 +377,13 @@ def build_panel(self):
     r = _orig_build(self)
     self.ed_paint_path, self.masks, self.tl_model = "", [], None
     row = QWidget()
-    hl = QHBoxLayout(row)
+    vl = QVBoxLayout(row)
+    vl.setContentsMargins(0, 0, 0, 0)
+    vl.setSpacing(4)
+    hl = QHBoxLayout()
     hl.setContentsMargins(0, 0, 0, 0)
     self.ed_area = QLineEdit()
+    self.ed_area.setStyleSheet("QLineEdit{background:#0d0d0c;color:#eceef0;border:1px solid #2a2a26;border-radius:6px;padding:4px 8px;}")
     self.ed_area.setPlaceholderText("Part to redo: its name (the sofa)")
     self.ed_area.setToolTip("SAM 3 finds this in the clip and follows it through every frame. Leave empty if you paint the area or use a mask clip.")
     self.ed_area.textChanged.connect(lambda _=0: self.canvas.touch())
@@ -401,9 +405,11 @@ def build_panel(self):
     self.ed_win.setValue(8)
     self.ed_win.setSuffix(" s")
     self.ed_win.setToolTip("Long clips are edited in windows of this length. Each window starts from the end of the one before, so a long edit stays one continuous piece.")
-    for wdg in (self.ed_area, self.ed_paintb, self.ed_crop, self.ed_margin, self.ed_keep, QLabel("window"), self.ed_win):
+    vl.addWidget(self.ed_area)
+    for wdg in (self.ed_paintb, self.ed_crop, self.ed_margin, self.ed_keep, QLabel("window"), self.ed_win):
         hl.addWidget(wdg)
-    hl.setStretch(0, 1)
+    hl.addStretch(1)
+    vl.addLayout(hl)
     self.ed_row = row
     self.vbox.insertWidget(max(0, self.vbox.indexOf(self.h3)), row)
     eb = QPushButton("Timeline editor...")
@@ -421,6 +427,8 @@ def _act_changed(self):
         return
     a = self.action.currentIndex()
     self.ed_row.setVisible(a == ACT_EDIT)
+    if hasattr(self, "proxy"):
+        self.set_local_row(True)
     if a == ACT_EDIT:
         self.length.setVisible(False)
         self.prompt.setVisible(True)
@@ -468,5 +476,5 @@ T.TimelineNode._act_changed = _act_changed
 T.TimelineNode.extra_json = extra_json
 T.TimelineNode.load_extra = load_extra
 T.TimelineNode.refresh = refresh
-T.TimelineNode.PANEL_H = T.TimelineNode.PANEL_H + 70
+T.TimelineNode.PANEL_H = T.TimelineNode.PANEL_H + 96
 T.RUNNERS["timeline"] = run
