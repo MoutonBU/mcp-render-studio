@@ -544,6 +544,8 @@ def _takes_rebuild(self):
     while lay.count():
         w = lay.takeAt(0).widget()
         if w is not None:
+            w.hide()
+            w.setParent(None)
             w.deleteLater()
     r, it, tk = _takes(self)
     self.tk_sel = max(0, min(getattr(self, "tk_sel", 0), len(tk) - 1)) if tk else 0
@@ -645,13 +647,14 @@ def _takes_panel(self):
         head.addWidget(b)
     v.addLayout(head)
     holder = QWidget()
+    holder.setStyleSheet("background:#121110;")
     self.tk_lay = QHBoxLayout(holder)
     self.tk_lay.setContentsMargins(0, 0, 0, 0)
     sc = QScrollArea()
     sc.setWidget(holder)
     sc.setWidgetResizable(True)
     sc.setFixedHeight(122)
-    sc.setStyleSheet("QScrollArea{background:#121110;border:1px solid #3a352b;border-radius:6px;} QScrollBar:horizontal{background:#121110;height:10px;} QScrollBar::handle:horizontal{background:#3a352b;border-radius:4px;}")
+    sc.setStyleSheet("QScrollArea{background:#121110;border:1px solid #3a352b;border-radius:6px;} QScrollArea>QWidget>QWidget{background:#121110;} QScrollBar:horizontal{background:#121110;height:10px;} QScrollBar::handle:horizontal{background:#3a352b;border-radius:4px;}")
     v.addWidget(sc)
     box.setMinimumHeight(170)
     return box
@@ -683,7 +686,7 @@ def _embed(self):
     sc.setWidget(self.tl_view)
     sc.setWidgetResizable(False)
     sc.setFixedHeight(214)
-    sc.setStyleSheet("QScrollArea{background:#121110;border:1px solid #3a352b;border-radius:6px;} QScrollBar:vertical{background:#121110;width:10px;} QScrollBar::handle:vertical{background:#3a352b;border-radius:4px;min-height:20px;} QScrollBar:horizontal{background:#121110;height:10px;} QScrollBar::handle:horizontal{background:#3a352b;border-radius:4px;min-width:20px;} QScrollBar::add-line,QScrollBar::sub-line{width:0;height:0;} QScrollBar::add-page,QScrollBar::sub-page{background:transparent;}")
+    sc.setStyleSheet("QScrollArea{background:#121110;border:1px solid #3a352b;border-radius:6px;} QScrollArea>QWidget>QWidget{background:#121110;} QScrollBar:vertical{background:#121110;width:10px;} QScrollBar::handle:vertical{background:#3a352b;border-radius:4px;min-height:20px;} QScrollBar:horizontal{background:#121110;height:10px;} QScrollBar::handle:horizontal{background:#3a352b;border-radius:4px;min-width:20px;} QScrollBar::add-line,QScrollBar::sub-line{width:0;height:0;} QScrollBar::add-page,QScrollBar::sub-page{background:transparent;}")
     v.addWidget(sc)
     ctl = QHBoxLayout()
     self.tl_prev = QLabel("")
