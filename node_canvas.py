@@ -3474,4 +3474,6 @@ import node_extras  # noqa: E402,F401  (backups, chains, batch, compare, check, 
 import node_looklock  # noqa: E402,F401  (time-of-day set and the project style lock)
 import node_angle  # noqa: E402,F401  (Match Angle: same plants and surroundings from a new camera position)
 import node_context  # noqa: E402,F401  (Fill the surroundings: neighbours, empty plot and street, redrawn by name)
+import node_upscale_plus  # noqa: E402,F401  (Upscale presets, source matching, skin smoothing)
+import node_timeline_plus  # noqa: E402,F401  (Video Timeline: fades)
 import ux_pack  # noqa: E402,F401  (guided start, samples, compact view, stars, shortcuts, What's new, reports)

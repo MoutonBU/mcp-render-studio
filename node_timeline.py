@@ -54,9 +54,18 @@ def join_pieces(pieces, out, drop_end=0):
     """pieces: [(path, frames, overlap_with_the_piece_before)]. An overlap dissolves the last frames of the piece before into the first frames of this one (video and sound);
     an overlap of 0 is a plain cut. drop_end cuts that many frames off the end (a loop). Returns the number of frames written."""
     args, vf = [], []
-    for k, (p, _f, _o) in enumerate(pieces):
+    fades = {}                                              # piece number -> (fade in seconds, fade out seconds) from an optional fourth value of the piece
+    for k, pc in enumerate(pieces):
+        p = pc[0]
+        fi, fo = (pc[3] if len(pc) > 3 and pc[3] else (0.0, 0.0))
+        fades[k] = (max(0.0, float(fi)), max(0.0, float(fo)))
+        fx = ""
+        if fades[k][0] > 0:
+            fx += ",fade=t=in:st=0:d=%.3f" % fades[k][0]
+        if fades[k][1] > 0:
+            fx += ",fade=t=out:st=%.3f:d=%.3f" % (max(0.0, pc[1] / 24.0 - fades[k][1]), fades[k][1])
         args += ["-i", p]
-        vf.append("[%d:v]settb=AVTB,fps=24,format=yuv420p,setpts=PTS-STARTPTS[v%d]" % (k, k))
+        vf.append("[%d:v]settb=AVTB,fps=24,format=yuv420p,setpts=PTS-STARTPTS%s[v%d]" % (k, fx, k))
     cur, total = "[v0]", pieces[0][1]
     for k in range(1, len(pieces)):
         ov = pieces[k][2]
@@ -67,11 +76,16 @@ def join_pieces(pieces, out, drop_end=0):
         cur = "[x%d]" % k
         total += pieces[k][1] - max(0, ov)
     n_out = max(1, total - max(0, drop_end))
-    sound = all(has_audio(p) for p, _f, _o in pieces)
+    sound = all(has_audio(pc[0]) for pc in pieces)
     af, acur = [], "[a0]"
     if sound:
         for k in range(len(pieces)):
-            af.append("[%d:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[a%d]" % (k, k))
+            ax = ""
+            if fades[k][0] > 0:
+                ax += ",afade=t=in:st=0:d=%.3f" % fades[k][0]
+            if fades[k][1] > 0:
+                ax += ",afade=t=out:st=%.3f:d=%.3f" % (max(0.0, pieces[k][1] / 24.0 - fades[k][1]), fades[k][1])
+            af.append("[%d:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS%s[a%d]" % (k, ax, k))
         for k in range(1, len(pieces)):
             ov = pieces[k][2]
             if ov > 0:
@@ -739,8 +753,8 @@ def run_timeline(c, g):
             n = _frames(p)
             ov = 0
             if prev is not None:
-                ov = it.get("ctx", CTX) if (it.get("gen") and it.get("head")) else (prev.get("ctx", CTX) if (prev.get("gen") and prev.get("tail")) else 0)
-            pieces.append((p, n, min(ov, n, pieces[-1][1] if pieces else n)))
+                ov = it.get("ctx", CTX) if (it.get("gen") and it.get("head")) else (prev.get("ctx", CTX) if (prev.get("gen") and prev.get("tail")) else int(round(float(it.get("xfade", 0) or 0) * 24)))
+            pieces.append((p, n, min(ov, n, pieces[-1][1] if pieces else n), (float(it.get("fade_in", 0) or 0), float(it.get("fade_out", 0) or 0))))
             prev = it
         loop = bool(new_items and new_items[-1].get("loop"))
         out = new_video_path(c, "timeline")

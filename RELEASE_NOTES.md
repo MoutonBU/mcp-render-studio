@@ -1,3 +1,13 @@
+## 1.0.227
+
+Ideas from the obvpm Timeline "What's New" post, built into the program itself (no extra node packs): crop to the area, a brush, upscale options and fades.
+- Redo Region, crop to the area: the card now has "Crop to the area" (on by default) and a "% room" box. The model is sent only the part round the area, at full resolution (a small plant, lamp or sofa gets all of the model's detail), and the fixed part is pasted back into the whole picture at the place it came from, so everything outside the area stays identical. It is cheaper and sharper for small areas, and ignored when the area is most of the picture. A depth map connected to the card is cut at the same place so it still lines up. All the fixes in Match Angle (plants, furniture, surroundings) use it automatically.
+- Redo Region, paint the area: "Paint the area..." opens a brush and an eraser on the picture (left-drag paints, right-drag erases, the wheel changes the brush size, Undo and Clear). It starts from your box or from SAM 3's outline (it runs SAM 3 first when you typed words), so you can correct what SAM 3 missed or got wrong. The painted outline is used instead of the box and SAM 3, needs no SAM 3 at run time, and is saved with the project.
+- Image Upscaler and Area Upscale: a Preset drop-down (Fast 2x, Balanced 4x, Clean 4x with noise removed, Maximum 8x), "Match source" (after the upscale the colours and brightness are matched back to the source picture, so a flatter, darker or tinted result goes back to the source's look) and "Skin smoothing" (off, light, medium: SAM 3 outlines the skin of people and only that is softened a little, so the upscale does not show every pore and wrinkle). Both extras are free.
+- Video Timeline, fades: pick a clip in the row and set a fade in, a fade out and a cross fade into it from the clip before (picture and sound together). They are saved on the clip and applied when the row is joined.
+
+Needs the full installer, not a quick code update (new modules node_brush, node_upscale_plus and node_timeline_plus).
+
 ## 1.0.226
 
 Match Angle for interiors, and a one-step fill for the surroundings.
