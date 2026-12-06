@@ -485,7 +485,7 @@ def _embed(self):
     sc = QScrollArea()
     sc.setWidget(self.tl_view)
     sc.setWidgetResizable(False)
-    sc.setFixedHeight(222)
+    sc.setFixedHeight(214)
     sc.setStyleSheet("QScrollArea{background:#121110;border:1px solid #3a352b;border-radius:6px;} QScrollBar:vertical{background:#121110;width:10px;} QScrollBar::handle:vertical{background:#3a352b;border-radius:4px;min-height:20px;} QScrollBar:horizontal{background:#121110;height:10px;} QScrollBar::handle:horizontal{background:#3a352b;border-radius:4px;min-width:20px;} QScrollBar::add-line,QScrollBar::sub-line{width:0;height:0;} QScrollBar::add-page,QScrollBar::sub-page{background:transparent;}")
     v.addWidget(sc)
     ctl = QHBoxLayout()
@@ -513,16 +513,18 @@ def _embed(self):
     fr.addStretch(1)
     col.addLayout(fr)
     ctl.addLayout(col, 1)
-    v.addLayout(ctl)
+    side = QVBoxLayout()
     rb = QPushButton("Render the timeline into the row")
     rb.setToolTip("Joins everything on the video tracks (layered) and the audio tracks (mixed) into one video and puts it in the row. Ref and Mask tracks are left out.")
     rb.clicked.connect(lambda: _tl_render(self))
-    v.addWidget(rb)
-    hint = QLabel("Ref track: guides new footage. Mask track: the part Edit part redoes. Mute: no sound from this track. Right-click a clip for more.")
+    side.addWidget(rb)
+    hint = QLabel("Ref track: guides new footage. Mask track: the part Edit part redoes. Mute: no sound. Right-click a clip for more.")
     hint.setWordWrap(True)
     hint.setStyleSheet("color:#6c7078;font-size:10px;")
-    v.addWidget(hint)
-    box.setMinimumHeight(412)
+    side.addWidget(hint)
+    ctl.addLayout(side, 1)
+    v.addLayout(ctl)
+    box.setMinimumHeight(352)
     self.tl_view.on_select = lambda c: _tl_selected(self, c)
     self.tl_view.on_release = lambda: _tl_release(self)
     self._tl_timer = QTimer()
@@ -566,23 +568,17 @@ def build_panel(self):
     self.ed_win.setValue(8)
     self.ed_win.setSuffix(" s")
     self.ed_win.setToolTip("Long clips are edited in windows of this length. Each window starts from the end of the one before, so a long edit stays one continuous piece.")
-    vl.addWidget(self.ed_area)
+    self.ed_win.setFixedWidth(70)
     self.ed_clear = QPushButton("Clear paint")
     self.ed_clear.clicked.connect(lambda: _clear_paint(self))
     self.ed_clear.hide()
-    self.ed_win.setFixedWidth(70)
-    for wdg in (self.ed_paintb, self.ed_clear, self.ed_crop, self.ed_margin):
+    hl.addWidget(self.ed_area, 1)
+    for wdg in (self.ed_paintb, self.ed_clear, self.ed_crop, self.ed_margin, self.ed_keep, QLabel("Long clips: pieces of"), self.ed_win):
         hl.addWidget(wdg)
-    hl.addStretch(1)
     vl.addLayout(hl)
-    h2 = QHBoxLayout()
-    h2.setContentsMargins(0, 0, 0, 0)
-    for wdg in (self.ed_keep, QLabel("Long clips: pieces of"), self.ed_win):
-        h2.addWidget(wdg)
-    h2.addStretch(1)
-    vl.addLayout(h2)
     self.ed_row = row
     self.vbox.insertWidget(max(0, self.vbox.indexOf(self.h3)), row)
+    self.w = max(self.w, 900)                       # wide, so the timeline has room and the options sit in one row
     self.ed_open = _embed(self)
     self.vbox.insertWidget(max(0, self.vbox.indexOf(self.h3)), self.ed_open)
     self._act_changed()
@@ -648,5 +644,5 @@ T.TimelineNode._act_changed = _act_changed
 T.TimelineNode.extra_json = extra_json
 T.TimelineNode.load_extra = load_extra
 T.TimelineNode.refresh = refresh
-T.TimelineNode.PANEL_H = T.TimelineNode.PANEL_H + 120 + 340
+T.TimelineNode.PANEL_H = T.TimelineNode.PANEL_H + 60 + 300
 T.RUNNERS["timeline"] = run
