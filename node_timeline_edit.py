@@ -12,9 +12,10 @@ import random
 import tempfile
 import time
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QImage, QPainter
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+from PySide6.QtWidgets import QCheckBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget
+import node_media
 
 import node_timeline as T
 import node_vedit
@@ -345,47 +346,191 @@ def _clear_paint(self):
     self.canvas.touch()
 
 
-def _open_editor(self):
+def _model(self):
     import timeline_editor as TE
-    import node_media
     if not getattr(self, "tl_model", None):
-        size = (1280, 720)
-        first = next((it["path"] for it in self.items if os.path.exists(it["path"]) and not it.get("ref")), "")
-        if first:
-            _s, w_, h_ = node_vedit._clip_info(first)
-            size = (w_ // 2 * 2, h_ // 2 * 2)
-        self.tl_model = TE.from_row(self.items, getattr(self, "masks", []), size)
-
-    def render(m):
-        out = node_media.new_video_path(self.canvas, "timeline")
-        TE.compose(m, out)
-        node_media.make_poster(out)
-        return out
-    d = TE.TimelineDialog(self.canvas.window(), self.tl_model, render)
-    self._ted = d
-    d.exec()
-    self.tl_model = d.m
-    _sync_from_model(self, d.rendered)
+        self.tl_model = TE.new_model()
+    return self.tl_model
 
 
-def _sync_from_model(self, rendered):
-    """Reference tracks become the card's reference clips (up to 3), Mask tracks its mask clips; a rendered video joins the row."""
+def _from_row(self):
+    """Fills the timeline from the row of clips (clips one after the other on V1, reference clips on V2, mask clips on V3)."""
     import timeline_editor as TE
-    m = self.tl_model
+    size = (1280, 720)
+    first = next((it["path"] for it in self.items if os.path.exists(it["path"]) and not it.get("ref")), "")
+    if first:
+        _s, w_, h_ = node_vedit._clip_info(first)
+        size = (w_ // 2 * 2, h_ // 2 * 2)
+    self.tl_model = TE.from_row(self.items, getattr(self, "masks", []), size)
+    _rebind(self)
+
+
+def _rebind(self):
+    if hasattr(self, "tl_view"):
+        self.tl_view.m = _model(self)
+        self.tl_view.sel = None
+        self.tl_view.undo = []
+        self.tl_view.changed()
+        _tl_selected(self, None)
+
+
+def _tl_selected(self, c):
+    for sp, key in ((self.tl_fin, "fade_in"), (self.tl_fout, "fade_out"), (self.tl_vol, "vol")):
+        sp.blockSignals(True)
+        sp.setValue(float(c.get(key, 1.0 if key == "vol" else 0.0)) if c else (1.0 if key == "vol" else 0.0))
+        sp.setEnabled(c is not None)
+        sp.blockSignals(False)
+    self.tl_info.setText(("%s   starts %.1f s, plays %.1f s" % (c["name"][:28], c["start"], c["dur"])) if c else "Click a clip. Drag to move, drag its edges to trim, press S to split.")
+
+
+def _tl_set(self, key, v):
+    c = self.tl_view.get(self.tl_view.sel) if self.tl_view.sel is not None else None
+    if c is not None:
+        c[key] = float(v)
+        self.tl_view.update()
+        self.canvas.touch()
+
+
+def _tl_frame(self):
+    import timeline_editor as TE
+    out = os.path.join(tempfile.gettempdir(), "rs_tl_inline.png")
+    try:
+        if os.path.exists(out):
+            os.remove(out)
+    except OSError:
+        pass
+    if TE.frame_at(_model(self), self.tl_view.t, out, 256):
+        self.tl_prev.setPixmap(QPixmap(out).scaled(self.tl_prev.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+    else:
+        self.tl_prev.setPixmap(QPixmap())
+        self.tl_prev.setText("nothing here")
+
+
+def _tl_add(self):
+    import timeline_editor as TE
+    paths, _ = QFileDialog.getOpenFileNames(self.canvas.window(), "Add clips", "", "Video and audio (*.mp4 *.mov *.mkv *.webm *.mp3 *.wav *.m4a)")
+    m = _model(self)
+    for pth in paths:
+        secs = float(node_vedit._clip_info(pth)[0] or 0)
+        if secs <= 0:
+            self.status.setText("Could not read %s." % os.path.basename(pth))
+            continue
+        self.tl_view.snapshot()
+        kind = "audio" if pth.lower().endswith((".mp3", ".wav", ".m4a", ".aac", ".flac")) else "video"
+        tid = next((t["id"] for t in m["tracks"] if t["kind"] == kind and not t.get("ref") and not t.get("mask")), None) or TE.add_track(m, kind)
+        TE.add_clip(m, tid, pth, secs, start=max([TE.clip_end(c) for c in TE.clips_on(m, tid)] + [0.0]))
+    self.tl_view.changed()
+    _tl_release(self)
+
+
+def _tl_release(self):
+    """After a change the card's reference and mask clips follow the Ref and Mask tracks."""
+    import timeline_editor as TE
+    m = _model(self)
     have = {it["path"]: it for it in self.items}
-    refs = [c["path"] for t in m["tracks"] if t.get("ref") for c in TE.clips_on(m, t["id"])][:3]
-    for p in refs:
+    for p in [c["path"] for t in m["tracks"] if t.get("ref") for c in TE.clips_on(m, t["id"])][:3]:
         if p in have:
             have[p]["ref"] = True
         else:
             self.items.append(dict(path=p, gen=False, ref=True))
     self.masks = [c["path"] for t in m["tracks"] if t.get("mask") for c in TE.clips_on(m, t["id"])][:1]
-    if rendered:
-        self.items = [it for it in self.items if not it.get("rendered")] + [dict(path=rendered, gen=False, rendered=True)]
-    self.refresh()
-    self.info.setText("%d clip(s) in the row.%s%s" % (len([i for i in self.items if not i.get("ref")]), "  %d reference clip(s)." % len(refs) if refs else "", "  A mask clip is ready for Edit part." if self.masks else ""))
-    if rendered:
-        self.add_result(rendered)
+    self.canvas.touch()
+
+
+def _tl_render(self):
+    import timeline_editor as TE
+    m = copy_model(_model(self))
+    c = self.canvas
+
+    def work(prog):
+        prog("Rendering the timeline...")
+        out = node_media.new_video_path(c, "timeline")
+        TE.compose(m, out)
+        node_media.make_poster(out)
+        return out
+
+    def done(out):
+        self.items = [it for it in self.items if not it.get("rendered")] + [dict(path=out, gen=False, rendered=True)]
+        self.refresh()
+        self.add_result(out)
+    node_media.local_call(c, self, work, done, "Done. The timeline is rendered and added to the row.")
+
+
+def copy_model(m):
+    import copy
+    return copy.deepcopy(m)
+
+
+def _embed(self):
+    """The timeline inside the card: tracks, clips, fades, a preview, and a button that renders it into the row."""
+    import timeline_editor as TE
+    box = QWidget()
+    v = QVBoxLayout(box)
+    v.setContentsMargins(0, 0, 0, 0)
+    v.setSpacing(4)
+    bar = QHBoxLayout()
+    bar.setSpacing(4)
+    self.tl_view = TE.TimelineView(_model(self), lambda: (self.canvas.touch(), _tl_selected(self, self.tl_view.get(self.tl_view.sel) if self.tl_view.sel is not None else None)))
+    for text, tip, fn in (("+ Video", "Add a video track (higher tracks lie over lower ones)", lambda: (TE.add_track(_model(self), "video"), self.tl_view.changed())),
+                          ("+ Audio", "Add an audio track", lambda: (TE.add_track(_model(self), "audio"), self.tl_view.changed())),
+                          ("Add clip", "Add video or audio files to the timeline", lambda: _tl_add(self)),
+                          ("Split", "Cut the picked clip at the playhead (key S)", lambda: (self.tl_view.split_selected(), _tl_release(self))),
+                          ("Undo", "Go back one step (Ctrl+Z)", lambda: self.tl_view.undo_last()),
+                          ("From the row", "Fill the timeline again from the clips in the list above", lambda: _from_row(self))):
+        b = QPushButton(text)
+        b.setToolTip(tip)
+        b.clicked.connect(fn)
+        bar.addWidget(b)
+    v.addLayout(bar)
+    sc = QScrollArea()
+    sc.setWidget(self.tl_view)
+    sc.setWidgetResizable(False)
+    sc.setFixedHeight(222)
+    sc.setStyleSheet("QScrollArea{background:#121110;border:1px solid #3a352b;border-radius:6px;} QScrollBar:vertical{background:#121110;width:10px;} QScrollBar::handle:vertical{background:#3a352b;border-radius:4px;min-height:20px;} QScrollBar:horizontal{background:#121110;height:10px;} QScrollBar::handle:horizontal{background:#3a352b;border-radius:4px;min-width:20px;} QScrollBar::add-line,QScrollBar::sub-line{width:0;height:0;} QScrollBar::add-page,QScrollBar::sub-page{background:transparent;}")
+    v.addWidget(sc)
+    ctl = QHBoxLayout()
+    self.tl_prev = QLabel("")
+    self.tl_prev.setFixedSize(112, 63)
+    self.tl_prev.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    self.tl_prev.setStyleSheet("background:#0a0a09;color:#6c7078;border:1px solid #3a352b;border-radius:6px;font-size:10px;")
+    ctl.addWidget(self.tl_prev)
+    col = QVBoxLayout()
+    self.tl_info = QLabel("")
+    self.tl_info.setWordWrap(True)
+    self.tl_info.setStyleSheet("color:#9aa0a8;font-size:11px;")
+    col.addWidget(self.tl_info)
+    fr = QHBoxLayout()
+    self.tl_fin, self.tl_fout, self.tl_vol = QDoubleSpinBox(), QDoubleSpinBox(), QDoubleSpinBox()
+    for sp, lab, hi, st, key, tip in ((self.tl_fin, "in", 10.0, 0.25, "fade_in", "Fade in (picture and sound) of the picked clip"), (self.tl_fout, "out", 10.0, 0.25, "fade_out", "Fade out of the picked clip"), (self.tl_vol, "vol", 2.0, 0.1, "vol", "Volume of the picked clip")):
+        sp.setRange(0.0, hi)
+        sp.setSingleStep(st)
+        sp.setDecimals(2)
+        sp.setToolTip(tip)
+        sp.setFixedWidth(70)
+        sp.valueChanged.connect(lambda x, k=key: _tl_set(self, k, x))
+        fr.addWidget(QLabel(lab))
+        fr.addWidget(sp)
+    fr.addStretch(1)
+    col.addLayout(fr)
+    ctl.addLayout(col, 1)
+    v.addLayout(ctl)
+    rb = QPushButton("Render the timeline into the row")
+    rb.setToolTip("Joins everything on the video tracks (layered) and the audio tracks (mixed) into one video and puts it in the row. Ref and Mask tracks are left out.")
+    rb.clicked.connect(lambda: _tl_render(self))
+    v.addWidget(rb)
+    hint = QLabel("Ref track: guides new footage. Mask track: the part Edit part redoes. Mute: no sound from this track. Right-click a clip for more.")
+    hint.setWordWrap(True)
+    hint.setStyleSheet("color:#6c7078;font-size:10px;")
+    v.addWidget(hint)
+    box.setMinimumHeight(412)
+    self.tl_view.on_select = lambda c: _tl_selected(self, c)
+    self.tl_view.on_release = lambda: _tl_release(self)
+    self._tl_timer = QTimer()
+    self._tl_timer.setSingleShot(True)
+    self._tl_timer.timeout.connect(lambda: _tl_frame(self))
+    self.tl_view.on_playhead = lambda t: self._tl_timer.start(150)
+    _tl_selected(self, None)
+    return box
 
 
 def build_panel(self):
@@ -438,11 +583,8 @@ def build_panel(self):
     vl.addLayout(h2)
     self.ed_row = row
     self.vbox.insertWidget(max(0, self.vbox.indexOf(self.h3)), row)
-    eb = QPushButton("Timeline editor...")
-    eb.setToolTip("Opens the multi-track timeline: video and audio tracks, trim, split, fades, reference and mask tracks, and one render of everything.")
-    eb.clicked.connect(lambda: _open_editor(self))
-    self.vbox.insertWidget(max(0, self.vbox.indexOf(self.h3)), eb)
-    self.ed_open = eb
+    self.ed_open = _embed(self)
+    self.vbox.insertWidget(max(0, self.vbox.indexOf(self.h3)), self.ed_open)
     self._act_changed()
     return r
 
@@ -478,11 +620,14 @@ def load_extra(self, d):
     _paint_state(self)
     self.masks = [p for p in (d.get("masks") or []) if isinstance(p, str)]
     self.tl_model = d.get("tl_model") if isinstance(d.get("tl_model"), dict) else None
+    _rebind(self)
     self._act_changed()
 
 
 def refresh(self, keep=None):
     _orig_refresh(self, keep)
+    if hasattr(self, "tl_view") and self.items and not _model(self)["clips"]:
+        _from_row(self)
     if getattr(self, "lst", None) is not None:
         for i, it in enumerate(self.items):
             if it.get("edited") and i < self.lst.count():
@@ -503,5 +648,5 @@ T.TimelineNode._act_changed = _act_changed
 T.TimelineNode.extra_json = extra_json
 T.TimelineNode.load_extra = load_extra
 T.TimelineNode.refresh = refresh
-T.TimelineNode.PANEL_H = T.TimelineNode.PANEL_H + 120
+T.TimelineNode.PANEL_H = T.TimelineNode.PANEL_H + 120 + 340
 T.RUNNERS["timeline"] = run

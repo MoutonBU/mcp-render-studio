@@ -433,7 +433,10 @@ class TimelineView(QWidget):
         return t if best is None else best
 
     def mouseReleaseEvent(self, _e):
+        was = self.drag
         self.drag = None
+        if was and was[0] != "head":
+            getattr(self, "on_release", lambda: None)()
 
     def wheelEvent(self, e):
         if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
