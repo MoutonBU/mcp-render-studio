@@ -268,7 +268,8 @@ def _go_sam(c, g, w, pics, own, folder):
     from types import SimpleNamespace
     mp = os.path.join(folder, "region_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
     tinted_image(QImage(pics[0].path), QImage(g.sam_path)).save(mp, "PNG")
-    return c._start_batch(g, w, [pics[0], SimpleNamespace(path=mp)], region_prompt(own, False, tinted=True), [""])
+    extra = list(pics[1:3])                                  # connected extras (a depth map, a site picture) go in after the two; the prompt says what they are
+    return c._start_batch(g, w, [pics[0], SimpleNamespace(path=mp)] + extra, region_prompt(own, False, tinted=True) + (("\nPictures 3 and after are extra pictures; use them only as the prompt says.") if extra else ""), [""])
 
 
 def menu_hook(c, m, it):

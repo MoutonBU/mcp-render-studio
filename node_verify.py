@@ -12,9 +12,16 @@ from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout
 
-KIND_SAM = {"tree": "trees", "shrub": "shrubs and hedges", "hedge": "shrubs and hedges", "bed": "planter or flower bed", "lawn": "lawn and grass"}
-SAM_KIND = {"trees": "tree", "shrubs and hedges": "shrub", "planter or flower bed": "bed", "lawn and grass": "lawn"}
-GROUND_KINDS = ("lawn", "path", "paving", "bed")
+import node_sets
+
+
+def _use_set(g):
+    """Makes the set the card is on (garden plants or interior) the active one."""
+    try:
+        node_sets.use(node_sets.ORDER[max(0, g.sam_set.currentIndex())])
+    except Exception:
+        pass
+    return node_sets.active()
 
 
 # ------------------------------------------------------------------ 1. depth check
@@ -46,8 +53,10 @@ def depth_adjust(pins, depth_path):
         xa, xb = max(0, min(W - 1, int(x0 * W))), max(0, min(W - 1, int(x1 * W)))
         return _median([rows[yy][xx] for yy in range(ya, yb + 1) for xx in range(xa, xb + 1)])
 
+    GK = node_sets.ground_kinds()
+    UG = node_sets.active()["ungrounded"]
     for it in items:
-        if not it.get("visible") or not it.get("box") or it.get("kind") in GROUND_KINDS:
+        if not it.get("visible") or not it.get("box") or it.get("kind") in GK or it.get("kind") in UG:
             continue
         y0, x0, y1, x1 = it["box"]
         mx0, mx1 = x0 + (x1 - x0) * 0.2, x1 - (x1 - x0) * 0.2
@@ -98,6 +107,9 @@ def compare_plan(items, found):
     """items: the plan (box = [y0, x0, y1, x1]); found: {sam words: [group dicts with box (x0, y0, x1, y1)]} from the finished picture.
     Returns a list of problems: dict(kind 'missing'|'small'|'big'|'extra', id, name, label, text, region=(x0, y0, x1, y1), item_kind)."""
     out = []
+    S = node_sets.active()
+    KIND_SAM, SAM_KIND = node_sets.kind_sam(S), node_sets.sam_kind(S)
+    GW, TG = node_sets.ground_words(S), node_sets.tags(S)
     used = {k: set() for k in found}
     for it in items:
         if not it.get("visible") or not it.get("box") or it.get("kind") not in KIND_SAM:
@@ -109,27 +121,27 @@ def compare_plan(items, found):
         if ba <= 0:
             continue
         best, bi, bc = None, -1, -1.0
-        need = 0.18 if it["kind"] == "lawn" else 0.12
+        need = 0.18 if words in GW else 0.12
         for i, gd in enumerate(found.get(words, [])):
             c = _inter(bx, gd["box"]) / ba
             inside = bx[0] <= gd["cx"] <= bx[2] and bx[1] <= gd["cy"] <= bx[3]
             if (inside or c >= need) and c > bc:                 # a plant whose middle is in the box counts, even if it is much smaller than the box
                 best, bi, bc = gd, i, c
         bc = max(bc, 0.0)
-        lab = (it["name"].split() or ["item"])[0] if it["name"][:1] in "TSBL" and it["name"][1:2].isdigit() else it["name"]
+        lab = (it["name"].split() or ["item"])[0] if it["name"][:1] in TG and it["name"][1:2].isdigit() else it["name"]
         if best is None:
             out.append(dict(kind="missing", id=it["id"], name=it["name"], label=lab, text="%s is missing in the picture" % it["name"], region=bx, item_kind=it["kind"], note=it.get("note", "")))
             continue
         used[words].add(bi)
         ga = _area(best["box"])
-        if it["kind"] in ("tree", "shrub", "hedge", "bed"):
+        if it["kind"] in S["size_check"]:
             if ga < 0.3 * ba:
                 out.append(dict(kind="small", id=it["id"], name=it["name"], label=lab, text="%s is much smaller than planned" % it["name"], region=bx, item_kind=it["kind"], note=it.get("note", "")))
             elif ga > 2.6 * ba and _inter(bx, best["box"]) / max(ga, 1e-6) < 0.5:
                 out.append(dict(kind="big", id=it["id"], name=it["name"], label=lab, text="%s is much bigger than planned" % it["name"], region=bx, item_kind=it["kind"], note=it.get("note", "")))
     plan_boxes = {w: [(it["box"][1], it["box"][0], it["box"][3], it["box"][2]) for it in items if it.get("visible") and it.get("box") and KIND_SAM.get(it.get("kind")) == w] for w in found}
     for words, gl in found.items():
-        if words == "lawn and grass":
+        if words in GW:
             continue
         for i, gd in enumerate(gl):
             if i in used.get(words, ()) or gd["share"] < 0.012:
@@ -155,7 +167,9 @@ def check_result(c, g, auto=False):
     if g.busy:
         return None
     folder = c.win.outputs_dir()
-    kinds = sorted({KIND_SAM[it["kind"]] for it in items if it.get("visible") and it.get("box") and it.get("kind") in KIND_SAM} | {"trees", "shrubs and hedges", "planter or flower bed"})
+    S = _use_set(g)
+    KS = node_sets.kind_sam(S)
+    kinds = sorted({KS[it["kind"]] for it in items if it.get("visible") and it.get("box") and it.get("kind") in KS} | {w for w, _r, _t, _k, _c, gr in S["kinds"] if not gr})
     path = str(hist)
 
     def work(prog):
@@ -231,14 +245,16 @@ def show_problems(c, g, probs):
 # ------------------------------------------------------------------ 3. fix
 def fix_prompt(p, sheet):
     lab = p.get("label", "")
-    has_lab = bool(lab) and lab[:1] in "TSBL" and lab[1:2].isdigit()
+    S = node_sets.active()
+    has_lab = bool(lab) and lab[:1] in node_sets.tags(S) and lab[1:2].isdigit()
     if p["kind"] == "extra":
-        return "Remove what is inside the red rectangle and continue the ground, path and surroundings naturally as they are around it. Draw nothing new there. Change nothing else."
+        return "Remove what is inside the red rectangle and continue the floor, ground, wall and surroundings naturally as they are around it. Draw nothing new there. Change nothing else."
     base = "Redraw %s inside the red rectangle so it matches the plan: " % p["name"]
     if has_lab and sheet:
-        base += "use exactly the plant labelled %s on the plant sheet (the last picture): the same species, leaf shape, colour, trunk and density, scaled to fill the rectangle with its base on the ground at the bottom edge. " % lab
+        base += ("use exactly the plant labelled %s on the plant sheet (the last picture): the same species, leaf shape, colour, trunk and density, scaled to fill the rectangle with its base on the ground at the bottom edge. " % lab) if S["key"] == "plants" else \
+            ("use exactly the piece labelled %s on the furniture sheet (the last picture): the same design, shape, material, colour and finish, scaled to fill the rectangle, standing or fixed as the room's perspective needs. " % lab)
     else:
-        base += "draw it at the size of the rectangle with its base on the ground at the bottom edge, in the same style as the rest of the picture. "
+        base += "draw it at the size of the rectangle, in the same style as the rest of the picture. "
     return base + "Change nothing else."
 
 
@@ -248,6 +264,7 @@ def fix_problems(c, g, probs):
     from PySide6.QtCore import QPointF as P
     if not probs:
         return []
+    _use_set(g)
     sheet = getattr(g, "plan_sheet", "")
     sn = None
     if sheet and os.path.exists(sheet):

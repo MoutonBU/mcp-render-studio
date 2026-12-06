@@ -1,3 +1,13 @@
+## 1.0.226
+
+Match Angle for interiors, and a one-step fill for the surroundings.
+- Interior set for Match Angle: next to "SAM 3 plants" there is a new drop-down, Garden plants or Interior furniture. With Interior, SAM 3 outlines the chairs and sofas, tables and desks, lamps and pendant lights, curtains and blinds, the rug, the cabinets, shelves and kitchen units, and the wall art, mirrors and screens of the finished room, numbers every group (C, D, P, K, R, U, A), and the plan becomes exactly those pieces. The exact-furniture sheet is built the same way as the plant sheet and goes in as the last picture, so each piece is drawn as the one in the finished room. The planner is told it is an interior: seats and tables stand on the floor, pendants hang from the ceiling, curtains hang from their top, wall art follows the wall.
+- The check against the plan and the fixes work for furniture too (a missing sofa, a lamp much too small, an extra table), and the depth check leaves hanging and wall-fixed pieces where they are. Pick the set on the card; it is saved with the project.
+- Fill the surroundings: right-click a Match angle card or any picture > "Fill the surroundings (neighbours, plot, street)...". Choose the neighbouring buildings (the grey blocks), the empty plot, the street, or all three one after the other, and type the style of the area if you like. A Redo Region card is made for you: SAM 3 outlines that part by name (free, on this computer), only that outline is redrawn, and the rest of the picture stays identical. The card's depth map is sent along so each building keeps the footprint, height and scale of its block, and a connected site picture gives the local look.
+- Redo Region with a named part now also sends connected extra pictures (a depth map, a site picture) to the model.
+
+Needs the full installer, not a quick code update (new modules node_sets and node_context).
+
 ## 1.0.225
 
 Match Angle, planting boxes: three checks that catch mistakes by measuring, not guessing.

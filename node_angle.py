@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QInpu
 
 import cloud_client
 import cloud_llm
+import node_sets
 from node_canvas import COSTERS, EXTRA_ENTRIES, RUNNERS, GenNode, NodeCanvas, _Work
 
 ANALYSE_MODEL = "vertexai/gemini-3.5-flash"
@@ -157,8 +158,9 @@ FIRST_SYSTEM = ("You place a finished scene onto a new camera angle, in one go. 
                 "box_2d uses whole numbers from 0 to 1000 across picture 1 (0,0 is the top-left) and must enclose the whole item as it should appear there. If an item is out of frame or hidden behind the main structure, set visible to false and box_2d to [0,0,0,0]. "
                 "Number the items exactly as in your memory.")
 
-KIND_COLOUR = {"tree": "#2f9e44", "shrub": "#74b816", "hedge": "#099268", "bed": "#e8590c", "lawn": "#37b24d", "path": "#868e96", "paving": "#868e96", "vehicle": "#1c7ed6", "other": "#be4bdb"}
-GROUND = ("lawn", "path", "paving")
+KIND_COLOUR = {"tree": "#2f9e44", "shrub": "#74b816", "hedge": "#099268", "bed": "#e8590c", "lawn": "#37b24d", "path": "#868e96", "paving": "#868e96", "vehicle": "#1c7ed6", "other": "#be4bdb",
+               "seat": "#1c7ed6", "table": "#f08c00", "light": "#fab005", "curtain": "#ae3ec9", "rug": "#37b24d", "cabinet": "#e03131", "decor": "#0c8599", "floor": "#868e96", "wall": "#868e96"}
+GROUND = ("lawn", "path", "paving", "rug", "floor")
 
 PIN_PREAMBLE = ("Picture 1 is the NEW CAMERA ANGLE of a scene, with a PLANTING PLAN drawn on it: numbered, coloured boxes show exactly where every planted item and surface must be. "
                 "Keep picture 1's scene geometry, proportions, openings, roofs, camera position and framing exactly. The other picture(s) are the FINISHED REFERENCE render of the same place from a different camera position: "
@@ -286,14 +288,16 @@ SHEET_RULE = ("PICTURE_N IS THE PLANT SHEET: the exact plants cut out of the fin
 def reconcile_sam(pins, inv):
     """Makes the plan carry every SAM 3 group: a group the planner left out is added as a hidden item ("not placed: add its box"), so nothing from the finished view is lost silently."""
     camera, items, unseen = pins
-    labels = re.findall(r"\b([TSBL]\d+):", inv)
+    labels = node_sets.inventory_labels(inv)
     have = " ".join((it["name"] + " " + it.get("note", "")) for it in items).upper()
     nid = max([it["id"] for it in items] + [0]) + 1
-    kinds = {"T": ("tree", "tree"), "S": ("shrub", "shrubs"), "B": ("bed", "planter"), "L": ("lawn", "lawn")}
+    kinds = node_sets.reconcile_kinds()
     for lb in labels:
         if re.search(r"\b%s\b" % lb, have):
             continue
-        k, w = kinds.get(lb[0], ("other", "plants"))
+        k, w = kinds.get(lb[0], ("other", "items"))
+        w = w.split(" or ")[0].split(" and ")[0]
+        w = w[:-1] if w.endswith("trees") else w
         items.append(dict(id=nid, name="%s %s" % (lb, w), kind=k, visible=False, box=None, note="from %s: the planner did not place it. Show it and draw its box if it is in this view." % lb))
         nid += 1
     return camera, items, unseen
@@ -408,6 +412,13 @@ class AngleNode(GenNode):
                                 "(green trees, yellow shrubs and hedges, blue lawn) so the boxes start from the real size and count of each plant. Needs the SAM 3 file; takes a minute the first time.")
         self.sam_btn.toggled.connect(lambda _=False: self.canvas.touch())
         self.row2.addWidget(self.sam_btn)
+        self.sam_set = QComboBox()
+        for k_ in node_sets.ORDER:
+            self.sam_set.addItem(node_sets.SETS[k_]["title"])
+        self.sam_set.setToolTip("What the boxes and SAM 3 are about: Garden plants (trees, shrubs, planters, lawn) or Interior furniture (chairs and sofas, tables, lights, curtains, rugs, cabinets, wall art). "
+                                "With Interior, the plan, the exact furniture sheet, the check and the fixes all use furniture instead of plants.")
+        self.sam_set.currentIndexChanged.connect(lambda _=0: self.canvas.touch())
+        self.row2.addWidget(self.sam_set)
         self.planner = QComboBox()
         for lab, _m, _c in PLANNERS:
             self.planner.addItem(lab)
@@ -430,6 +441,7 @@ class AngleNode(GenNode):
         self.plan_btn.setEnabled(on)
         self.pic_btn.setEnabled(on)
         self.sam_btn.setEnabled(on)
+        self.sam_set.setEnabled(on)
         if not on:
             self.pic_btn.blockSignals(True)
             self.pic_btn.setChecked(True)
@@ -462,7 +474,7 @@ class AngleNode(GenNode):
             self.status.setText("Reference: %s  ·  New angle: %s" % (", ".join(r.title for r in refs), new.title) + ("  ·  Site: %d picture%s" % (ns, "" if ns == 1 else "s") if ns else ""))
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped, plan_first=self.plan_btn.isChecked(), ref_pic=self.pic_btn.isChecked(), boxes=self.boxes_btn.isChecked(), sam=self.sam_btn.isChecked(), planner=self.planner.currentIndex(), iopts=self.image_opts(), site_params=dict(getattr(self, "site_params", {}) or {}), quick=self.quick_btn.isChecked())
+        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped, plan_first=self.plan_btn.isChecked(), ref_pic=self.pic_btn.isChecked(), boxes=self.boxes_btn.isChecked(), sam=self.sam_btn.isChecked(), sam_set=self.sam_set.currentIndex(), planner=self.planner.currentIndex(), iopts=self.image_opts(), site_params=dict(getattr(self, "site_params", {}) or {}), quick=self.quick_btn.isChecked())
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
@@ -472,6 +484,7 @@ class AngleNode(GenNode):
         self.boxes_btn.setChecked(bool(d.get("boxes", False)))
         self.quick_btn.setChecked(bool(d.get("quick", False)))
         self.sam_btn.setChecked(bool(d.get("sam", False)))
+        self.sam_set.setCurrentIndex(max(0, min(len(node_sets.ORDER) - 1, int(d.get("sam_set", 0) or 0))))
         self.planner.setCurrentIndex(max(0, min(len(PLANNERS) - 1, int(d.get("planner", 0) or 0))))
         self.site_params = dict(d.get("site_params") or {})
         self._sync_boxes()
@@ -623,12 +636,13 @@ def pos_words(box):
 
 
 def sam_plants(c, ref_path, prog, folder):
-    """The finished view with its plants outlined exactly by SAM 3: trees green, shrubs and hedges yellow, lawn blue, every group numbered.
+    """The finished view with its plants (or, with the Interior set, its furniture) outlined exactly by SAM 3: trees green, shrubs and hedges yellow, lawn blue, every group numbered.
     Returns (png bytes, [what was found], inventory text) or (None, [], "")."""
     import node_sam
     from PySide6.QtGui import QColor, QFont, QImage, QPainter
+    S = node_sets.active()
     try:
-        ck = (ref_path, os.path.getmtime(ref_path))
+        ck = (ref_path, os.path.getmtime(ref_path), S["key"])
     except OSError:
         ck = None
     if ck and ck in _SAM_CACHE:
@@ -638,7 +652,8 @@ def sam_plants(c, ref_path, prog, folder):
         return None, [], "", None
     found, lines, labels, cuts = [], [], [], []
     orig = QImage(img)
-    for words, rgb in SAM_PLANTS:
+    gt = node_sets.ground_tags(S)
+    for words, rgb, tag, _kd, _cn, _gr in S["kinds"]:
         if c._stopped:
             break
         try:
@@ -650,13 +665,12 @@ def sam_plants(c, ref_path, prog, folder):
         m = QImage(mp)
         img = node_sam.tint(img, m, rgb, 0.5)
         found.append(words)
-        tag = SAM_TAGS.get(words, "P")
         parts = []
         for i, gd in enumerate(node_sam.groups(m), 1):
             x0, y0, x1, y1 = gd["box"]
             nm = "%s%d" % (tag, i)
             labels.append((nm, gd["cx"], gd["cy"]))
-            if tag != "L" or i <= 2:                       # every tree and shrub group, and the two biggest lawn areas
+            if tag not in gt or i <= 2:                    # every tree, shrub and piece of furniture, and the two biggest lawn or rug areas
                 cuts.append((nm, m, gd["box"]))
             parts.append("%s: %s, spans %d%% of the picture width and %d%% of its height, left edge at %d%%, top at %d%%, covers %.1f%% of the picture" % (nm, pos_words(gd["box"]), round((x1 - x0) * 100), round((y1 - y0) * 100), round(x0 * 100), round(y0 * 100), gd["share"] * 100))
         if parts:
@@ -680,7 +694,7 @@ def sam_plants(c, ref_path, prog, folder):
         p.drawText(int(x - wd / 2), int(y - ht / 2), wd, ht, int(Qt.AlignmentFlag.AlignCenter), nm)
     p.end()
     from node_canvas import _png
-    cuts = [x for x in cuts if not x[0].startswith("L")][:10] + [x for x in cuts if x[0].startswith("L")]
+    cuts = [x for x in cuts if x[0][:1] not in gt][:S.get("sheet_max", 10)] + [x for x in cuts if x[0][:1] in gt]
     sheet = node_sam.plant_sheet(orig, cuts)
     res = (_png(img), found, "\n".join(lines), _png(sheet) if sheet is not None else None)
     if ck:
@@ -721,6 +735,7 @@ def run_angle(c, g):
 
     boxes = g.boxes_btn.isChecked()
     _PLAN["model"] = PLANNERS[max(0, g.planner.currentIndex())][1]
+    SX = node_sets.use(node_sets.ORDER[max(0, g.sam_set.currentIndex())])
     sam_on = g.sam_btn.isChecked()
     quick = g.quick_btn.isChecked() and not boxes
     sites = site_nodes(c, g)
@@ -759,7 +774,7 @@ def run_angle(c, g):
         sam_inv = ""
         sam_sheet = None
         if boxes and sam_on and refs:
-            prog("Outlining the plants of the finished view with SAM 3...")
+            prog("Outlining the %ss of the finished view with SAM 3..." % ("plant" if SX["key"] == "plants" else "furniture piece"))
             try:
                 sam_png, got, sam_inv, sam_sheet = sam_plants(c, refs[0].path, prog, c.win.outputs_dir())
             except Exception as ex:                       # whatever went wrong, the plan goes on without SAM 3 and the reason stays on the card
@@ -780,9 +795,9 @@ def run_angle(c, g):
                 except OSError:
                     pass
                 prog("SAM 3 outlined: %s." % ", ".join(got))
-                sam_note = ("\nThe LAST picture is the finished view with its plants outlined exactly by SAM 3 (tinted: " + ", ".join("%s %s" % (w_, SAM_COLOURS.get(w_, "")) for w_, _c in SAM_PLANTS if w_ in got) +
-                            "). Each group is numbered on it (T = tree, S = shrubs and hedges, B = planter or flower bed, L = lawn). Use it for the true size, shape and count of each plant group; do not copy its tint. PLANT ITEMS: the plan's trees, shrubs, hedges and lawn must be EXACTLY these groups, one item each, named with the label (for example 'T1 tree'), with the note 'from T1' and the box where that group stands in picture 1; do not use the memory's own plant lines.\nSAM 3 INVENTORY OF THE FINISHED VIEW (exact, measured from the outlines; positions and sizes are as a share of the picture):\n" + sam_inv +
-                            "\nFor EVERY group listed, the plan must contain a matching item (or say it is out of frame in the new angle) with the same kind, a similar real-world size and count. Do not invent trees or shrubs that are not in this list, and do not drop any.")
+                sam_note = ("\nThe LAST picture is the finished view with its %ss outlined exactly by SAM 3 (tinted: " % SX["item_word"] + ", ".join("%s %s" % (w_, node_sets.colour_of(w_, SX)) for w_ in got) +
+                            "). Each group is numbered on it (%s). Use it for the true size, shape and count of each group; do not copy its tint. %s ITEMS: %s must be EXACTLY these groups, one item each, named with the label (for example '%s1 %s'), with the note 'from %s1' and the box where that group stands in picture 1; do not use the memory's own lines for them.\nSAM 3 INVENTORY OF THE FINISHED VIEW (exact, measured from the outlines; positions and sizes are as a share of the picture):\n" % (SX["legend"], SX["item_word"].upper(), SX["items_rule"], SX["kinds"][0][2], SX["kinds"][0][3], SX["kinds"][0][2]) + sam_inv +
+                            "\nFor EVERY group listed, the plan must contain a matching item (or say it is out of frame in the new angle) with the same kind, a similar real-world size and count. Do not invent anything that is not in this list, and do not drop any.")
                 user_ += sam_note
         small_pngs = [small(p, 1600) for p in pngs]          # the boxes method places things by position, so it gets bigger pictures than before (1024)
         if sam_png:
@@ -799,7 +814,7 @@ def run_angle(c, g):
             if not mem:
                 prog("Remembering where everything stands in the finished view...")
                 mem = ask(key, MEMORY_SYSTEM, "Write the scene memory of the finished view.", 6000, small_pngs[1:], low=False).strip()
-            ck = "txt:" + hashlib.sha1(new_png + ((b"sam2" + sam_inv.encode("utf-8", "ignore")) if sam_png else b"") + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
+            ck = "txt:" + hashlib.sha1(new_png + ((b"sam2" + sam_inv.encode("utf-8", "ignore")) if sam_png else b"") + SX["key"].encode() + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
             text = load_memory(ck)
             if not text:
                 prog("Working out where everything now falls...")
@@ -807,19 +822,19 @@ def run_angle(c, g):
                 if (text or "").strip():
                     save_memory(ck, text.strip())
             return mem, None, text, ck
-        pk = "pin:" + hashlib.sha1(new_png + ((b"sam2" + sam_inv.encode("utf-8", "ignore")) if sam_png else b"") + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
+        pk = "pin:" + hashlib.sha1(new_png + ((b"sam2" + sam_inv.encode("utf-8", "ignore")) if sam_png else b"") + SX["key"].encode() + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
         cached = load_memory(pk) if mem else ""
         raw = cached
         if not raw:
             try:
                 if mem:
                     prog("Pinpointing every plant on the new angle...")
-                    raw = ask(key, SAM_PIN_SYSTEM if sam_png else PIN_SYSTEM, user_ + "\nSCENE MEMORY (fixed and authoritative):\n" + mem, 3500, small_pngs, low=False)
+                    raw = ask(key, node_sets.pin_system(PIN_SYSTEM, bool(sam_png), SX), user_ + "\nSCENE MEMORY (fixed and authoritative):\n" + mem, 3500, small_pngs, low=False)
                 else:
                     prog("Remembering the finished view and pinpointing every plant...")      # one call, not two
-                    raw = ask(key, FIRST_SYSTEM, user_, 6000, small_pngs, low=False)
+                    raw = ask(key, node_sets.pin_system(FIRST_SYSTEM, False, SX), user_, 6000, small_pngs, low=False)
                     mem = memory_of(raw)
-                    pk = "pin:" + hashlib.sha1(new_png + ((b"sam2" + sam_inv.encode("utf-8", "ignore")) if sam_png else b"") + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
+                    pk = "pin:" + hashlib.sha1(new_png + ((b"sam2" + sam_inv.encode("utf-8", "ignore")) if sam_png else b"") + SX["key"].encode() + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
             except RuntimeError:
                 raw = ""
         pins = parse_pins(raw)
@@ -835,7 +850,7 @@ def run_angle(c, g):
         if not mem:                                           # the one-go answer carried no memory: write it on its own
             prog("Remembering where everything stands in the finished view...")
             mem = ask(key, MEMORY_SYSTEM, "Write the scene memory of the finished view.", 3500, small_pngs[1:]).strip()
-            pk = "pin:" + hashlib.sha1(new_png + ((b"sam2" + sam_inv.encode("utf-8", "ignore")) if sam_png else b"") + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
+            pk = "pin:" + hashlib.sha1(new_png + ((b"sam2" + sam_inv.encode("utf-8", "ignore")) if sam_png else b"") + SX["key"].encode() + mem.encode("utf-8", "ignore") + site_mem.encode("utf-8", "ignore")).hexdigest()[:16]
         if pins and not cached:
             save_memory(pk, raw)
         text = ""
@@ -911,7 +926,9 @@ def run_angle(c, g):
                 if site_hold["mem"]:
                     prompt_ += "\n" + SITE_RULE + "SITE DESCRIPTION: " + site_hold["mem"]
                 if sheet_:
-                    prompt_ += "\n" + SHEET_RULE.replace("PICTURE_N", "picture %d" % len(order_))
+                    prompt_ += "\n" + SX["sheet_rule"].replace("PICTURE_N", "picture %d" % len(order_))
+                if SX["prompt_note"]:
+                    prompt_ += "\n" + SX["prompt_note"]
                 if siteview:
                     prompt_ = SITEVIEW_RULE + (DEPTH_RULE if depth_pics else "") + bg_rule + (LOOKBOARD_RULE if looked else "") + prompt_
                 return order_, prompt_
@@ -1709,12 +1726,13 @@ def install():
 install()
 
 
-PLANT_LABEL = re.compile(r"\b([TSBL]\d+)\b")
+PLANT_LABEL = re.compile(r"\b([TSBLCDPKRUA]\d+)\b")
 
 
 def fix_plant(c, g):
     """Redo only one planted item of a Match angle result: pick it from the last plan, and the box is redrawn with exactly that plant from the plant sheet. The rest of the picture stays identical."""
-    items = [it for it in (getattr(g, "plan_items", None) or []) if it.get("visible") and it.get("box") and it.get("kind") in ("tree", "shrub", "hedge", "lawn", "bed")]
+    node_sets.use(node_sets.ORDER[max(0, g.sam_set.currentIndex())])
+    items = [it for it in (getattr(g, "plan_items", None) or []) if it.get("visible") and it.get("box") and it.get("kind") in node_sets.kind_sam()]
     hist = g.history[g.hi] if g.history and 0 <= g.hi < len(g.history) else ""
     if not items or not hist or not os.path.exists(str(hist)):
         g.status.setText("Make a picture with the planting boxes first; then you can fix one plant of it.")
@@ -1738,7 +1756,7 @@ def fix_plant(c, g):
         sn = have[0] if have else c.add_image(sheet, QPointF(g.pos().x(), g.pos().y() + g.h + 60))
         c.connect_nodes(sn, r)
     r.region = reg
-    what = ("Redraw %s exactly as it should look: " % it["name"]) + (("use exactly the plant labelled %s on the plant sheet (the last picture): the same species, leaf shape, colour, trunk and density. " % lab.group(1)) if lab and sheet else "") + \
+    what = ("Redraw %s exactly as it should look: " % it["name"]) + (("use exactly the %s labelled %s on the %s (the last picture): " % (node_sets.active()["item_word"], lab.group(1), node_sets.active()["sheet_name"].lower()) + ("the same species, leaf shape, colour, trunk and density. " if node_sets.active()["key"] == "plants" else "the same design, shape, material, colour and finish. ")) if lab and sheet else "") + \
            "Scale it to fill the red rectangle with its base on the ground at the bottom edge. Change nothing else."
     r.prompt.setPlainText(what)
     r.status.setText("Ready: press Redo region to redraw %s." % it["name"])
