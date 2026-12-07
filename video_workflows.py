@@ -585,6 +585,40 @@ def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=False, up2d=False):
     return wf
 
 
+def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.6316, 0.3158, 0.0000"):
+    """Upscale a finished clip in the model's own latent space, as in the Timeline workflow's upscale: the clip (already at lo_w x lo_h) is encoded into the H3 latent, enlarged by the
+    trained H3 latent upscaler to hi_w x hi_h (no pixel resize), and a few refine steps at the full size bring the detail back. Only part of the noise is put back (sigmas start at 0.63),
+    so the picture and the motion stay as made. The clip's own sound is kept unchanged. Returns a new workflow, or None when `wf` is not a MiniMax H3 reference workflow."""
+    wf = json.loads(json.dumps(wf))
+    r2v = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "MiniMaxH3ReferenceToVideo"), None)
+    samp = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "SamplerCustomAdvanced"), None)
+    if not r2v or not samp:
+        return None
+    s = wf[samp]["inputs"]
+    vae = wf[r2v]["inputs"]["vae"]
+    wf[r2v]["inputs"]["width"], wf[r2v]["inputs"]["height"] = int(lo_w), int(lo_h)
+    n = max(int(k) for k in wf if k.isdigit()) + 1
+    lv, gv, enc, sep, cat, up_l, up, sig, smp, ref = (str(n + i) for i in range(10))
+    wf[lv] = {"class_type": "LoadVideo", "inputs": {"file": src}}
+    wf[gv] = {"class_type": "GetVideoComponents", "inputs": {"video": [lv, 0]}}
+    wf[enc] = {"class_type": "VAEEncode", "inputs": {"pixels": [gv, 0], "vae": vae}}
+    wf[sep] = {"class_type": "LTXVSeparateAVLatent", "inputs": {"av_latent": [r2v, 1]}}                # only for the shape of the sound latent
+    wf[cat] = {"class_type": "LTXVConcatAVLatent", "inputs": {"video_latent": [enc, 0], "audio_latent": [sep, 1]}}
+    _latent_up(wf, (up_l, up), [cat, 0], hi_w, hi_h, up2d)
+    wf[sig] = {"class_type": "ManualSigmas", "inputs": {"sigmas": sigmas}}
+    wf[smp] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}}
+    wf[ref] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": s["noise"], "guider": s["guider"], "sampler": [smp, 0], "sigmas": [sig, 0], "latent_image": [up, 0]}}
+    for x in wf.values():
+        if isinstance(x, dict) and x.get("class_type") == "VAEDecode" and x["inputs"].get("samples") == [samp, 0]:
+            x["inputs"]["samples"] = [ref, 0]
+        if isinstance(x, dict) and x.get("class_type") == "CreateVideo":
+            x["inputs"]["audio"] = [gv, 1]                                                           # the clip's own sound, untouched
+    used = json.dumps({k: x for k, x in wf.items() if x.get("class_type") != "VAEDecodeAudio"})
+    for k in [k for k, x in wf.items() if x.get("class_type") == "VAEDecodeAudio" and '["%s", 0]' % k not in used]:
+        del wf[k]
+    return wf
+
+
 def h3_pins(wf, pins):
     """Pins: pictures that must appear at chosen frames of the new video. pins = [(uploaded picture name, frame index)]. Each becomes a MiniMaxH3AddGuide on the
     guider's conditioning, so it also works with the context clips from h3_context. Returns a new workflow (unchanged when there are no pins)."""

@@ -1,0 +1,124 @@
+"""Upscale a finished clip of the Video Timeline inside MiniMax H3's latent space (as the Timeline workflow's upscale does). The clip is encoded, enlarged 2x by the H3 latent upscaler and
+refined at the new size; its sound is kept. Then the card's Finish settings (enlarge, calm flicker, match the source detail) run on it."""
+import json
+import os
+import random
+import tempfile
+import time
+
+import node_media
+import node_timeline as T
+import node_vedit
+
+
+def _r32(v):
+    return max(32, int(round(v / 32.0)) * 32)
+
+
+def run_upscale(c, g):
+    import mot_studio_render as M
+    import model_kits
+    import video_workflows as VW
+    from comfy_client import ComfyClient, ComfyError, fill_workflow
+    from node_media import local_call, run_ffmpeg, save_clip
+    items = [dict(it) for it in g.items if os.path.exists(it["path"]) and not it.get("ref")]
+    row = g.lst.currentRow()
+    pk = g.items[row]["path"] if 0 <= row < len(g.items) else ""
+    sel = next((i for i, it in enumerate(items) if it["path"] == pk), None)
+    if sel is None:
+        g.status.setText("Pick the clip to upscale in the list or on the timeline first.")
+        return False
+    names = g.h3_names()
+    pick = g.h3.currentText() if g.h3.currentIndex() > 0 else ""
+    w = next((c.win.workflow_by_name(nm) for nm in ([pick] if pick else names)), None)
+    if not w:
+        g.status.setText("Install a MiniMax H3 reference model first (Models page: MiniMax H3 - reference to video).")
+        return False
+    src = items[sel]["path"]
+    typed = g.prompt.toPlainText().strip()
+    base = typed or (items[sel].get("recipe") or {}).get("prompt") or "Sharp, natural detail. The picture and the movement stay exactly as they are."
+    up2d = g.upk.currentIndex() == 1
+    url, folder = M.comfy_target()
+    wf_text = json.dumps(w["wf"])
+    steps_, loras_ = g.local_extras()
+
+    def work(prog):
+        prog("Preparing the clip...")
+        secs, W, H = node_vedit._clip_info(src)
+        st = VW.video_settings(w["wf"])
+        n = max(5, min(15 * 24, ((int(secs * 24) - 5) // 17) * 17 + 5))              # a frame count the model takes (17k + 5)
+        lo_w, lo_h = _r32(W), _r32(H)
+        hi_w, hi_h = lo_w * 2, lo_h * 2
+        tmp = tempfile.mkdtemp()
+        sv = os.path.join(tmp, "src.mp4")
+        vf = "scale=%d:%d,fps=24,trim=start_frame=0:end_frame=%d,setpts=PTS-STARTPTS,format=yuv420p" % (lo_w, lo_h, n)
+        try:
+            run_ffmpeg(["-i", src, "-vf", vf, "-af", "atrim=start=0:duration=%.4f,asetpts=PTS-STARTPTS" % (n / 24.0), "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", "-c:a", "aac", sv], 900)
+        except RuntimeError:
+            run_ffmpeg(["-i", src, "-vf", vf, "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", "-an", sv], 900)
+        msg = M.ensure_comfy(url, folder)
+        if msg:
+            raise RuntimeError(msg)
+        if up2d:
+            import obvpm_setup as _O
+            msg = _O.ready_2d_upscaler(folder, url, prog)
+            if msg:
+                raise RuntimeError(msg)
+        wf_run = w["wf"]
+        if "RenderStudio/" in wf_text:
+            wf_run = VW.strip_loras(wf_run)
+            if loras_:
+                wf_run = VW.customize(wf_run, loras=loras_)
+            wf_run = VW.quality(wf_run, VW.QUALITIES[0], "rs_nospeed" not in wf_text)
+            if steps_:
+                wf_run = VW.customize(wf_run, steps=steps_)
+            import engine as _eng
+            if not M.SETTINGS.get("one_gpu"):
+                wf_run = VW.multigpu(wf_run, _eng.gpu_count())
+        elif loras_ or steps_:
+            wf_run = VW.customize(wf_run, steps=steps_, loras=loras_)
+        cl = ComfyClient(url)
+        sname = cl.upload("rs_up_%d_src.mp4" % int(time.time()), open(sv, "rb").read())
+        wf = VW.h3_enhance(wf_run, sname, lo_w, lo_h, hi_w, hi_h, up2d=up2d)
+        if wf is None:
+            raise RuntimeError("This MiniMax H3 workflow cannot be used to upscale. Pick a MiniMax H3 reference model.")
+        missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
+        if missing:
+            raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
+        wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=base, seed=random.randint(0, 2 ** 31 - 1), width=lo_w, height=lo_h, frames=n, fps=24, image=""))))
+        prog("Queued in ComfyUI...")
+        g._live, g._live_step = None, (0, 0)
+        stop_watch = cl.watch_previews(lambda b: setattr(g, "_live", b), lambda v, mx: setattr(g, "_live_step", (v, mx)) if v != -1 else None)
+        pid = cl.queue(wfx)
+
+        def tick(s):
+            if c._stopped:
+                cl.interrupt()
+                raise ComfyError("Stopped.")
+            mm, ss = divmod(int(s), 60)
+            prog("Upscaling %dx%d to %dx%d inside the model...  %d:%02d%s" % (lo_w, lo_h, hi_w, hi_h, mm, ss, ("   " + cl.step_text()) if cl.step_text() else ""))
+        try:
+            info = cl.wait(pid, tick, timeout=3600, want="video")[0]
+        finally:
+            stop_watch()
+            g._live = None
+        data = cl.fetch_image(info)
+        if not info["filename"].lower().endswith((".mp4", ".mov", ".webm")):
+            raise RuntimeError("The engine did not return a video.")
+        gp = save_clip(c, data, None)
+        out = node_vedit._finish(c, g, gp, prog)                      # the Finish settings: enlarge, calm flicker, match the source
+        return dict(path=out, orig=src, base=gp)
+
+    def done(r):
+        old = next((x for x in g.items if x["path"] == r["orig"]), None)
+        it = dict(path=r["path"], gen=True, upscaled=True, orig=r["orig"])
+        if old is not None:
+            for k in ("loop", "ctx", "xfade", "fade_in", "fade_out"):
+                if k in old:
+                    it[k] = old[k]
+            g.items[g.items.index(old)] = it
+        else:
+            g.items.append(it)
+        g.refresh()
+        g.add_result(r["path"])
+    return local_call(c, g, work, done, "Done. The clip is upscaled inside the model, with its own sound. The original file is still on disk.")

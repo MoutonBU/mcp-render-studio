@@ -1,3 +1,9 @@
+## 1.0.245
+
+Full installer (new module).
+
+- Video Timeline: new **Upscale** action. Pick any finished clip, press Generate: the clip is encoded into MiniMax H3's latent space, enlarged 2x by the H3 latent upscaler (3D or 2D, per your Upscaler choice), refined at the new size with a partial-noise pass so picture and motion stay as made, and decoded. The clip's own sound is kept, so audio stays in sync. Your Finish settings (enlarge, flicker, match source detail) run after, and the result replaces the clip on the timeline.
+
 ## 1.0.244
 - **Dual stage now works in every action and in the seed hunt.** The Quality box has four choices: Direct; Draft small then direct; **Dual stage**; and **Draft small, then dual stage**. With a dual stage choice, whatever is made for real (Extend, Bridge, Loop, Prepend, Generate, and the Remake when you press Add to timeline) runs the first half of the steps at half size, enlarges inside the model, and finishes at your chosen size. Source matching and your Finish enlargement then run on it.
 - **Seed hunt uses "Draft small, then dual stage".** Previews are quick half-size drafts; Add to timeline makes the picked seed again with dual stage at the full size, then the final passes (Finish and Flicker).

@@ -22,7 +22,8 @@ import node_vedit
 import node_region
 
 ACT_EDIT = 7
-T.ACTIONS = tuple(T.ACTIONS) + ("Edit part: redo only a named or painted area of the selected clip",)
+ACT_UP = 8
+T.ACTIONS = tuple(T.ACTIONS) + ("Edit part: redo only a named or painted area of the selected clip", "Upscale: sharpen and enlarge the selected clip inside the model (keeps its sound)")
 CTX = T.CTX
 
 
@@ -1394,7 +1395,7 @@ def _act_changed(self):
         return
     a = self.action.currentIndex()
     self.length.setVisible(False)
-    self.secs.setVisible(a not in (3, 5, ACT_EDIT))
+    self.secs.setVisible(a not in (3, 5, ACT_EDIT, ACT_UP))
     if not self.secs_user and a in _SECS_DEFAULT:
         self.secs.blockSignals(True)
         self.secs.setValue(_SECS_DEFAULT[a])
@@ -1406,6 +1407,9 @@ def _act_changed(self):
         self.length.setVisible(False)
         self.prompt.setVisible(True)
         self.info.setText("1. Pick the clip in the list.  2. Type the name of the part (the sofa) or paint it.  3. Say below what it becomes, then press Generate. Only that part changes; the rest of the clip stays as it was.")
+    if a == ACT_UP:
+        self.prompt.setVisible(True)
+        self.info.setText("Pick the clip in the list or on the timeline, then press Generate. It is encoded, enlarged 2x by the H3 latent upscaler and refined at the new size, with its own sound kept. Your Finish settings (enlarge, flicker, match the source) run after. The words box is optional.")
     self._info_base = self.info.text()
     _secs_note(self)
 
@@ -1457,10 +1461,13 @@ _orig_run = T.RUNNERS["timeline"]
 
 
 def run(c, g):
-    if not [i for i in g.items if not i.get("ref")] and g.action.currentIndex() in (0, 1, 2, 3, 4, 5, ACT_EDIT):
+    if not [i for i in g.items if not i.get("ref")] and g.action.currentIndex() in (0, 1, 2, 3, 4, 5, ACT_EDIT, ACT_UP):
         g.action.setCurrentIndex(6)                  # no clips yet: make a new one from the connected pictures
     if g.action.currentIndex() == ACT_EDIT:
         return run_edit_part(c, g)
+    if g.action.currentIndex() == ACT_UP:
+        import timeline_upscale
+        return timeline_upscale.run_upscale(c, g)
     return _orig_run(c, g)
 
 
