@@ -20,6 +20,7 @@ import node_media
 import node_timeline as T
 import node_vedit
 import node_region
+import timeline_history as TH
 
 ACT_EDIT = 7
 ACT_UP = 8
@@ -789,6 +790,7 @@ def _takes_rebuild(self):
     if not hasattr(self, "tk_lay"):
         return
     _pics_line(self)
+    TH.refresh_combo(self)
     lay = self.tk_lay
     while lay.count():
         w = lay.takeAt(0).widget()
@@ -877,6 +879,11 @@ def _take_add(self):
                     item["path"] = T.mux_sound(item["path"], snd)
                 except Exception as ex:
                     self.status.setText("Could not put that take's sound on it (%s): its own sound is kept." % str(ex)[:60])
+        if TH.is_proxy(self, t["path"]):                         # a small proxy: the full-quality remake of its seed is the real clip
+            if not t.get("recipe"):
+                self.status.setText("This take was shrunk and has no seed left to make it again. Pick another take.")
+                return
+            item["draft"] = True
         at = max(0, min(int(p.get("at", len(self.items))), len(self.items)))
         self.items.insert(at, item)
         self.pending = None
@@ -1180,11 +1187,16 @@ def _takes_panel(self):
     self.pic_lab.setStyleSheet("color:#8a8f98;font-size:11px;")
     self.pic_lab.setWordWrap(True)
     head.addStretch(1)
+    self.tk_hist = QComboBox()
+    self.tk_hist.setToolTip("Every seed hunt is remembered with its seeds and words. Open an earlier one, pick another take of it, and carry on from there.")
+    self.tk_hist.activated.connect(lambda i: (TH.open_batch(self, i - 1) and (_takes_rebuild(self), _take_play(self, True))) if i > 0 else None)
+    head.addWidget(self.tk_hist)
     self.tk_snd = QComboBox()
     self.tk_snd.setToolTip("The picture and the sound of a take come from the same seed. Pick the picture with the take buttons below, and here the take whose sound you like best: its sound goes on the picture you add to the timeline.")
     self.tk_snd.addItem("Sound: this take's own")
     head.addWidget(self.tk_snd)
-    for text, tip, fn in (("Play", "Plays the chosen take joined to the clips next to it", lambda: _take_play(self)),
+    for text, tip, fn in (("Free space", "Shrinks the video files of takes you are not using to small proxies (the seeds and words are kept, so you can still add them to the timeline at full quality)", lambda: TH.free_space(self)),
+                          ("Play", "Plays the chosen take joined to the clips next to it", lambda: _take_play(self)),
                           ("Dismiss", "Throws the chosen take out (the file stays on disk)", lambda: _take_dismiss(self)),
                           ("Add to timeline", "Puts the chosen take on the timeline, then runs the final passes: it is made again at full quality with the same seed, then your Finish and Flicker settings", lambda: _take_add(self))):
         b = QPushButton(text)
@@ -1442,7 +1454,7 @@ def _act_changed(self):
 
 def extra_json(self):
     d = _orig_extra(self)
-    d.update(ed_area=self.ed_area.text(), ed_paint=self.ed_paint_path, ed_crop=self.ed_crop.isChecked(), ed_margin=self.ed_margin.value(), ed_keep=self.ed_keep.isChecked(), ed_win=self.ed_win.value(), masks=list(self.masks), tl_model=self.tl_model, pending=getattr(self, "pending", None), secs=self.secs.value(), secs_user=self.secs_user)
+    d.update(ed_area=self.ed_area.text(), ed_paint=self.ed_paint_path, ed_crop=self.ed_crop.isChecked(), ed_margin=self.ed_margin.value(), ed_keep=self.ed_keep.isChecked(), ed_win=self.ed_win.value(), masks=list(self.masks), tl_model=self.tl_model, pending=getattr(self, "pending", None), history=TH.hist(self)[:TH.MAX_BATCHES], proxies=TH.proxies(self), secs=self.secs.value(), secs_user=self.secs_user)
     return d
 
 
@@ -1460,6 +1472,8 @@ def load_extra(self, d):
         self.secs.blockSignals(True)
         self.secs.setValue(float(d.get("secs", 5.0)))
         self.secs.blockSignals(False)
+    self.history = [b for b in (d.get("history") or []) if isinstance(b, dict) and isinstance(b.get("p"), dict) and b["p"].get("takes")]
+    self.proxies = [p for p in (d.get("proxies") or []) if isinstance(p, str)]
     pd = d.get("pending")
     self.pending = pd if isinstance(pd, dict) and all(os.path.exists(t.get("path", "")) for t in pd.get("takes", [])) and pd.get("takes") else None
     self.masks = [p for p in (d.get("masks") or []) if isinstance(p, str)]

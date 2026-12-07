@@ -1,3 +1,10 @@
+## 1.0.250
+
+Full installer (new file timeline_history.py).
+
+- **Take history** (Video Timeline): every seed hunt is remembered with its seeds, words and settings. Under Generate, the new **Earlier takes** list brings an old batch back: pick another take of it, play it, Add to timeline and carry on. It is saved with the project, a few hundred bytes per batch.
+- **Free space** button: turns the video files of takes you are not using into small proxies (about 50 times smaller). The seed and words stay, so adding a shrunk take to the timeline makes it again at full quality with the same seed. Clips on your timeline are never touched, and it asks first.
+
 ## 1.0.249
 
 - **Fixed the grid pattern in dual-stage footage.** The first stage used to stop halfway through its steps and the half-finished, still noisy picture was enlarged by the latent upscaler, which only knows clean pictures; it printed a lattice of 16 pixel cells over the whole clip (worst with 4-step turbo models). Dual stage now runs the whole first stage small, enlarges the clean result, then refines it at the full size. Takes made before this update show the grid: make them again.

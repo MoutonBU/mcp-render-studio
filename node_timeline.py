@@ -906,6 +906,11 @@ def run_timeline(c, g):
         g.items = r["items"]
         if r.get("pending"):
             g.pending = r["pending"]
+            try:
+                import timeline_history
+                timeline_history.push(g, r["pending"], g.prompt.toPlainText())
+            except Exception:
+                pass
             g.refresh()
             return
         g.pending = None
