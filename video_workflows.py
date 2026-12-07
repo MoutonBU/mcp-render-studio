@@ -524,6 +524,7 @@ H3_UPSCALER = ("LBH-123-AI/Minimax_h3_latent_Upscaler", "minimax_h3_latent_upsca
 
 H3_UPSCALER_2D = ("LBH-123-AI/Minimax_h3_latent_Upscaler", "minimax_h3_latent_upscaler_2d_conv_v1/minimax_h3_latent_upscaler_2d_conv_v1_fp16.safetensors",
                   "latent_upscale_models", 0.36)
+H3_UPSCALER_LMS = ("Alissonerdx/Minimax-H3-ComfyUI", "latent_upscaler/h3_upscaler_lms_v0.1.safetensors", "latent_upscale_models", 0.69)       # sharpness-tuned 3D upscaler (same loader and node as the 3D one)
 UP2D_NODE = "MinimaxH3LatentUpscalerNode2D"                 # from the LBH-123 pack (copied into the engine from the bundled obvpm_pack when the 2D upscaler is chosen)
 
 
@@ -531,11 +532,11 @@ def _latent_up(wf, ids, src, hi_w, hi_h, up2d):
     """Adds the node(s) that enlarge latent `src` to hi_w x hi_h pixels; ids = (loader id, node id). The 3D model uses core nodes. The 2D one (newer: 182M parameters, any size
     from 1.1x to 4x, with a sharpness setting) is a node of the LBH-123 pack: DynamicCombo inputs are sent as 'mode' plus 'mode.width' and so on."""
     up_l, up = ids
-    if up2d:
+    if up2d is True or up2d == 1:
         wf[up] = {"class_type": UP2D_NODE, "inputs": {"latent": src, "model_name": H3_UPSCALER_2D[1].rsplit("/", 1)[-1], "mode": "target dimensions", "mode.width": int(hi_w), "mode.height": int(hi_h),
                                                       "sharpness": 3, "align": 32, "temporal_chunking": "chunked", "temporal_chunking.chunk_frames": 32, "force_unload": True, "device": "cuda", "precision": "fp16"}}
     else:
-        wf[up_l] = {"class_type": "LatentUpscaleModelLoader", "inputs": {"model_name": H3_UPSCALER[1].rsplit("/", 1)[-1]}}
+        wf[up_l] = {"class_type": "LatentUpscaleModelLoader", "inputs": {"model_name": (H3_UPSCALER_LMS if up2d == 2 else H3_UPSCALER)[1].rsplit("/", 1)[-1]}}
         wf[up] = {"class_type": "MiniMaxH3LatentUpscaleWithModel", "inputs": {"model": [up_l, 0], "samples": src, "width": int(hi_w), "height": int(hi_h)}}
 
 
@@ -585,7 +586,7 @@ def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=False, up2d=False):
     return wf
 
 
-def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.6316, 0.3158, 0.0000"):
+def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000"):
     """Upscale a finished clip in the model's own latent space, as in the Timeline workflow's upscale: the clip (already at lo_w x lo_h) is encoded into the H3 latent, enlarged by the
     trained H3 latent upscaler to hi_w x hi_h (no pixel resize), and a few refine steps at the full size bring the detail back. Only part of the noise is put back (sigmas start at 0.63),
     so the picture and the motion stay as made. The clip's own sound is kept unchanged. Returns a new workflow, or None when `wf` is not a MiniMax H3 reference workflow."""
@@ -596,7 +597,7 @@ def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.6316, 0.31
         return None
     s = wf[samp]["inputs"]
     vae = wf[r2v]["inputs"]["vae"]
-    wf[r2v]["inputs"]["width"], wf[r2v]["inputs"]["height"] = int(lo_w), int(lo_h)
+    wf[r2v]["inputs"]["width"], wf[r2v]["inputs"]["height"] = int(hi_w), int(hi_h)               # the pictures you gave are read at the full size, so faces and fine detail come from them
     n = max(int(k) for k in wf if k.isdigit()) + 1
     lv, gv, enc, sep, cat, up_l, up, sig, smp, ref = (str(n + i) for i in range(10))
     wf[lv] = {"class_type": "LoadVideo", "inputs": {"file": src}}
@@ -606,7 +607,7 @@ def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.6316, 0.31
     wf[cat] = {"class_type": "LTXVConcatAVLatent", "inputs": {"video_latent": [enc, 0], "audio_latent": [sep, 1]}}
     _latent_up(wf, (up_l, up), [cat, 0], hi_w, hi_h, up2d)
     wf[sig] = {"class_type": "ManualSigmas", "inputs": {"sigmas": sigmas}}
-    wf[smp] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}}
+    wf[smp] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "er_sde"}}
     wf[ref] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": s["noise"], "guider": s["guider"], "sampler": [smp, 0], "sigmas": [sig, 0], "latent_image": [up, 0]}}
     for x in wf.values():
         if isinstance(x, dict) and x.get("class_type") == "VAEDecode" and x["inputs"].get("samples") == [samp, 0]:

@@ -601,7 +601,7 @@ EXTRA_KNOWN = H3_FILES + LTX_ALPHA + [H3_FUN, SAM3, CLIPV, T5, UMT5, VAE21, VAE2
 
 def _known_all():
     out = known_files()
-    for f in EXTRA_KNOWN + [VW.H3_UPSCALER]:
+    for f in EXTRA_KNOWN + [VW.H3_UPSCALER, VW.H3_UPSCALER_LMS]:
         out.setdefault(f[1].rsplit("/", 1)[-1], f)
     for lst in RECOMMENDED.values():
         for e in lst:

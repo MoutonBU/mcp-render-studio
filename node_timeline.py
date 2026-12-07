@@ -226,8 +226,9 @@ class TimelineNode(SoundMixin, GenNode):
         self.draft.setToolTip("Small and clean: every sampling step runs at half the size, so the preview keeps the picture and follows your prompt all the way through. Add to timeline then makes the take again at full size with the same seed. Direct runs every step at full size. Dual stage, as in the obvpm Timeline workflow: the first half of the sampling steps run at half the size (composition and motion), the H3 latent upscaler (downloaded the first time) enlarges the result inside the model, and the second half of the steps finish it at full size with your clip frames anchored again. Direct runs every step at full size.")
         self.anchor = combo(["Anchor: 22 frames (smooth motion)", "Anchor: last frame only (exact picture)"], t)
         self.anchor.setToolTip("How the new footage is tied to your clip. 22 frames carries the motion on smoothly. Last frame only starts exactly from the final picture (5 frames shared) and may move on differently.")
-        self.upk = combo(["Upscaler: 3D (default)", "Upscaler: 2D (newer, sharper)"], t)
-        self.upk.setToolTip("Which H3 latent upscaler enlarges the dual-stage footage. 3D is the one tuned for 2x. 2D is the newer one by the same author: any size from 1.1x to 4x and a sharper look. The 2D node comes with the program and is added to the engine the first time (the engine restarts once).")
+        self.upk = combo(["Upscaler: 3D (default)", "Upscaler: 2D (newer, sharper)", "Upscaler: Sharp (LMS, best detail)"], t)
+        self.upk.setToolTip("Which H3 latent upscaler enlarges the footage (dual stage and the Upscale action). Sharp (LMS) is a 3D upscaler fine-tuned for sharpness: the best choice for crisp detail. 3D is the one tuned for 2x. 2D is the newer one by the same author: any size from 1.1x to 4x and a sharper look. The 2D node comes with the program and is added to the engine the first time (the engine restarts once).")
+        self.upk.setCurrentIndex(2)
         self.takes = combo(["Takes: 1", "Takes: 2", "Takes: 3", "Takes: 4"], t)
         self.takes.setFixedWidth(84)
         self.takes.setToolTip("Makes this many versions with different seeds. With more than one, the takes appear under Generate until you press Add to timeline.")
@@ -494,7 +495,7 @@ class TimelineNode(SoundMixin, GenNode):
         self.ratio.setCurrentIndex(int(d.get("ratio", 0)))
         self.finish.setCurrentIndex(int(d.get("finish", 0)))
         self.anchor.setCurrentIndex(int(d.get("anchor", 0)))
-        self.upk.setCurrentIndex(int(d.get("upk", 0)))
+        self.upk.setCurrentIndex(int(d.get("upk", 2)))
         self.calm.setCurrentIndex(int(d.get("calm", 0)))
         self.clear_lora_rows()
         self._lora_model = d.get("lora_model")
@@ -646,7 +647,8 @@ def run_timeline(c, g):
     n_chain = (g.steps.currentIndex() + 1) if act == 0 else 1
     pins = [dict(x) for x in g.pins if os.path.exists(x["path"])]
     ratio = g.ratio.currentText()
-    up2d = g.upk.currentIndex() == 1
+    upk = g.upk.currentIndex()
+    up2d = upk == 1
     steps_, loras_ = g.local_extras()
     ctx = (items[sel].get("ctx", CTX) if act == 5 else (5 if g.anchor.currentIndex() == 1 else CTX))
 
@@ -785,7 +787,7 @@ def run_timeline(c, g):
                 if dr or dual:
                     lw, lh = node_vedit._fast_sizes(wd, ht)
                     if dual and not dr:
-                        wf = VW.h3_dual(wf, lw, lh, wd, ht, up2d=up2d)
+                        wf = VW.h3_dual(wf, lw, lh, wd, ht, up2d=upk)
                 missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
                 if missing:
                     raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))

@@ -20,7 +20,7 @@ def run_upscale(c, g):
     import model_kits
     import video_workflows as VW
     from comfy_client import ComfyClient, ComfyError, fill_workflow
-    from node_media import local_call, run_ffmpeg, save_clip
+    from node_media import local_call, pics_in, run_ffmpeg, save_clip
     items = [dict(it) for it in g.items if os.path.exists(it["path"]) and not it.get("ref")]
     row = g.lst.currentRow()
     pk = g.items[row]["path"] if 0 <= row < len(g.items) else ""
@@ -36,8 +36,15 @@ def run_upscale(c, g):
         return False
     src = items[sel]["path"]
     typed = g.prompt.toPlainText().strip()
+    pics = pics_in(c, g)[:9]                                   # your reference pictures: faces and fine detail are drawn back from them
+    pngs = [c._png_of(p.path)[0] for p in pics]
     base = typed or (items[sel].get("recipe") or {}).get("prompt") or "Sharp, natural detail. The picture and the movement stay exactly as they are."
-    up2d = g.upk.currentIndex() == 1
+    if pics:
+        base = VW.tag_prompt(base, pics, [], [])
+        if not typed:
+            base += "\nKeep every face exactly like the reference pictures: crisp eyes, skin texture, teeth and hair."
+    upk = g.upk.currentIndex()
+    up2d = upk == 1
     url, folder = M.comfy_target()
     wf_text = json.dumps(w["wf"])
     steps_, loras_ = g.local_extras()
@@ -79,7 +86,9 @@ def run_upscale(c, g):
             wf_run = VW.customize(wf_run, steps=steps_, loras=loras_)
         cl = ComfyClient(url)
         sname = cl.upload("rs_up_%d_src.mp4" % int(time.time()), open(sv, "rb").read())
-        wf = VW.h3_enhance(wf_run, sname, lo_w, lo_h, hi_w, hi_h, up2d=up2d)
+        if pngs:
+            wf_run = VW.set_references(wf_run, [cl.upload("rs_up_%d_r%d.png" % (int(time.time()), k), png) for k, png in enumerate(pngs)])
+        wf = VW.h3_enhance(wf_run, sname, lo_w, lo_h, hi_w, hi_h, up2d=upk)
         if wf is None:
             raise RuntimeError("This MiniMax H3 workflow cannot be used to upscale. Pick a MiniMax H3 reference model.")
         missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)

@@ -1,3 +1,9 @@
+## 1.0.246
+
+- New default upscaler **Sharp (LMS)**: a sharpness-tuned H3 latent upscaler (h3_upscaler_lms_v0.1, downloaded automatically the first time). Pick 3D or 2D in the Upscaler box to switch back. Used by dual stage and the Upscale action.
+- Upscale action is now a proper refine engine: encode clip, H3 latent upscale, then a 6-step er_sde refine at full size with the clip's own sound kept.
+- Faces and detail: your connected reference pictures are fed to the refine pass at the full size and the prompt is told to keep faces like them, so crisp faces come back.
+
 ## 1.0.245
 
 Full installer (new module).
