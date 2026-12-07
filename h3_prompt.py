@@ -171,3 +171,19 @@ def write(chat, key, text, secs, mode, n_pics=0, n_vids=0, n_auds=0, camera_ref=
     images = images or []
     reply = chat(key, GUIDE, brief(text, secs, mode, n_pics, n_vids, n_auds, camera_ref, len(images)), max_tokens=1100, temperature=0.5, progress=progress, images=images or None)
     return build(mode, parse(reply), secs, n_pics, n_vids, n_auds, camera_ref)
+
+
+CONTINUE = {
+    0: "The video opens already in progress. The camera holds exactly the position, height and distance it already has and keeps moving as it was moving; everything in the frame carries on at exactly the same pace, the light unchanged. For the first moments nothing new enters the frame and nothing stops, turns or changes direction.",
+    1: "The video opens already in progress, carrying on exactly from the clip before it: the same camera position, pace and light, with nothing new entering the frame in the first moments. It then moves toward the opening of the next clip and ends as that one begins.",
+    2: "The video opens already in progress, carrying on exactly from the last clip: the same camera position, pace and light, with nothing new entering the frame in the first moments. It then moves back toward the first frame of the row and ends as that begins.",
+    4: "The video moves toward the start of the clip that follows, and ends as it begins, with the same camera position, pace and light.",
+}
+
+
+def continue_in_progress(text, act):
+    """For a clip that continues another: puts the 'already in progress' opening right after [Shot 1], so the model carries on instead of starting a new scene."""
+    c = CONTINUE.get(act)
+    if not c or "[Shot 1]" not in (text or ""):
+        return text
+    return text.replace("[Shot 1] ", "[Shot 1] " + c + " ", 1)

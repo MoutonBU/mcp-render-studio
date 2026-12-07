@@ -291,6 +291,11 @@ class TimelineNode(SoundMixin, GenNode):
         self.info.setStyleSheet("color:#9aa0a8;font-size:11px;")
         self.info.setWordWrap(True)
         self.vbox.insertWidget(7, self.info)
+        from PySide6.QtWidgets import QCheckBox
+        self.h3fmt = QCheckBox("Write my words in MiniMax format")
+        self.h3fmt.setChecked(True)
+        self.h3fmt.setToolTip("Just type something simple. The writing assistant turns it into the full MiniMax H3 prompt (shots, camera, sound, references, and the 'already in progress' opening when it continues a clip). A prompt you already wrote in that format is sent as it is. Needs the writing assistant (Models > Voice and assistant).")
+        self.vbox.insertWidget(8, self.h3fmt)
         self.add_sound_row()
         self._act_changed()
         self.refresh()
@@ -466,12 +471,13 @@ class TimelineNode(SoundMixin, GenNode):
         return False
 
     def extra_json(self):
-        return dict(items=self.items, upk=self.upk.currentIndex(), anchor=self.anchor.currentIndex(), finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps_n=self.steps_sp.value(), ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
+        return dict(items=self.items, upk=self.upk.currentIndex(), anchor=self.anchor.currentIndex(), finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps_n=self.steps_sp.value(), ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), h3fmt=self.h3fmt.isChecked(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
                     h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
 
     def load_extra(self, d):
         self.items = [dict(it) for it in (d.get("items") or []) if isinstance(it, dict) and it.get("path")]
         self.prompt.setPlainText(d.get("prompt", ""))
+        self.h3fmt.setChecked(bool(d.get("h3fmt", True)))
         self.ratio.setCurrentIndex(int(d.get("ratio", 0)))
         self.finish.setCurrentIndex(int(d.get("finish", 0)))
         self.anchor.setCurrentIndex(int(d.get("anchor", 0)))
@@ -604,6 +610,18 @@ def run_timeline(c, g):
         if pics and "<Picture" not in base:                 # pictures not named in the description are still used as references
             base = "Reference pictures: " + ", ".join("<Picture %d>" % (i + 1) for i in range(len(pics))) + ". " + base
     pngs = [c._png_of(p.path)[0] for p in pics]
+    h3_on, wkey = False, None
+    if act not in (3, 5) and base.strip() and g.h3fmt.isChecked():
+        import h3_prompt
+        if not h3_prompt.already_formatted(base):
+            import ai_ui
+            import local_ai
+            wkey = ai_ui.llm_key()
+            if local_ai.llm_ready(wkey) or ai_ui.ensure_llm(c.window(), c.win):
+                h3_on = True
+            else:
+                wkey = None
+                g.status.setText("Writing assistant not installed: your words are sent as they are.")
     res = g.res.currentText()
     li = g.length.currentIndex()
     secs_n = g.secs.value() if hasattr(g, "secs") else None
@@ -688,7 +706,41 @@ def run_timeline(c, g):
             names_a = [cl.upload("rs_tl_%d_a%d%s" % (stamp, k, os.path.splitext(a_.path)[1] or ".mp3"), open(a_.path, "rb").read()) for k, a_ in enumerate(auds)]
             if pngs or names_v or names_a:
                 wf_run = VW.set_references(wf_run, [cl.upload("rs_tl_%d_%d.png" % (stamp, k), png) for k, png in enumerate(pngs)], names_v, names_a)
-            base_p = recipe.get("prompt", base) if act == 5 else base
+            base0 = base
+            if h3_on:
+                import h3_prompt
+                import local_ai
+                n_new = secs_of(act, total, ctx)
+                prog("Writing the prompt in MiniMax format...")
+                imgs = []
+                try:
+                    from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt as _Qt
+                    from PySide6.QtGui import QImage
+                    for png in pngs[:2]:
+                        im = QImage.fromData(png)
+                        if im.width() > 768 or im.height() > 768:
+                            im = im.scaled(768, 768, _Qt.AspectRatioMode.KeepAspectRatio, _Qt.TransformationMode.SmoothTransformation)
+                        ba, bf = QByteArray(), QBuffer()
+                        bf.setBuffer(ba)
+                        bf.open(QIODevice.OpenModeFlag.WriteOnly)
+                        im.save(bf, "JPEG", 88)
+                        bf.close()
+                        imgs.append(bytes(ba))
+                except Exception:
+                    imgs = []
+                mode_ = "ref" if pngs else "text"
+                try:
+                    wr = h3_prompt.write(local_ai.Llm.chat, wkey, base0, n_new, mode_, len(pngs), len(refs), len(auds), False, prog, imgs)
+                    local_ai.Llm.stop()
+                except Exception as ex:
+                    prog("Could not write the MiniMax prompt (%s): your words are sent as they are." % str(ex)[:70])
+                    wr = base0
+                if wr != base0 and act in (0, 1, 2, 4):
+                    wr = h3_prompt.continue_in_progress(wr, act)
+                base0 = wr
+                g.last_prompt = base0
+                g.prompt.setToolTip("Prompt sent to MiniMax for the last clip:\n\n" + base0)
+            base_p = recipe.get("prompt", base0) if act == 5 else base0
             dr = draft and act != 5
             nt, nc = (1, 1) if act == 5 else (n_takes, n_chain)
             pin_src = [dict(path=x[0], sec=x[1]) for x in recipe.get("pins", [])] if act == 5 else pins
