@@ -174,21 +174,13 @@ class MOTAnchorLowFrequencies:
             if m.shape[1:] != out.shape[1:3]:
                 m = F.interpolate(m[:, None].float(), size=out.shape[1:3], mode="bilinear", align_corners=False)[:, 0]
             m = m.to(out.device, out.dtype).clamp(0, 1)[..., None]
-            # deep inside a person (away from the outline, so no ghost can show outside) the original is held tightly: the face, hair and moustache keep the shapes of the original
-            # even where the refine wanted to draw something different. Fine detail still comes from the refine.
-            strong = anchor(refined, reference, sigma_in, 1.0, gated=False)
             dev = _dev(out)
-            kk = 2 * max(2, int(0.006 * int(out.shape[2]))) + 1
             res = torch.empty_like(out)
-            for i in range(0, n, 4):
+            for i in range(0, n, 4):                              # in small batches on the graphics card
                 o = out[i:i + 4].to(dev).permute(0, 3, 1, 2).float()
                 inn = inner[i:i + 4].to(dev).permute(0, 3, 1, 2).float()
-                st = strong[i:i + 4].to(dev).permute(0, 3, 1, 2).float()
                 mt = m[i:i + 4].to(dev).permute(0, 3, 1, 2).float()
                 o = o + mt * (inn - o)
-                core = 1.0 - F.max_pool2d(1.0 - mt, kk, stride=1, padding=kk // 2)
-                core = _gauss(core, max(1.0, kk / 4.0))
-                o = o + core * (st - o)
                 res[i:i + 4] = o.clamp(0, 1).permute(0, 2, 3, 1).to(res.device, res.dtype)
             out = res
         if dehalo and dehalo > 0:

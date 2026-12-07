@@ -1,3 +1,8 @@
+## 1.0.282
+
+- **Upscale: the shirt logo and the fine detail on people are back.** The firm hold I added in 1.0.280 smoothed people (the chest logo disappeared, the shirt turned into a smooth blob with a V-shaped patch, jacket edges went jagged). It is removed again. The speed-up from 1.0.281 (the matching runs on the graphics card) stays.
+- **Face close-ups are off by default.** In the last upscale the boy on the balcony was drawn as the older man: every person in the clip is pulled towards the face close-ups. Tick "Face close-ups" only when the clip shows just that one person. Cards that had it ticked keep their setting, so untick it on those.
+
 ## 1.0.281
 
 - **Upscale: much quicker.** Found the slow part. After the model finished refining, my own matching steps (the colour anchor, holding people to the original, the halo clean-up) were being calculated on the computer's processor instead of the graphics card, because the engine keeps the pictures between two steps in ordinary memory. A test of the same maths on a processor took about 12 s per frame, which fits the ~3 minutes of silence you saw after "step 2 of 2". The maths now runs on the graphics card, in small batches. Nothing about the result changes. The first upscale after this update restarts the engine once.
