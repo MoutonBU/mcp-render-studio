@@ -642,10 +642,8 @@ def h3_pins(wf, pins):
 
 
 def h3_dual(wf, lo_w, lo_h, hi_w, hi_h, up2d=False):
-    """Two-stage generation, as in the obvpm Timeline workflow ("dual stage"): the first half of the sampling steps run at a small size (composition and motion), the
-    result is enlarged inside the model's latent space by the H3 latent upscaler, and the second half of the steps finish it at the full size. No step is wasted: the curve is
-    cut in two (SplitSigmas) and the second stage carries on from the enlarged latent without new noise (DisableNoise). The anchored clips and pins are set again at the
-    full size for the second stage. Returns the workflow unchanged when the sampler is not driven by a scheduler that can be cut (BasicScheduler)."""
+    """Two-stage generation ("dual stage"): the clip is made at a small size with the FULL step curve (composition and motion), the clean result is enlarged inside the model's
+    latent space by the H3 latent upscaler, and a short re-noised refine at the full size puts the detail back. The anchored clips and pins are set again at the full size."""
     wf = json.loads(json.dumps(wf))
     cond = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") in ("MiniMaxH3ReferenceToVideo", "MiniMaxH3ImageToVideo")), None)
     samp = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "SamplerCustomAdvanced"), None)
@@ -656,39 +654,9 @@ def h3_dual(wf, lo_w, lo_h, hi_w, hi_h, up2d=False):
     sched = wf.get(sg[0]) if isinstance(sg, list) else None
     if not sched or sched.get("class_type") != "BasicScheduler":
         return h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=True, up2d=up2d)
-    steps = int(sched["inputs"].get("steps", 8))
-    cut = max(1, steps // 2)
-    wf[cond]["inputs"]["width"], wf[cond]["inputs"]["height"] = int(lo_w), int(lo_h)
-    nxt = max(int(k) for k in wf if k.isdigit()) + 1
-    split, up_l, up, nonoise, ref = (str(nxt + i) for i in range(5))
-    wf[split] = {"class_type": "SplitSigmas", "inputs": {"sigmas": sg, "step": cut}}
-    s["sigmas"] = [split, 0]                                  # first stage: the first half of the curve
-    _latent_up(wf, (up_l, up), [samp, 0], hi_w, hi_h, up2d)
-    wf[nonoise] = {"class_type": "DisableNoise", "inputs": {}}
-    guider = s["guider"]
-    g0 = wf.get(guider[0]) if isinstance(guider, list) else None
-    chain, c = [], (g0["inputs"].get("conditioning") if g0 else None)
-    while isinstance(c, list) and isinstance(wf.get(c[0]), dict) and wf[c[0]].get("class_type") == "MiniMaxH3AddGuide":
-        chain.append(c[0])
-        c = wf[c[0]]["inputs"]["positive"]
-    if chain:
-        base_pos = [cond, 0]
-        nx = nxt + 5
-        for gid in reversed(chain):
-            ni = dict(wf[gid]["inputs"])
-            ni["positive"], ni["latent"] = base_pos, [up, 0]
-            wf[str(nx)] = {"class_type": "MiniMaxH3AddGuide", "inputs": ni}
-            base_pos = [str(nx), 0]
-            nx += 1
-        gi = dict(g0["inputs"])
-        gi["conditioning"] = base_pos
-        wf[str(nx)] = {"class_type": g0["class_type"], "inputs": gi}
-        guider = [str(nx), 0]
-    wf[ref] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": [nonoise, 0], "guider": guider, "sampler": s["sampler"], "sigmas": [split, 1], "latent_image": [up, 0]}}
-    for k, n in wf.items():
-        if isinstance(n, dict) and n.get("class_type") in ("VAEDecode", "VAEDecodeAudio") and n["inputs"].get("samples") == [samp, 0]:
-            n["inputs"]["samples"] = [ref, 0]
-    return wf
+    # The first stage runs its whole curve, so the latent is CLEAN when it is enlarged: the trained upscaler only knows clean latents. (Cutting the curve in half and enlarging a
+    # half-finished, still noisy latent printed a grid of 16 px cells into the picture, worst with 4-step turbo models.) The short refine at full size puts the detail back.
+    return h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=True, up2d=up2d)
 
 
 def h3_profile(wf):

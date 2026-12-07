@@ -1,3 +1,7 @@
+## 1.0.249
+
+- **Fixed the grid pattern in dual-stage footage.** The first stage used to stop halfway through its steps and the half-finished, still noisy picture was enlarged by the latent upscaler, which only knows clean pictures; it printed a lattice of 16 pixel cells over the whole clip (worst with 4-step turbo models). Dual stage now runs the whole first stage small, enlarges the clean result, then refines it at the full size. Takes made before this update show the grid: make them again.
+
 ## 1.0.248
 
 Full installer (new folder mot_nodes).
