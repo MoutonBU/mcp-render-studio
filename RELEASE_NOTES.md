@@ -1,3 +1,8 @@
+## 1.0.238
+- **Seed hunt takes show up right under Generate.** Click a take to watch it in the big picture at the top of the card; Add to timeline and Dismiss sit next to the thumbnails. The separate "Pick the best take" step is gone: the card is now 1 Make new footage, 2 Your clips, 3 Timeline, 4 Finish.
+- **Playing the timeline now uses the program's own player** (the one the card's top viewer uses), with sound, pause/resume, the playhead following, and seeking by moving the playhead. It works even where Qt's media part is missing.
+- Same install: no new modules.
+
 ## 1.0.237
 - **You set the length of the new footage.** A Length box in step 1 (2 to 14 seconds, in half seconds) replaces Short / Medium / Long. It starts at a sensible value for the action (Extend and Prepend 5 s, Bridge and Loop 3.5 s, Generate 8 s) and the card says what you will get, rounded to what MiniMax H3 can make (about 0.7 s steps, 362 frames at most). Extend and Prepend add the length on top of the clip they continue. It is saved with the card, and Remake keeps the length a take was made at.
 - Same install: no new modules.

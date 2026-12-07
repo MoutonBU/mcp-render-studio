@@ -391,6 +391,22 @@ def _tl_set(self, key, v):
         self.canvas.touch()
 
 
+class _Proxy:
+    """Stands in for a card, so the program's own inline player (Qt, or its ffmpeg player when Qt's media part is missing) draws into the timeline's picture."""
+
+    def __init__(self, w):
+        self.w = w
+        self._frame = None
+        self._pos = (0, 1)
+        self._paused = False
+
+    def update(self):
+        self.w.update()
+
+    def sound_level(self):
+        return 0.9
+
+
 class _Player(QWidget):
     """The timeline's own picture: shows a still frame, or plays the quick preview of the whole timeline with sound."""
 
@@ -399,42 +415,36 @@ class _Player(QWidget):
         self.setFixedSize(320, 180)
         self._still = QPixmap()
         self._text = ""
-        self._img = None
+        self.proxy = _Proxy(self)
         self.on_pos, self.on_end, self.on_error = on_pos, on_end, on_error
-        self.player = None
-        try:
-            from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
-            self._mp = QMediaPlayer
-            self.player = QMediaPlayer(self)
-            self.audio = QAudioOutput(self)
-            self.audio.setVolume(0.9)
-            self.player.setAudioOutput(self.audio)
-            self.sink = QVideoSink(self)
-            self.player.setVideoSink(self.sink)
-            self.sink.videoFrameChanged.connect(self._frame)
-            self.player.positionChanged.connect(lambda ms: self.on_pos(ms / 1000.0))
-            self.player.mediaStatusChanged.connect(self._status)
-            self.player.errorOccurred.connect(lambda *_a: self.on_error())
-        except Exception:
-            self.player = None
         self.loaded = ""
-        self.live = False
+        self._was = False
+        self._poll = QTimer(self)
+        self._poll.setInterval(100)
+        self._poll.timeout.connect(self._tick)
+        self._poll.start()
 
-    def _frame(self, f):
-        if self.live and f.isValid():
-            self._img = f.toImage()
-            self.update()
+    def _ip(self):
+        import inline_player
+        return inline_player
 
-    def _status(self, st):
-        if st == self._mp.MediaStatus.EndOfMedia:
-            self.live = False
+    def active(self):
+        return bool(self.loaded) and self._ip().player().playing(self.proxy)
+
+    def is_playing(self):
+        return self.active() and not self.proxy._paused
+
+    def _tick(self):
+        act = self.active()
+        if act and not self.proxy._paused and self.proxy._frame is not None:
+            self.on_pos(self.proxy._pos[0] / 1000.0)
+        if self._was and not act:
             self.on_end()
+        self._was = act
 
     def setPixmap(self, pm):
         self._still = pm
         self._text = ""
-        if not self.live:
-            self._img = None
         self.update()
 
     def setText(self, t):
@@ -442,38 +452,41 @@ class _Player(QWidget):
         self.update()
 
     def load(self, path):
-        from PySide6.QtCore import QUrl
-        if self.player is None:
-            return False
         self.loaded = path
-        self.player.setSource(QUrl.fromLocalFile(path))
         return True
 
     def play_from(self, sec):
-        if self.player is None:
+        ip = self._ip()
+        ip.stop_node(self.proxy)
+        try:
+            ip.toggle(self.proxy, self.loaded)
+        except Exception:
+            self.on_error()
             return False
-        self.live = True
-        self.player.setPosition(int(max(0.0, sec) * 1000))
-        self.player.play()
+        if sec > 0.05:
+            QTimer.singleShot(500, lambda: self.seek(sec))
         return True
 
-    def pause(self):
-        if self.player is not None:
-            self.player.pause()
-        self.live = False
+    def toggle_pause(self):
+        if self.active():
+            self._ip().toggle(self.proxy, self.loaded)
 
-    def is_playing(self):
-        return bool(self.player is not None and self.player.playbackState() == self._mp.PlaybackState.PlayingState)
+    def pause(self):
+        if self.is_playing():
+            self.toggle_pause()
 
     def seek(self, sec):
-        if self.player is not None and self.loaded:
-            self.player.setPosition(int(max(0.0, sec) * 1000))
+        if self.active():
+            dur = self.proxy._pos[1]
+            if dur > 1:
+                self._ip().player().seek(self.proxy, min(1.0, max(0.0, sec * 1000.0 / dur)))
 
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         p.fillRect(self.rect(), QColor("#0a0a09"))
-        pm = QPixmap.fromImage(self._img) if (self.live and self._img is not None) else self._still
+        fr = self.proxy._frame if self.active() else None
+        pm = QPixmap.fromImage(fr) if fr is not None else self._still
         if pm is not None and not pm.isNull():
             s = pm.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
             p.drawPixmap((self.width() - s.width()) // 2, (self.height() - s.height()) // 2, s.width(), s.height(), pm)
@@ -526,6 +539,10 @@ def _tl_play(self):
         _tl_set_play_text(self)
         return False
     m = _model(self)
+    if self.tl_prev.active() and _pv_key(self) == getattr(self, "_pv_key", None):          # paused: carry on from where it stopped
+        self.tl_prev.toggle_pause()
+        _tl_set_play_text(self)
+        return True
     if TE.length(m, False) <= 0:
         self.status.setText("There is nothing on the video tracks to play yet. Add a clip first.")
         return False
@@ -760,7 +777,7 @@ def _takes_rebuild(self):
     pend = _pend(self)
     self.tk_sel = max(0, min(getattr(self, "tk_sel", 0), len(tk) - 1)) if tk else 0
     if not tk or (len(tk) < 2 and not pend):
-        hint = QLabel("No takes to choose from yet. Switch Seed hunt on in step 1 and press Generate." if it is not None else "Switch Seed hunt on in step 1 and press Generate.")
+        hint = QLabel("No takes yet. Switch Seed hunt on and press Generate: the drafts appear here." if it is not None else "Switch Seed hunt on and press Generate.")
         hint.setStyleSheet("color:#6c7078;font-size:11px;")
         lay.addWidget(hint)
         lay.addStretch(1)
@@ -772,7 +789,7 @@ def _takes_rebuild(self):
         b.setIcon(QIcon(_take_icon(t.get("preview") or t["path"], 1.0)))
         b.setIconSize(QSize(128, 72))
         b.setStyleSheet("QPushButton{text-align:bottom;padding:3px;} QPushButton:checked{border:1px solid #b39a55;}")
-        b.clicked.connect(lambda _=False, k=k: (setattr(self, "tk_sel", k), _takes_rebuild(self)))
+        b.clicked.connect(lambda _=False, k=k: (setattr(self, "tk_sel", k), _takes_rebuild(self), _take_play(self, True)))
         lay.addWidget(b)
     lay.addStretch(1)
 
@@ -864,7 +881,7 @@ def _take_dismiss(self):
             self.pending = None
         self.tk_sel = 0
         _takes_rebuild(self)
-        self.status.setText("Take dismissed (the file stays on disk)." + ("" if self.pending else " No takes left. Press Hunt seeds to try again."))
+        self.status.setText("Take dismissed (the file stays on disk)." + ("" if self.pending else " No takes left. Switch Seed hunt on and press Generate to try again."))
         return
     r, it, tk = _takes(self)
     if it is None or len(tk) < 2:
@@ -879,12 +896,23 @@ def _take_dismiss(self):
     self.status.setText("Take dismissed (the file stays on disk).")
 
 
-def _take_play(self):
-    import video_viewer
+def _take_play(self, fresh=False):
+    """Plays the chosen take in the card's big viewer at the top (click again to pause). For a drafted take this is the take joined to the clips next to it."""
     r, it, tk = _takes(self)
-    if tk:
-        t = tk[min(self.tk_sel, len(tk) - 1)]
-        video_viewer.open_full(t.get("preview") or t["path"], self.canvas.window())
+    if not tk:
+        self.status.setText("There is no take to play yet. Switch Seed hunt on and press Generate.")
+        return
+    t = tk[min(self.tk_sel, len(tk) - 1)]
+    path = t.get("preview") or t["path"]
+    try:
+        import inline_player
+        if fresh:
+            inline_player.stop_node(self)
+        inline_player.toggle(self, path)
+        self.update()
+    except Exception:
+        import video_viewer
+        video_viewer.open_full(path, self.canvas.window())
 
 
 def _hunt_look(self, on):
@@ -897,7 +925,7 @@ def _hunt_look(self, on):
 
 
 def _hunt_apply(self):
-    """The Seed hunt switch: on = Generate makes N quick drafts that wait in step 4; off = Generate makes one version and puts it straight in."""
+    """The Seed hunt switch: on = Generate makes N quick drafts that wait under the button; off = Generate makes one version and puts it straight in."""
     on = self.hunt_btn.isChecked()
     n = self.hunt_n.currentIndex() + 2
     if on:
@@ -918,7 +946,7 @@ def _hunt_apply(self):
     self.hunt_btn.setText("Seed hunt: ON" if on else "Seed hunt: off")
     _hunt_look(self, on)
     self.hunt_n.setEnabled(on)
-    self.hunt_lab.setText(("Generate makes %d quick drafts. They wait in step 4, where you play them and add the best one." % n) if on else
+    self.hunt_lab.setText(("Generate makes %d quick drafts. They appear under Generate: click one to watch it at the top, then Add to timeline on the best." % n) if on else
                           "Switch on to make several versions with different seeds and choose the best. Off: Generate makes one version and puts it straight in the row.")
     self.canvas.touch()
 
@@ -936,7 +964,7 @@ def _hunt_from_takes(self):
     self.hunt_btn.setText("Seed hunt: ON" if n > 1 else "Seed hunt: off")
     _hunt_look(self, n > 1)
     self.hunt_n.setEnabled(n > 1)
-    self.hunt_lab.setText(("Generate makes %d quick drafts. They wait in step 4, where you play them and add the best one." % n) if n > 1 else
+    self.hunt_lab.setText(("Generate makes %d quick drafts. They appear under Generate: click one to watch it at the top, then Add to timeline on the best." % n) if n > 1 else
                           "Switch on to make several versions with different seeds and choose the best. Off: Generate makes one version and puts it straight in the row.")
 
 
@@ -1029,7 +1057,7 @@ def _restructure(self):
     self.hunt_btn = QPushButton("Seed hunt: off")
     self.hunt_btn.setCheckable(True)
     self.hunt_btn.setObjectName("hunt")
-    self.hunt_btn.setToolTip("Seed hunt, as in the original Timeline. On: Generate makes 2, 3 or 4 quick drafts with different seeds. You play them in step 4 and add the best one, which is then made again at full quality. Off: Generate makes one version straight away.")
+    self.hunt_btn.setToolTip("Seed hunt, as in the original Timeline. On: Generate makes 2, 3 or 4 quick drafts with different seeds. They appear under Generate: click one to watch it, then add the best one, which is then made again at full quality. Off: Generate makes one version straight away.")
     self.hunt_n = QComboBox()
     self.hunt_n.addItems(["2 seeds", "3 seeds", "4 seeds"])
     self.hunt_n.setCurrentIndex(1)
@@ -1070,9 +1098,7 @@ def _restructure(self):
     l3.addWidget(hbox)
     l3.addWidget(self.hunt_lab)
     self.step3_lay = l3
-    s4, l4 = _section("4", "Pick the best take", "Seed hunt drafts wait here. Play each one, then press Add to timeline on the one you like. It goes on the timeline and is made again at full quality.")
-    l4.addWidget(self.tk_box)
-    s5, l5 = _section("5", "Finish", "The last passes, applied when a take is added or a single version is made: enlarge to 1080p or 4K, and calm flicker.")
+    s5, l5 = _section("4", "Finish", "The last passes, applied when a take is added or a single version is made: enlarge to 1080p or 4K, and calm flicker.")
     l5.addWidget(holder(self.finish))
 
     more = QPushButton("More options  +")
@@ -1085,7 +1111,7 @@ def _restructure(self):
         ml.addWidget(w)
     mbox.hide()
     more.toggled.connect(lambda on: (mbox.setVisible(on), more.setText("Fewer options  -" if on else "More options  +"), self.set_local_row(True)))
-    for w in (s3, s1, s2, s4, s5):
+    for w in (s3, s1, s2, s5):
         self.vbox.addWidget(w)
     self.vbox.addWidget(more)
     self.vbox.addWidget(mbox)
@@ -1289,7 +1315,7 @@ def _init(self, *a, **k):
 
 
 def _place_generate(self):
-    """The Generate button is added after the panel is built; put it at the end of step 3, under the seed hunt switch."""
+    """The Generate button is added after the panel is built; put it at the end of step 1, under the seed hunt switch."""
     rb = getattr(self, "run_btn", None)
     lay = getattr(self, "step3_lay", None)
     if rb is None or lay is None:
@@ -1306,6 +1332,10 @@ def _place_generate(self):
             nl.addWidget(x.widget(), 1 if x.widget() is rb else 0)
     lay.addWidget(box)
     self.gen_box = box
+    tl = QLabel("<span style='color:#eceef0;font-weight:700;'>Your takes</span> <span style='color:#8a8f98;'>&nbsp;Click one to watch it in the picture at the top. Add to timeline puts it on the timeline and makes it again at full quality.</span>")
+    tl.setWordWrap(True)
+    lay.addWidget(tl)
+    lay.addWidget(self.tk_box)
     if hasattr(self, "proxy"):
         self.set_local_row(True)
 
