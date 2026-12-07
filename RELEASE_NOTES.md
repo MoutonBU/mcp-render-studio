@@ -1,3 +1,7 @@
+## 1.0.258
+
+- **Upscale clip always starts from the original small clip.** An upscaled clip remembers the clip it came from. Upscaling it again (for example at another size) goes back to that original, not to the already enlarged file, and the new version replaces the old one on the timeline.
+
 ## 1.0.257
 
 - **Upscale clip tells you what it uses**: while it works, the card says how many reference pictures it is using (and their names), or that no pictures are connected. Pictures the words do not name are now listed as references too, the same as in Generate.

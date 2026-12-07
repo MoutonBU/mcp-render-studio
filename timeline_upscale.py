@@ -34,7 +34,9 @@ def run_upscale(c, g):
     if not w:
         g.status.setText("Install a MiniMax H3 reference model first (Models page: MiniMax H3 - reference to video).")
         return False
-    src = items[sel]["path"]
+    picked = items[sel]["path"]                                 # the file the timeline holds now
+    lo = items[sel].get("lo")
+    src = lo if lo and os.path.exists(lo) else picked          # an upscaled clip is upscaled again from its ORIGINAL small clip, never from the big one
     typed = g.prompt.toPlainText().strip()
     pics = pics_in(c, g)[:9]                                   # your reference pictures: faces and fine detail are drawn back from them
     pngs = [c._png_of(p.path)[0] for p in pics]
@@ -121,7 +123,7 @@ def run_upscale(c, g):
             raise RuntimeError("The engine did not return a video.")
         gp = save_clip(c, data, None)
         out = node_vedit._finish(c, g, gp, prog)                      # the Finish settings: enlarge, calm flicker, match the source
-        return dict(path=out, orig=src, base=gp)
+        return dict(path=out, orig=picked, lo=src, base=gp)
 
     def done(r):
         prev = getattr(g, "_up_prev", None)
@@ -129,7 +131,7 @@ def run_upscale(c, g):
             g.action.setCurrentIndex(prev)
             g._up_prev = None
         old = next((x for x in g.items if x["path"] == r["orig"]), None)
-        it = dict(path=r["path"], gen=True, upscaled=True, orig=r["orig"])
+        it = dict(path=r["path"], gen=True, upscaled=True, orig=r["orig"], lo=r["lo"])
         if old is not None:
             for k in ("loop", "ctx", "xfade", "fade_in", "fade_out"):
                 if k in old:
