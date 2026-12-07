@@ -41,6 +41,8 @@ def run_upscale(c, g):
     base = typed or (items[sel].get("recipe") or {}).get("prompt") or "Sharp, natural detail. The picture and the movement stay exactly as they are."
     if pics:
         base = VW.tag_prompt(base, pics, [], [])
+        if "<Picture" not in base:                                   # pictures the words do not name are still the references, as in Generate
+            base = "Reference pictures: " + ", ".join("<Picture %d>" % (i + 1) for i in range(len(pics))) + ". " + base
         if not typed:
             base += "\nKeep every face exactly like the reference pictures: crisp eyes, skin texture, teeth and hair."
     upk = g.upk.currentIndex()
@@ -51,7 +53,8 @@ def run_upscale(c, g):
     steps_, loras_ = g.local_extras()
 
     def work(prog):
-        prog("Preparing the clip...")
+        prog(("Preparing the clip... using %d reference picture%s for faces and detail (%s)" % (len(pics), "" if len(pics) == 1 else "s", ", ".join("@" + x.title.replace(" ", "_") for x in pics[:4]))) if pics
+             else "Preparing the clip... no pictures are connected to this card, so nothing is drawn back from references")
         secs, W, H = node_vedit._clip_info(src)
         st = VW.video_settings(w["wf"])
         n = max(5, min(15 * 24, ((int(secs * 24) - 5) // 17) * 17 + 5))              # a frame count the model takes (17k + 5)

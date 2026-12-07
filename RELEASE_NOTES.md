@@ -1,3 +1,7 @@
+## 1.0.257
+
+- **Upscale clip tells you what it uses**: while it works, the card says how many reference pictures it is using (and their names), or that no pictures are connected. Pictures the words do not name are now listed as references too, the same as in Generate.
+
 ## 1.0.256
 
 - **Upscale size**: next to Upscale clip there is now a size box. Type any value from 1.1 to 4 (1.2, 1.5, 2 ...). A smaller size is faster and leaves the computer free.
