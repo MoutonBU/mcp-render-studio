@@ -218,11 +218,11 @@ class TimelineNode(SoundMixin, GenNode):
         self.ratio = combo(["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"], t)
         self.ratio.setFixedWidth(72)
         self.ratio.setToolTip("Shape of the picture for Generate (clips you extend, bridge or loop keep their own shape)")
-        self.res = combo(["720p", "540p (faster)", "480p (draft, fastest)"], t)
+        self.res = combo(["720p", "540p (faster)", "480p (draft, fastest)", "1080p (best with dual stage: 540p, enlarged to 1080p)"], t)
         self.res.setFixedWidth(132)
         self.res.setToolTip("Size of the new footage and of the finished video. Try 480p first, then the full size.")
         row2(self, [self.action, self.length, self.ratio, self.res])
-        self.draft = combo(["Quality: direct (most faithful)", "Draft: small and clean (every step at half size; made again at full size when you add it)", "Draft: dual stage (half the steps small, then enlarged inside the model)"], t)
+        self.draft = combo(["Quality: direct (most faithful)", "Draft: small and clean, then direct (previews at half size; made again at full size when you add it)", "Quality: dual stage (half the steps small, then enlarged inside the model, as in the Timeline workflow)", "Draft: small and clean, then dual stage (previews at half size; added takes are made with dual stage)"], t)
         self.draft.setToolTip("Small and clean: every sampling step runs at half the size, so the preview keeps the picture and follows your prompt all the way through. Add to timeline then makes the take again at full size with the same seed. Direct runs every step at full size. Dual stage, as in the obvpm Timeline workflow: the first half of the sampling steps run at half the size (composition and motion), the H3 latent upscaler (downloaded the first time) enlarges the result inside the model, and the second half of the steps finish it at full size with your clip frames anchored again. Direct runs every step at full size.")
         self.anchor = combo(["Anchor: 22 frames (smooth motion)", "Anchor: last frame only (exact picture)"], t)
         self.anchor.setToolTip("How the new footage is tied to your clip. 22 frames carries the motion on smoothly. Last frame only starts exactly from the final picture (5 frames shared) and may move on differently.")
@@ -640,8 +640,8 @@ def run_timeline(c, g):
     secs_n = g.secs.value() if hasattr(g, "secs") else None
     url, folder = M.comfy_target()
     wf_text = json.dumps(w["wf"]) if w else ""
-    draft = g.draft.currentIndex() in (1, 2)
-    dual = g.draft.currentIndex() == 2
+    draft = g.draft.currentIndex() in (1, 3)                 # previews at half size (seed hunt)
+    dual = g.draft.currentIndex() in (2, 3)                  # whatever is made for real (every action, Remake, Add to timeline) goes through dual stage
     n_takes = g.takes.currentIndex() + 1
     n_chain = (g.steps.currentIndex() + 1) if act == 0 else 1
     pins = [dict(x) for x in g.pins if os.path.exists(x["path"])]
@@ -659,7 +659,7 @@ def run_timeline(c, g):
         else:
             secs0, w0, h0 = node_vedit._clip_info(items[0]["path"])
             _n, wd, ht = node_vedit.h3_grid(secs0, w0, h0, res)
-        if draft:                                           # half of it must sit on the 32 grid
+        if draft or dual:                                         # half of it must sit on the 32 grid
             wd, ht = max(64, wd // 64 * 64), max(64, ht // 64 * 64)
         tmp = tempfile.mkdtemp()
         norm = []
@@ -692,7 +692,7 @@ def run_timeline(c, g):
             msg = M.ensure_comfy(url, folder)
             if msg:
                 raise RuntimeError(msg)
-            if dual and up2d and act != 5:
+            if dual and up2d and (act == 5 or not draft):
                 import obvpm_setup as _O
                 msg = _O.ready_2d_upscaler(folder, url, prog)
                 if msg:
@@ -782,14 +782,14 @@ def run_timeline(c, g):
                     raise RuntimeError("This MiniMax H3 workflow cannot be used for the timeline. Pick a MiniMax H3 reference model.")
                 wf = VW.h3_pins(wf, pin_names)
                 lw, lh = wd, ht
-                if dr:
+                if dr or dual:
                     lw, lh = node_vedit._fast_sizes(wd, ht)
-                    if dual:
+                    if dual and not dr:
                         wf = VW.h3_dual(wf, lw, lh, wd, ht, up2d=up2d)
                 missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
                 if missing:
                     raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
-                wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=base_p, seed=seed, width=(lw if dr and not dual else wd), height=(lh if dr and not dual else ht), frames=total, fps=24, image=""))))
+                wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=base_p, seed=seed, width=(lw if dr else wd), height=(lh if dr else ht), frames=total, fps=24, image=""))))
                 prog("%squeued in ComfyUI..." % label_text(label))
                 g._live, g._live_step = None, (0, 0)
 

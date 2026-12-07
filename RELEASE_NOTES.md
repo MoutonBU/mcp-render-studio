@@ -1,3 +1,9 @@
+## 1.0.244
+- **Dual stage now works in every action and in the seed hunt.** The Quality box has four choices: Direct; Draft small then direct; **Dual stage**; and **Draft small, then dual stage**. With a dual stage choice, whatever is made for real (Extend, Bridge, Loop, Prepend, Generate, and the Remake when you press Add to timeline) runs the first half of the steps at half size, enlarges inside the model, and finishes at your chosen size. Source matching and your Finish enlargement then run on it.
+- **Seed hunt uses "Draft small, then dual stage".** Previews are quick half-size drafts; Add to timeline makes the picked seed again with dual stage at the full size, then the final passes (Finish and Flicker).
+- **New 1080p size** in the resolution box (made at 540p, enlarged to 1080p inside the model). Heavy on the graphics card: try 720p first. 1080p was also being read as 720p for clips taken from the row; fixed.
+- Same install: no new modules.
+
 ## 1.0.243
 - **Director's Cut is now a proper window with no workspace.** The left side has plain input boxes: Pictures (up to 9, with thumbnails, Add, Paste, drop files in), Videos, Audio (up to 3) and Notes for extra words. The Video Timeline card is on the right. Pick "Generate: a new clip from your references", add what you want, press Generate. What you add is kept between visits. The Workspace itself is unchanged.
 - **Source matching for the enlarge (Finish).** New switch "Match the source detail" in step 4, on by default. After a clip is enlarged to 1080p or 4K (smooth, RTX or the AI picture model), the shapes, layout, colour and light are taken from the clip before the enlarging and only the fine detail from the enlarger, so it sharpens without redrawing what you made (a map stays the same map). Works after a draft or dual stage take is made again at full quality.

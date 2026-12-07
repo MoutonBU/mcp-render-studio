@@ -644,7 +644,7 @@ def _clip_info(path):
 
 def h3_grid(secs, wd, ht, res):
     """Frame count on H3's 17k+5 grid (at most 15 s) and a size on its grid of 32, from the clip's own shape."""
-    short = {"720p": 720, "1080p": 1080, "540p": 544, "480p": 480}.get(res[:4], 720)
+    short = {"720p": 720, "1080p": 1080, "540p": 544, "480p": 480}.get(res.split()[0], 720)
     if wd >= ht:
         h, w = short, short * wd / float(ht)
     else:

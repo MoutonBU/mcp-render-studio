@@ -954,7 +954,7 @@ def _hunt_apply(self):
         self.takes.blockSignals(True)
         self.takes.setCurrentIndex(n - 1)
         self.takes.blockSignals(False)
-        self.draft.setCurrentIndex(1)
+        self.draft.setCurrentIndex(3)                       # drafts at half size; the picked take is made with dual stage, then Finish
         self.steps.setCurrentIndex(0)
     else:
         self.takes.blockSignals(True)
