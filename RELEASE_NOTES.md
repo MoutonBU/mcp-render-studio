@@ -1,3 +1,8 @@
+## 1.0.256
+
+- **Upscale size**: next to Upscale clip there is now a size box. Type any value from 1.1 to 4 (1.2, 1.5, 2 ...). A smaller size is faster and leaves the computer free.
+- **Both graphics cards**: ComfyUI on Windows shows itself only the first card unless told otherwise, so the second card was never used, whatever the setting said. The engine now starts with both cards visible when the computer has two NVIDIA cards and "Use both graphics cards" (Models page) is on, which it is by default. The text encoder and the VAE (picture and sound) then work on the second card, so the first keeps its memory for the video model. It takes effect when the engine next starts.
+
 ## 1.0.255
 
 - **Delete batch** (Video Timeline): pick an earlier batch in the Earlier takes list and press Delete batch. It asks whether the video files of that batch go from the disk too. Files used on your timeline or in other batches are never deleted.

@@ -45,6 +45,7 @@ def run_upscale(c, g):
             base += "\nKeep every face exactly like the reference pictures: crisp eyes, skin texture, teeth and hair."
     upk = g.upk.currentIndex()
     up2d = upk == 1
+    up_x = max(1.1, min(4.0, float(g.up_scale.value()))) if hasattr(g, "up_scale") else 2.0
     url, folder = M.comfy_target()
     wf_text = json.dumps(w["wf"])
     steps_, loras_ = g.local_extras()
@@ -55,7 +56,8 @@ def run_upscale(c, g):
         st = VW.video_settings(w["wf"])
         n = max(5, min(15 * 24, ((int(secs * 24) - 5) // 17) * 17 + 5))              # a frame count the model takes (17k + 5)
         lo_w, lo_h = _r32(W), _r32(H)
-        hi_w, hi_h = lo_w * 2, lo_h * 2
+        hi_w, hi_h = _r32(lo_w * up_x), _r32(lo_h * up_x)                               # the size you chose (1.1x to 4x), on the model's 32 pixel grid
+        prog("Upscaling %dx%d to %dx%d (%.2fx)..." % (lo_w, lo_h, hi_w, hi_h, up_x))
         tmp = tempfile.mkdtemp()
         sv = os.path.join(tmp, "src.mp4")
         vf = "scale=%d:%d,fps=24,trim=start_frame=0:end_frame=%d,setpts=PTS-STARTPTS,format=yuv420p" % (lo_w, lo_h, n)

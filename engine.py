@@ -129,7 +129,20 @@ def extra_args():
         a.append("--cpu")
     elif tier() == "low":
         a.append("--lowvram")                                            # under 10 GB: unload parts of the model between steps instead of failing
+    if want_both_gpus():
+        a += ["--cuda-device", "all"]                                    # on Windows ComfyUI shows itself only the first card unless told otherwise
     return a
+
+
+def want_both_gpus():
+    """Two or more NVIDIA cards and the 'use both graphics cards' choice is on (it is by default)."""
+    try:
+        import mot_studio_render as M
+        if M.SETTINGS.get("one_gpu"):
+            return False
+    except Exception:
+        pass
+    return package() == "nvidia" and gpu_count() >= 2
 
 
 def install(progress=None, cancel=None):

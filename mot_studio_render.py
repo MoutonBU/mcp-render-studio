@@ -199,11 +199,35 @@ def comfy_target():
     return SETTINGS.get("comfy_url", "http://127.0.0.1:8188"), SETTINGS.get("comfy_dir", "")
 
 
+def _single_gpu_engine(url):
+    """True when the engine this program started shows itself only one card although the computer has two and both are wanted (checked once per session)."""
+    if _COMFY.get("gpu_checked"):
+        return False
+    _COMFY["gpu_checked"] = True
+    try:
+        import engine
+        p = _COMFY.get("proc")
+        if p is None or p.poll() is not None or not engine.want_both_gpus():
+            return False
+        import urllib.request
+        with urllib.request.urlopen(url.rstrip("/") + "/system_stats", timeout=5) as r:
+            devs = json.loads(r.read().decode("utf-8", "replace")).get("devices") or []
+        return len([d for d in devs if "cuda" in str(d.get("type", d.get("name", ""))).lower() or "cuda" in str(d.get("name", "")).lower()]) < 2 and len(devs) < 2
+    except Exception:
+        return False
+
+
 def ensure_comfy(url, folder):
     """Make sure ComfyUI answers. Starts it from the chosen folder when it is not running. Returns '' or a plain message."""
     c = ComfyClient(url)
     if _COMFY.get("idle") is not None:
         _COMFY["idle"].touch()                              # a local run is starting: the idle clock starts again
+    if c.alive() and _single_gpu_engine(url):
+        stop_engine()                                       # started before 'both graphics cards' was possible: it starts again below and sees both
+        for _ in range(40):
+            if not c.alive():
+                break
+            time.sleep(0.25)
     if c.alive():
         return ""
     if not folder or not os.path.isdir(folder):

@@ -1277,6 +1277,16 @@ def _embed(self):
     ub.setToolTip("Upscale the picked clip inside the model: pick it on the timeline, press this. Sharper picture and faces, its sound is kept.")
     ub.clicked.connect(lambda: _up_clip(self))
     bar.addWidget(ub)
+    from PySide6.QtWidgets import QDoubleSpinBox
+    self.up_scale = QDoubleSpinBox()
+    self.up_scale.setRange(1.1, 4.0)
+    self.up_scale.setSingleStep(0.1)
+    self.up_scale.setDecimals(2)
+    self.up_scale.setValue(2.0)
+    self.up_scale.setPrefix("size x ")
+    self.up_scale.setToolTip("How much bigger Upscale clip makes the clip: 1.2, 1.5, 2 ... Type any value from 1.1 to 4. A smaller size is faster and uses less of the graphics card.")
+    self.up_scale.valueChanged.connect(lambda _=0: self.canvas.touch())
+    bar.addWidget(self.up_scale)
     hb = QPushButton("How to")
     hb.setToolTip("Step by step: sharp footage, Upscale clip, takes and disk space")
     hb.clicked.connect(lambda: __import__("timeline_help").show(self))
@@ -1490,7 +1500,7 @@ def _act_changed(self):
 
 def extra_json(self):
     d = _orig_extra(self)
-    d.update(ed_area=self.ed_area.text(), ed_paint=self.ed_paint_path, ed_crop=self.ed_crop.isChecked(), ed_margin=self.ed_margin.value(), ed_keep=self.ed_keep.isChecked(), ed_win=self.ed_win.value(), masks=list(self.masks), tl_model=self.tl_model, pending=getattr(self, "pending", None), tk_batches=TH.hist(self)[:TH.MAX_BATCHES], proxies=TH.proxies(self), secs=self.secs.value(), secs_user=self.secs_user)
+    d.update(ed_area=self.ed_area.text(), ed_paint=self.ed_paint_path, ed_crop=self.ed_crop.isChecked(), ed_margin=self.ed_margin.value(), ed_keep=self.ed_keep.isChecked(), ed_win=self.ed_win.value(), up_scale=self.up_scale.value(), masks=list(self.masks), tl_model=self.tl_model, pending=getattr(self, "pending", None), tk_batches=TH.hist(self)[:TH.MAX_BATCHES], proxies=TH.proxies(self), secs=self.secs.value(), secs_user=self.secs_user)
     return d
 
 
@@ -1502,6 +1512,7 @@ def load_extra(self, d):
     self.ed_margin.setValue(int(d.get("ed_margin", 25)))
     self.ed_keep.setChecked(bool(d.get("ed_keep", False)))
     self.ed_win.setValue(int(d.get("ed_win", 8)))
+    self.up_scale.setValue(float(d.get("up_scale", 2.0) or 2.0))
     _paint_state(self)
     self.secs_user = bool(d.get("secs_user", False))
     if self.secs_user:
