@@ -1,3 +1,7 @@
+## 1.0.271
+
+- **Fixed: ghost of the original behind people.** When the refine drew a person a little differently (for example the head lower), the original's version showed through as a faint second head. The source matching now only corrects small tone and colour drift, and leaves places where the two pictures show different things alone, so no ghost can appear.
+
 ## 1.0.270
 
 - **Fixed: dark halos and ghosting around edges** (roofs, walls and people against the sky). The step that keeps large tones true to your original pulled colour across strong edges when the refined picture and the original differ a little there. It is now edge-aware: it fixes the large flat areas and never reaches across an edge. The matching inside the model now only holds overall colour and brightness, with no spatial pull, and the sharpening is lighter.

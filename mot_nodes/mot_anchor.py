@@ -52,7 +52,9 @@ def anchor(refined, reference, sigma, strength, chunk=8):
         b = reference[i:i + chunk].to(dev).permute(0, 3, 1, 2).float()
         w = torch.minimum(_edge_weight(a), _edge_weight(b))                 # flat in both pictures
         d = _gauss_w(b, w, sigma) - _gauss_w(a, w, sigma)
-        o = a + float(strength) * _gauss(w, 1.0) * d
+        big = d.abs().mean(1, keepdim=True)                                   # a large difference means the two pictures show different things there (a head that moved), not a tone drift:
+        gate = 1.0 / (1.0 + (big / 0.12) ** 4)                               # then nothing is pulled, so no ghost of the original appears
+        o = a + float(strength) * _gauss(w, 1.0) * gate * d
         out[i:i + chunk] = o.clamp(0, 1).permute(0, 2, 3, 1).to(out.device, out.dtype)
     return out
 
