@@ -180,16 +180,22 @@ def run_upscale(c, g):
             missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
             if missing:
                 raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
-            if tile and face_n:                    # a piece that holds no person must not be told to draw faces: it would invent one
-                drop = set(range(len(pngs[:9 - face_n]), len(pngs[:9 - face_n]) + face_n))
-                keep = [p for i, p in enumerate(ref_pngs) if i not in drop]
-                wf = VW.set_references(wf, [cl.upload("rs_up_%d_t%d.png" % (int(time.time()), i), p) for i, p in enumerate(keep)])
             pt = base_p
-            if tile and face_n:
-                pt = pt.replace(face_txt, "")
-                if mat_n:
-                    f2 = len(pngs[:9 - face_n]) + 1
-                    pt = pt.replace(mat_txt, "\nClose-ups of the materials: " + ", ".join("<Picture %d>" % (f2 + k) for k in range(mat_n)) + ". Draw the roof, walls and timber with exactly this texture and colour.")
+            # Only close-ups go to the refine, never a whole reference photo: a picture with people in it makes the refine invent people (a boy on the path, a ghost by the car).
+            # A piece (tile) gets the material close-ups only; a whole picture also gets the face close-ups.
+            n_base = len(pngs[:9 - face_n]) if face_n else len(pngs)
+            faces_k = [] if tile else ref_pngs[n_base:n_base + face_n]
+            mats_k = ref_pngs[n_base + face_n:]
+            keep = faces_k + mats_k
+            wf = VW.set_references(wf, [cl.upload("rs_up_%d_c%d.png" % (int(time.time()), i), p) for i, p in enumerate(keep)])
+            for old in (face_txt, mat_txt, "\nKeep every face exactly like the reference pictures: crisp eyes, skin texture, teeth and hair."):
+                if old:
+                    pt = pt.replace(old, "")
+            if faces_k:
+                pt += "\nClose-ups of the faces: " + ", ".join("<Picture %d>" % (1 + k) for k in range(len(faces_k))) + ". Draw every face exactly like these close-ups: eyes, skin, teeth, hair."
+            if mats_k:
+                pt += "\nClose-ups of the materials: " + ", ".join("<Picture %d>" % (1 + len(faces_k) + k) for k in range(len(mats_k))) + ". Draw the roof, walls and timber with exactly this texture and colour."
+            pt += "\nDo not add any person, face or object that is not in the source clip."
             wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=pt + (tag.split('|', 1)[1] if '|' in tag else tag), seed=seed, width=tlw, height=tlh, frames=n, fps=24, image=""))))
             prog("Queued in ComfyUI...")
             g._live, g._live_step = None, (0, 0)

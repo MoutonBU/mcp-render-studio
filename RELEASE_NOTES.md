@@ -1,3 +1,7 @@
+## 1.0.277
+
+- **Upscale: no more invented people.** Comparing your clip with its upscale showed a boy walking on the path and a see-through figure by the car that were not in the original: the refine was shown whole reference photos with people in them and placed those people into the scene. The refine now sees only close-ups, never a whole reference photo: a piece (tile) gets the material close-ups only, a whole picture also gets the face close-ups, and every upscale is told not to add any person, face or object that is not in the source clip.
+
 ## 1.0.276
 
 - **Upscale options: a Fast switch.** One tick skips the face and material close-up pictures, the tiles and uses the lightest refine, which cuts the time a lot (your 2304 wide clip took about 4 minutes per piece, two pieces) for a little less detail. Off by default, so the best quality stays the default. Your choice is remembered per card.
