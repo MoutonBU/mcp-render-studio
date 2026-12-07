@@ -1,3 +1,7 @@
+## 1.0.268
+
+- **Tiled upscale.** A big picture is upscaled in overlapping pieces, each one a full upscale (faces, materials, source matching), and the pieces are blended back with soft seams. Every part gets the model's full detail and it needs less memory. Pick it under Upscale options, Tiles: automatic (only when the result is bigger than about 1600 pixels), off, or a fixed grid (2 x 1, 1 x 2, 2 x 2, 3 x 2, 3 x 3). It is slower, because every piece is a full upscale.
+
 ## 1.0.267
 
 - **Fixed: people looked pasted on** (hard edge, over-sharpened, different quality from the rest). Hold people still no longer pastes the old picture over them. Inside a person the source matching now simply follows the original clip more closely, with a soft change at the edges, so they match the rest of the picture and cannot morph.

@@ -148,34 +148,63 @@ def run_upscale(c, g):
         if ref_pngs:
             wf_run = VW.set_references(wf_run, [cl.upload("rs_up_%d_r%d.png" % (int(time.time()), k), png) for k, png in enumerate(ref_pngs)])
         match = (g.up_match.value() / 100.0) if hasattr(g, "up_match") else 0.7     # Source matching: how closely the result follows the original clip's shapes, colours, brightness
-        anc_sigma = hi_w / (100.0 + 300.0 * match) if match > 0 else 0.0            # only detail finer than this comes from the refine
-        wf = VW.h3_enhance(wf_run, sname, lo_w, lo_h, hi_w, hi_h, up2d=upk, sigmas=sig, hold=hold, sampler=samp_name, frac=frac, anchor=anc_sigma, crisp=0.6 * match, smatch=match)
-        if wf is None:
-            raise RuntimeError("This MiniMax H3 workflow cannot be used to upscale. Pick a MiniMax H3 reference model.")
-        missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
-        if missing:
-            raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
-        wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=base_p, seed=random.randint(0, 2 ** 31 - 1), width=lo_w, height=lo_h, frames=n, fps=24, image=""))))
-        prog("Queued in ComfyUI...")
-        g._live, g._live_step = None, (0, 0)
-        stop_watch = cl.watch_previews(lambda b: setattr(g, "_live", b), lambda v, mx: setattr(g, "_live_step", (v, mx)) if v != -1 else None)
-        pid = cl.queue(wfx)
+        import timeline_tiles as TT
+        cols, rows = TT.pick_grid(g.up_tiles.currentIndex() if hasattr(g, "up_tiles") else 0, hi_w, hi_h)
+        tiles = TT.layout(hi_w, hi_h, cols, rows) if cols * rows > 1 else [dict(x=0, y=0, w=hi_w, h=hi_h, col=0, row=0, ox=0, oy=0)]
+        seed = random.randint(0, 2 ** 31 - 1)
+        tile_files = []
 
-        def tick(s):
-            if c._stopped:
-                cl.interrupt()
-                raise ComfyError("Stopped.")
-            mm, ss = divmod(int(s), 60)
-            prog("Upscaling %dx%d to %dx%d inside the model...  %d:%02d%s" % (lo_w, lo_h, hi_w, hi_h, mm, ss, ("   " + cl.step_text()) if cl.step_text() else ""))
-        try:
-            info = cl.wait(pid, tick, timeout=3600, want="video")[0]
-        finally:
-            stop_watch()
-            g._live = None
-        data = cl.fetch_image(info)
-        if not info["filename"].lower().endswith((".mp4", ".mov", ".webm")):
-            raise RuntimeError("The engine did not return a video.")
-        gp = save_clip(c, data, None)
+        def one(tag, up_name, tlw, tlh, thw, thh):
+            """The full upscale of one piece (or of the whole picture): returns the finished mp4 as bytes."""
+            anc_sigma = thw / (100.0 + 300.0 * match) if match > 0 else 0.0            # only detail finer than this comes from the refine
+            wf = VW.h3_enhance(wf_run, up_name, tlw, tlh, thw, thh, up2d=upk, sigmas=sig, hold=hold, sampler=samp_name, frac=frac, anchor=anc_sigma, crisp=0.6 * match, smatch=match)
+            if wf is None:
+                raise RuntimeError("This MiniMax H3 workflow cannot be used to upscale. Pick a MiniMax H3 reference model.")
+            missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
+            if missing:
+                raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
+            wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=base_p + (tag.split('|', 1)[1] if '|' in tag else tag), seed=seed, width=tlw, height=tlh, frames=n, fps=24, image=""))))
+            prog("Queued in ComfyUI...")
+            g._live, g._live_step = None, (0, 0)
+            stop_watch = cl.watch_previews(lambda b: setattr(g, "_live", b), lambda v, mx: setattr(g, "_live_step", (v, mx)) if v != -1 else None)
+            pid = cl.queue(wfx)
+            label = ("Upscaling piece %s of %d to %dx%d" % (tag.split("|")[0], len(tiles), thw, thh)) if len(tiles) > 1 else "Upscaling %dx%d to %dx%d inside the model" % (tlw, tlh, thw, thh)
+
+            def tick(sec):
+                if c._stopped:
+                    cl.interrupt()
+                    raise ComfyError("Stopped.")
+                mm, ss = divmod(int(sec), 60)
+                prog("%s...  %d:%02d%s" % (label, mm, ss, ("   " + cl.step_text()) if cl.step_text() else ""))
+            try:
+                info = cl.wait(pid, tick, timeout=3600, want="video")[0]
+            finally:
+                stop_watch()
+                g._live = None
+            data = cl.fetch_image(info)
+            if not info["filename"].lower().endswith((".mp4", ".mov", ".webm")):
+                raise RuntimeError("The engine did not return a video.")
+            return data
+        if len(tiles) == 1:
+            data = one("", sname, lo_w, lo_h, hi_w, hi_h)
+            gp = save_clip(c, data, None)
+        else:
+            prog("Upscaling in %d pieces (%d x %d) with soft seams, so every part gets the model's full detail." % (len(tiles), cols, rows))
+            tpaths, mpaths = [], []
+            for k, t in enumerate(tiles):
+                tlw, tlh = _r32(t["w"] * lo_w / float(hi_w)), _r32(t["h"] * lo_h / float(hi_h))
+                tsv = os.path.join(tmp, "tile%d_src.mp4" % k)
+                run_ffmpeg(["-i", sv, "-vf", TT.crop_args(t, hi_w, hi_h, lo_w, lo_h, tlw, tlh), "-an", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", tsv], 900)
+                tname = cl.upload("rs_up_%d_t%d.mp4" % (int(time.time()), k), open(tsv, "rb").read())
+                data = one("%d|\nThis is one part of the whole scene: keep it exactly as in the source." % (k + 1), tname, tlw, tlh, t["w"], t["h"])
+                tp = os.path.join(tmp, "tile%d_out.mp4" % k)
+                open(tp, "wb").write(data)
+                tpaths.append(tp)
+                mpaths.append(TT.mask_png(os.path.join(tmp, "tile%d_mask.png" % k), t["w"], t["h"], t["ox"], t["oy"]))
+            prog("Joining the pieces...")
+            joined = os.path.join(tmp, "tiles_joined.mp4")
+            run_ffmpeg(TT.blend_args(tiles, tpaths, mpaths, hi_w, hi_h, sv, joined), 1800)
+            gp = save_clip(c, open(joined, "rb").read(), None)
         out = node_vedit._finish(c, g, gp, prog)                      # the Finish settings: enlarge, calm flicker, match the source
         return dict(path=out, orig=picked, lo=src, base=gp, trial=trial)
 
