@@ -586,7 +586,7 @@ def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=False, up2d=False):
     return wf
 
 
-def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", hold=0.0):
+def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", hold=0.0, sampler="er_sde"):
     """Upscale a finished clip in the model's own latent space, as in the Timeline workflow's upscale: the clip (already at lo_w x lo_h) is encoded into the H3 latent, enlarged by the
     trained H3 latent upscaler to hi_w x hi_h (no pixel resize), and a few refine steps at the full size bring the detail back. Only part of the noise is put back (sigmas start at 0.63),
     so the picture and the motion stay as made. The clip's own sound is kept unchanged. Returns a new workflow, or None when `wf` is not a MiniMax H3 reference workflow."""
@@ -607,7 +607,7 @@ def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.59
     wf[cat] = {"class_type": "LTXVConcatAVLatent", "inputs": {"video_latent": [enc, 0], "audio_latent": [sep, 1]}}
     _latent_up(wf, (up_l, up), [cat, 0], hi_w, hi_h, up2d)
     wf[sig] = {"class_type": "ManualSigmas", "inputs": {"sigmas": sigmas}}
-    wf[smp] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "er_sde"}}
+    wf[smp] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": sampler}}
     wf[ref] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": s["noise"], "guider": s["guider"], "sampler": [smp, 0], "sigmas": [sig, 0], "latent_image": [up, 0]}}
     for x in wf.values():
         if isinstance(x, dict) and x.get("class_type") == "VAEDecode" and x["inputs"].get("samples") == [samp, 0]:

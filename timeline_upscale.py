@@ -50,7 +50,15 @@ def run_upscale(c, g):
             base += "\nKeep every face exactly like the reference pictures: crisp eyes, skin texture, teeth and hair."
     upk = g.upk.currentIndex()
     up2d = upk == 1
-    sig = ("0.4400, 0.2900, 0.1400, 0.0000", "0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", "0.8500, 0.7400, 0.6200, 0.5000, 0.3800, 0.2600, 0.1300, 0.0000")[max(0, min(2, g.up_detail.currentIndex()))] if hasattr(g, "up_detail") else "0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000"
+    kind = VW.h3_profile(w["wf"])[0]
+    if kind:                                                     # a turbo model only knows its own noise levels: other ones draw blotches. These are its levels, with its plain sampler.
+        sig = ("0.3158, 0.0000", "0.6316, 0.3158, 0.0000", "0.9035, 0.6316, 0.3158, 0.0000")[max(0, min(2, g.up_detail.currentIndex()))] if hasattr(g, "up_detail") else "0.6316, 0.3158, 0.0000"
+        samp_name = "euler"
+    else:
+        samp_name = "er_sde"
+    sig_full = ("0.4400, 0.2900, 0.1400, 0.0000", "0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", "0.8500, 0.7400, 0.6200, 0.5000, 0.3800, 0.2600, 0.1300, 0.0000")[max(0, min(2, g.up_detail.currentIndex()))] if hasattr(g, "up_detail") else "0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000"
+    if not kind:
+        sig = sig_full
     trial = bool(getattr(g, "_up_trial", False))
     g._up_trial = False
     hold = (g.up_hold.value() / 100.0) if hasattr(g, "up_hold") else 0.0
@@ -114,7 +122,7 @@ def run_upscale(c, g):
                 prog(notes[0])
         if ref_pngs:
             wf_run = VW.set_references(wf_run, [cl.upload("rs_up_%d_r%d.png" % (int(time.time()), k), png) for k, png in enumerate(ref_pngs)])
-        wf = VW.h3_enhance(wf_run, sname, lo_w, lo_h, hi_w, hi_h, up2d=upk, sigmas=sig, hold=hold)
+        wf = VW.h3_enhance(wf_run, sname, lo_w, lo_h, hi_w, hi_h, up2d=upk, sigmas=sig, hold=hold, sampler=samp_name)
         if wf is None:
             raise RuntimeError("This MiniMax H3 workflow cannot be used to upscale. Pick a MiniMax H3 reference model.")
         missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)

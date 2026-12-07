@@ -1,3 +1,7 @@
+## 1.0.262
+
+- **Fixed: blotchy upscales.** A turbo model (like Fused Turbo) only knows its own noise levels, and the upscale refine used other ones with a noisy sampler, which drew blotches into roofs, walls and railings and changed faces. With a turbo model the refine now uses the model's own levels and its plain sampler. Faithful, Balanced and Maximum are now 1, 2 and 3 steps of them. Models without turbo keep the 6 step refine.
+
 ## 1.0.261
 
 Full installer (new files timeline_faces.py and timeline_upscale_panel.py).
