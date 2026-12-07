@@ -1,3 +1,7 @@
+## 1.0.252
+
+- **Fixed: the seed hunt made nothing.** The take history added in 1.0.250 clashed with the card's own list of results, so once the card had made anything, the takes could not be shown. Seed hunt with 2, 3 or 4 seeds works again, and the history of earlier takes is kept apart from your results.
+
 ## 1.0.251
 
 Full installer (new file timeline_help.py).

@@ -14,9 +14,9 @@ MAX_BATCHES = 40
 
 
 def hist(g):
-    if not isinstance(getattr(g, "history", None), list):
-        g.history = []
-    return g.history
+    if not isinstance(getattr(g, "tk_batches", None), list):         # not "history": that is the card's own list of results
+        g.tk_batches = []
+    return g.tk_batches
 
 
 def proxies(g):

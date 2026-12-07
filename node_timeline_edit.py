@@ -1458,7 +1458,7 @@ def _act_changed(self):
 
 def extra_json(self):
     d = _orig_extra(self)
-    d.update(ed_area=self.ed_area.text(), ed_paint=self.ed_paint_path, ed_crop=self.ed_crop.isChecked(), ed_margin=self.ed_margin.value(), ed_keep=self.ed_keep.isChecked(), ed_win=self.ed_win.value(), masks=list(self.masks), tl_model=self.tl_model, pending=getattr(self, "pending", None), history=TH.hist(self)[:TH.MAX_BATCHES], proxies=TH.proxies(self), secs=self.secs.value(), secs_user=self.secs_user)
+    d.update(ed_area=self.ed_area.text(), ed_paint=self.ed_paint_path, ed_crop=self.ed_crop.isChecked(), ed_margin=self.ed_margin.value(), ed_keep=self.ed_keep.isChecked(), ed_win=self.ed_win.value(), masks=list(self.masks), tl_model=self.tl_model, pending=getattr(self, "pending", None), tk_batches=TH.hist(self)[:TH.MAX_BATCHES], proxies=TH.proxies(self), secs=self.secs.value(), secs_user=self.secs_user)
     return d
 
 
@@ -1476,7 +1476,7 @@ def load_extra(self, d):
         self.secs.blockSignals(True)
         self.secs.setValue(float(d.get("secs", 5.0)))
         self.secs.blockSignals(False)
-    self.history = [b for b in (d.get("history") or []) if isinstance(b, dict) and isinstance(b.get("p"), dict) and b["p"].get("takes")]
+    self.tk_batches = [b for b in (d.get("tk_batches") or []) if isinstance(b, dict) and isinstance(b.get("p"), dict) and b["p"].get("takes")]
     self.proxies = [p for p in (d.get("proxies") or []) if isinstance(p, str)]
     pd = d.get("pending")
     self.pending = pd if isinstance(pd, dict) and all(os.path.exists(t.get("path", "")) for t in pd.get("takes", [])) and pd.get("takes") else None
