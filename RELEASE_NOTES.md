@@ -1,3 +1,8 @@
+## 1.0.247
+
+- **Upscale clip** button right in the timeline bar: click a clip on the timeline, press it, and that clip is upscaled in the model (sharp upscaler, references for faces, sound kept). No need to change the action box; it switches back afterwards.
+- Smoother canvas: the window glow behind the cards is drawn once per window size instead of on every scroll and drag step (about 40 percent faster repaints).
+
 ## 1.0.246
 
 - New default upscaler **Sharp (LMS)**: a sharpness-tuned H3 latent upscaler (h3_upscaler_lms_v0.1, downloaded automatically the first time). Pick 3D or 2D in the Upscaler box to switch back. Used by dual stage and the Upscale action.

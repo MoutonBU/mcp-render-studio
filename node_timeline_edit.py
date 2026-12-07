@@ -384,6 +384,28 @@ def _tl_selected(self, c):
     self.tl_info.setText(("%s   starts %.1f s, plays %.1f s" % (c["name"][:28], c["start"], c["dur"])) if c else "Click a clip. Drag to move, drag its edges to trim, press S to split.")
 
 
+def _up_clip(self):
+    """The inline Upscale button: the clip picked on the timeline (or in the list) is upscaled now."""
+    if getattr(self, "busy", False) or self.run_btn.text() == "Stop":
+        self.status.setText("Wait for the current job to finish, or press Stop.")
+        return
+    c = self.tl_view.get(self.tl_view.sel) if self.tl_view.sel is not None else None
+    path = c["path"] if c and c.get("path") else ""
+    if path and os.path.exists(path):
+        row = next((i for i, it in enumerate(self.items) if it["path"] == path), None)
+        if row is None:
+            self.items.append(dict(path=path, gen=False))
+            row = len(self.items) - 1
+            self.refresh()
+        self.lst.setCurrentRow(row)
+    elif not (0 <= self.lst.currentRow() < len(self.items)):
+        self.status.setText("Click the clip you want to upscale on the timeline first.")
+        return
+    self._up_prev = self.action.currentIndex()
+    self.action.setCurrentIndex(ACT_UP)
+    self.canvas.run_or_stop(self)
+
+
 def _tl_set(self, key, v):
     c = self.tl_view.get(self.tl_view.sel) if self.tl_view.sel is not None else None
     if c is not None:
@@ -1207,6 +1229,10 @@ def _embed(self):
         b.setToolTip(tip)
         b.clicked.connect(fn)
         bar.addWidget(b)
+    ub = QPushButton("Upscale clip")
+    ub.setToolTip("Upscale the picked clip inside the model: pick it on the timeline, press this. Sharper picture and faces, its sound is kept.")
+    ub.clicked.connect(lambda: _up_clip(self))
+    bar.addWidget(ub)
     self.tl_playbtn = QPushButton("Play")
     self.tl_playbtn.setToolTip("Plays the whole timeline here with sound (Space). The first time, and after any change, a small quick copy is made first.")
     self.tl_playbtn.setObjectName("run")

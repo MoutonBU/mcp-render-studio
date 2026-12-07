@@ -119,6 +119,10 @@ def run_upscale(c, g):
         return dict(path=out, orig=src, base=gp)
 
     def done(r):
+        prev = getattr(g, "_up_prev", None)
+        if prev is not None:
+            g.action.setCurrentIndex(prev)
+            g._up_prev = None
         old = next((x for x in g.items if x["path"] == r["orig"]), None)
         it = dict(path=r["path"], gen=True, upscaled=True, orig=r["orig"])
         if old is not None:
