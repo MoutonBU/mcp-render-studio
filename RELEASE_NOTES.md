@@ -1,3 +1,7 @@
+## 1.0.269
+
+- **Upscale: cleaner edges around people.** Checking your last clip showed stair-stepped edges around the person. The latent source matching now only holds large shapes and tone (it no longer pulls at the model's smallest grid), the person mask has a much softer, wider edge, and the crisp sharpening is a little lighter.
+
 ## 1.0.268
 
 - **Tiled upscale.** A big picture is upscaled in overlapping pieces, each one a full upscale (faces, materials, source matching), and the pieces are blended back with soft seams. Every part gets the model's full detail and it needs less memory. Pick it under Upscale options, Tiles: automatic (only when the result is bigger than about 1600 pixels), off, or a fixed grid (2 x 1, 1 x 2, 2 x 2, 3 x 2, 3 x 3). It is slower, because every piece is a full upscale.

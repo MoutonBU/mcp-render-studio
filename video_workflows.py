@@ -626,7 +626,7 @@ def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.59
     g0 = wf.get(guider[0]) if isinstance(guider, list) else None
     if smatch and smatch > 0 and g0 and isinstance(g0["inputs"].get("model"), list):        # source matching inside the model's own latent space, at every refine step
         sm_id, gd_id = str(n + 10), str(n + 11)
-        wf[sm_id] = {"class_type": SOURCE_MATCH_NODE, "inputs": {"model": g0["inputs"]["model"], "source": [up, 0], "strength": float(smatch), "sigma_cells": round(2.0 - float(smatch), 2), "tone": float(smatch)}}
+        wf[sm_id] = {"class_type": SOURCE_MATCH_NODE, "inputs": {"model": g0["inputs"]["model"], "source": [up, 0], "strength": round(0.6 * float(smatch), 3), "sigma_cells": 3.0, "tone": float(smatch)}}
         gi = dict(g0["inputs"])
         gi["model"] = [sm_id, 0]
         wf[gd_id] = {"class_type": g0["class_type"], "inputs": gi}
@@ -675,9 +675,9 @@ def _hold_people(wf, gv, hi_w, hi_h, hold):
     wf[tb] = {"class_type": "MaskToImage", "inputs": {"mask": [tm, 0]}}
     wf[tc] = {"class_type": "ImageScale", "inputs": {"image": [tb, 0], "upscale_method": "bilinear", "width": int(hi_w), "height": int(hi_h), "crop": "disabled"}}
     wf[im] = {"class_type": "ImageToMask", "inputs": {"image": [tc, 0], "channel": "red"}}
-    wf[gr] = {"class_type": "GrowMask", "inputs": {"mask": [im, 0], "expand": 6, "tapered_corners": True}}              # a little wider than the person, so no edge of the old picture shows
+    wf[gr] = {"class_type": "GrowMask", "inputs": {"mask": [im, 0], "expand": 10, "tapered_corners": True}}              # a little wider than the person, so no edge of the old picture shows
     wf[b1] = {"class_type": "MaskToImage", "inputs": {"mask": [gr, 0]}}
-    wf[b2] = {"class_type": "ImageBlur", "inputs": {"image": [b1, 0], "blur_radius": 8, "sigma": 4.0}}                   # soft edge, so the join does not show
+    wf[b2] = {"class_type": "ImageBlur", "inputs": {"image": [b1, 0], "blur_radius": 31, "sigma": 10.0}}                   # soft edge, so the join does not show
     wf[b3] = {"class_type": "ImageToMask", "inputs": {"image": [b2, 0], "channel": "red"}}
     wf[sol] = {"class_type": "SolidMask", "inputs": {"value": max(0.0, min(1.0, hold)), "width": int(hi_w), "height": int(hi_h)}}
     wf[mul] = {"class_type": "MaskComposite", "inputs": {"destination": [b3, 0], "source": [sol, 0], "x": 0, "y": 0, "operation": "multiply"}}
