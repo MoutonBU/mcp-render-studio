@@ -122,6 +122,13 @@ def run_upscale(c, g):
                 wf_run = VW.multigpu(wf_run, _eng.gpu_count())
         elif loras_ or steps_:
             wf_run = VW.customize(wf_run, steps=steps_, loras=loras_)
+        if "MiniMaxH3" in wf_text:
+            import model_kits
+            if model_kits.ensure_preview_decoder(prog):                   # the tiny decoder that draws the live preview, fetched once; the engine restarts to see it
+                M.restart_engine_later()
+                msg = M.ensure_comfy(url, folder)
+                if msg:
+                    raise RuntimeError(msg)
         cl = ComfyClient(url)
         sname = cl.upload("rs_up_%d_src.mp4" % int(time.time()), open(sv, "rb").read())
         base_p, ref_pngs = base, list(pngs)

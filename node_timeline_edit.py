@@ -1473,7 +1473,7 @@ def _init(self, *a, **k):
     _place_generate(self)
     self._live_timer = QTimer()                         # repaints the live preview in the big picture while a take is made
     self._live_timer.timeout.connect(lambda: self.update() if self.busy and getattr(self, "_live", None) else None)
-    self._live_timer.start(350)
+    self._live_timer.start(120)
 
 
 def _place_generate(self):

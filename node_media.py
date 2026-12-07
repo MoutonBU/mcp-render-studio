@@ -133,37 +133,114 @@ def videos_in(canvas, n):
 
 
 # ------------------------------------------------------------------ video nodes
+def _phase_text(self):
+    """What the engine is doing right now, in a few words, from the card's own status line (take number, enlarging, refining ...)."""
+    try:
+        t = self.status.text() if hasattr(self, "status") else ""
+    except Exception:
+        t = ""
+    t = re.sub(r"\s+", " ", t.replace("(", "").replace(")", "")).strip()
+    m = re.search(r"(?:step\s*\d+\s*)?take\s*(\d+)", t, re.I)
+    if m and "queued" not in t.lower()[:3]:
+        return "Take %s" % m.group(1)
+    m = re.search(r"piece (\d+) of (\d+)", t, re.I)
+    if m:
+        return "Piece %s of %s" % (m.group(1), m.group(2))
+    low = t.lower()
+    for key, word in (("upscaling", "Enlarging and refining"), ("joining", "Joining"), ("building the preview", "Building the preview"), ("faces", "Finding faces"), ("making the new footage", "Forming the clip"), ("queued", "Waiting for the engine")):
+        if key in low:
+            return word
+    return "Working"
+
+
 def live_paint(self, p, ir, c):
-    """While a local model works: the live preview the engine sends (a small picture of the clip forming), with the step."""
+    """While a local model works: the live preview the engine sends (a small picture of the clip forming), shown in a gold-edged frame with a glowing progress bar,
+    the phase, the step and the time. New pictures fade in over the old one."""
+    from PySide6.QtGui import QLinearGradient, QRadialGradient, QPen, QBrush
     b = getattr(self, "_live", None)
     if not (self.busy and b):
         return False
+    now = time.time()
     if getattr(self, "_live_key", None) is not b:
         img = QImage()
         img.loadFromData(b)
-        self._live_img, self._live_key = (img if not img.isNull() else None), b
+        if not img.isNull():
+            self._live_prev, self._live_prev_t = getattr(self, "_live_img", None), now
+            self._live_img = img
+        self._live_key = b
     img = getattr(self, "_live_img", None)
     if img is None:
         return False
-    s = img.size().scaled(ir.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio)
-    p.fillRect(ir, QColor(0, 0, 0))
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-    p.drawImage(QRectF(ir.x() + (ir.width() - s.width()) / 2, ir.y() + (ir.height() - s.height()) / 2, s.width(), s.height()), img)
+    frame = QRectF(ir)
+    bg = QLinearGradient(frame.topLeft(), frame.bottomLeft())
+    bg.setColorAt(0, QColor(10, 9, 8))
+    bg.setColorAt(1, QColor(20, 18, 14))
+    p.fillRect(frame, bg)
+    s = img.size().scaled(ir.size().toSize(), Qt.AspectRatioMode.KeepAspectRatio)
+    pic = QRectF(ir.x() + (ir.width() - s.width()) / 2, ir.y() + (ir.height() - s.height()) / 2, s.width(), s.height())
+    prev = getattr(self, "_live_prev", None)
+    fade = min(1.0, (now - getattr(self, "_live_prev_t", 0)) / 0.35)
+    if prev is not None and fade < 1.0:
+        p.drawImage(pic, prev)
+        p.setOpacity(fade)
+    p.drawImage(pic, img)
+    p.setOpacity(1.0)
+    vg = QRadialGradient(frame.center(), max(frame.width(), frame.height()) * 0.75)          # a soft vignette pulls the eye to the middle
+    vg.setColorAt(0.6, QColor(0, 0, 0, 0))
+    vg.setColorAt(1.0, QColor(0, 0, 0, 120))
+    p.fillRect(frame, QBrush(vg))
     st, mx = getattr(self, "_live_step", (0, 0))
-    if mx:                                                       # a thin gold line along the bottom grows as the clip forms
-        p.fillRect(QRectF(ir.x(), ir.bottom() - 3, ir.width(), 3), QColor(255, 255, 255, 40))
-        p.fillRect(QRectF(ir.x(), ir.bottom() - 3, ir.width() * min(1.0, st / float(mx)), 3), QColor("#b39a55"))
-    tag = "Live preview" + ("  -  step %d of %d" % (st, mx) if mx else "")
+    bar_h = 56
+    shade = QLinearGradient(frame.left(), frame.bottom() - bar_h, frame.left(), frame.bottom())
+    shade.setColorAt(0, QColor(0, 0, 0, 0))
+    shade.setColorAt(1, QColor(0, 0, 0, 190))
+    p.fillRect(QRectF(frame.left(), frame.bottom() - bar_h, frame.width(), bar_h), shade)
+    gold, pale = QColor("#b39a55"), QColor("#e0cf94")
+    frac = min(1.0, st / float(mx)) if mx else 0.0
+    bx, bw, by = frame.left() + 14, frame.width() - 28, frame.bottom() - 16
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(255, 255, 255, 38))
+    p.drawRoundedRect(QRectF(bx, by, bw, 4), 2, 2)
+    if mx:
+        pulse = 0.5 + 0.5 * math.sin(now * 3.2)                                              # the tip of the bar glows
+        fw = max(4.0, bw * frac)
+        grad = QLinearGradient(bx, 0, bx + fw, 0)
+        grad.setColorAt(0, QColor(139, 117, 58))
+        grad.setColorAt(1, pale)
+        p.setBrush(QColor(179, 154, 85, int(40 + 50 * pulse)))
+        p.drawRoundedRect(QRectF(bx - 2, by - 3, fw + 4, 10), 5, 5)
+        p.setBrush(QBrush(grad))
+        p.drawRoundedRect(QRectF(bx, by, fw, 4), 2, 2)
     f = QFont(p.font())
     f.setPixelSize(12)
     f.setBold(True)
     p.setFont(f)
-    w = p.fontMetrics().horizontalAdvance(tag) + 18
+    p.setPen(pale)
+    p.drawText(QRectF(bx, by - 24, bw * 0.6, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, _phase_text(self).upper())
+    f.setBold(False)
+    p.setFont(f)
+    p.setPen(QColor(236, 238, 240, 200))
+    right = ("Step %d of %d" % (min(st, mx), mx) if mx else "Starting") + ("   %d%%" % int(frac * 100) if mx else "")
+    p.drawText(QRectF(bx + bw * 0.4, by - 24, bw * 0.6, 18), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, right)
+    tag = "LIVE"                                                                              # a small pulsing badge, top left
+    f.setPixelSize(10)
+    f.setBold(True)
+    p.setFont(f)
+    tw = p.fontMetrics().horizontalAdvance(tag) + 30
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(0, 0, 0, 160))
-    p.drawRoundedRect(QRectF(ir.x() + 10, ir.y() + 10, w, 22), 11, 11)
-    p.setPen(QColor("#e0cf94"))
-    p.drawText(QRectF(ir.x() + 10, ir.y() + 10, w, 22), Qt.AlignmentFlag.AlignCenter, tag)
+    p.setBrush(QColor(0, 0, 0, 150))
+    p.drawRoundedRect(QRectF(frame.x() + 10, frame.y() + 10, tw, 20), 10, 10)
+    p.setBrush(QColor(224, 82, 82, int(150 + 105 * (0.5 + 0.5 * math.sin(now * 5)))))
+    p.drawEllipse(QPointF(frame.x() + 22, frame.y() + 20), 3.5, 3.5)
+    p.setPen(pale)
+    p.drawText(QRectF(frame.x() + 30, frame.y() + 10, tw - 22, 20), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, tag)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.setPen(QPen(QColor(179, 154, 85, 150), 1.2))                                           # the gold hairline frame
+    p.drawRect(frame.adjusted(0.6, 0.6, -0.6, -0.6))
+    p.restore()
     return True
 
 
@@ -249,7 +326,7 @@ class VideoNode(SoundMixin, GenNode):
         super().__init__(canvas, nid, title)
         self._live_timer = QTimer()                     # repaints the live preview while a local model works
         self._live_timer.timeout.connect(lambda: self.update() if self.busy and getattr(self, "_live", None) else None)
-        self._live_timer.start(350)
+        self._live_timer.start(120)
 
     def mousePressEvent(self, e):
         """Click the picture to play the clip here (with sound); click again to pause. Click the line at the bottom to jump."""
@@ -726,6 +803,9 @@ def run_local_video(c, g, w):
             import model_kits
             if model_kits.ensure_preview_decoder(prog):     # the small H3 preview decoder (taeh3), downloaded once; the engine restarts to see it
                 M.restart_engine_later()
+                msg_p = M.ensure_comfy(url, folder)                          # the engine is back up, with the preview decoder
+                if msg_p:
+                    raise RuntimeError(msg_p)
         prog("Starting the engine...")
         msg = M.ensure_comfy(url, folder)
         if msg:

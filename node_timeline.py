@@ -717,6 +717,9 @@ def run_timeline(c, g):
                 import model_kits
                 if model_kits.ensure_preview_decoder(prog):          # the tiny taeh3 decoder that draws the live preview, downloaded once; the engine restarts to see it
                     M.restart_engine_later()
+                    msg_p = M.ensure_comfy(url, folder)                          # the engine is back up, with the preview decoder
+                    if msg_p:
+                        raise RuntimeError(msg_p)
             cl = ComfyClient(url)
             stamp = int(time.time())
             names_v = []

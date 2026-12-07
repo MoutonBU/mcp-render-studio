@@ -711,7 +711,9 @@ def plan(model_row, rows, force=""):
     return key, label, modes, picks, lines
 
 
-TAEH3 = ("t8star/Taeh3-Comfy", "models/vae_approx/taeh3.safetensors")
+TAEH3 = ("OzzyGT/taeh3", "taeh3.safetensors")                                    # madebyollin's TAEH3, the file ComfyUI's own H3 preview reads (22.7 MB)
+TAEH3_SHA = "4fd022bfcab08772fe0536b17ea1a3bbb5625be11e397868d1c5d891863d4c13"
+TAEH3_MARK = "taeh3.checked"                                                     # written once the right file was fetched: an older, unreadable copy is replaced only once
 
 
 def disable_preview_decoder():
@@ -731,17 +733,41 @@ def disable_preview_decoder():
     return n
 
 
+def _sha256(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for blk in iter(lambda: f.read(1 << 20), b""):
+            h.update(blk)
+    return h.hexdigest()
+
+
 def ensure_preview_decoder(progress=None):
-    """The tiny MiniMax H3 preview decoder (taeh3) for the live preview while a clip is made. True when it was just downloaded."""
+    """The tiny MiniMax H3 preview decoder (taeh3) for the live preview while a clip is made. True when it was just downloaded (the engine must then restart).
+    An older copy that this engine could not read (turned off earlier) is replaced once by the correct file, which is checked against its known fingerprint."""
     roots = model_roots()
     for r in roots:
-        if os.path.exists(os.path.join(r, "vae_approx", "taeh3.safetensors")) or os.path.exists(os.path.join(r, "vae_approx", "taeh3.safetensors.disabled")):
-            return False                              # there already (or turned off because this engine could not read it)
+        d = os.path.join(r, "vae_approx")
+        if os.path.exists(os.path.join(d, TAEH3_MARK)):
+            return False                              # the right file was fetched before (and is either working or was turned off because this engine could not read it)
     dest = os.path.join(models_root(), "vae_approx", "taeh3.safetensors")
     try:
         if progress:
             progress("Getting the live preview decoder (small, once)...")
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        for r in roots:                               # a wrong or turned-off copy out of the way
+            for nm in ("taeh3.safetensors", "taeh3.safetensors.disabled"):
+                f = os.path.join(r, "vae_approx", nm)
+                if os.path.exists(f):
+                    try:
+                        os.remove(f)
+                    except OSError:
+                        pass
         local_ai.download(local_ai.HF % TAEH3, dest, None, None, "Preview decoder")
+        if _sha256(dest) != TAEH3_SHA:
+            os.remove(dest)
+            return False
+        open(os.path.join(os.path.dirname(dest), TAEH3_MARK), "w").write("ok")
         import my_models
         import mot_studio_render as M
         my_models.write_paths(M.EXTRA_PATHS_FILE, [d for d in M.SETTINGS.get("model_folders", []) if os.path.isdir(d)])

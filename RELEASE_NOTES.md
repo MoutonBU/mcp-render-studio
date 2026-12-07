@@ -1,3 +1,8 @@
+## 1.0.273
+
+- **Live previews while a clip forms, for seed hunts, every video and the upscale.** The right preview decoder (madebyollin's TAEH3, 22.7 MB, fetched once and checked against its fingerprint) replaces the older file that this engine could not read and that had been turned off, so you see the clip taking shape step by step instead of nothing or coloured noise. The first time, the engine restarts once to pick it up.
+- **A new look for the preview.** A gold-edged frame with a soft vignette, a LIVE badge, a glowing progress bar, what it is doing (Take 2, Enlarging and refining, Piece 2 of 4 ...) and Step 4 of 8 with the percentage. New pictures fade in smoothly.
+
 ## 1.0.272
 
 - **Upscale: the last faint ghost ring around people is gone.** The matching now ignores differences between the refined picture and the original sooner, and is stricter still around people, so a faint outline of the original can no longer show on the wall behind them.
