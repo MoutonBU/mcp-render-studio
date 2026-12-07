@@ -438,7 +438,7 @@ def install(kit, roots, dest, progress=None, cancel=None, extra=()):
 LOADERS = {"UNETLoader": ("unet_name", "diffusion_models"), "CLIPLoader": ("clip_name", "text_encoders"), "VAELoader": ("vae_name", "vae"), "CLIPVisionLoader": ("clip_name", "clip_vision"),
            "LoraLoaderModelOnly": ("lora_name", "loras"), "CheckpointLoaderSimple": ("ckpt_name", "checkpoints"),
            "LatentUpscaleModelLoader": ("model_name", "latent_upscale_models"), "ModelPatchLoader": ("name", "model_patches"),
-           "MinimaxH3LatentUpscalerNode2D": ("model_name", "latent_upscale_models"), "UpscaleModelLoader": ("model_name", "upscale_models")}
+           "MinimaxH3LatentUpscalerNode2D": ("model_name", "latent_upscale_models"), "MOTH3LatentUpscale2D": ("model_name", "latent_upscale_models"), "UpscaleModelLoader": ("model_name", "upscale_models")}
 
 
 EXTRA_FILES = [("LBH-123-AI/Minimax_h3_latent_Upscaler", "minimax_h3_latent_upscaler_2d_conv_v1/minimax_h3_latent_upscaler_2d_conv_v1_fp16.safetensors", "latent_upscale_models", 0.36),
@@ -601,7 +601,7 @@ EXTRA_KNOWN = H3_FILES + LTX_ALPHA + [H3_FUN, SAM3, CLIPV, T5, UMT5, VAE21, VAE2
 
 def _known_all():
     out = known_files()
-    for f in EXTRA_KNOWN + [VW.H3_UPSCALER, VW.H3_UPSCALER_LMS]:
+    for f in EXTRA_KNOWN + [VW.H3_UPSCALER, VW.H3_UPSCALER_LMS, VW.H3_UPSCALER_2D]:
         out.setdefault(f[1].rsplit("/", 1)[-1], f)
     for lst in RECOMMENDED.values():
         for e in lst:

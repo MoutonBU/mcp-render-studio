@@ -1,3 +1,6 @@
+## 1.0.285
+- Fixed "Prompt outputs failed validation" on Upscale and on Finish: the sharper 2D upscaler file was never downloaded because the downloader did not know MOT Studio's own upscale node. It now fetches the file automatically (about 0.4 GB) the first time, then runs.
+
 ## 1.0.284
 - HappyWan prices: Comfy publishes no fixed per-second rate for HappyWan (the Router bills the output clip and any input clip at their own rates), so the Router's own quote is the source. When that quote is a wide range (0.40 to 9.40 dollars on a reference-video run) the card now shows both ends and the workflow total counts the top end instead of the cheapest, so it never under-states. After the first real run the exact credits used are remembered and used from then on.
 
