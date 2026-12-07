@@ -61,7 +61,7 @@ def anchor(refined, reference, sigma, strength, chunk=8, tau=0.08):
     return out
 
 
-def dehalo(a, strength=1.0, reach=0.05, cap=0.12):
+def dehalo(a, strength=1.0, reach=0.05, cap=0.12, person=None):
     """Removes the soft glow that grows around strong edges (a bright band in the sky along a roof line, a pale ring around a person on a plain wall).
     a: (N, 3, H, W) in 0..1. Near a strong edge the tone of a flat area is compared with the tone of the same kind of area further away (same colour, same side of the edge);
     only a brightening beyond that is taken out, and never more than cap, so real shading, clouds and detail stay. Works on a small copy: cheap."""
@@ -75,6 +75,10 @@ def dehalo(a, strength=1.0, reach=0.05, cap=0.12):
     g = torch.sqrt(gx * gx + gy * gy + 1e-12)
     edge = (_gauss(g, 0.7) > 0.035).float()                                  # strong edges (the roof line, the outline of a person)
     rad = max(2, int(round(reach * w / f)))                                   # how far a halo reaches, in small-picture pixels
+    if person is not None:                                                    # the outline of a person counts as an edge, whatever the tones next to it
+        pm = F.interpolate(person, size=(sh, sw), mode="area")
+        pm = (pm > 0.15).float()
+        edge = torch.maximum(edge, (F.max_pool2d(pm, 3, stride=1, padding=1) - pm).clamp(0, 1))
     near = F.max_pool2d(edge, 2 * rad + 1, stride=1, padding=rad)             # the zone around an edge
     flat = (F.max_pool2d(g, 3, stride=1, padding=1) < 0.02).float()           # calm areas only
     far = flat * (1.0 - near)                                                 # trusted: calm and away from edges
@@ -117,8 +121,10 @@ def dehalo(a, strength=1.0, reach=0.05, cap=0.12):
     return (a - float(strength) * corr).clamp(0, 1)
 
 
-def dehalo_pass(a, strength):
-    """A wide pass (the glow in the sky along a roof) and a narrow one (the pale rim hugging an outline)."""
+def dehalo_pass(a, strength, person=None):
+    """A wide pass (the glow in the sky along a roof) and a narrow one (the pale rim hugging an outline); with the people mask, a wider one around people (the pale arch behind a person on a wall)."""
+    if person is not None:
+        a = dehalo(a, strength, reach=0.05, cap=0.10, person=person)
     a = dehalo(a, strength, reach=0.022, cap=0.08)
     return dehalo(a, strength, reach=0.008, cap=0.05)
 
@@ -161,10 +167,16 @@ class MOTAnchorLowFrequencies:
         if dehalo and dehalo > 0:
             dev = out.device
             o2 = torch.empty_like(out)
+            pmk = None
+            if mask is not None:
+                pmk = mask if mask.ndim == 3 else mask[None]
+                if pmk.shape[0] != n:
+                    pmk = pmk[torch.clamp(torch.arange(n) * pmk.shape[0] // max(1, n), max=pmk.shape[0] - 1)]
             for i in range(0, n, 4):
                 a = out[i:i + 4].to(dev).permute(0, 3, 1, 2).float()
                 try:
-                    a = dehalo_pass(a, float(dehalo))
+                    pi = pmk[i:i + 4].to(dev).float()[:, None] if pmk is not None else None
+                    a = dehalo_pass(a, float(dehalo), person=pi)
                 except Exception as e:                                  # never lose the clip over this
                     print("[MOT] halo clean-up skipped:", e)
                 o2[i:i + 4] = a.permute(0, 2, 3, 1).to(o2.device, o2.dtype)

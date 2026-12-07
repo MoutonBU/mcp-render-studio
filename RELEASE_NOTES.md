@@ -1,3 +1,7 @@
+## 1.0.278
+
+- **Upscale: the pale arch behind a person on a wall is taken out.** The halo clean-up now also uses the people mask: around every person it looks further out (about 5 percent of the picture width) and removes the extra brightening on calm wall or sky compared with the same surface further away, never by more than a small amount.
+
 ## 1.0.277
 
 - **Upscale: no more invented people.** Comparing your clip with its upscale showed a boy walking on the path and a see-through figure by the car that were not in the original: the refine was shown whole reference photos with people in them and placed those people into the scene. The refine now sees only close-ups, never a whole reference photo: a piece (tile) gets the material close-ups only, a whole picture also gets the face close-ups, and every upscale is told not to add any person, face or object that is not in the source clip.
