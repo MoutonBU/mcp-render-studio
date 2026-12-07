@@ -264,7 +264,7 @@ class TimelineNode(SoundMixin, GenNode):
         self.vbox.insertWidget(7, self.full_btn)
         self.finish = combo(["Finish: as made", "Finish: 1080p (smooth)", "Finish: 4K (smooth)", "Finish: 1080p (RTX, Visual Enhancer)", "Finish: 4K (RTX, Visual Enhancer)", "Finish: 1080p (AI picture model)", "Finish: 4K (AI picture model)"], t)
         self.finish.setToolTip("Enlarges the finished video at the end. RTX needs your own copy of Visual Enhancer (VE_CLI.exe) and an NVIDIA RTX card; set its location on the Video Upscaler card. If it is missing, the built-in smooth upscaler is used.")
-        self.calm = combo(["Flicker: leave as made", "Flicker: calm (soft)", "Flicker: calm (strong, may soften fast motion)"], t)
+        self.calm = combo(["Flicker: leave as made", "Flicker: calm (soft)", "Flicker: calm (strong, may soften fast motion)", "Texture: steady noise, keep detail, add fine film grain"], t)
         self.calm.setToolTip("Smooths leaves, grass and other fine detail that flicker from frame to frame, over time and not across the frame.")
         row2(self, [self.finish, self.calm])
         from PySide6.QtWidgets import QCheckBox as _CB

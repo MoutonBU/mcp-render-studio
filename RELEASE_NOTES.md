@@ -1,3 +1,6 @@
+## 1.0.287
+- New Finish choice "Texture: steady noise, keep detail, add fine film grain" (next to Flicker, on the Video Timeline card and the video editor). For MiniMax H3 clips that look too smooth with noise dancing around: it calms the noise over time only (no blur across the frame), restores a little edge crispness, then adds one fine film grain so the picture looks natural, not waxy.
+
 ## 1.0.286
 - HappyWan and HappyWan Prime now work with the Video Generator's picture modes: start frame, start + end frame, and references (up to 10 pictures, 3 clips, 3 sounds), sent the way Comfy expects (one media list). Start/end frames and references cannot be mixed in one request, so any reference makes it a reference run and the start picture joins the reference pictures. Reference clips are sent as a temporary link kept in your own Comfy cloud account.
 

@@ -240,7 +240,7 @@ class VideoEditNode(SoundMixin, GenNode):
         self.finish = combo(["Finish: as made", "Finish: 1080p (smooth)", "Finish: 4K (smooth)", "Finish: 1080p (RTX, Visual Enhancer)", "Finish: 4K (RTX, Visual Enhancer)", "Finish: 1080p (AI picture model)", "Finish: 4K (AI picture model)"], t)
         self.finish.setToolTip("Make the clip small and fast, then enlarge it at the end. RTX needs your own copy of Visual Enhancer (VE_CLI.exe) and an NVIDIA RTX card; set its location on the Video Upscaler card ('Find Visual Enhancer...'). If it is missing, the built-in smooth upscaler is used.")
         self.vbox.insertWidget(5, self.finish)
-        self.calm = combo(["Flicker: leave as made", "Flicker: calm (soft)", "Flicker: calm (strong, may soften fast motion)"], t)
+        self.calm = combo(["Flicker: leave as made", "Flicker: calm (soft)", "Flicker: calm (strong, may soften fast motion)", "Texture: steady noise, keep detail, add fine film grain"], t)
         self.calm.setToolTip("Leaves, grass and other fine detail can flicker or crawl from frame to frame. This smooths the picture over time, not across the frame, so the sharpness stays. Strong calms more but can leave a faint trail behind fast movement; try soft first.")
         self.vbox.insertWidget(5, self.calm)
         self.fast = combo(["Speed: normal (most faithful)", "Speed: fast draft (half size, enlarged in the model; may lose small details)"], t)
@@ -941,12 +941,17 @@ def _finish_(c, g, path, prog):
     lv = g.calm.currentIndex()
     if lv:                                                  # flicker in leaves and grass: smooth the picture over time (not across the frame), then carry on
         calm = new_video_path(c, "calm")
-        t = (6, 12)[lv - 1]
-        prog("Calming the flicker...")
+        if lv == 3:        # AI noise that dances and a too smooth look: smooth only over time (no blur across the frame), bring the edges back a little, then lay one fine steady film grain over it
+            vf = "hqdn3d=0:0:9:9,unsharp=5:5:0.6:5:5:0.0,noise=alls=4:allf=t+u"
+            prog("Steadying the noise and adding fine grain...")
+        else:
+            t = (6, 12)[lv - 1]
+            vf = "hqdn3d=2:2:%d:%d" % (t, t)
+            prog("Calming the flicker...")
         try:
-            run_ffmpeg(["-i", path, "-vf", "hqdn3d=2:2:%d:%d" % (t, t), "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "copy", calm], 1800)
+            run_ffmpeg(["-i", path, "-vf", vf, "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-c:a", "copy", calm], 1800)
         except RuntimeError:
-            run_ffmpeg(["-i", path, "-vf", "hqdn3d=2:2:%d:%d" % (t, t), "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-an", calm], 1800)
+            run_ffmpeg(["-i", path, "-vf", vf, "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", "-an", calm], 1800)
         path = calm
         if k == 0:
             make_poster(path)
