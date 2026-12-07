@@ -1,3 +1,7 @@
+## 1.0.275
+
+- **Upscale: the soft glow around edges is taken out.** The pale band in the sky along a roof line and the light rim hugging outlines were already in the clip you upscaled (they show even in the small draft), and the upscale kept them faithfully. A new clean-up step now compares each calm area next to an edge (sky, plain wall) with the same kind of area further away and removes only the extra brightening, gently and never by more than a small amount, so shading, clouds and detail stay. It runs on every upscale and takes a fraction of a second per frame. The first upscale after this update restarts the engine once to pick up the changed node.
+
 ## 1.0.274
 
 - **Upscale in pieces: no more see-through extra people at the seam.** A piece that held no person could be told to draw faces and invent one, which showed up as a faint second person on the balcony where two pieces meet. Each piece now works without the face close-ups (the whole picture still uses them) and is told not to add any person, face or object that is not in the source.

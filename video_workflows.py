@@ -588,7 +588,7 @@ def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=False, up2d=False):
     return wf
 
 
-def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", hold=0.0, sampler="er_sde", frac=None, anchor=0.0, crisp=0.0, smatch=0.0):
+def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", hold=0.0, sampler="er_sde", frac=None, anchor=0.0, crisp=0.0, smatch=0.0, dehalo=0.0):
     """Upscale a finished clip in the model's own latent space, as in the Timeline workflow's upscale: the clip (already at lo_w x lo_h) is encoded into the H3 latent, enlarged by the
     trained H3 latent upscaler to hi_w x hi_h (no pixel resize), and a few refine steps at the full size bring the detail back. Only part of the noise is put back (sigmas start at 0.63),
     so the picture and the motion stay as made. The clip's own sound is kept unchanged. Returns a new workflow, or None when `wf` is not a MiniMax H3 reference workflow."""
@@ -645,6 +645,8 @@ def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.59
         for x in list(wf.values()):
             if isinstance(x, dict) and x.get("class_type") == "CreateVideo":
                 ai = {"refined": x["inputs"]["images"], "reference": [ref_i, 0], "sigma": float(anchor or hi_w / 60.0), "strength": 1.0 if anchor else 0.0}
+                if dehalo and dehalo > 0:
+                    ai["dehalo"] = float(dehalo)
                 if pm:
                     ai["mask"] = pm
                     ai["sigma_in"] = round(hi_w / (250.0 + 350.0 * min(1.0, float(hold))), 2)

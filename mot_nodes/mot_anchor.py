@@ -61,6 +61,68 @@ def anchor(refined, reference, sigma, strength, chunk=8, tau=0.08):
     return out
 
 
+def dehalo(a, strength=1.0, reach=0.05, cap=0.12):
+    """Removes the soft glow that grows around strong edges (a bright band in the sky along a roof line, a pale ring around a person on a plain wall).
+    a: (N, 3, H, W) in 0..1. Near a strong edge the tone of a flat area is compared with the tone of the same kind of area further away (same colour, same side of the edge);
+    only a brightening beyond that is taken out, and never more than cap, so real shading, clouds and detail stay. Works on a small copy: cheap."""
+    n, c, h, w = a.shape
+    f = max(2, int(round(w / 288.0)))
+    s = F.interpolate(a, size=(max(8, h // f), max(8, w // f)), mode="area")
+    sh, sw = s.shape[2], s.shape[3]
+    lum = 0.299 * s[:, 0:1] + 0.587 * s[:, 1:2] + 0.114 * s[:, 2:3]
+    gx = F.pad(lum[..., :, 1:] - lum[..., :, :-1], (0, 1, 0, 0))
+    gy = F.pad(lum[..., 1:, :] - lum[..., :-1, :], (0, 0, 0, 1))
+    g = torch.sqrt(gx * gx + gy * gy + 1e-12)
+    edge = (_gauss(g, 0.7) > 0.035).float()                                  # strong edges (the roof line, the outline of a person)
+    rad = max(2, int(round(reach * w / f)))                                   # how far a halo reaches, in small-picture pixels
+    near = F.max_pool2d(edge, 2 * rad + 1, stride=1, padding=rad)             # the zone around an edge
+    flat = (F.max_pool2d(g, 3, stride=1, padding=1) < 0.02).float()           # calm areas only
+    far = flat * (1.0 - near)                                                 # trusted: calm and away from edges
+    kr = 2 * rad + 1
+    pad = kr // 2
+    sp = F.pad(s, (pad, pad, pad, pad), mode="replicate")
+    fp = F.pad(far, (pad, pad, pad, pad), mode="constant", value=0.0)
+    yy, xx = torch.meshgrid(torch.arange(kr, device=a.device, dtype=a.dtype) - pad, torch.arange(kr, device=a.device, dtype=a.dtype) - pad, indexing="ij")
+    ws = torch.exp(-(yy * yy + xx * xx) / (2.0 * (rad * 0.8) ** 2))
+    S = [torch.zeros_like(lum) for _ in range(6)]                             # sums of w, w*dx, w*dy, w*dx*dx, w*dx*dy, w*dy*dy
+    R = [torch.zeros_like(s) for _ in range(3)]                               # sums of w*q, w*q*dx, w*q*dy
+    step = 2 if kr > 21 else 1
+    for dy in range(0, kr, step):
+        for dx in range(0, kr, step):
+            q = sp[:, :, dy:dy + sh, dx:dx + sw]
+            wq = fp[:, :, dy:dy + sh, dx:dx + sw]
+            dc = ((q - s) ** 2).sum(1, keepdim=True)
+            wt = ws[dy, dx] * wq * torch.exp(-dc / (2 * 0.12 ** 2))          # same colour only: sky from sky, wall from wall
+            ox, oy = float(dx - pad) / rad, float(dy - pad) / rad
+            S[0] = S[0] + wt
+            S[1] = S[1] + wt * ox
+            S[2] = S[2] + wt * oy
+            S[3] = S[3] + wt * ox * ox
+            S[4] = S[4] + wt * ox * oy
+            S[5] = S[5] + wt * oy * oy
+            R[0] = R[0] + wt * q
+            R[1] = R[1] + wt * q * ox
+            R[2] = R[2] + wt * q * oy
+    den = S[0]
+    ridge = 0.05 * den + 1e-4                                                 # a plane (so a sky that gets darker upward is carried on, not flattened); leans to a flat fit when little is known
+    M = torch.stack([torch.stack([S[0], S[1], S[2]], -1), torch.stack([S[1], S[3] + ridge, S[4]], -1), torch.stack([S[2], S[4], S[5] + ridge], -1)], -2)    # (N,1,H,W,3,3)
+    M = M + torch.eye(3, device=a.device, dtype=a.dtype) * 1e-6
+    rhs = torch.stack(R, -1)                                                  # (N,3,H,W,3)
+    sol = torch.linalg.solve(M.expand(-1, 3, -1, -1, -1, -1).reshape(-1, 3, 3), rhs.reshape(-1, 3, 1)).reshape(n, 3, sh, sw, 3)
+    bg = sol[..., 0].clamp(0, 1)
+    ok = (den > 0.05).float() * near * flat                                   # only calm pixels in the zone around an edge, where a trusted neighbour of the same colour exists
+    exc = ((lum - (0.299 * bg[:, 0:1] + 0.587 * bg[:, 1:2] + 0.114 * bg[:, 2:3])).clamp(min=0.0, max=cap)) * ok     # only a brightening is removed
+    exc = _gauss(exc, 1.5)
+    corr = F.interpolate(exc, size=(h, w), mode="bilinear", align_corners=False)
+    return (a - float(strength) * corr).clamp(0, 1)
+
+
+def dehalo_pass(a, strength):
+    """A wide pass (the glow in the sky along a roof) and a narrow one (the pale rim hugging an outline)."""
+    a = dehalo(a, strength, reach=0.022, cap=0.08)
+    return dehalo(a, strength, reach=0.008, cap=0.05)
+
+
 class MOTAnchorLowFrequencies:
     @classmethod
     def INPUT_TYPES(s):
@@ -72,13 +134,14 @@ class MOTAnchorLowFrequencies:
         }, "optional": {
             "mask": ("MASK", {"tooltip": "Where the mask is white (people) the picture follows the reference more closely."}),
             "sigma_in": ("FLOAT", {"default": 4.0, "min": 1.0, "max": 200.0, "step": 0.5}),
+            "dehalo": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "Takes out the soft glow around strong edges (a pale band in the sky along a roof line, a ring around a person)."}),
         }}
 
     RETURN_TYPES = ("IMAGE",)
     FUNCTION = "run"
     CATEGORY = "MOT Studio"
 
-    def run(self, refined, reference, sigma, strength, mask=None, sigma_in=4.0):
+    def run(self, refined, reference, sigma, strength, mask=None, sigma_in=4.0, dehalo=0.0):
         n = refined.shape[0]
         if reference.shape[0] != n:
             idx = torch.clamp(torch.arange(n) * reference.shape[0] // max(1, n), max=reference.shape[0] - 1)
@@ -95,6 +158,17 @@ class MOTAnchorLowFrequencies:
                 m = F.interpolate(m[:, None].float(), size=out.shape[1:3], mode="bilinear", align_corners=False)[:, 0]
             m = m.to(out.device, out.dtype).clamp(0, 1)[..., None]
             out = out + m * (inner - out)
+        if dehalo and dehalo > 0:
+            dev = out.device
+            o2 = torch.empty_like(out)
+            for i in range(0, n, 4):
+                a = out[i:i + 4].to(dev).permute(0, 3, 1, 2).float()
+                try:
+                    a = dehalo_pass(a, float(dehalo))
+                except Exception as e:                                  # never lose the clip over this
+                    print("[MOT] halo clean-up skipped:", e)
+                o2[i:i + 4] = a.permute(0, 2, 3, 1).to(o2.device, o2.dtype)
+            out = o2
         return (out,)
 
 
