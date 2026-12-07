@@ -536,7 +536,7 @@ def _latent_up(wf, ids, src, hi_w, hi_h, up2d):
     up_l, up = ids
     if up2d is True or up2d == 1:
         wf[up] = {"class_type": UP2D_NODE, "inputs": {"latent": src, "model_name": H3_UPSCALER_2D[1].rsplit("/", 1)[-1], "mode": "target dimensions", "width": int(hi_w), "height": int(hi_h),
-                                                      "scale": 2.0, "megapixels": 1.0, "sharpness": 3, "align": 32, "chunk_frames": 32, "precision": "fp16", "device": "cuda", "force_unload": True}}
+                                                      "scale": 2.0, "megapixels": 1.0, "sharpness": 5, "align": 32, "chunk_frames": 32, "precision": "fp16", "device": "cuda", "force_unload": True}}
     else:
         wf[up_l] = {"class_type": "LatentUpscaleModelLoader", "inputs": {"model_name": (H3_UPSCALER_LMS if up2d == 2 else H3_UPSCALER)[1].rsplit("/", 1)[-1]}}
         wf[up] = {"class_type": "MiniMaxH3LatentUpscaleWithModel", "inputs": {"model": [up_l, 0], "samples": src, "width": int(hi_w), "height": int(hi_h)}}

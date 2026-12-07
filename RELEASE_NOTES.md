@@ -1,3 +1,6 @@
+## 1.0.288
+- Upscale is crisper: the 2D upscaler now runs at sharpness 5 of 6 (was 3), for much crisper stone, plants and edges. Use it with the reference photos on and Match the source detail ticked.
+
 ## 1.0.287
 - New Finish choice "Texture: steady noise, keep detail, add fine film grain" (next to Flicker, on the Video Timeline card and the video editor). For MiniMax H3 clips that look too smooth with noise dancing around: it calms the noise over time only (no blur across the frame), restores a little edge crispness, then adds one fine film grain so the picture looks natural, not waxy.
 
