@@ -1,3 +1,6 @@
+## 1.0.284
+- HappyWan prices: Comfy publishes no fixed per-second rate for HappyWan (the Router bills the output clip and any input clip at their own rates), so the Router's own quote is the source. When that quote is a wide range (0.40 to 9.40 dollars on a reference-video run) the card now shows both ends and the workflow total counts the top end instead of the cheapest, so it never under-states. After the first real run the exact credits used are remembered and used from then on.
+
 ## 1.0.283
 
 - **Upscale: back to what worked, the whole clip in one piece with all your reference photos.** The best upscale so far (v55) took the original clip in one piece and showed the refine every reference photo plus the face and material close-ups, so it could match the faces, the car and the roof to your photos. Later I took the whole photos away (to stop invented people) and the faces, the car and the shirt logo got worse. They are back for the whole-picture upscale. The invented people came from the pieces (tiles), so only pieces keep the restriction (material close-ups only).
