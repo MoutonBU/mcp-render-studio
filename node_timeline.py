@@ -186,7 +186,7 @@ class TimelineNode(SoundMixin, GenNode):
         t = self.canvas.touch
         self.items = []                                     # [{"path", "gen", "head", "tail", "loop"}]
         self._h3_pref = ""
-        self.prompt.setPlaceholderText("What happens next (Extend), or in between (Bridge). Connect pictures to keep a person or a look.")
+        self.prompt.setPlaceholderText("Just type it simply, e.g. the camera glides past the sofa. It is turned into a full MiniMax H3 prompt for you.")
         self.model.hide()
         self.lst = QListWidget()
         self.lst.setFixedHeight(96)
@@ -295,6 +295,7 @@ class TimelineNode(SoundMixin, GenNode):
         self.h3fmt = QCheckBox("Write my words in MiniMax format")
         self.h3fmt.setChecked(True)
         self.h3fmt.setToolTip("Just type something simple. The writing assistant turns it into the full MiniMax H3 prompt (shots, camera, sound, references, and the 'already in progress' opening when it continues a clip). A prompt you already wrote in that format is sent as it is. Needs the writing assistant (Models > Voice and assistant).")
+        self.h3fmt.setVisible(False)                        # no switch: this always happens
         self.vbox.insertWidget(8, self.h3fmt)
         self.add_sound_row()
         self._act_changed()
@@ -477,7 +478,7 @@ class TimelineNode(SoundMixin, GenNode):
     def load_extra(self, d):
         self.items = [dict(it) for it in (d.get("items") or []) if isinstance(it, dict) and it.get("path")]
         self.prompt.setPlainText(d.get("prompt", ""))
-        self.h3fmt.setChecked(bool(d.get("h3fmt", True)))
+        self.h3fmt.setChecked(True)
         self.ratio.setCurrentIndex(int(d.get("ratio", 0)))
         self.finish.setCurrentIndex(int(d.get("finish", 0)))
         self.anchor.setCurrentIndex(int(d.get("anchor", 0)))

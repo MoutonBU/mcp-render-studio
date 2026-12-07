@@ -1,3 +1,7 @@
+## 1.0.241
+- The MiniMax prompt writing in the Video Timeline is now fully automatic: no switch to find. Type simply and Generate does the rest (the writing assistant is offered for download once if it is missing).
+- Same install: no new modules.
+
 ## 1.0.240
 - **Type something simple, the MiniMax H3 prompt writer does the rest.** The Video Timeline card now has a "Write my words in MiniMax format" switch (on by default) under the prompt box. Your plain words (misspelled is fine) are turned into the full MiniMax H3 prompt: style, shots, camera moves, sound, music and the picture / video / audio references. If the new footage continues a clip (Extend, Bridge, Loop, Prepend) it adds the "video opens already in progress" opening, so the join does not show. The writer looks at your connected pictures, so the prompt is about what is really in them. Seed hunt takes share the one prompt, and Remake reuses it. A prompt you already wrote in MiniMax format is sent as it is. Needs the writing assistant (Models > Voice and assistant).
 - Same install: no new modules.
