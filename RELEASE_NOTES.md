@@ -1,3 +1,7 @@
+## 1.0.270
+
+- **Fixed: dark halos and ghosting around edges** (roofs, walls and people against the sky). The step that keeps large tones true to your original pulled colour across strong edges when the refined picture and the original differ a little there. It is now edge-aware: it fixes the large flat areas and never reaches across an edge. The matching inside the model now only holds overall colour and brightness, with no spatial pull, and the sharpening is lighter.
+
 ## 1.0.269
 
 - **Upscale: cleaner edges around people.** Checking your last clip showed stair-stepped edges around the person. The latent source matching now only holds large shapes and tone (it no longer pulls at the model's smallest grid), the person mask has a much softer, wider edge, and the crisp sharpening is a little lighter.

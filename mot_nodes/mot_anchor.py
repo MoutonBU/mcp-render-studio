@@ -26,8 +26,23 @@ def _gauss(x, sigma):
     return x
 
 
+def _edge_weight(a, tau=0.08):
+    """1 in flat areas, near 0 on and next to strong edges (a: N,C,H,W in 0..1). Used so the correction never reaches across an edge, which is what draws halos."""
+    lum = (0.299 * a[:, 0:1] + 0.587 * a[:, 1:2] + 0.114 * a[:, 2:3]) if a.shape[1] >= 3 else a[:, 0:1]
+    gx = F.pad(lum[..., :, 1:] - lum[..., :, :-1], (0, 1, 0, 0))
+    gy = F.pad(lum[..., 1:, :] - lum[..., :-1, :], (0, 0, 0, 1))
+    g = _gauss(torch.sqrt(gx * gx + gy * gy + 1e-12), 1.0)                 # covers the pixels next to the edge as well
+    return 1.0 / (1.0 + (g / tau) ** 2)
+
+
+def _gauss_w(x, w, sigma):
+    """Edge-aware blur (normalised convolution): pixels with a small weight w do not contribute, so colours do not bleed across edges."""
+    return _gauss(x * w, sigma) / (_gauss(w, sigma) + 1e-4)
+
+
 def anchor(refined, reference, sigma, strength, chunk=8):
-    """refined, reference: (T, H, W, C) in 0..1. Returns refined + strength * (blur(reference) - blur(refined))."""
+    """refined, reference: (T, H, W, C) in 0..1. Returns refined + strength * w * (blur_w(reference) - blur_w(refined)), where w is 0 on strong edges: the large tones and
+    shapes come from the reference, and nothing is pulled across an edge (no halos)."""
     out = torch.empty_like(refined)
     dev = refined.device
     if reference.shape[1:3] != refined.shape[1:3]:
@@ -35,7 +50,9 @@ def anchor(refined, reference, sigma, strength, chunk=8):
     for i in range(0, refined.shape[0], chunk):
         a = refined[i:i + chunk].to(dev).permute(0, 3, 1, 2).float()
         b = reference[i:i + chunk].to(dev).permute(0, 3, 1, 2).float()
-        o = a + float(strength) * (_gauss(b, sigma) - _gauss(a, sigma))
+        w = torch.minimum(_edge_weight(a), _edge_weight(b))                 # flat in both pictures
+        d = _gauss_w(b, w, sigma) - _gauss_w(a, w, sigma)
+        o = a + float(strength) * _gauss(w, 1.0) * d
         out[i:i + chunk] = o.clamp(0, 1).permute(0, 2, 3, 1).to(out.device, out.dtype)
     return out
 

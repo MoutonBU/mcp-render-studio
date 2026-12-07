@@ -40,7 +40,7 @@ def match_video(est, src, sigma, strength, tone):
             return est
     e = est.float()
     s = src.float()
-    out = e + float(strength) * (_blur_cells(s, sigma) - _blur_cells(e, sigma))
+    out = e + float(strength) * (_blur_cells(s, sigma) - _blur_cells(e, sigma)) if strength > 0 else e
     if tone > 0:                                                    # the same overall tone per channel, over the whole clip
         dims = (0, 2, 3, 4)
         em, es = out.mean(dims, keepdim=True), out.std(dims, keepdim=True) + 1e-6
