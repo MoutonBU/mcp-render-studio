@@ -586,7 +586,7 @@ def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=False, up2d=False):
     return wf
 
 
-def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000"):
+def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", hold=0.0):
     """Upscale a finished clip in the model's own latent space, as in the Timeline workflow's upscale: the clip (already at lo_w x lo_h) is encoded into the H3 latent, enlarged by the
     trained H3 latent upscaler to hi_w x hi_h (no pixel resize), and a few refine steps at the full size bring the detail back. Only part of the noise is put back (sigmas start at 0.63),
     so the picture and the motion stay as made. The clip's own sound is kept unchanged. Returns a new workflow, or None when `wf` is not a MiniMax H3 reference workflow."""
@@ -614,9 +614,41 @@ def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.59
             x["inputs"]["samples"] = [ref, 0]
         if isinstance(x, dict) and x.get("class_type") == "CreateVideo":
             x["inputs"]["audio"] = [gv, 1]                                                           # the clip's own sound, untouched
+    if hold and hold > 0:
+        _hold_people(wf, gv, hi_w, hi_h, float(hold))
     used = json.dumps({k: x for k, x in wf.items() if x.get("class_type") != "VAEDecodeAudio"})
     for k in [k for k, x in wf.items() if x.get("class_type") == "VAEDecodeAudio" and '["%s", 0]' % k not in used]:
         del wf[k]
+    return wf
+
+
+def _hold_people(wf, gv, hi_w, hi_h, hold):
+    """Holds the people still. ComfyUI's own SAM 3 finds every person in the ORIGINAL clip and follows them through it; inside that area the picture is the original, enlarged
+    and sharpened, not the redrawn one, so people cannot morph or drift (hold 1.0 = fully the original, 0.5 = half and half). Everything around them is still refined as before."""
+    n = max(int(k) for k in wf if k.isdigit()) + 1
+    ids = [str(n + i) for i in range(20)]
+    sam, txt, sm, trk, tm, tb, tc, im, gr, b1, b2, b3, sol, mul, bs, sh = ids[:16]
+    wf[sam] = {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": SAM3_FILE}}
+    wf[txt] = {"class_type": "CLIPTextEncode", "inputs": {"text": "person", "clip": [sam, 1]}}
+    wf[sm] = {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": [gv, 0], "upscale_method": "area", "megapixels": 0.4, "resolution_steps": 1}}
+    wf[trk] = {"class_type": "SAM3_VideoTrack", "inputs": {"images": [sm, 0], "model": [sam, 0], "conditioning": [txt, 0], "detection_threshold": 0.5, "max_objects": 12, "detect_interval": 6}}
+    wf[tm] = {"class_type": "SAM3_TrackToMask", "inputs": {"track_data": [trk, 0], "object_indices": ""}}
+    wf[tb] = {"class_type": "MaskToImage", "inputs": {"mask": [tm, 0]}}
+    wf[tc] = {"class_type": "ImageScale", "inputs": {"image": [tb, 0], "upscale_method": "bilinear", "width": int(hi_w), "height": int(hi_h), "crop": "disabled"}}
+    wf[im] = {"class_type": "ImageToMask", "inputs": {"image": [tc, 0], "channel": "red"}}
+    wf[gr] = {"class_type": "GrowMask", "inputs": {"mask": [im, 0], "expand": 6, "tapered_corners": True}}              # a little wider than the person, so no edge of the old picture shows
+    wf[b1] = {"class_type": "MaskToImage", "inputs": {"mask": [gr, 0]}}
+    wf[b2] = {"class_type": "ImageBlur", "inputs": {"image": [b1, 0], "blur_radius": 8, "sigma": 4.0}}                   # soft edge, so the join does not show
+    wf[b3] = {"class_type": "ImageToMask", "inputs": {"image": [b2, 0], "channel": "red"}}
+    wf[sol] = {"class_type": "SolidMask", "inputs": {"value": max(0.0, min(1.0, hold)), "width": int(hi_w), "height": int(hi_h)}}
+    wf[mul] = {"class_type": "MaskComposite", "inputs": {"destination": [b3, 0], "source": [sol, 0], "x": 0, "y": 0, "operation": "multiply"}}
+    wf[bs] = {"class_type": "ImageScale", "inputs": {"image": [gv, 0], "upscale_method": "lanczos", "width": int(hi_w), "height": int(hi_h), "crop": "disabled"}}
+    wf[sh] = {"class_type": "ImageSharpen", "inputs": {"image": [bs, 0], "sharpen_radius": 1, "sigma": 1.0, "alpha": 1.0}}
+    for x in list(wf.values()):
+        if isinstance(x, dict) and x.get("class_type") == "CreateVideo":
+            cp = ids[16]
+            wf[cp] = {"class_type": "ImageCompositeMasked", "inputs": {"destination": x["inputs"]["images"], "source": [sh, 0], "x": 0, "y": 0, "resize_source": False, "mask": [mul, 0]}}
+            x["inputs"]["images"] = [cp, 0]
     return wf
 
 

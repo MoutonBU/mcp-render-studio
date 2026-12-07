@@ -38,7 +38,8 @@ def run_upscale(c, g):
     lo = items[sel].get("lo")
     src = lo if lo and os.path.exists(lo) else picked          # an upscaled clip is upscaled again from its ORIGINAL small clip, never from the big one
     typed = g.prompt.toPlainText().strip()
-    pics = pics_in(c, g)[:9]                                   # your reference pictures: faces and fine detail are drawn back from them
+    off = set(getattr(g, "up_off", []) or [])
+    pics = [p for p in pics_in(c, g)[:9] if p.title not in off]          # your reference pictures (the ones switched off in the Upscale options are left out)
     pngs = [c._png_of(p.path)[0] for p in pics]
     base = typed or (items[sel].get("recipe") or {}).get("prompt") or "Sharp, natural detail. The picture and the movement stay exactly as they are."
     if pics:
@@ -50,6 +51,10 @@ def run_upscale(c, g):
     upk = g.upk.currentIndex()
     up2d = upk == 1
     sig = ("0.4400, 0.2900, 0.1400, 0.0000", "0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", "0.8500, 0.7400, 0.6200, 0.5000, 0.3800, 0.2600, 0.1300, 0.0000")[max(0, min(2, g.up_detail.currentIndex()))] if hasattr(g, "up_detail") else "0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000"
+    trial = bool(getattr(g, "_up_trial", False))
+    g._up_trial = False
+    hold = (g.up_hold.value() / 100.0) if hasattr(g, "up_hold") else 0.0
+    want_faces = bool(g.up_faces.isChecked()) if hasattr(g, "up_faces") else False
     up_x = max(1.1, min(4.0, float(g.up_scale.value()))) if hasattr(g, "up_scale") else 2.0
     url, folder = M.comfy_target()
     wf_text = json.dumps(w["wf"])
@@ -61,6 +66,8 @@ def run_upscale(c, g):
         secs, W, H = node_vedit._clip_info(src)
         st = VW.video_settings(w["wf"])
         n = max(5, min(15 * 24, ((int(secs * 24) - 5) // 17) * 17 + 5))              # a frame count the model takes (17k + 5)
+        if trial:
+            n = min(n, 49)                                                           # a test piece: the first two seconds
         lo_w, lo_h = _r32(W), _r32(H)
         hi_w, hi_h = _r32(lo_w * up_x), _r32(lo_h * up_x)                               # the size you chose (1.1x to 4x), on the model's 32 pixel grid
         prog("Upscaling %dx%d to %dx%d (%.2fx)..." % (lo_w, lo_h, hi_w, hi_h, up_x))
@@ -94,15 +101,26 @@ def run_upscale(c, g):
             wf_run = VW.customize(wf_run, steps=steps_, loras=loras_)
         cl = ComfyClient(url)
         sname = cl.upload("rs_up_%d_src.mp4" % int(time.time()), open(sv, "rb").read())
-        if pngs:
-            wf_run = VW.set_references(wf_run, [cl.upload("rs_up_%d_r%d.png" % (int(time.time()), k), png) for k, png in enumerate(pngs)])
-        wf = VW.h3_enhance(wf_run, sname, lo_w, lo_h, hi_w, hi_h, up2d=upk, sigmas=sig)
+        base_p, ref_pngs = base, list(pngs)
+        if pngs and want_faces:
+            import timeline_faces
+            crops, notes = timeline_faces.face_crops(cl, pngs, prog, lambda: c._stopped)
+            if crops:
+                ref_pngs = pngs[:9 - len(crops)] + [cr for _i, cr in crops]
+                first = len(pngs[:9 - len(crops)]) + 1
+                base_p += "\nClose-ups of the faces: " + ", ".join("<Picture %d>" % (first + k) for k in range(len(crops))) + ". Draw every face exactly like these close-ups: eyes, skin, teeth, hair."
+                prog("Found %d face%s in your reference pictures: close-ups are used as extra references." % (len(crops), "" if len(crops) == 1 else "s"))
+            elif notes:
+                prog(notes[0])
+        if ref_pngs:
+            wf_run = VW.set_references(wf_run, [cl.upload("rs_up_%d_r%d.png" % (int(time.time()), k), png) for k, png in enumerate(ref_pngs)])
+        wf = VW.h3_enhance(wf_run, sname, lo_w, lo_h, hi_w, hi_h, up2d=upk, sigmas=sig, hold=hold)
         if wf is None:
             raise RuntimeError("This MiniMax H3 workflow cannot be used to upscale. Pick a MiniMax H3 reference model.")
         missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
         if missing:
             raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
-        wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=base, seed=random.randint(0, 2 ** 31 - 1), width=lo_w, height=lo_h, frames=n, fps=24, image=""))))
+        wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=base_p, seed=random.randint(0, 2 ** 31 - 1), width=lo_w, height=lo_h, frames=n, fps=24, image=""))))
         prog("Queued in ComfyUI...")
         g._live, g._live_step = None, (0, 0)
         stop_watch = cl.watch_previews(lambda b: setattr(g, "_live", b), lambda v, mx: setattr(g, "_live_step", (v, mx)) if v != -1 else None)
@@ -124,13 +142,17 @@ def run_upscale(c, g):
             raise RuntimeError("The engine did not return a video.")
         gp = save_clip(c, data, None)
         out = node_vedit._finish(c, g, gp, prog)                      # the Finish settings: enlarge, calm flicker, match the source
-        return dict(path=out, orig=picked, lo=src, base=gp)
+        return dict(path=out, orig=picked, lo=src, base=gp, trial=trial)
 
     def done(r):
         prev = getattr(g, "_up_prev", None)
         if prev is not None:
             g.action.setCurrentIndex(prev)
             g._up_prev = None
+        if r.get("trial"):                                            # a test piece: shown at the top, nothing in the row is changed
+            node_media.video_show(g, r["path"])
+            g.status.setText("Test of the first 2 seconds is at the top. Happy with it? Press Upscale clip for the whole clip. Your clip is unchanged.")
+            return
         old = next((x for x in g.items if x["path"] == r["orig"]), None)
         it = dict(path=r["path"], gen=True, upscaled=True, orig=r["orig"], lo=r["lo"])
         if old is not None:
@@ -142,4 +164,4 @@ def run_upscale(c, g):
             g.items.append(it)
         g.refresh()
         g.add_result(r["path"])
-    return local_call(c, g, work, done, "Done. The clip is upscaled inside the model, with its own sound. The original file is still on disk.")
+    return local_call(c, g, work, done, lambda r: "Test of the first 2 seconds is at the top. Happy with it? Press Upscale clip for the whole clip. Your clip is unchanged." if r.get("trial") else "Done. The clip is upscaled inside the model, with its own sound. The original file is still on disk.")

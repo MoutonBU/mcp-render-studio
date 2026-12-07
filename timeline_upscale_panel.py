@@ -1,0 +1,93 @@
+"""The Upscale options panel of the Video Timeline: size, detail, upscaler, hold people still, face close-ups, which reference pictures are used, and Try 2 seconds first."""
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QSlider, QVBoxLayout
+
+import node_media
+
+STYLE = ("QDialog{background:#121110;} QLabel{color:#eceef0;} QCheckBox{color:#eceef0;} QListWidget{background:#0c0b0a;color:#eceef0;border:1px solid #3a352b;}"
+         "QPushButton{background:#1c1a16;color:#eceef0;border:1px solid #3a352b;padding:6px 14px;} QPushButton#go{background:#b39a55;color:#121110;font-weight:700;}"
+         "QComboBox,QDoubleSpinBox{background:#0c0b0a;color:#eceef0;border:1px solid #3a352b;padding:3px;}")
+
+
+def _row(label, w, tip=""):
+    r = QHBoxLayout()
+    t = QLabel(label)
+    t.setMinimumWidth(150)
+    r.addWidget(t)
+    r.addWidget(w, 1)
+    if tip:
+        w.setToolTip(tip)
+    return r
+
+
+def show(g):
+    d = QDialog(g.canvas.window())
+    d.setWindowTitle("Upscale options")
+    d.setStyleSheet(STYLE)
+    d.setMinimumWidth(520)
+    v = QVBoxLayout(d)
+    v.addWidget(QLabel("<b style='color:#b39a55;font-size:15px;'>Upscale clip</b><br><span style='color:#8a8f98;'>Pick the clip on the timeline first. Everything here is also used by the Upscale clip button.</span>"))
+    size = QDoubleSpinBox()
+    size.setRange(1.1, 4.0)
+    size.setSingleStep(0.1)
+    size.setPrefix("x ")
+    size.setValue(g.up_scale.value())
+    v.addLayout(_row("Size", size, "1.2, 1.5, 2 ... any value from 1.1 to 4. Smaller is faster and lighter on the computer."))
+    det = QComboBox()
+    det.addItems(["Faithful: only sharpens", "Balanced (default)", "Maximum: most detail, slower"])
+    det.setCurrentIndex(g.up_detail.currentIndex())
+    v.addLayout(_row("Detail", det))
+    upk = QComboBox()
+    for i in range(g.upk.count()):
+        upk.addItem(g.upk.itemText(i))
+    upk.setCurrentIndex(g.upk.currentIndex())
+    v.addLayout(_row("Upscaler", upk))
+    hold = QSlider(Qt.Orientation.Horizontal)
+    hold.setRange(0, 100)
+    hold.setValue(g.up_hold.value())
+    hl = QLabel("%d %%" % hold.value())
+    hold.valueChanged.connect(lambda x: hl.setText("%d %%" % x))
+    hr = _row("Hold people still", hold, "Inside every person the picture stays the original (enlarged and sharpened), so they cannot morph or drift while walking. 0 = off.")
+    hr.addWidget(hl)
+    v.addLayout(hr)
+    faces = QCheckBox("Face close-ups from my reference pictures")
+    faces.setChecked(g.up_faces.isChecked())
+    v.addWidget(faces)
+    v.addWidget(QLabel("Reference pictures used (untick one to leave it out):"))
+    lst = QListWidget()
+    lst.setMaximumHeight(120)
+    try:
+        pics = node_media.pics_in(g.canvas, g)[:9]
+    except Exception:
+        pics = []
+    for p in pics:
+        it = QListWidgetItem(p.title)
+        it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+        it.setCheckState(Qt.CheckState.Unchecked if p.title in g.up_off else Qt.CheckState.Checked)
+        lst.addItem(it)
+    if not pics:
+        lst.addItem("No pictures are connected to this card.")
+    v.addWidget(lst)
+
+    def apply():
+        g.up_scale.setValue(size.value())
+        g.up_detail.setCurrentIndex(det.currentIndex())
+        g.upk.setCurrentIndex(upk.currentIndex())
+        g.up_hold.setValue(hold.value())
+        g.up_faces.setChecked(faces.isChecked())
+        g.up_off = [lst.item(i).text() for i in range(lst.count()) if pics and lst.item(i).checkState() == Qt.CheckState.Unchecked]
+        g.canvas.touch()
+    row = QHBoxLayout()
+    row.addStretch(1)
+    for text, trial, name in (("Try 2 seconds first", True, ""), ("Upscale clip", False, "go")):
+        b = QPushButton(text)
+        if name:
+            b.setObjectName(name)
+        b.clicked.connect(lambda _=False, t=trial: (apply(), d.accept(), __import__("node_timeline_edit")._up_clip(g, t)))
+        row.addWidget(b)
+    cl = QPushButton("Close")
+    cl.clicked.connect(lambda: (apply(), d.accept()))
+    row.addWidget(cl)
+    v.addLayout(row)
+    g._up_panel = d
+    d.show()

@@ -398,7 +398,7 @@ def _tl_selected(self, c):
     self.tl_info.setText(("%s   starts %.1f s, plays %.1f s" % (c["name"][:28], c["start"], c["dur"])) if c else "Click a clip. Drag to move, drag its edges to trim, press S to split.")
 
 
-def _up_clip(self):
+def _up_clip(self, trial=False):
     """The inline Upscale button: the clip picked on the timeline (or in the list) is upscaled now."""
     if getattr(self, "busy", False) or self.run_btn.text() == "Stop":
         self.status.setText("Wait for the current job to finish, or press Stop.")
@@ -415,6 +415,7 @@ def _up_clip(self):
     elif not (0 <= self.lst.currentRow() < len(self.items)):
         self.status.setText("Click the clip you want to upscale on the timeline first.")
         return
+    self._up_trial = bool(trial)
     self._up_prev = self.action.currentIndex()
     self.action.setCurrentIndex(ACT_UP)
     self.canvas.run_or_stop(self)
@@ -1306,6 +1307,19 @@ def _embed(self):
     self.up_detail.setToolTip("How much the upscale may redraw. Faithful keeps the clip as it is and only sharpens. Balanced (default) brings back faces and surfaces from your reference pictures. Maximum redraws the most: the most detail and the closest faces to the references, with a little more change from the original. It also takes longer.")
     self.up_detail.currentIndexChanged.connect(lambda _=0: self.canvas.touch())
     bar.addWidget(self.up_detail)
+    self.up_hold = QSpinBox()
+    self.up_hold.setRange(0, 100)
+    self.up_hold.setValue(70)
+    self.up_hold.setSuffix(" %")
+    self.up_hold.setToolTip("Hold people still: inside every person the picture stays the original (enlarged and sharpened) so they cannot morph or drift. 0 = off, 100 = fully the original. The rest of the picture is refined as usual.")
+    self.up_faces = QCheckBox("Face close-ups")
+    self.up_faces.setChecked(True)
+    self.up_faces.setToolTip("Finds the faces in your reference pictures and sends close-ups of them as extra references, so faces match your photos.")
+    self.up_off = []
+    ob = QPushButton("Upscale options")
+    ob.setToolTip("Size, detail, upscaler, hold people still, face close-ups, which pictures are used, and Try 2 seconds first.")
+    ob.clicked.connect(lambda: __import__("timeline_upscale_panel").show(self))
+    bar.addWidget(ob)
     hb = QPushButton("How to")
     hb.setToolTip("Step by step: sharp footage, Upscale clip, takes and disk space")
     hb.clicked.connect(lambda: __import__("timeline_help").show(self))
@@ -1519,7 +1533,7 @@ def _act_changed(self):
 
 def extra_json(self):
     d = _orig_extra(self)
-    d.update(ed_area=self.ed_area.text(), ed_paint=self.ed_paint_path, ed_crop=self.ed_crop.isChecked(), ed_margin=self.ed_margin.value(), ed_keep=self.ed_keep.isChecked(), ed_win=self.ed_win.value(), up_scale=self.up_scale.value(), up_detail=self.up_detail.currentIndex(), masks=list(self.masks), tl_model=self.tl_model, pending=getattr(self, "pending", None), tk_batches=TH.hist(self)[:TH.MAX_BATCHES], proxies=TH.proxies(self), secs=self.secs.value(), secs_user=self.secs_user)
+    d.update(ed_area=self.ed_area.text(), ed_paint=self.ed_paint_path, ed_crop=self.ed_crop.isChecked(), ed_margin=self.ed_margin.value(), ed_keep=self.ed_keep.isChecked(), ed_win=self.ed_win.value(), up_scale=self.up_scale.value(), up_detail=self.up_detail.currentIndex(), up_hold=self.up_hold.value(), up_faces=self.up_faces.isChecked(), up_off=list(self.up_off), masks=list(self.masks), tl_model=self.tl_model, pending=getattr(self, "pending", None), tk_batches=TH.hist(self)[:TH.MAX_BATCHES], proxies=TH.proxies(self), secs=self.secs.value(), secs_user=self.secs_user)
     return d
 
 
@@ -1533,6 +1547,9 @@ def load_extra(self, d):
     self.ed_win.setValue(int(d.get("ed_win", 8)))
     self.up_scale.setValue(float(d.get("up_scale", 2.0) or 2.0))
     self.up_detail.setCurrentIndex(int(d.get("up_detail", 1)))
+    self.up_hold.setValue(int(d.get("up_hold", 70)))
+    self.up_faces.setChecked(bool(d.get("up_faces", True)))
+    self.up_off = [x for x in (d.get("up_off") or []) if isinstance(x, str)]
     _paint_state(self)
     self.secs_user = bool(d.get("secs_user", False))
     if self.secs_user:

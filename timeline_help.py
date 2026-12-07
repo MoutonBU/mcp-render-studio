@@ -22,6 +22,7 @@ td,th{padding:4px 10px;border:1px solid #3a352b;} th{color:#b39a55;text-align:le
 <ol>
 <li>Connect your reference pictures to the card. They bring faces and details back.</li>
 <li>Click the clip on the timeline.</li>
+<li>Press <b>Upscale options</b> first if you want to choose: the <b>size</b> (1.2, 1.5, 2 ...), the <b>detail</b>, <b>Hold people still</b> (people stay as filmed, so they do not morph while walking), <b>Face close-ups</b> (the faces in your reference pictures are cut out and sent as extra references) and which reference pictures are used. <b>Try 2 seconds first</b> upscales only the start so you can judge it, and changes nothing in your row.</li>
 <li>Press <b>Upscale clip</b> in the timeline bar.</li>
 <li>The clip is enlarged 2x in the model and refined with 6 steps at full size. Its own sound is kept as it was, and the original file stays on disk.</li>
 <li>The words box is optional. Empty means the clip's own prompt is reused.</li>

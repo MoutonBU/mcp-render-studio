@@ -1,3 +1,12 @@
+## 1.0.261
+
+Full installer (new files timeline_faces.py and timeline_upscale_panel.py).
+
+- **Hold people still** (Upscale clip): people were morphing and drifting while walking. ComfyUI's own SAM 3 now finds every person in the original clip, and inside them the picture stays the original, enlarged and sharpened, so they move exactly as filmed. Set how much (0 to 100 percent, default 70). The rest of the picture is refined as before.
+- **Face close-ups**: the faces in your reference pictures are found and cut out, and the close-ups are sent as extra references, so faces match your photos much more closely.
+- **Upscale options** button: size, detail, upscaler, hold people still, face close-ups and a switch for each reference picture, in one panel.
+- **Try 2 seconds first**: upscales only the first two seconds and shows it at the top, without changing your clip, so you can judge faces and settings before the whole clip.
+
 ## 1.0.260
 
 - **The player at the top of the Video Timeline shows only the clip you picked.** The 9/9, 8/9 arrows through earlier results are gone. The top shows the clip you click on the timeline or in the list, the take you click under Generate, or the clip that was just made.
