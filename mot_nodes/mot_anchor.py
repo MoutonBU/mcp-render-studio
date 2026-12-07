@@ -40,7 +40,7 @@ def _gauss_w(x, w, sigma):
     return _gauss(x * w, sigma) / (_gauss(w, sigma) + 1e-4)
 
 
-def anchor(refined, reference, sigma, strength, chunk=8):
+def anchor(refined, reference, sigma, strength, chunk=8, tau=0.08):
     """refined, reference: (T, H, W, C) in 0..1. Returns refined + strength * w * (blur_w(reference) - blur_w(refined)), where w is 0 on strong edges: the large tones and
     shapes come from the reference, and nothing is pulled across an edge (no halos)."""
     out = torch.empty_like(refined)
@@ -53,7 +53,9 @@ def anchor(refined, reference, sigma, strength, chunk=8):
         w = torch.minimum(_edge_weight(a), _edge_weight(b))                 # flat in both pictures
         d = _gauss_w(b, w, sigma) - _gauss_w(a, w, sigma)
         big = d.abs().mean(1, keepdim=True)                                   # a large difference means the two pictures show different things there (a head that moved), not a tone drift:
-        gate = 1.0 / (1.0 + (big / 0.12) ** 4)                               # then nothing is pulled, so no ghost of the original appears
+        k = 2 * int(min(40, 2 * sigma)) + 1                                  # the difference of a blur fades out around a mismatch: spread the "mismatch" zone wide enough to cover that fade
+        big = F.max_pool2d(big, k, stride=1, padding=k // 2)
+        gate = _gauss(1.0 / (1.0 + (big / tau) ** 6), 1.0)                               # then nothing is pulled, so no ghost of the original appears
         o = a + float(strength) * _gauss(w, 1.0) * gate * d
         out[i:i + chunk] = o.clamp(0, 1).permute(0, 2, 3, 1).to(out.device, out.dtype)
     return out
@@ -83,7 +85,7 @@ class MOTAnchorLowFrequencies:
             reference = reference[idx]
         out = anchor(refined, reference, sigma, strength) if strength > 0 else refined
         if mask is not None:                                      # inside the mask (people) the picture follows the original more closely, with a smooth change, no pasted edge
-            inner = anchor(refined, reference, sigma_in, 1.0)
+            inner = anchor(refined, reference, sigma_in, 1.0, tau=0.035)          # around people: only the smallest tone drift is corrected
             m = mask
             if m.ndim == 2:
                 m = m[None]

@@ -1,3 +1,7 @@
+## 1.0.272
+
+- **Upscale: the last faint ghost ring around people is gone.** The matching now ignores differences between the refined picture and the original sooner, and is stricter still around people, so a faint outline of the original can no longer show on the wall behind them.
+
 ## 1.0.271
 
 - **Fixed: ghost of the original behind people.** When the refine drew a person a little differently (for example the head lower), the original's version showed through as a faint second head. The source matching now only corrects small tone and colour drift, and leaves places where the two pictures show different things alone, so no ghost can appear.
