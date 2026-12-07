@@ -1,3 +1,7 @@
+## 1.0.279
+
+- **Upscale: the log now says where the time went.** After every upscale (and every tile) it writes one line, for example "Time per stage: VAEDecode 130s, SamplerCustomAdvanced 78s ...", so we can see exactly which part of the engine's work is slow on your machine instead of guessing.
+
 ## 1.0.278
 
 - **Upscale: the pale arch behind a person on a wall is taken out.** The halo clean-up now also uses the people mask: around every person it looks further out (about 5 percent of the picture width) and removes the extra brightening on calm wall or sky compared with the same surface further away, never by more than a small amount.

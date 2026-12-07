@@ -199,7 +199,14 @@ def run_upscale(c, g):
             wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=pt + (tag.split('|', 1)[1] if '|' in tag else tag), seed=seed, width=tlw, height=tlh, frames=n, fps=24, image=""))))
             prog("Queued in ComfyUI...")
             g._live, g._live_step = None, (0, 0)
-            stop_watch = cl.watch_previews(lambda b: setattr(g, "_live", b), lambda v, mx: setattr(g, "_live_step", (v, mx)) if v != -1 else None)
+            marks = []                                       # when each part of the job started, so the log can say where the time went
+
+            def _step(v, mx):
+                if v != -1:
+                    g._live_step = (v, mx)
+                else:
+                    marks.append((time.time(), str(mx)))
+            stop_watch = cl.watch_previews(lambda b: setattr(g, "_live", b), _step)
             pid = cl.queue(wfx)
             label = ("Upscaling piece %s of %d to %dx%d" % (tag.split("|")[0], len(tiles), thw, thh)) if len(tiles) > 1 else "Upscaling %dx%d to %dx%d inside the model" % (tlw, tlh, thw, thh)
 
@@ -214,6 +221,17 @@ def run_upscale(c, g):
             finally:
                 stop_watch()
                 g._live = None
+                try:
+                    marks.append((time.time(), None))
+                    per = {}
+                    for (t0, nd), (t1, _n) in zip(marks, marks[1:]):
+                        cls = str((wfx.get(nd) or {}).get("class_type", "other"))
+                        per[cls] = per.get(cls, 0.0) + (t1 - t0)
+                    top = sorted(per.items(), key=lambda kv: -kv[1])[:6]
+                    if top:
+                        prog("Time per stage: " + ", ".join("%s %ds" % (k, round(v)) for k, v in top))
+                except Exception:
+                    pass
             data = cl.fetch_image(info)
             if not info["filename"].lower().endswith((".mp4", ".mov", ".webm")):
                 raise RuntimeError("The engine did not return a video.")
