@@ -1125,6 +1125,7 @@ def _restructure(self):
     self.step3_lay = l3
     s5, l5 = _section("4", "Finish", "The last passes, applied when a take is added or a single version is made: enlarge to 1080p or 4K, and calm flicker.")
     l5.addWidget(holder(self.finish))
+    l5.addWidget(self.match)
 
     more = QPushButton("More options  +")
     more.setCheckable(True)

@@ -265,6 +265,10 @@ class TimelineNode(SoundMixin, GenNode):
         self.calm = combo(["Flicker: leave as made", "Flicker: calm (soft)", "Flicker: calm (strong, may soften fast motion)"], t)
         self.calm.setToolTip("Smooths leaves, grass and other fine detail that flicker from frame to frame, over time and not across the frame.")
         row2(self, [self.finish, self.calm])
+        from PySide6.QtWidgets import QCheckBox as _CB
+        self.match = _CB("Match the source detail")
+        self.match.setChecked(True)
+        self.match.setToolTip("When the clip is enlarged at the end, the shapes, layout, colour and light are kept exactly from the clip before the enlarging; only the fine detail comes from the enlarger. It cannot redraw or move what you made. Switch off for the enlarger's own look.")
         self.lora_rows, self._lora_model = [], None
         self.lrow = QWidget()                               # steps and up to 6 LoRAs, added on the card (not inside the model)
         lv = QVBoxLayout(self.lrow)
@@ -479,13 +483,14 @@ class TimelineNode(SoundMixin, GenNode):
         return False
 
     def extra_json(self):
-        return dict(items=self.items, upk=self.upk.currentIndex(), anchor=self.anchor.currentIndex(), finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps_n=self.steps_sp.value(), ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), h3fmt=self.h3fmt.isChecked(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
+        return dict(items=self.items, upk=self.upk.currentIndex(), anchor=self.anchor.currentIndex(), finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps_n=self.steps_sp.value(), ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), h3fmt=self.h3fmt.isChecked(), match=self.match.isChecked(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
                     h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
 
     def load_extra(self, d):
         self.items = [dict(it) for it in (d.get("items") or []) if isinstance(it, dict) and it.get("path")]
         self.prompt.setPlainText(d.get("prompt", ""))
         self.h3fmt.setChecked(True)
+        self.match.setChecked(bool(d.get("match", True)))
         self.ratio.setCurrentIndex(int(d.get("ratio", 0)))
         self.finish.setCurrentIndex(int(d.get("finish", 0)))
         self.anchor.setCurrentIndex(int(d.get("anchor", 0)))

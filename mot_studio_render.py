@@ -1157,14 +1157,25 @@ class MainWindow(QMainWindow):
         return w
 
     def _build_director(self):
-        """Director's Cut: the Video Timeline in a room of its own. It is a canvas with its own saved file, so the card lives here as well as in the Workspace."""
+        """Director's Cut: a page of its own. Inputs (pictures, videos, audio, notes) are added with plain buttons on the left; the Video Timeline card is on the right.
+        The card sits on a canvas with its own saved file, but nothing of the workspace is shown."""
+        import director
         w, v = self.page("Director's Cut")
         v.setContentsMargins(0, 12, 0, 0)
         top = v.itemAt(0).layout()
         top.setContentsMargins(36, 0, 36, 0)
-        top.insertWidget(2, QLabel("<span style='color:#8a8f98;'>&nbsp;&nbsp;1 Connect pictures (drop them in or paste)  \u2192  2 Say what happens, switch Seed hunt on, press Generate  \u2192  3 Pick the best take and cut it on the timeline</span>"))
+        top.insertWidget(2, QLabel("<span style='color:#8a8f98;'>&nbsp;&nbsp;1 Add your pictures, videos and audio  \u2192  2 Say what happens, press Generate  \u2192  3 Pick the best take and cut it on the timeline</span>"))
+        body = QHBoxLayout()
+        body.setContentsMargins(36, 0, 36, 0)
+        body.setSpacing(12)
         self.director = NodeCanvas(self, os.path.join(self.projects.dir, "workspace_director%s.json" % self.projects.sfx))
-        v.addWidget(self.director, 1)
+        for x in (self.director.bar, self.director.minimap, self.director.hint, self.director.start, self.director.credit_lab, self.director.total_lab):
+            x.hide()
+            x.setVisible = lambda *_a, **_k: None                  # these workspace helpers stay hidden here
+        self.dir_inputs = director.Inputs(self.director)
+        body.addWidget(self.dir_inputs)
+        body.addWidget(self.director, 1)
+        v.addLayout(body, 1)
         self._director_loaded = False
         return w
 
@@ -1173,13 +1184,13 @@ class MainWindow(QMainWindow):
         if not self._director_loaded:
             self._director_loaded = True
             d.load()
-            if not any(getattr(n, "kind", "") == "timeline" for n in d.nodes):
+            n = next((x for x in d.nodes if getattr(x, "kind", "") == "timeline"), None)
+            if n is None:
                 from PySide6.QtCore import QPointF
                 n = d.add_tool("timeline", QPointF(0, 0))
-                d.hint.setVisible(False)
-                if getattr(d, "start", None) is not None:
-                    d.start.setVisible(False)
                 d.save()
+            self.dir_inputs.attach(n)
+            self.dir_inputs.sync()
         QTimer.singleShot(0, self._director_zoom)
 
     def _director_zoom(self):
@@ -1190,7 +1201,7 @@ class MainWindow(QMainWindow):
             d.fit_all()
             return
         vp = d.viewport()
-        k = max(0.4, min(1.6, vp.width() * 0.7 / max(1, n.w)))
+        k = max(0.4, min(1.6, vp.width() * 0.9 / max(1, n.w)))
         d.resetTransform()
         d.scale(k, k)
         d.centerOn(n.x() + n.w / 2, n.y() + vp.height() / 2 / k - 30)

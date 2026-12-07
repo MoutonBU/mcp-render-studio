@@ -1,3 +1,8 @@
+## 1.0.243
+- **Director's Cut is now a proper window with no workspace.** The left side has plain input boxes: Pictures (up to 9, with thumbnails, Add, Paste, drop files in), Videos, Audio (up to 3) and Notes for extra words. The Video Timeline card is on the right. Pick "Generate: a new clip from your references", add what you want, press Generate. What you add is kept between visits. The Workspace itself is unchanged.
+- **Source matching for the enlarge (Finish).** New switch "Match the source detail" in step 4, on by default. After a clip is enlarged to 1080p or 4K (smooth, RTX or the AI picture model), the shapes, layout, colour and light are taken from the clip before the enlarging and only the fine detail from the enlarger, so it sharpens without redrawing what you made (a map stays the same map). Works after a draft or dual stage take is made again at full quality.
+- Same install: one new file (director.py), so use the full installer.
+
 ## 1.0.242
 - **Live preview while a take is made.** The big picture at the top of the Video Timeline card now shows the engine's live preview (the taeh3 decoder, downloaded once, small) with a step counter and a gold progress line, instead of sitting empty.
 - **Cleaner seed hunt drafts.** The new default draft is "small and clean": every sampling step runs at half size, so the take keeps the picture and follows the prompt to the end. The old dual stage (half the steps small, then enlarged inside the model) is still there as "Draft: dual stage", but it was the one that went to a grid pattern and faded. Add to timeline still makes the picked seed again at full size.

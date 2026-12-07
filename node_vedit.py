@@ -897,7 +897,45 @@ def _restore_shape(path, wd0, ht0, prog=lambda s: None):
     return out
 
 
+def source_match(src, up, out, prog=None):
+    """Source matching for an enlargement: the coarse picture (shapes, layout, colour, light) is taken from the source clip enlarged plainly, and only the fine detail (the high frequencies)
+    from the AI-enlarged clip. The enlarger can then sharpen and add texture but cannot move or redraw what the source showed (a map stays the same map)."""
+    import node_media
+    sw, sh = node_media.video_size(src)
+    uw, uh = node_media.video_size(up)
+    if not (sw and uw):
+        return False
+    sig = max(1.5, 1.6 * uw / float(sw))
+    fc = ("[1:v]scale=%d:%d:flags=lanczos,format=gbrp,gblur=sigma=%.2f[sl];"
+          "[0:v]format=gbrp,split[a][b];[b]gblur=sigma=%.2f[al];"
+          "[a][al]blend=all_expr='clip(A-B+128,0,255)'[hf];"
+          "[sl][hf]blend=all_expr='clip(A+B-128,0,255)',format=yuv420p[o]") % (uw, uh, sig, sig)
+    if prog:
+        prog("Matching the enlarged picture to the source...")
+    try:
+        run_ffmpeg(["-i", up, "-i", src, "-filter_complex", fc, "-map", "[o]", "-map", "0:a?", "-c:v", "libx264", "-crf", "14", "-preset", "veryfast", "-c:a", "copy", "-shortest", out], 3600)
+    except RuntimeError:
+        run_ffmpeg(["-i", up, "-i", src, "-filter_complex", fc, "-map", "[o]", "-c:v", "libx264", "-crf", "14", "-preset", "veryfast", "-an", "-shortest", out], 3600)
+    return os.path.exists(out)
+
+
 def _finish(c, g, path, prog):
+    r = _finish_(c, g, path, prog)
+    mt = getattr(g, "match", None)
+    if mt is not None and mt.isChecked() and r and r != path and os.path.exists(r) and os.path.exists(path):
+        try:
+            out = new_video_path(c, "matched")
+            if source_match(path, r, out, prog):
+                make_poster(out)
+                return out
+        except Exception as ex:
+            if "Stopped" in str(ex):
+                raise
+            prog("Source matching was skipped (%s)." % str(ex)[:60])
+    return r
+
+
+def _finish_(c, g, path, prog):
     """Optional last step: enlarge the finished clip (1080p or 4K, smooth or RTX through Visual Enhancer). Returns the path to show."""
     k = g.finish.currentIndex()
     lv = g.calm.currentIndex()
