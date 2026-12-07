@@ -127,9 +127,13 @@ def _has_audio(path):
         return False
 
 
-def compose_command(m, out):
-    """The ffmpeg arguments that render the model. Reference tracks are left out; muted tracks have no sound. Returns (args, total seconds)."""
+def compose_command(m, out, fast=False):
+    """The ffmpeg arguments that render the model. Reference tracks are left out; muted tracks have no sound. Returns (args, total seconds).
+    fast: a small, quick copy for playing in the card (640 wide)."""
     W, H = (int(v) // 2 * 2 for v in m.get("size", (1280, 720)))
+    if fast and W > 640:
+        H = max(2, int(round(H * 640.0 / W)) // 2 * 2)
+        W = 640
     fps = int(m.get("fps", 24))
     total = length(m)
     if total <= 0:
@@ -179,14 +183,14 @@ def compose_command(m, out):
     args = inputs + ["-filter_complex", ";".join(f + (["%samix=inputs=%d:normalize=0:duration=longest[aout]" % ("".join(amap), len(amap))] if amap else [])), "-map", "[vout]"]
     if amap:
         args += ["-map", "[aout]", "-c:a", "aac"]
-    args += ["-t", "%.3f" % total, "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", out]
+    args += ["-t", "%.3f" % total, "-c:v", "libx264"] + (["-preset", "ultrafast", "-crf", "30"] if fast else ["-crf", "16"]) + ["-pix_fmt", "yuv420p", out]
     return args, total
 
 
-def compose(m, out):
+def compose(m, out, fast=False):
     """Renders the model to a video file (picture layered by track, sound mixed). Returns the number of seconds written."""
     import node_media
-    args, total = compose_command(m, out)
+    args, total = compose_command(m, out, fast)
     node_media.run_ffmpeg(args, 3600)
     return total
 
@@ -455,8 +459,15 @@ class TimelineView(QWidget):
         if was and was[0] != "head":
             getattr(self, "on_release", lambda: None)()
 
+    def set_playhead_quiet(self, t):
+        """Moves the playhead without telling the card (used while the card's own player is running)."""
+        self.t = max(0.0, t)
+        self.update()
+
     def toggle_play(self):
         """Space: plays the picture from the playhead (a frame about four times a second) and pauses again."""
+        if getattr(self, "play_handler", None) is not None:
+            return self.play_handler()
         if self._play.isActive():
             self._play.stop()
         elif self.t < length(self.m, False):

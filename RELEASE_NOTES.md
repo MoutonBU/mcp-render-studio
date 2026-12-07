@@ -1,3 +1,10 @@
+## 1.0.235
+- **The Video Timeline card is laid out in numbered steps** so a new user can follow it top to bottom: 1 Your clips, 2 Timeline, 3 Make new footage, 4 Pick the best take, 5 Finish. Rarely used settings (anchor, quality, upscaler, pins, presets, LoRAs, fades, model) are folded under More options.
+- **Seed hunt is now a switch.** Press Seed hunt and it turns gold (ON), choose 2, 3 or 4 seeds, and Generate makes that many quick drafts that wait in step 4. Switched off, Generate makes one version and puts it straight in the row. The Takes box under More options stays in step with it.
+- **No clips yet?** Generate makes a new clip from your connected pictures by itself, whichever action was chosen.
+- **The timeline plays.** Press Play (or Space) and the whole timeline plays in the card with sound, in a bigger preview. The first time, and after any change, a small quick copy is made first. The playhead follows the picture, and moving it seeks. If this computer cannot play it in the card, the program's full-size viewer opens instead.
+- Same install: no new modules.
+
 ## 1.0.234
 - **Your pictures to a finished clip, in the card.** Connect up to 9 pictures to the Video Timeline card, say what happens, choose 2, 3 or 4 seeds next to Hunt seeds, and press Hunt seeds. With an empty row it makes new clips from your pictures by itself. Pick the best take, press Add to timeline, and it is made again at full quality with the same seed and finished.
 - The Takes strip says how many pictures are connected and what to call them (@name). Pictures you do not mention in the description are still used as references. A 10th picture is ignored with a note, because MiniMax H3 takes 9.

@@ -14,7 +14,7 @@ import time
 
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSlider, QSpinBox, QVBoxLayout, QWidget
 import node_media
 
 import node_timeline as T
@@ -391,6 +391,192 @@ def _tl_set(self, key, v):
         self.canvas.touch()
 
 
+class _Player(QWidget):
+    """The timeline's own picture: shows a still frame, or plays the quick preview of the whole timeline with sound."""
+
+    def __init__(self, on_pos, on_end, on_error):
+        super().__init__()
+        self.setFixedSize(320, 180)
+        self._still = QPixmap()
+        self._text = ""
+        self._img = None
+        self.on_pos, self.on_end, self.on_error = on_pos, on_end, on_error
+        self.player = None
+        try:
+            from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
+            self._mp = QMediaPlayer
+            self.player = QMediaPlayer(self)
+            self.audio = QAudioOutput(self)
+            self.audio.setVolume(0.9)
+            self.player.setAudioOutput(self.audio)
+            self.sink = QVideoSink(self)
+            self.player.setVideoSink(self.sink)
+            self.sink.videoFrameChanged.connect(self._frame)
+            self.player.positionChanged.connect(lambda ms: self.on_pos(ms / 1000.0))
+            self.player.mediaStatusChanged.connect(self._status)
+            self.player.errorOccurred.connect(lambda *_a: self.on_error())
+        except Exception:
+            self.player = None
+        self.loaded = ""
+        self.live = False
+
+    def _frame(self, f):
+        if self.live and f.isValid():
+            self._img = f.toImage()
+            self.update()
+
+    def _status(self, st):
+        if st == self._mp.MediaStatus.EndOfMedia:
+            self.live = False
+            self.on_end()
+
+    def setPixmap(self, pm):
+        self._still = pm
+        self._text = ""
+        if not self.live:
+            self._img = None
+        self.update()
+
+    def setText(self, t):
+        self._text = t
+        self.update()
+
+    def load(self, path):
+        from PySide6.QtCore import QUrl
+        if self.player is None:
+            return False
+        self.loaded = path
+        self.player.setSource(QUrl.fromLocalFile(path))
+        return True
+
+    def play_from(self, sec):
+        if self.player is None:
+            return False
+        self.live = True
+        self.player.setPosition(int(max(0.0, sec) * 1000))
+        self.player.play()
+        return True
+
+    def pause(self):
+        if self.player is not None:
+            self.player.pause()
+        self.live = False
+
+    def is_playing(self):
+        return bool(self.player is not None and self.player.playbackState() == self._mp.PlaybackState.PlayingState)
+
+    def seek(self, sec):
+        if self.player is not None and self.loaded:
+            self.player.setPosition(int(max(0.0, sec) * 1000))
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.fillRect(self.rect(), QColor("#0a0a09"))
+        pm = QPixmap.fromImage(self._img) if (self.live and self._img is not None) else self._still
+        if pm is not None and not pm.isNull():
+            s = pm.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
+            p.drawPixmap((self.width() - s.width()) // 2, (self.height() - s.height()) // 2, s.width(), s.height(), pm)
+        elif self._text:
+            p.setPen(QColor("#6c7078"))
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self._text)
+        p.setPen(QColor("#3a352b"))
+        p.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 6, 6)
+
+
+def _pv_key(self):
+    m = _model(self)
+    return json.dumps([m.get("size"), [(t["id"], t.get("mute"), t.get("ref"), t.get("mask")) for t in m["tracks"]],
+                       [(c["track"], c["path"], round(c["start"], 3), round(c["in"], 3), round(c["dur"], 3), round(c.get("fade_in", 0), 2), round(c.get("fade_out", 0), 2), round(c.get("vol", 1), 2)) for c in m["clips"]]], default=str)
+
+
+def _tl_playing(self):
+    return self.tl_prev.is_playing()
+
+
+def _tl_set_play_text(self):
+    self.tl_playbtn.setText("Pause" if _tl_playing(self) else "Play")
+
+
+def _tl_pos(self, sec):
+    if _tl_playing(self):
+        self.tl_view.set_playhead_quiet(sec)
+        x = self.tl_view.x_of(sec)
+        self.tl_sc.ensureVisible(int(x), 0, 60, 0)
+
+
+def _tl_end(self):
+    _tl_set_play_text(self)
+    self.tl_info_msg("Reached the end. Press Play to watch again.")
+
+
+def _tl_fail(self):
+    """Qt cannot decode the preview here: the program's full-size viewer (and as a last resort the computer's player) takes it."""
+    if getattr(self, "_pv_file", None) and os.path.exists(self._pv_file) and not getattr(self, "_pv_failed", False):
+        self._pv_failed = True
+        import video_viewer
+        video_viewer.open_full(self._pv_file, self.canvas.window())
+
+
+def _tl_play(self):
+    """Play / Pause. The first time (and after any change) a small quick copy of the whole timeline is made, then it plays here with sound."""
+    import timeline_editor as TE
+    if _tl_playing(self):
+        self.tl_prev.pause()
+        _tl_set_play_text(self)
+        return False
+    m = _model(self)
+    if TE.length(m, False) <= 0:
+        self.status.setText("There is nothing on the video tracks to play yet. Add a clip first.")
+        return False
+    key = _pv_key(self)
+    if key == getattr(self, "_pv_key", None) and getattr(self, "_pv_file", None) and os.path.exists(self._pv_file):
+        self.tl_prev.play_from(0.0 if self.tl_view.t >= TE.length(m, False) - 0.05 else self.tl_view.t)
+        _tl_set_play_text(self)
+        return True
+    if getattr(self, "_pv_busy", False):
+        return False
+    self._pv_busy = True
+    self.tl_playbtn.setEnabled(False)
+    self.tl_playbtn.setText("Making preview...")
+    out = os.path.join(tempfile.gettempdir(), "rs_tl_preview_%d.mp4" % (abs(hash(key)) % 10 ** 9))
+    box = {"done": False, "err": ""}
+    mm = json.loads(json.dumps(m, default=str))
+
+    def job():
+        try:
+            TE.compose(mm, out, True)
+        except Exception as ex:
+            box["err"] = str(ex)
+        box["done"] = True
+
+    import threading
+    threading.Thread(target=job, daemon=True).start()
+    self._pv_timer = QTimer()
+    self._pv_timer.setInterval(150)
+
+    def poll():
+        if not box["done"]:
+            return
+        self._pv_timer.stop()
+        self._pv_busy = False
+        self.tl_playbtn.setEnabled(True)
+        if box["err"] or not os.path.exists(out):
+            self.tl_playbtn.setText("Play")
+            self.status.setText("Could not make the preview: %s" % (box["err"][:120] or "no file"))
+            return
+        self._pv_key, self._pv_file, self._pv_failed = key, out, False
+        self.tl_prev.load(out)
+        t0 = 0.0 if self.tl_view.t >= TE.length(m, False) - 0.05 else self.tl_view.t
+        if not self.tl_prev.play_from(t0):
+            _tl_fail(self)
+        _tl_set_play_text(self)
+
+    self._pv_timer.timeout.connect(poll)
+    self._pv_timer.start()
+    return True
+
+
 def _tl_frame(self):
     import timeline_editor as TE
     out = os.path.join(tempfile.gettempdir(), "rs_tl_inline.png")
@@ -553,13 +739,15 @@ def _pics_line(self):
     except Exception:
         ps = []
     if not ps:
-        self.pic_lab.setText("Connect your pictures to this card (up to 9), say what happens, choose how many seeds, press Hunt seeds.")
+        self.pic_lab.setText("Connect your pictures to this card (up to 9), say what happens, switch Seed hunt on, press Generate.")
     else:
         nm = ", ".join("@" + p.title.replace(" ", "_") for p in ps[:9])
         self.pic_lab.setText("%d picture%s connected: %s. Use these names in the description, or leave them out and all are used.%s" % (len(ps), "" if len(ps) == 1 else "s", nm, " Only the first 9 are used." if len(ps) > 9 else ""))
 
 
 def _takes_rebuild(self):
+    if not hasattr(self, "tk_lay"):
+        return
     _pics_line(self)
     lay = self.tk_lay
     while lay.count():
@@ -572,7 +760,7 @@ def _takes_rebuild(self):
     pend = _pend(self)
     self.tk_sel = max(0, min(getattr(self, "tk_sel", 0), len(tk) - 1)) if tk else 0
     if not tk or (len(tk) < 2 and not pend):
-        hint = QLabel("No other takes of this clip. Press Hunt seeds to make 4 quick drafts to choose from." if it is not None else "Pick a clip in the list, or press Hunt seeds.")
+        hint = QLabel("No takes to choose from yet. Switch Seed hunt on in step 3 and press Generate." if it is not None else "Switch Seed hunt on in step 3 and press Generate.")
         hint.setStyleSheet("color:#6c7078;font-size:11px;")
         lay.addWidget(hint)
         lay.addStretch(1)
@@ -639,7 +827,7 @@ def _take_add(self):
     else:
         r, it, tk = _takes(self)
         if it is None:
-            self.status.setText("Pick a clip in the list, or press Hunt seeds first.")
+            self.status.setText("Switch Seed hunt on in step 3 and press Generate first.")
             return
         _take_use(self)
         r, it = self._picked()
@@ -699,18 +887,210 @@ def _take_play(self):
         video_viewer.open_full(t.get("preview") or t["path"], self.canvas.window())
 
 
+def _hunt_look(self, on):
+    """Gold like the Generate button while the seed hunt is on."""
+    b = self.hunt_btn
+    b.setObjectName("run" if on else "hunt")
+    b.style().unpolish(b)
+    b.style().polish(b)
+    b.update()
+
+
+def _hunt_apply(self):
+    """The Seed hunt switch: on = Generate makes N quick drafts that wait in step 4; off = Generate makes one version and puts it straight in."""
+    on = self.hunt_btn.isChecked()
+    n = self.hunt_n.currentIndex() + 2
+    if on:
+        if not hasattr(self, "_pre_draft"):
+            self._pre_draft = self.draft.currentIndex()
+        self.takes.blockSignals(True)
+        self.takes.setCurrentIndex(n - 1)
+        self.takes.blockSignals(False)
+        self.draft.setCurrentIndex(1)
+        self.steps.setCurrentIndex(0)
+    else:
+        self.takes.blockSignals(True)
+        self.takes.setCurrentIndex(0)
+        self.takes.blockSignals(False)
+        if hasattr(self, "_pre_draft"):
+            self.draft.setCurrentIndex(self._pre_draft)
+            del self._pre_draft
+    self.hunt_btn.setText("Seed hunt: ON" if on else "Seed hunt: off")
+    _hunt_look(self, on)
+    self.hunt_n.setEnabled(on)
+    self.hunt_lab.setText(("Generate makes %d quick drafts. They wait in step 4, where you play them and add the best one." % n) if on else
+                          "Switch on to make several versions with different seeds and choose the best. Off: Generate makes one version and puts it straight in the row.")
+    self.canvas.touch()
+
+
+def _hunt_from_takes(self):
+    """The Takes box under More options was changed by hand: keep the switch in step with it."""
+    n = self.takes.currentIndex() + 1
+    self.hunt_btn.blockSignals(True)
+    self.hunt_btn.setChecked(n > 1)
+    self.hunt_btn.blockSignals(False)
+    if n > 1:
+        self.hunt_n.blockSignals(True)
+        self.hunt_n.setCurrentIndex(max(0, n - 2))
+        self.hunt_n.blockSignals(False)
+    self.hunt_btn.setText("Seed hunt: ON" if n > 1 else "Seed hunt: off")
+    _hunt_look(self, n > 1)
+    self.hunt_n.setEnabled(n > 1)
+    self.hunt_lab.setText(("Generate makes %d quick drafts. They wait in step 4, where you play them and add the best one." % n) if n > 1 else
+                          "Switch on to make several versions with different seeds and choose the best. Off: Generate makes one version and puts it straight in the row.")
+
+
 def _hunt(self):
-    """Seed hunt: four quick drafts, each previewed joined to its neighbours. Add to timeline puts the one you like in and runs the final passes."""
-    if not [i for i in self.items if not i.get("ref")] or self.action.currentIndex() in (3, 5, 7):
-        self.action.setCurrentIndex(6)                  # nothing to continue from: make a new clip from the connected pictures
+    """Switches the seed hunt on and presses Generate."""
+    self.hunt_btn.setChecked(True)
     if not self.prompt.toPlainText().strip():
-        self.status.setText("Say what happens in the box above first, then press Hunt seeds.")
+        self.status.setText("Say what happens in the box above first, then press Generate.")
         return
-    self.takes.setCurrentIndex(self.hunt_n.currentIndex() + 1)
-    self.draft.setCurrentIndex(1)
-    self.steps.setCurrentIndex(0)
     self.status.setText("Making %d quick drafts..." % (self.hunt_n.currentIndex() + 2))
     self.canvas.run_node(self)
+
+
+def _section(num, title, sub):
+    w = QWidget()
+    v = QVBoxLayout(w)
+    v.setContentsMargins(0, 12, 0, 0)
+    v.setSpacing(2)
+    line = QWidget()
+    line.setFixedHeight(1)
+    line.setStyleSheet("background:#3a352b;")
+    v.addWidget(line)
+    h = QLabel("<span style='color:#b39a55;font-size:15px;font-weight:700;'>%s</span>&nbsp;&nbsp;<span style='color:#eceef0;font-size:14px;font-weight:700;'>%s</span>" % (num, title))
+    v.addWidget(h)
+    if sub:
+        t = QLabel(sub)
+        t.setWordWrap(True)
+        t.setStyleSheet("color:#8a8f98;font-size:11px;")
+        v.addWidget(t)
+    return w, v
+
+
+def _restructure(self):
+    """Regroups the card into numbered steps so a new user can follow it from top to bottom."""
+    taken = []
+    while self.vbox.count():
+        taken.append(self.vbox.takeAt(0))
+    self._taken_items = taken                        # kept alive: Qt would free the old layout items (and the layouts now reused) with them
+
+    def holder(w):
+        for it in taken:
+            if it.widget() is w:
+                return it.widget()
+            lay = it.layout()
+            if lay is not None and any(lay.itemAt(i).widget() is w for i in range(lay.count())):
+                box = QWidget()
+                nl = QHBoxLayout(box)                # a new row; only the widgets move, the old layout is left empty and untouched
+                nl.setContentsMargins(0, 0, 0, 0)
+                nl.setSpacing(max(4, lay.spacing()))
+                k = 0
+                while lay.count():
+                    stretch = lay.stretch(0) if hasattr(lay, "stretch") else 0
+                    x = lay.takeAt(0)
+                    if x.widget() is not None:
+                        nl.addWidget(x.widget(), stretch)
+                    elif x.spacerItem() is not None:
+                        nl.addStretch(1)
+                    k += 1
+                self._row_boxes = getattr(self, "_row_boxes", []) + [box]
+                return box
+        return w
+
+    def widgets(ws):
+        out, seen = [], set()
+        for w in ws:
+            h = holder(w)
+            if id(h) not in seen:
+                seen.add(id(h))
+                out.append(h)
+        return out
+
+    flat = []
+    for it in taken:
+        if it.widget() is not None:
+            flat.append(it.widget())
+        elif it.layout() is not None:
+            flat.extend(it.layout().itemAt(i).widget() for i in range(it.layout().count()) if it.layout().itemAt(i).widget() is not None)
+    add_conn = next(w for w in flat if isinstance(w, QPushButton) and w.text() == "Add connected clips")
+    pin_add = next(w for w in flat if isinstance(w, QPushButton) and w.text() == "Add pin")
+    sound = next((w for w in flat if isinstance(w, QSlider)), None)
+    grip = None
+    for it in taken:
+        lay = it.layout()
+        if lay is not None and lay.count() and type(lay.itemAt(0).widget()).__name__ == "PromptGrip":
+            grip = lay.itemAt(0).widget()
+    st = next((it.widget() for it in taken if type(it.widget()).__name__ == "StatusLine"), None)
+    fade = next((it.widget() for it in taken if it.widget() is not None and it.widget() not in (self.prompt, self.lrow, self.info, self.ed_row, self.ed_open, self.h3, self.full_btn, self.lst, st)), None)
+
+    # ---- the switch and its seeds
+    self.hunt_btn = QPushButton("Seed hunt: off")
+    self.hunt_btn.setCheckable(True)
+    self.hunt_btn.setObjectName("hunt")
+    self.hunt_btn.setToolTip("Seed hunt, as in the original Timeline. On: Generate makes 2, 3 or 4 quick drafts with different seeds. You play them in step 4 and add the best one, which is then made again at full quality. Off: Generate makes one version straight away.")
+    self.hunt_n = QComboBox()
+    self.hunt_n.addItems(["2 seeds", "3 seeds", "4 seeds"])
+    self.hunt_n.setCurrentIndex(1)
+    self.hunt_n.setToolTip("How many versions to choose from")
+    self.hunt_lab = QLabel("")
+    self.hunt_lab.setWordWrap(True)
+    self.hunt_lab.setStyleSheet("color:#8a8f98;font-size:11px;")
+    self.hunt_btn.toggled.connect(lambda _=False: _hunt_apply(self))
+    self.hunt_n.currentIndexChanged.connect(lambda _=0: _hunt_apply(self) if self.hunt_btn.isChecked() else None)
+    self.takes.currentIndexChanged.connect(lambda _=0: _hunt_from_takes(self))
+    hrow = QHBoxLayout()
+    hrow.setContentsMargins(0, 0, 0, 0)
+    hrow.addWidget(self.hunt_btn)
+    hrow.addWidget(self.hunt_n)
+    hrow.addStretch(1)
+    hbox = QWidget()
+    hbox.setLayout(hrow)
+    self.tk_box = _takes_panel(self)
+    _takes_rebuild(self)
+
+    # ---- the steps
+    s1, l1 = _section("1", "Your clips", "Connect your videos to this card and press Add connected clips. Pick a clip in the list to work on it. No clips yet? Skip to step 3 and make a new one from your pictures.")
+    for w in widgets([self.lst, add_conn]) + (widgets([sound]) if sound is not None else []):
+        l1.addWidget(w)
+    s2, l2 = _section("2", "Timeline", "Drag clips to move them, drag the edges to trim, S splits. Right-click a clip to Extend, Prepend, Bridge or Loop it.")
+    l2.addWidget(self.ed_open)
+    s3, l3 = _section("3", "Make new footage", "Pick what to make, describe it, press Generate. Connected pictures keep a person or a look.")
+    l3.addWidget(self.pic_lab)
+    l3.addWidget(holder(self.action))
+    self.info.setMinimumHeight(34)
+    l3.addWidget(self.info)
+    l3.addWidget(self.ed_row)
+    l3.addWidget(self.prompt)
+    if grip is not None:
+        l3.addWidget(holder(grip))
+    l3.addWidget(hbox)
+    l3.addWidget(self.hunt_lab)
+    self.step3_lay = l3
+    s4, l4 = _section("4", "Pick the best take", "Seed hunt drafts wait here. Play each one, then press Add to timeline on the one you like. It goes on the timeline and is made again at full quality.")
+    l4.addWidget(self.tk_box)
+    s5, l5 = _section("5", "Finish", "The last passes, applied when a take is added or a single version is made: enlarge to 1080p or 4K, and calm flicker.")
+    l5.addWidget(holder(self.finish))
+
+    more = QPushButton("More options  +")
+    more.setCheckable(True)
+    mbox = QWidget()
+    ml = QVBoxLayout(mbox)
+    ml.setContentsMargins(0, 0, 0, 0)
+    ml.setSpacing(6)
+    for w in widgets([self.anchor, pin_add, self.preset, self.lrow]) + ([holder(fade)] if fade is not None else []) + [holder(self.h3), holder(self.full_btn)]:
+        ml.addWidget(w)
+    mbox.hide()
+    more.toggled.connect(lambda on: (mbox.setVisible(on), more.setText("Fewer options  -" if on else "More options  +"), self.set_local_row(True)))
+    for w in (s1, s2, s3, s4, s5):
+        self.vbox.addWidget(w)
+    self.vbox.addWidget(more)
+    self.vbox.addWidget(mbox)
+    if st is not None:
+        self.vbox.addWidget(st)
+    self.more_btn2 = more
+    _hunt_from_takes(self)
 
 
 def _takes_panel(self):
@@ -719,20 +1099,11 @@ def _takes_panel(self):
     v.setContentsMargins(0, 0, 0, 0)
     v.setSpacing(4)
     head = QHBoxLayout()
-    lab = QLabel("Takes")
-    lab.setStyleSheet("color:#c7cbd1;font-size:12px;")
-    head.addWidget(lab)
     self.pic_lab = QLabel("")
     self.pic_lab.setStyleSheet("color:#8a8f98;font-size:11px;")
     self.pic_lab.setWordWrap(True)
     head.addStretch(1)
-    self.hunt_n = QComboBox()
-    self.hunt_n.addItems(["2 seeds", "3 seeds", "4 seeds"])
-    self.hunt_n.setCurrentIndex(2)
-    self.hunt_n.setToolTip("How many different versions Hunt seeds makes for you to choose from")
-    head.addWidget(self.hunt_n)
-    for text, tip, fn in (("Hunt seeds", "Seed hunt: makes 4 quick drafts of the action chosen above (Extend, Bridge, Loop, Prepend or Generate) so you can pick the best one", lambda: _hunt(self)),
-                          ("Play", "Plays the chosen take joined to the clips next to it", lambda: _take_play(self)),
+    for text, tip, fn in (("Play", "Plays the chosen take joined to the clips next to it", lambda: _take_play(self)),
                           ("Dismiss", "Throws the chosen take out (the file stays on disk)", lambda: _take_dismiss(self)),
                           ("Add to timeline", "Puts the chosen take on the timeline, then runs the final passes: it is made again at full quality with the same seed, then your Finish and Flicker settings", lambda: _take_add(self))):
         b = QPushButton(text)
@@ -742,7 +1113,6 @@ def _takes_panel(self):
         b.clicked.connect(fn)
         head.addWidget(b)
     v.addLayout(head)
-    v.addWidget(self.pic_lab)
     holder = QWidget()
     holder.setStyleSheet("background:#121110;")
     self.tk_lay = QHBoxLayout(holder)
@@ -778,18 +1148,21 @@ def _embed(self):
         b.setToolTip(tip)
         b.clicked.connect(fn)
         bar.addWidget(b)
+    self.tl_playbtn = QPushButton("Play")
+    self.tl_playbtn.setToolTip("Plays the whole timeline here with sound (Space). The first time, and after any change, a small quick copy is made first.")
+    self.tl_playbtn.setObjectName("run")
+    self.tl_playbtn.clicked.connect(lambda: _tl_play(self))
+    bar.insertWidget(0, self.tl_playbtn)
     v.addLayout(bar)
     sc = QScrollArea()
+    self.tl_sc = sc
     sc.setWidget(self.tl_view)
     sc.setWidgetResizable(False)
     sc.setFixedHeight(214)
     sc.setStyleSheet("QScrollArea{background:#121110;border:1px solid #3a352b;border-radius:6px;} QScrollArea>QWidget>QWidget{background:#121110;} QScrollBar:vertical{background:#121110;width:10px;} QScrollBar::handle:vertical{background:#3a352b;border-radius:4px;min-height:20px;} QScrollBar:horizontal{background:#121110;height:10px;} QScrollBar::handle:horizontal{background:#3a352b;border-radius:4px;min-width:20px;} QScrollBar::add-line,QScrollBar::sub-line{width:0;height:0;} QScrollBar::add-page,QScrollBar::sub-page{background:transparent;}")
     v.addWidget(sc)
     ctl = QHBoxLayout()
-    self.tl_prev = QLabel("")
-    self.tl_prev.setFixedSize(112, 63)
-    self.tl_prev.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    self.tl_prev.setStyleSheet("background:#0a0a09;color:#6c7078;border:1px solid #3a352b;border-radius:6px;font-size:10px;")
+    self.tl_prev = _Player(lambda sec: _tl_pos(self, sec), lambda: _tl_end(self), lambda: _tl_fail(self))
     ctl.addWidget(self.tl_prev)
     col = QVBoxLayout()
     self.tl_info = QLabel("")
@@ -821,15 +1194,24 @@ def _embed(self):
     side.addWidget(hint)
     ctl.addLayout(side, 1)
     v.addLayout(ctl)
-    v.addWidget(_takes_panel(self))
-    box.setMinimumHeight(352 + 176)
+    box.setMinimumHeight(352 + 120)
     self.tl_view.on_action = lambda act, c: _tl_action(self, act, c)
     self.tl_view.on_select = lambda c: _tl_selected(self, c)
     self.tl_view.on_release = lambda: _tl_release(self)
     self._tl_timer = QTimer()
     self._tl_timer.setSingleShot(True)
     self._tl_timer.timeout.connect(lambda: _tl_frame(self))
-    self.tl_view.on_playhead = lambda t: self._tl_timer.start(150)
+    self.tl_view.play_handler = lambda: _tl_play(self)
+    self.tl_info_msg = lambda t: self.tl_info.setText(t)
+
+    def moved(t):                                    # the playhead was moved by hand: the picture follows (and playback carries on from there)
+        if _tl_playing(self):
+            self.tl_prev.seek(t)
+        else:
+            self._tl_timer.start(150)
+            if getattr(self, "_pv_file", None):
+                self.tl_prev.seek(t)
+    self.tl_view.on_playhead = moved
     _tl_selected(self, None)
     return box
 
@@ -880,10 +1262,40 @@ def build_panel(self):
     self.w = max(self.w, 900)                       # wide, so the timeline has room and the options sit in one row
     self.ed_open = _embed(self)
     self.lst.currentRowChanged.connect(lambda _=0, s=self: (setattr(s, "tk_sel", 0), _takes_rebuild(s)))
-    _takes_rebuild(self)
     self.vbox.insertWidget(max(0, self.vbox.indexOf(self.h3)), self.ed_open)
+    _restructure(self)
     self._act_changed()
     return r
+
+
+_orig_init = T.TimelineNode.__init__
+
+
+def _init(self, *a, **k):
+    _orig_init(self, *a, **k)
+    _place_generate(self)
+
+
+def _place_generate(self):
+    """The Generate button is added after the panel is built; put it at the end of step 3, under the seed hunt switch."""
+    rb = getattr(self, "run_btn", None)
+    lay = getattr(self, "step3_lay", None)
+    if rb is None or lay is None:
+        return
+    box = QWidget()
+    nl = QHBoxLayout(box)
+    nl.setContentsMargins(0, 4, 0, 0)
+    nl.setSpacing(6)
+    self.vbox.removeItem(self.row)
+    self._old_row = self.row
+    while self.row.count():
+        x = self.row.takeAt(0)
+        if x.widget() is not None:
+            nl.addWidget(x.widget(), 1 if x.widget() is rb else 0)
+    lay.addWidget(box)
+    self.gen_box = box
+    if hasattr(self, "proxy"):
+        self.set_local_row(True)
 
 
 def _act_changed(self):
@@ -942,12 +1354,15 @@ _orig_run = T.RUNNERS["timeline"]
 
 
 def run(c, g):
+    if not [i for i in g.items if not i.get("ref")] and g.action.currentIndex() in (0, 1, 2, 3, 4, 5, ACT_EDIT):
+        g.action.setCurrentIndex(6)                  # no clips yet: make a new one from the connected pictures
     if g.action.currentIndex() == ACT_EDIT:
         return run_edit_part(c, g)
     return _orig_run(c, g)
 
 
 T.TimelineNode.build_panel = build_panel
+T.TimelineNode.__init__ = _init
 T.TimelineNode._act_changed = _act_changed
 T.TimelineNode.extra_json = extra_json
 T.TimelineNode.load_extra = load_extra
