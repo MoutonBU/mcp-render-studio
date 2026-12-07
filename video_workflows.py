@@ -637,21 +637,24 @@ def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.59
             x["inputs"]["samples"] = [ref, 0]
         if isinstance(x, dict) and x.get("class_type") == "CreateVideo":
             x["inputs"]["audio"] = [gv, 1]                                                           # the clip's own sound, untouched
-    if anchor and anchor > 0:                                    # large shapes and tones come from the original clip, fine detail from the refine (no wavy blotches on roofs, brick, fences)
+    pm = _hold_people(wf, gv, hi_w, hi_h, float(hold)) if (hold and hold > 0) else None
+    if (anchor and anchor > 0) or pm:                            # large shapes and tones come from the original clip, fine detail from the refine (no wavy blotches on roofs, brick, fences)
         m0 = max(int(k) for k in wf if k.isdigit()) + 1
         ref_i, anc = str(m0), str(m0 + 1)
         wf[ref_i] = {"class_type": "ImageScale", "inputs": {"image": [gv, 0], "upscale_method": "lanczos", "width": int(hi_w), "height": int(hi_h), "crop": "disabled"}}
         for x in list(wf.values()):
             if isinstance(x, dict) and x.get("class_type") == "CreateVideo":
-                wf[anc] = {"class_type": ANCHOR_NODE, "inputs": {"refined": x["inputs"]["images"], "reference": [ref_i, 0], "sigma": float(anchor), "strength": 1.0}}
+                ai = {"refined": x["inputs"]["images"], "reference": [ref_i, 0], "sigma": float(anchor or hi_w / 60.0), "strength": 1.0 if anchor else 0.0}
+                if pm:
+                    ai["mask"] = pm
+                    ai["sigma_in"] = round(hi_w / (250.0 + 350.0 * min(1.0, float(hold))), 2)
+                wf[anc] = {"class_type": ANCHOR_NODE, "inputs": ai}
                 x["inputs"]["images"] = [anc, 0]
                 if crisp and crisp > 0:                          # a light sharpening so the matched picture stays crisp
                     shp = str(m0 + 2)
                     wf[shp] = {"class_type": "ImageSharpen", "inputs": {"image": [anc, 0], "sharpen_radius": 1, "sigma": 0.8, "alpha": float(crisp)}}
                     x["inputs"]["images"] = [shp, 0]
                 break
-    if hold and hold > 0:
-        _hold_people(wf, gv, hi_w, hi_h, float(hold))
     used = json.dumps({k: x for k, x in wf.items() if x.get("class_type") != "VAEDecodeAudio"})
     for k in [k for k, x in wf.items() if x.get("class_type") == "VAEDecodeAudio" and '["%s", 0]' % k not in used]:
         del wf[k]
@@ -659,8 +662,8 @@ def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.59
 
 
 def _hold_people(wf, gv, hi_w, hi_h, hold):
-    """Holds the people still. ComfyUI's own SAM 3 finds every person in the ORIGINAL clip and follows them through it; inside that area the picture is the original, enlarged
-    and sharpened, not the redrawn one, so people cannot morph or drift (hold 1.0 = fully the original, 0.5 = half and half). Everything around them is still refined as before."""
+    """Holds the people still. ComfyUI's own SAM 3 finds every person in the ORIGINAL clip and follows them through it. Returns that mask (soft edged, scaled by `hold`); inside it the
+    source matching follows the original clip more closely, so people cannot morph or drift, with no pasted-on edge. Everything around them is refined as before."""
     n = max(int(k) for k in wf if k.isdigit()) + 1
     ids = [str(n + i) for i in range(20)]
     sam, txt, sm, trk, tm, tb, tc, im, gr, b1, b2, b3, sol, mul, bs, sh = ids[:16]
@@ -678,14 +681,7 @@ def _hold_people(wf, gv, hi_w, hi_h, hold):
     wf[b3] = {"class_type": "ImageToMask", "inputs": {"image": [b2, 0], "channel": "red"}}
     wf[sol] = {"class_type": "SolidMask", "inputs": {"value": max(0.0, min(1.0, hold)), "width": int(hi_w), "height": int(hi_h)}}
     wf[mul] = {"class_type": "MaskComposite", "inputs": {"destination": [b3, 0], "source": [sol, 0], "x": 0, "y": 0, "operation": "multiply"}}
-    wf[bs] = {"class_type": "ImageScale", "inputs": {"image": [gv, 0], "upscale_method": "lanczos", "width": int(hi_w), "height": int(hi_h), "crop": "disabled"}}
-    wf[sh] = {"class_type": "ImageSharpen", "inputs": {"image": [bs, 0], "sharpen_radius": 1, "sigma": 1.0, "alpha": 1.0}}
-    for x in list(wf.values()):
-        if isinstance(x, dict) and x.get("class_type") == "CreateVideo":
-            cp = ids[16]
-            wf[cp] = {"class_type": "ImageCompositeMasked", "inputs": {"destination": x["inputs"]["images"], "source": [sh, 0], "x": 0, "y": 0, "resize_source": False, "mask": [mul, 0]}}
-            x["inputs"]["images"] = [cp, 0]
-    return wf
+    return [mul, 0]                                               # the person mask (0 outside, "hold" inside), used by the source-matching step
 
 
 def h3_pins(wf, pins):

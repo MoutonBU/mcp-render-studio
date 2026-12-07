@@ -48,20 +48,33 @@ class MOTAnchorLowFrequencies:
             "reference": ("IMAGE",),
             "sigma": ("FLOAT", {"default": 28.0, "min": 1.0, "max": 200.0, "step": 0.5, "tooltip": "Detail finer than this (in pixels) comes from the refined picture; larger shapes and tones come from the reference."}),
             "strength": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.05}),
+        }, "optional": {
+            "mask": ("MASK", {"tooltip": "Where the mask is white (people) the picture follows the reference more closely."}),
+            "sigma_in": ("FLOAT", {"default": 4.0, "min": 1.0, "max": 200.0, "step": 0.5}),
         }}
 
     RETURN_TYPES = ("IMAGE",)
     FUNCTION = "run"
     CATEGORY = "MOT Studio"
 
-    def run(self, refined, reference, sigma, strength):
-        if strength <= 0:
-            return (refined,)
+    def run(self, refined, reference, sigma, strength, mask=None, sigma_in=4.0):
         n = refined.shape[0]
         if reference.shape[0] != n:
             idx = torch.clamp(torch.arange(n) * reference.shape[0] // max(1, n), max=reference.shape[0] - 1)
             reference = reference[idx]
-        return (anchor(refined, reference, sigma, strength),)
+        out = anchor(refined, reference, sigma, strength) if strength > 0 else refined
+        if mask is not None:                                      # inside the mask (people) the picture follows the original more closely, with a smooth change, no pasted edge
+            inner = anchor(refined, reference, sigma_in, 1.0)
+            m = mask
+            if m.ndim == 2:
+                m = m[None]
+            if m.shape[0] != n:
+                m = m[torch.clamp(torch.arange(n) * m.shape[0] // max(1, n), max=m.shape[0] - 1)]
+            if m.shape[1:] != out.shape[1:3]:
+                m = F.interpolate(m[:, None].float(), size=out.shape[1:3], mode="bilinear", align_corners=False)[:, 0]
+            m = m.to(out.device, out.dtype).clamp(0, 1)[..., None]
+            out = out + m * (inner - out)
+        return (out,)
 
 
 NODE_CLASS_MAPPINGS = {"MOTAnchorLowFrequencies": MOTAnchorLowFrequencies}

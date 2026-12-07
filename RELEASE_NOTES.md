@@ -1,3 +1,8 @@
+## 1.0.267
+
+- **Fixed: people looked pasted on** (hard edge, over-sharpened, different quality from the rest). Hold people still no longer pastes the old picture over them. Inside a person the source matching now simply follows the original clip more closely, with a soft change at the edges, so they match the rest of the picture and cannot morph.
+- **Material close-ups.** The upscale also finds the roof, stone walls and timber in your reference pictures and sends close-ups of them as extra references, like the face close-ups, so the real textures are copied (Upscale options, on by default).
+
 ## 1.0.266
 
 - **Upscale: Source matching now works inside the model (full installer: one new engine node).** At every refine step the model's clean-picture estimate gets the large-scale structure and the per-channel colour and brightness of your original clip put back, in the model's own latent space, while the fine detail is still drawn by the model. The same Source matching slider controls it. If the engine ever cannot apply it, the upscale carries on without it and says so in the engine log.

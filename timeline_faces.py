@@ -7,12 +7,12 @@ import time
 MAX_CROPS = 3
 
 
-def detect_workflow(image_name):
+def detect_workflow(image_name, text="human face"):
     sam = "sam"
     return {
         "1": {"class_type": "LoadImage", "inputs": {"image": image_name}},
         "2": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "sam3.1_multiplex_fp16.safetensors"}},
-        "3": {"class_type": "CLIPTextEncode", "inputs": {"text": "human face", "clip": ["2", 1]}},
+        "3": {"class_type": "CLIPTextEncode", "inputs": {"text": text, "clip": ["2", 1]}},
         "4": {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["1", 0], "upscale_method": "area", "megapixels": 1.0, "resolution_steps": 1}},
         "5": {"class_type": "SAM3_VideoTrack", "inputs": {"images": ["4", 0], "model": ["2", 0], "conditioning": ["3", 0], "detection_threshold": 0.5, "max_objects": 6, "detect_interval": 1}},
         "6": {"class_type": "SAM3_TrackToMask", "inputs": {"track_data": ["5", 0], "object_indices": ""}},
@@ -94,4 +94,38 @@ def face_crops(cl, pngs, prog=None, stopped=lambda: False, max_total=MAX_CROPS):
                     crops.append((i, cr))
     except Exception as ex:
         notes.append("Face close-ups skipped (%s)." % str(ex)[:80])
+    return crops, notes
+
+
+MATERIALS = ("roof", "stone wall", "wooden beam")
+
+
+def material_crops(cl, pngs, prog=None, stopped=lambda: False, max_total=3):
+    """Close-up crops of the main materials (roof, stone wall, timber) found in the reference pictures, so the refine can copy the real texture instead of inventing one.
+    Returns (crops, notes) like face_crops. Never raises."""
+    crops, notes = [], []
+    try:
+        import model_kits
+        for i, png in enumerate(pngs[:2]):
+            name = None
+            for txt in MATERIALS:
+                if len(crops) >= max_total or stopped():
+                    return crops, notes
+                if prog:
+                    prog("Looking for %s in reference picture %d..." % (txt, i + 1))
+                if name is None:
+                    name = cl.upload("rs_mat_%d_%d.png" % (int(time.time()), i), png)
+                wf = detect_workflow(name, txt)
+                missing = model_kits.ensure_files(wf, prog or (lambda *_: None), stopped)
+                if missing:
+                    notes.append("SAM 3 is not installed, so no material close-ups.")
+                    return crops, notes
+                pid = cl.queue(wf)
+                info = cl.wait(pid, None, timeout=300, want="image")[0]
+                for b in boxes_from_mask(cl.fetch_image(info), 1):
+                    cr = crop_face(png, b, grow=0.15, min_side=256)
+                    if cr:
+                        crops.append((i, cr))
+    except Exception as ex:
+        notes.append("Material close-ups skipped (%s)." % str(ex)[:80])
     return crops, notes

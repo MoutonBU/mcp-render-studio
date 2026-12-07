@@ -77,6 +77,7 @@ def run_upscale(c, g):
     g._up_trial = False
     hold = (g.up_hold.value() / 100.0) if hasattr(g, "up_hold") else 0.0
     want_faces = bool(g.up_faces.isChecked()) if hasattr(g, "up_faces") else False
+    want_mats = bool(g.up_mats.isChecked()) if hasattr(g, "up_mats") else False
     up_x = max(1.1, min(4.0, float(g.up_scale.value()))) if hasattr(g, "up_scale") else 2.0
     url, folder = M.comfy_target()
     wf_text = json.dumps(w["wf"])
@@ -134,6 +135,16 @@ def run_upscale(c, g):
                 prog("Found %d face%s in your reference pictures: close-ups are used as extra references." % (len(crops), "" if len(crops) == 1 else "s"))
             elif notes:
                 prog(notes[0])
+        if pngs and want_mats and len(ref_pngs) < 9:
+            import timeline_faces
+            mats, mnotes = timeline_faces.material_crops(cl, pngs, prog, lambda: c._stopped, max_total=min(3, 9 - len(ref_pngs)))
+            if mats:
+                first = len(ref_pngs) + 1
+                ref_pngs = ref_pngs + [cr for _i, cr in mats]
+                base_p += "\nClose-ups of the materials: " + ", ".join("<Picture %d>" % (first + k) for k in range(len(mats))) + ". Draw the roof, walls and timber with exactly this texture and colour."
+                prog("Found %d material close-up%s in your reference pictures." % (len(mats), "" if len(mats) == 1 else "s"))
+            elif mnotes:
+                prog(mnotes[0])
         if ref_pngs:
             wf_run = VW.set_references(wf_run, [cl.upload("rs_up_%d_r%d.png" % (int(time.time()), k), png) for k, png in enumerate(ref_pngs)])
         match = (g.up_match.value() / 100.0) if hasattr(g, "up_match") else 0.7     # Source matching: how closely the result follows the original clip's shapes, colours, brightness
