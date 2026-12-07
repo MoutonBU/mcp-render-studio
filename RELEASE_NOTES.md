@@ -1,3 +1,7 @@
+## 1.0.274
+
+- **Upscale in pieces: no more see-through extra people at the seam.** A piece that held no person could be told to draw faces and invent one, which showed up as a faint second person on the balcony where two pieces meet. Each piece now works without the face close-ups (the whole picture still uses them) and is told not to add any person, face or object that is not in the source.
+
 ## 1.0.273
 
 - **Live previews while a clip forms, for seed hunts, every video and the upscale.** The right preview decoder (madebyollin's TAEH3, 22.7 MB, fetched once and checked against its fingerprint) replaces the older file that this engine could not read and that had been turned off, so you see the clip taking shape step by step instead of nothing or coloured noise. The first time, the engine restarts once to pick it up.

@@ -132,13 +132,15 @@ def run_upscale(c, g):
         cl = ComfyClient(url)
         sname = cl.upload("rs_up_%d_src.mp4" % int(time.time()), open(sv, "rb").read())
         base_p, ref_pngs = base, list(pngs)
+        face_n, face_txt, mat_n, mat_txt = 0, "", 0, ""
         if pngs and want_faces:
             import timeline_faces
             crops, notes = timeline_faces.face_crops(cl, pngs, prog, lambda: c._stopped)
             if crops:
                 ref_pngs = pngs[:9 - len(crops)] + [cr for _i, cr in crops]
                 first = len(pngs[:9 - len(crops)]) + 1
-                base_p += "\nClose-ups of the faces: " + ", ".join("<Picture %d>" % (first + k) for k in range(len(crops))) + ". Draw every face exactly like these close-ups: eyes, skin, teeth, hair."
+                face_n, face_txt = len(crops), "\nClose-ups of the faces: " + ", ".join("<Picture %d>" % (first + k) for k in range(len(crops))) + ". Draw every face exactly like these close-ups: eyes, skin, teeth, hair."
+                base_p += face_txt
                 prog("Found %d face%s in your reference pictures: close-ups are used as extra references." % (len(crops), "" if len(crops) == 1 else "s"))
             elif notes:
                 prog(notes[0])
@@ -148,7 +150,8 @@ def run_upscale(c, g):
             if mats:
                 first = len(ref_pngs) + 1
                 ref_pngs = ref_pngs + [cr for _i, cr in mats]
-                base_p += "\nClose-ups of the materials: " + ", ".join("<Picture %d>" % (first + k) for k in range(len(mats))) + ". Draw the roof, walls and timber with exactly this texture and colour."
+                mat_n, mat_txt = len(mats), "\nClose-ups of the materials: " + ", ".join("<Picture %d>" % (first + k) for k in range(len(mats))) + ". Draw the roof, walls and timber with exactly this texture and colour."
+                base_p += mat_txt
                 prog("Found %d material close-up%s in your reference pictures." % (len(mats), "" if len(mats) == 1 else "s"))
             elif mnotes:
                 prog(mnotes[0])
@@ -161,7 +164,7 @@ def run_upscale(c, g):
         seed = random.randint(0, 2 ** 31 - 1)
         tile_files = []
 
-        def one(tag, up_name, tlw, tlh, thw, thh):
+        def one(tag, up_name, tlw, tlh, thw, thh, tile=False):
             """The full upscale of one piece (or of the whole picture): returns the finished mp4 as bytes."""
             anc_sigma = thw / (100.0 + 300.0 * match) if match > 0 else 0.0            # only detail finer than this comes from the refine
             wf = VW.h3_enhance(wf_run, up_name, tlw, tlh, thw, thh, up2d=upk, sigmas=sig, hold=hold, sampler=samp_name, frac=frac, anchor=anc_sigma, crisp=0.3 * match, smatch=match)
@@ -170,7 +173,17 @@ def run_upscale(c, g):
             missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
             if missing:
                 raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
-            wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=base_p + (tag.split('|', 1)[1] if '|' in tag else tag), seed=seed, width=tlw, height=tlh, frames=n, fps=24, image=""))))
+            if tile and face_n:                    # a piece that holds no person must not be told to draw faces: it would invent one
+                drop = set(range(len(pngs[:9 - face_n]), len(pngs[:9 - face_n]) + face_n))
+                keep = [p for i, p in enumerate(ref_pngs) if i not in drop]
+                wf = VW.set_references(wf, [cl.upload("rs_up_%d_t%d.png" % (int(time.time()), i), p) for i, p in enumerate(keep)])
+            pt = base_p
+            if tile and face_n:
+                pt = pt.replace(face_txt, "")
+                if mat_n:
+                    f2 = len(pngs[:9 - face_n]) + 1
+                    pt = pt.replace(mat_txt, "\nClose-ups of the materials: " + ", ".join("<Picture %d>" % (f2 + k) for k in range(mat_n)) + ". Draw the roof, walls and timber with exactly this texture and colour.")
+            wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=pt + (tag.split('|', 1)[1] if '|' in tag else tag), seed=seed, width=tlw, height=tlh, frames=n, fps=24, image=""))))
             prog("Queued in ComfyUI...")
             g._live, g._live_step = None, (0, 0)
             stop_watch = cl.watch_previews(lambda b: setattr(g, "_live", b), lambda v, mx: setattr(g, "_live_step", (v, mx)) if v != -1 else None)
@@ -203,7 +216,7 @@ def run_upscale(c, g):
                 tsv = os.path.join(tmp, "tile%d_src.mp4" % k)
                 run_ffmpeg(["-i", sv, "-vf", TT.crop_args(t, hi_w, hi_h, lo_w, lo_h, tlw, tlh), "-an", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", tsv], 900)
                 tname = cl.upload("rs_up_%d_t%d.mp4" % (int(time.time()), k), open(tsv, "rb").read())
-                data = one("%d|\nThis is one part of the whole scene: keep it exactly as in the source." % (k + 1), tname, tlw, tlh, t["w"], t["h"])
+                data = one("%d|\nThis is one part of the whole scene: keep it exactly as in the source. Do not add any person, face or object that is not in the source." % (k + 1), tname, tlw, tlh, t["w"], t["h"], tile=True)
                 tp = os.path.join(tmp, "tile%d_out.mp4" % k)
                 open(tp, "wb").write(data)
                 tpaths.append(tp)
