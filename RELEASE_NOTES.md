@@ -1,3 +1,9 @@
+## 1.0.283
+
+- **Upscale: back to what worked, the whole clip in one piece with all your reference photos.** The best upscale so far (v55) took the original clip in one piece and showed the refine every reference photo plus the face and material close-ups, so it could match the faces, the car and the roof to your photos. Later I took the whole photos away (to stop invented people) and the faces, the car and the shirt logo got worse. They are back for the whole-picture upscale. The invented people came from the pieces (tiles), so only pieces keep the restriction (material close-ups only).
+- **No tiles unless the picture is really big.** Automatic now makes pieces only above 3072 pixels wide or tall, so a 2304 wide clip is upscaled in one piece (you can still pick tiles by hand).
+- **Face close-ups are on by default again**, and every upscale is told to keep everything exactly as in the source clip and add nothing.
+
 ## 1.0.282
 
 - **Upscale: the shirt logo and the fine detail on people are back.** The firm hold I added in 1.0.280 smoothed people (the chest logo disappeared, the shirt turned into a smooth blob with a V-shaped patch, jacket edges went jagged). It is removed again. The speed-up from 1.0.281 (the matching runs on the graphics card) stays.

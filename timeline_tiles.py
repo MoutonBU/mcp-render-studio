@@ -3,7 +3,7 @@ Every tile is smaller, so it needs less memory and the model spends all its deta
 import os
 
 OVERLAP = 128                                  # pixels of overlap between neighbouring tiles at the final size (a multiple of 32)
-AUTO_MAX = 1600                                # automatic: a tile is at most about this many pixels wide or tall at the final size
+AUTO_MAX = 3072                                # automatic: pieces only when the final picture is wider or taller than this (a 24 GB card does 2304 wide in one piece, and one piece keeps every person and object whole)
 GRIDS = [None, (1, 1), (2, 1), (1, 2), (2, 2), (3, 2), (3, 3)]       # None = automatic; (columns, rows)
 
 
