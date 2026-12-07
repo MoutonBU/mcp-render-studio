@@ -20,6 +20,26 @@ from node_media import has_audio, SoundMixin, VideoNode, audios_in, combo, has_a
 
 CTX = 22                                                    # frames shared with a neighbour (17 + 5: the length MiniMax H3 accepts for a clip anchor)
 EXT_TOTAL = (90, 141, 192)                                  # extend: frames of the new video, the first CTX of them are the clip it continues (about 2.8 / 5 / 7 s of new footage)
+def total_for(act, secs, li, ctx, st):
+    """Frames of the whole new video for an exact length of new footage in seconds (None: the Short / Medium / Long choice).
+    Extend and Prepend start with CTX frames of the neighbouring clip; Bridge and Loop have CTX at both ends. The count is snapped to what
+    the model makes (a multiple of its step plus its offset) and kept under its 362 frame limit."""
+    import video_workflows as VW
+    fps = 24.0
+    if not secs:
+        return VW.frames_for((5, 8, 12)[li], 24, st["step"], st.get("offset", 1)) if act == 6 else (EXT_TOTAL[li] if act in (0, 4) else BRG_TOTAL[li])
+    extra = 0 if act == 6 else (ctx if act in (0, 4) else 2 * ctx)
+    n = VW.frames_for((secs * fps + extra) / fps, 24, st["step"], st.get("offset", 1))
+    while n > 362 and n - st["step"] > extra + 8:
+        n -= st["step"]
+    return n
+
+
+def secs_of(act, total, ctx):
+    """The seconds of new footage in a video of this many frames."""
+    return max(0.0, (total - (0 if act == 6 else (ctx if act in (0, 4) else 2 * ctx))) / 24.0)
+
+
 BRG_TOTAL = (90, 124, 158)                                  # bridge: CTX at each end are the neighbours (about 1.9 / 3.4 / 5.7 s of new footage)
 ACTIONS = ("Extend: continue the selected clip", "Bridge: new footage between the selected clip and the next", "Loop: lead the last clip back into the first", "Join only: put the clips together", "Prepend: new footage before the selected clip", "Remake: redo the selected new clip at full quality (same seed)", "Generate: a new clip from your references (text, pictures, videos, audio)")
 LENGTHS = ("Short", "Medium", "Long")
@@ -431,9 +451,9 @@ class TimelineNode(SoundMixin, GenNode):
         self.length.setVisible(a not in (3, 5))
         self.prompt.setVisible(a not in (3, 5))
         self.ratio.setVisible(a == 6)
-        self.info.setText(("Pick a clip, say what happens next, then press Make it." if a == 0 else
-                           "Pick the first of the two clips, say what happens in between, then press Make it." if a == 1 else
-                           "Say how the last clip leads back to the first, then press Make it." if a == 2 else "Pick a clip, say what happens just before it, then press Make it." if a == 4 else "Write the scene. Every connected picture (up to 9), every clip marked Ref (up to 3, with their sound) and every connected audio (up to 3) is a reference: call them @picturename, @ref1, @ref2 or @audioname in the prompt. The result is added to the row." if a == 6 else "Seed hunt: use the Takes strip below the timeline. Hunt seeds makes 4 quick drafts. Play them, then Add to timeline on the one you like: it is remade at full quality and the final passes run." if a == 5 else "Press Make it to put the clips together, one after the other, with plain cuts."))
+        self.info.setText(("Pick a clip, say what happens next, then press Generate." if a == 0 else
+                           "Pick the first of the two clips, say what happens in between, then press Generate." if a == 1 else
+                           "Say how the last clip leads back to the first, then press Generate." if a == 2 else "Pick a clip, say what happens just before it, then press Generate." if a == 4 else "Write the scene. Every connected picture (up to 9), every clip marked Ref (up to 3, with their sound) and every connected audio (up to 3) is a reference: call them @picturename, @ref1, @ref2 or @audioname in the prompt. The result is added to the row." if a == 6 else "Seed hunt: use the Takes strip below the timeline. Hunt seeds makes 4 quick drafts. Play them, then Add to timeline on the one you like: it is remade at full quality and the final passes run." if a == 5 else "Press Make it to put the clips together, one after the other, with plain cuts."))
         self.canvas.touch()
 
     def empty_text(self):
@@ -586,6 +606,7 @@ def run_timeline(c, g):
     pngs = [c._png_of(p.path)[0] for p in pics]
     res = g.res.currentText()
     li = g.length.currentIndex()
+    secs_n = g.secs.value() if hasattr(g, "secs") else None
     url, folder = M.comfy_target()
     wf_text = json.dumps(w["wf"]) if w else ""
     draft = g.draft.currentIndex() == 1
@@ -628,7 +649,7 @@ def run_timeline(c, g):
                 head = os.path.join(tmp, "head.mp4")
                 _cut(norm[a], head, max(0, nA - ctx), min(ctx, nA))
             tail = None
-            total = recipe.get("total", EXT_TOTAL[li]) if act == 5 else (VW.frames_for((5, 8, 12)[li], 24, st["step"], st.get("offset", 1)) if act == 6 else (EXT_TOTAL[li] if act in (0, 4) else BRG_TOTAL[li]))
+            total = recipe.get("total", EXT_TOTAL[li]) if act == 5 else total_for(act, secs_n, li, ctx, st)
             if act == 5 and recipe.get("tail") and os.path.exists(recipe["tail"]):
                 tail = recipe["tail"]
             if b is not None:

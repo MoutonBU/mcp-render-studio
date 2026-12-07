@@ -1058,7 +1058,9 @@ def _restructure(self):
     l2.addWidget(self.ed_open)
     s3, l3 = _section("1", "Make new footage", "Pick what to make, describe it, press Generate. Connected pictures keep a person or a look.")
     l3.addWidget(self.pic_lab)
-    l3.addWidget(holder(self.action))
+    arow = holder(self.action)
+    arow.layout().insertWidget(1, self.secs)                # the exact length sits where Short / Medium / Long was
+    l3.addWidget(arow)
     self.info.setMinimumHeight(34)
     l3.addWidget(self.info)
     l3.addWidget(self.ed_row)
@@ -1219,6 +1221,16 @@ def _embed(self):
 def build_panel(self):
     r = _orig_build(self)
     self.ed_paint_path, self.masks, self.tl_model = "", [], None
+    self.secs = QDoubleSpinBox()
+    self.secs.setRange(2.0, 14.0)
+    self.secs.setSingleStep(0.5)
+    self.secs.setDecimals(1)
+    self.secs.setPrefix("Length ")
+    self.secs.setSuffix(" s")
+    self.secs.setFixedWidth(120)
+    self.secs.setToolTip("How many seconds of new footage to make (up to 14). It is rounded to what MiniMax H3 can make: its clips come in steps of about 0.7 seconds. Extend and Prepend add this on top of the clip they continue.")
+    self.secs_user = False
+    self.secs.valueChanged.connect(lambda _=0: (setattr(self, "secs_user", True), _secs_note(self), self.canvas.touch()))
     row = QWidget()
     vl = QVBoxLayout(row)
     vl.setContentsMargins(0, 0, 0, 0)
@@ -1298,11 +1310,32 @@ def _place_generate(self):
         self.set_local_row(True)
 
 
+_SECS_DEFAULT = {0: 5.0, 1: 3.5, 2: 3.5, 4: 5.0, 6: 8.0}
+
+
+def _secs_note(self):
+    a = self.action.currentIndex()
+    if a not in _SECS_DEFAULT:
+        return
+    ctx = 5 if self.anchor.currentIndex() == 1 else T.CTX
+    n = T.total_for(a, self.secs.value(), self.length.currentIndex(), ctx, {"step": 17, "offset": 5})
+    base = getattr(self, "_info_base", None)
+    if base is None:
+        base = self.info.text()
+    self.info.setText(base + "   New footage: about %.1f s (%d frames at 24 per second)." % (T.secs_of(a, n, ctx), n))
+
+
 def _act_changed(self):
     _orig_act(self)
     if not hasattr(self, "ed_row"):
         return
     a = self.action.currentIndex()
+    self.length.setVisible(False)
+    self.secs.setVisible(a not in (3, 5, ACT_EDIT))
+    if not self.secs_user and a in _SECS_DEFAULT:
+        self.secs.blockSignals(True)
+        self.secs.setValue(_SECS_DEFAULT[a])
+        self.secs.blockSignals(False)
     self.ed_row.setVisible(a == ACT_EDIT)
     if hasattr(self, "proxy"):
         self.set_local_row(True)
@@ -1310,11 +1343,13 @@ def _act_changed(self):
         self.length.setVisible(False)
         self.prompt.setVisible(True)
         self.info.setText("1. Pick the clip in the list.  2. Type the name of the part (the sofa) or paint it.  3. Say below what it becomes, then press Generate. Only that part changes; the rest of the clip stays as it was.")
+    self._info_base = self.info.text()
+    _secs_note(self)
 
 
 def extra_json(self):
     d = _orig_extra(self)
-    d.update(ed_area=self.ed_area.text(), ed_paint=self.ed_paint_path, ed_crop=self.ed_crop.isChecked(), ed_margin=self.ed_margin.value(), ed_keep=self.ed_keep.isChecked(), ed_win=self.ed_win.value(), masks=list(self.masks), tl_model=self.tl_model, pending=getattr(self, "pending", None))
+    d.update(ed_area=self.ed_area.text(), ed_paint=self.ed_paint_path, ed_crop=self.ed_crop.isChecked(), ed_margin=self.ed_margin.value(), ed_keep=self.ed_keep.isChecked(), ed_win=self.ed_win.value(), masks=list(self.masks), tl_model=self.tl_model, pending=getattr(self, "pending", None), secs=self.secs.value(), secs_user=self.secs_user)
     return d
 
 
@@ -1327,6 +1362,11 @@ def load_extra(self, d):
     self.ed_keep.setChecked(bool(d.get("ed_keep", False)))
     self.ed_win.setValue(int(d.get("ed_win", 8)))
     _paint_state(self)
+    self.secs_user = bool(d.get("secs_user", False))
+    if self.secs_user:
+        self.secs.blockSignals(True)
+        self.secs.setValue(float(d.get("secs", 5.0)))
+        self.secs.blockSignals(False)
     pd = d.get("pending")
     self.pending = pd if isinstance(pd, dict) and all(os.path.exists(t.get("path", "")) for t in pd.get("takes", [])) and pd.get("takes") else None
     self.masks = [p for p in (d.get("masks") or []) if isinstance(p, str)]

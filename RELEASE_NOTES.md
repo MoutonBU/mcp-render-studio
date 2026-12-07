@@ -1,3 +1,7 @@
+## 1.0.237
+- **You set the length of the new footage.** A Length box in step 1 (2 to 14 seconds, in half seconds) replaces Short / Medium / Long. It starts at a sensible value for the action (Extend and Prepend 5 s, Bridge and Loop 3.5 s, Generate 8 s) and the card says what you will get, rounded to what MiniMax H3 can make (about 0.7 s steps, 362 frames at most). Extend and Prepend add the length on top of the clip they continue. It is saved with the card, and Remake keeps the length a take was made at.
+- Same install: no new modules.
+
 ## 1.0.236
 - Video Timeline card: Make new footage is now step 1 at the top, with Seed hunt and Generate. Then 2 Your clips, 3 Timeline, 4 Pick the best take, 5 Finish.
 - Same install: no new modules.
