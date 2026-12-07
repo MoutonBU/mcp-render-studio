@@ -387,7 +387,8 @@ class MainWindow(QMainWindow):
         self.account_page = self._build_account()
         self.gallery_page = self._build_gallery()
         self.nodes_page = self._build_nodes()
-        for p in (self.home_page, self.render_page, self.models_page, self.account_page, self.gallery_page, self.nodes_page):
+        self.director_page = self._build_director()
+        for p in (self.home_page, self.render_page, self.models_page, self.account_page, self.gallery_page, self.nodes_page, self.director_page):
             self.stack.addWidget(p)
         self._build_menu()
         self._build_statusbar()
@@ -462,6 +463,10 @@ class MainWindow(QMainWindow):
         if p is self.nodes_page and not self._nodes_loaded:
             self._nodes_loaded = True
             self.nodes.load()
+        if p is self.director_page:
+            self._director_open()
+        elif prev is self.director_page:
+            self.director.save()
         if p is self.home_page:
             self.refresh_recent()
 
@@ -475,7 +480,7 @@ class MainWindow(QMainWindow):
 
     # ---------- sidebar and status bar
     NAV = (("Home", "home", "home_page"), ("Workspace", "board", "nodes_page"), ("Render", "image", "render_page"),
-           ("Models", "cube", "models_page"), ("Gallery", "layers", "gallery_page"), ("Account", "user", "account_page"))
+           ("Models", "cube", "models_page"), ("Gallery", "layers", "gallery_page"), ("Director", "film", "director_page"), ("Account", "user", "account_page"))
 
     def _build_sidebar(self):
         f = QFrame()
@@ -856,7 +861,8 @@ class MainWindow(QMainWindow):
                  ("Render", "Open an ArchiCAD screenshot, mark up what must change, and turn it into a rendered picture.", "image", "#b39a55", lambda: self.show_page(self.render_page)),
                  ("Models", "Which AI models suit your graphics card, and your own ComfyUI workflows.", "layers", "#cdb675", lambda: self.show_page(self.models_page)),
                  ("Cloud account", "Paste your Comfy API key and use cloud models such as Seedream 5.5 straight away, nothing to install.", "globe", "#e0cf94", lambda: self.show_page(self.account_page)),
-                 ("Gallery", "Every picture you have made, ready to use again as a starting point.", "folder", "#9a8446", lambda: self.show_page(self.gallery_page)))
+                 ("Gallery", "Every picture you have made, ready to use again as a starting point.", "folder", "#9a8446", lambda: self.show_page(self.gallery_page)),
+                 ("Director's Cut", "Your own room for video: feed in your pictures, say what happens, hunt seeds, and cut the footage on a timeline.", "film", "#d8c27a", lambda: self.show_page(self.director_page)))
         for i, (t, s, ic, col, tgt) in enumerate(tiles):
             b = self._tile(t, s, ic, col, None)
             b.clicked.disconnect()
@@ -1073,6 +1079,8 @@ class MainWindow(QMainWindow):
         self._fill_workflow_table()
         if hasattr(self, "nodes"):
             self.nodes.refresh_models()
+        if getattr(self, "_director_loaded", False):
+            self.director.refresh_models()
 
     def set_base_image(self, img):
         self.canvas.set_image(img)
@@ -1147,6 +1155,45 @@ class MainWindow(QMainWindow):
         self.nodes = NodeCanvas(self, self.projects.workspace())
         v.addWidget(self.nodes, 1)
         return w
+
+    def _build_director(self):
+        """Director's Cut: the Video Timeline in a room of its own. It is a canvas with its own saved file, so the card lives here as well as in the Workspace."""
+        w, v = self.page("Director's Cut")
+        v.setContentsMargins(0, 12, 0, 0)
+        top = v.itemAt(0).layout()
+        top.setContentsMargins(36, 0, 36, 0)
+        top.insertWidget(2, QLabel("<span style='color:#8a8f98;'>&nbsp;&nbsp;1 Connect pictures (drop them in or paste)  \u2192  2 Say what happens, switch Seed hunt on, press Generate  \u2192  3 Pick the best take and cut it on the timeline</span>"))
+        self.director = NodeCanvas(self, os.path.join(self.projects.dir, "workspace_director%s.json" % self.projects.sfx))
+        v.addWidget(self.director, 1)
+        self._director_loaded = False
+        return w
+
+    def _director_open(self):
+        d = self.director
+        if not self._director_loaded:
+            self._director_loaded = True
+            d.load()
+            if not any(getattr(n, "kind", "") == "timeline" for n in d.nodes):
+                from PySide6.QtCore import QPointF
+                n = d.add_tool("timeline", QPointF(0, 0))
+                d.hint.setVisible(False)
+                if getattr(d, "start", None) is not None:
+                    d.start.setVisible(False)
+                d.save()
+        QTimer.singleShot(0, self._director_zoom)
+
+    def _director_zoom(self):
+        """Readable size: the card fills about 70% of the width and the view starts at its top (scroll or drag down for the rest)."""
+        d = self.director
+        n = next((x for x in d.nodes if getattr(x, "kind", "") == "timeline"), None)
+        if n is None:
+            d.fit_all()
+            return
+        vp = d.viewport()
+        k = max(0.4, min(1.6, vp.width() * 0.7 / max(1, n.w)))
+        d.resetTransform()
+        d.scale(k, k)
+        d.centerOn(n.x() + n.w / 2, n.y() + vp.height() / 2 / k - 30)
 
     def cloud_key(self):
         return secrets_store.unprotect(SETTINGS.get("key_enc", ""))
@@ -1990,6 +2037,8 @@ class MainWindow(QMainWindow):
         self._style_header()
         self._style_sidebar()
         self.nodes.restyle()
+        if hasattr(self, "director"):
+            self.director.restyle()
         self.refresh_recent()
         self.refresh_status()
 
@@ -2204,6 +2253,7 @@ def main():
     if PROFILE:
         win.setWindowTitle(win.windowTitle() + "  [" + PROFILE + "]")
     app.aboutToQuit.connect(lambda: win._nodes_loaded and win.nodes.save())
+    app.aboutToQuit.connect(lambda: getattr(win, "_director_loaded", False) and win.director.save())
     try:
         av = app.primaryScreen().availableGeometry()
         win.resize(min(1400, av.width() - 40), min(860, av.height() - 60))

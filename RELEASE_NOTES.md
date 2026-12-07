@@ -1,3 +1,7 @@
+## 1.0.239
+- **New home tile and sidebar button: Director's Cut.** The Video Timeline in a room of its own. It opens with the card ready and zoomed to a readable size; connect or drop in your pictures, say what happens, switch Seed hunt on, press Generate, then pick a take and cut it on the timeline. It has its own saved canvas, so you can still add a Video Timeline card in the Workspace as before.
+- Same install: no new modules.
+
 ## 1.0.238
 - **Seed hunt takes show up right under Generate.** Click a take to watch it in the big picture at the top of the card; Add to timeline and Dismiss sit next to the thumbnails. The separate "Pick the best take" step is gone: the card is now 1 Make new footage, 2 Your clips, 3 Timeline, 4 Finish.
 - **Playing the timeline now uses the program's own player** (the one the card's top viewer uses), with sound, pause/resume, the playhead following, and seeking by moving the playhead. It works even where Qt's media part is missing.

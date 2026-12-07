@@ -1795,7 +1795,7 @@ class NodeCanvas(QGraphicsView):
         self.total_lab.setStyleSheet("color:#c7cbd1;font-size:12px;background:transparent;")
         self.total_lab.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         window_capture.shared().hit.connect(self.hotkey_capture)
-        window_capture.shared().area.connect(lambda: self.capture_area(True))
+        window_capture.shared().area.connect(lambda: self.isVisible() and self.capture_area(True))
         from PySide6.QtGui import QShortcut
         for key in ("Ctrl+Return", "Ctrl+Enter"):
             sc = QShortcut(QKeySequence(key), self)
