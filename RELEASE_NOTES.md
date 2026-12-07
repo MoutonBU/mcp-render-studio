@@ -1,3 +1,8 @@
+## 1.0.280
+
+- **Upscale: people keep their own face.** In the last upscale the man came back with different hair and no moustache: the refine redrew his face, and the matching deliberately lets large differences through (to avoid ghost outlines). Deep inside a person (away from the outline) the original is now held firmly at the scale of the face, hair and moustache, while fine detail still comes from the refine, so he stays himself. Nothing changes outside the person.
+- **Fast keeps the face close-ups.** Without them the refine draws a different face. Fast now only skips the material close-ups, the tiles and uses the lightest refine.
+
 ## 1.0.279
 
 - **Upscale: the log now says where the time went.** After every upscale (and every tile) it writes one line, for example "Time per stage: VAEDecode 130s, SamplerCustomAdvanced 78s ...", so we can see exactly which part of the engine's work is slow on your machine instead of guessing.

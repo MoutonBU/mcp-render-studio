@@ -40,7 +40,7 @@ def _gauss_w(x, w, sigma):
     return _gauss(x * w, sigma) / (_gauss(w, sigma) + 1e-4)
 
 
-def anchor(refined, reference, sigma, strength, chunk=8, tau=0.08):
+def anchor(refined, reference, sigma, strength, chunk=8, tau=0.08, gated=True):
     """refined, reference: (T, H, W, C) in 0..1. Returns refined + strength * w * (blur_w(reference) - blur_w(refined)), where w is 0 on strong edges: the large tones and
     shapes come from the reference, and nothing is pulled across an edge (no halos)."""
     out = torch.empty_like(refined)
@@ -56,6 +56,8 @@ def anchor(refined, reference, sigma, strength, chunk=8, tau=0.08):
         k = 2 * int(min(40, 2 * sigma)) + 1                                  # the difference of a blur fades out around a mismatch: spread the "mismatch" zone wide enough to cover that fade
         big = F.max_pool2d(big, k, stride=1, padding=k // 2)
         gate = _gauss(1.0 / (1.0 + (big / tau) ** 6), 1.0)                               # then nothing is pulled, so no ghost of the original appears
+        if not gated:
+            gate = torch.ones_like(gate)
         o = a + float(strength) * _gauss(w, 1.0) * gate * d
         out[i:i + chunk] = o.clamp(0, 1).permute(0, 2, 3, 1).to(out.device, out.dtype)
     return out
@@ -164,6 +166,15 @@ class MOTAnchorLowFrequencies:
                 m = F.interpolate(m[:, None].float(), size=out.shape[1:3], mode="bilinear", align_corners=False)[:, 0]
             m = m.to(out.device, out.dtype).clamp(0, 1)[..., None]
             out = out + m * (inner - out)
+            # deep inside a person (away from the outline, so no ghost can show outside) the original is held tightly: the face, hair and moustache keep the shapes of the original
+            # even where the refine wanted to draw something different. Fine detail still comes from the refine.
+            wpx = int(out.shape[2])
+            kk = 2 * max(2, int(0.006 * wpx)) + 1
+            mt = m.permute(0, 3, 1, 2)
+            core = 1.0 - F.max_pool2d(1.0 - mt, kk, stride=1, padding=kk // 2)
+            core = _gauss(core, max(1.0, kk / 4.0)).permute(0, 2, 3, 1)
+            strong = anchor(refined, reference, sigma_in, 1.0, gated=False)
+            out = out + core * (strong - out)
         if dehalo and dehalo > 0:
             dev = out.device
             o2 = torch.empty_like(out)

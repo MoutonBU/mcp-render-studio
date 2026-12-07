@@ -81,7 +81,7 @@ def run_upscale(c, g):
     want_mats = bool(g.up_mats.isChecked()) if hasattr(g, "up_mats") else False
     fast = bool(g.up_fast.isChecked()) if hasattr(g, "up_fast") else False        # Fast: one piece, no close-up pictures, the lightest refine
     if fast:
-        want_faces, want_mats = False, False
+        want_mats = False                      # the face close-ups stay: without them the refine draws a different face
         frac = min(frac, 0.25)
         lvl = 0
         sig = sig_levels[0]
