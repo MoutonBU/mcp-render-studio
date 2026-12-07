@@ -49,6 +49,7 @@ def run_upscale(c, g):
             base += "\nKeep every face exactly like the reference pictures: crisp eyes, skin texture, teeth and hair."
     upk = g.upk.currentIndex()
     up2d = upk == 1
+    sig = ("0.4400, 0.2900, 0.1400, 0.0000", "0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", "0.8500, 0.7400, 0.6200, 0.5000, 0.3800, 0.2600, 0.1300, 0.0000")[max(0, min(2, g.up_detail.currentIndex()))] if hasattr(g, "up_detail") else "0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000"
     up_x = max(1.1, min(4.0, float(g.up_scale.value()))) if hasattr(g, "up_scale") else 2.0
     url, folder = M.comfy_target()
     wf_text = json.dumps(w["wf"])
@@ -95,7 +96,7 @@ def run_upscale(c, g):
         sname = cl.upload("rs_up_%d_src.mp4" % int(time.time()), open(sv, "rb").read())
         if pngs:
             wf_run = VW.set_references(wf_run, [cl.upload("rs_up_%d_r%d.png" % (int(time.time()), k), png) for k, png in enumerate(pngs)])
-        wf = VW.h3_enhance(wf_run, sname, lo_w, lo_h, hi_w, hi_h, up2d=upk)
+        wf = VW.h3_enhance(wf_run, sname, lo_w, lo_h, hi_w, hi_h, up2d=upk, sigmas=sig)
         if wf is None:
             raise RuntimeError("This MiniMax H3 workflow cannot be used to upscale. Pick a MiniMax H3 reference model.")
         missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)

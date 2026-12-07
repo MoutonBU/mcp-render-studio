@@ -1,3 +1,7 @@
+## 1.0.259
+
+- **Detail setting for Upscale clip**: faithful (only sharpens), balanced (default) or maximum (the most detail and the closest faces to your reference pictures, a little more change from the original, slower). It sits next to the size box.
+
 ## 1.0.258
 
 - **Upscale clip always starts from the original small clip.** An upscaled clip remembers the clip it came from. Upscaling it again (for example at another size) goes back to that original, not to the already enlarged file, and the new version replaces the old one on the timeline.
