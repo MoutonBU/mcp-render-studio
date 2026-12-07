@@ -1,3 +1,8 @@
+## 1.0.234
+- **Your pictures to a finished clip, in the card.** Connect up to 9 pictures to the Video Timeline card, say what happens, choose 2, 3 or 4 seeds next to Hunt seeds, and press Hunt seeds. With an empty row it makes new clips from your pictures by itself. Pick the best take, press Add to timeline, and it is made again at full quality with the same seed and finished.
+- The Takes strip says how many pictures are connected and what to call them (@name). Pictures you do not mention in the description are still used as references. A 10th picture is ignored with a note, because MiniMax H3 takes 9.
+- Same install: no new modules.
+
 ## 1.0.233
 - **Seed hunt works like the original Result Preview.** Hunt seeds (or Takes set above 1) no longer drops the first take into the row. The 4 takes wait in the Takes strip, and each one has a preview that plays it joined to the clips next to it.
 - **Add to timeline** is the button for the take you like. It puts it on the timeline and then runs the final passes by itself: a draft is made again at full quality with the same seed, then Finish (1080p / 4K) and Flicker run. Dismiss throws a take out (the file stays on disk).

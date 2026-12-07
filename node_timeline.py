@@ -569,8 +569,11 @@ def run_timeline(c, g):
             return False
     texts, _l, _p = c._gather(g)
     base = "\n".join(texts + ([own] if own else [])).strip()
-    pics = pics_in(c, g)[:9]
+    pics_all = pics_in(c, g)
+    pics = pics_all[:9]
     auds = audios_in(c, g)[:3]
+    if len(pics_all) > 9:
+        g.info.setText("%d pictures are connected. MiniMax H3 takes 9, so only the first 9 are used." % len(pics_all))
 
     class _R:
         def __init__(self, t):
@@ -578,6 +581,8 @@ def run_timeline(c, g):
     rvn = [_R("ref%d" % (i + 1)) for i in range(len(refs))]
     if act != 3:
         base = VW.tag_prompt(base, pics, rvn, auds)
+        if pics and "<Picture" not in base:                 # pictures not named in the description are still used as references
+            base = "Reference pictures: " + ", ".join("<Picture %d>" % (i + 1) for i in range(len(pics))) + ". " + base
     pngs = [c._png_of(p.path)[0] for p in pics]
     res = g.res.currentText()
     li = g.length.currentIndex()

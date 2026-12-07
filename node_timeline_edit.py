@@ -14,7 +14,7 @@ import time
 
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
-from PySide6.QtWidgets import QCheckBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget
 import node_media
 
 import node_timeline as T
@@ -547,7 +547,20 @@ def _takes(self):
     return r, it, [dict(path=it["path"], recipe=it.get("recipe"))] + [dict(a) for a in (it.get("alts") or [])]
 
 
+def _pics_line(self):
+    try:
+        ps = node_media.pics_in(self.canvas, self)
+    except Exception:
+        ps = []
+    if not ps:
+        self.pic_lab.setText("Connect your pictures to this card (up to 9), say what happens, choose how many seeds, press Hunt seeds.")
+    else:
+        nm = ", ".join("@" + p.title.replace(" ", "_") for p in ps[:9])
+        self.pic_lab.setText("%d picture%s connected: %s. Use these names in the description, or leave them out and all are used.%s" % (len(ps), "" if len(ps) == 1 else "s", nm, " Only the first 9 are used." if len(ps) > 9 else ""))
+
+
 def _takes_rebuild(self):
+    _pics_line(self)
     lay = self.tk_lay
     while lay.count():
         w = lay.takeAt(0).widget()
@@ -688,16 +701,15 @@ def _take_play(self):
 
 def _hunt(self):
     """Seed hunt: four quick drafts, each previewed joined to its neighbours. Add to timeline puts the one you like in and runs the final passes."""
-    if self.action.currentIndex() in (3, 5, 7):
-        self.status.setText("Choose Extend, Bridge, Loop, Prepend or Generate first, say what happens, then press Hunt seeds.")
-        return
+    if not [i for i in self.items if not i.get("ref")] or self.action.currentIndex() in (3, 5, 7):
+        self.action.setCurrentIndex(6)                  # nothing to continue from: make a new clip from the connected pictures
     if not self.prompt.toPlainText().strip():
         self.status.setText("Say what happens in the box above first, then press Hunt seeds.")
         return
-    self.takes.setCurrentIndex(3)
+    self.takes.setCurrentIndex(self.hunt_n.currentIndex() + 1)
     self.draft.setCurrentIndex(1)
     self.steps.setCurrentIndex(0)
-    self.status.setText("Making 4 quick drafts...")
+    self.status.setText("Making %d quick drafts..." % (self.hunt_n.currentIndex() + 2))
     self.canvas.run_node(self)
 
 
@@ -707,10 +719,18 @@ def _takes_panel(self):
     v.setContentsMargins(0, 0, 0, 0)
     v.setSpacing(4)
     head = QHBoxLayout()
-    lab = QLabel("Takes of the picked clip")
+    lab = QLabel("Takes")
     lab.setStyleSheet("color:#c7cbd1;font-size:12px;")
     head.addWidget(lab)
+    self.pic_lab = QLabel("")
+    self.pic_lab.setStyleSheet("color:#8a8f98;font-size:11px;")
+    self.pic_lab.setWordWrap(True)
     head.addStretch(1)
+    self.hunt_n = QComboBox()
+    self.hunt_n.addItems(["2 seeds", "3 seeds", "4 seeds"])
+    self.hunt_n.setCurrentIndex(2)
+    self.hunt_n.setToolTip("How many different versions Hunt seeds makes for you to choose from")
+    head.addWidget(self.hunt_n)
     for text, tip, fn in (("Hunt seeds", "Seed hunt: makes 4 quick drafts of the action chosen above (Extend, Bridge, Loop, Prepend or Generate) so you can pick the best one", lambda: _hunt(self)),
                           ("Play", "Plays the chosen take joined to the clips next to it", lambda: _take_play(self)),
                           ("Dismiss", "Throws the chosen take out (the file stays on disk)", lambda: _take_dismiss(self)),
@@ -722,6 +742,7 @@ def _takes_panel(self):
         b.clicked.connect(fn)
         head.addWidget(b)
     v.addLayout(head)
+    v.addWidget(self.pic_lab)
     holder = QWidget()
     holder.setStyleSheet("background:#121110;")
     self.tk_lay = QHBoxLayout(holder)
