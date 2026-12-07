@@ -525,6 +525,7 @@ H3_UPSCALER = ("LBH-123-AI/Minimax_h3_latent_Upscaler", "minimax_h3_latent_upsca
 H3_UPSCALER_2D = ("LBH-123-AI/Minimax_h3_latent_Upscaler", "minimax_h3_latent_upscaler_2d_conv_v1/minimax_h3_latent_upscaler_2d_conv_v1_fp16.safetensors",
                   "latent_upscale_models", 0.36)
 H3_UPSCALER_LMS = ("Alissonerdx/Minimax-H3-ComfyUI", "latent_upscaler/h3_upscaler_lms_v0.1.safetensors", "latent_upscale_models", 0.69)       # sharpness-tuned 3D upscaler (same loader and node as the 3D one)
+ANCHOR_NODE = "MOTAnchorLowFrequencies"                    # MOT Studio's own node (mot_nodes/mot_anchor.py)
 UP2D_NODE = "MOTH3LatentUpscale2D"                         # MOT Studio's own node (folder mot_nodes, copied into the engine when the 2D upscaler is chosen)
 
 
@@ -586,7 +587,7 @@ def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=False, up2d=False):
     return wf
 
 
-def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", hold=0.0, sampler="er_sde", frac=None):
+def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", hold=0.0, sampler="er_sde", frac=None, anchor=0.0):
     """Upscale a finished clip in the model's own latent space, as in the Timeline workflow's upscale: the clip (already at lo_w x lo_h) is encoded into the H3 latent, enlarged by the
     trained H3 latent upscaler to hi_w x hi_h (no pixel resize), and a few refine steps at the full size bring the detail back. Only part of the noise is put back (sigmas start at 0.63),
     so the picture and the motion stay as made. The clip's own sound is kept unchanged. Returns a new workflow, or None when `wf` is not a MiniMax H3 reference workflow."""
@@ -626,6 +627,15 @@ def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.59
             x["inputs"]["samples"] = [ref, 0]
         if isinstance(x, dict) and x.get("class_type") == "CreateVideo":
             x["inputs"]["audio"] = [gv, 1]                                                           # the clip's own sound, untouched
+    if anchor and anchor > 0:                                    # large shapes and tones come from the original clip, fine detail from the refine (no wavy blotches on roofs, brick, fences)
+        m0 = max(int(k) for k in wf if k.isdigit()) + 1
+        ref_i, anc = str(m0), str(m0 + 1)
+        wf[ref_i] = {"class_type": "ImageScale", "inputs": {"image": [gv, 0], "upscale_method": "lanczos", "width": int(hi_w), "height": int(hi_h), "crop": "disabled"}}
+        for x in list(wf.values()):
+            if isinstance(x, dict) and x.get("class_type") == "CreateVideo":
+                wf[anc] = {"class_type": ANCHOR_NODE, "inputs": {"refined": x["inputs"]["images"], "reference": [ref_i, 0], "sigma": float(anchor), "strength": 1.0}}
+                x["inputs"]["images"] = [anc, 0]
+                break
     if hold and hold > 0:
         _hold_people(wf, gv, hi_w, hi_h, float(hold))
     used = json.dumps({k: x for k, x in wf.items() if x.get("class_type") != "VAEDecodeAudio"})

@@ -104,11 +104,10 @@ def run_upscale(c, g):
         msg = M.ensure_comfy(url, folder)
         if msg:
             raise RuntimeError(msg)
-        if up2d:
-            import obvpm_setup as _O
-            msg = _O.ready_2d_upscaler(folder, url, prog)
-            if msg:
-                raise RuntimeError(msg)
+        import obvpm_setup as _O
+        msg = _O.ready_2d_upscaler(folder, url, prog)                 # MOT Studio's own nodes (the 2D upscaler and the blotch guard) are in the engine
+        if msg:
+            raise RuntimeError(msg)
         wf_run = w["wf"]
         if "RenderStudio/" in wf_text:
             wf_run = VW.strip_loras(wf_run)
@@ -137,7 +136,8 @@ def run_upscale(c, g):
                 prog(notes[0])
         if ref_pngs:
             wf_run = VW.set_references(wf_run, [cl.upload("rs_up_%d_r%d.png" % (int(time.time()), k), png) for k, png in enumerate(ref_pngs)])
-        wf = VW.h3_enhance(wf_run, sname, lo_w, lo_h, hi_w, hi_h, up2d=upk, sigmas=sig, hold=hold, sampler=samp_name, frac=frac)
+        anc_sigma = hi_w / (220.0, 170.0, 130.0)[lvl]                   # detail finer than this comes from the refine; bigger shapes and tones stay as in the original
+        wf = VW.h3_enhance(wf_run, sname, lo_w, lo_h, hi_w, hi_h, up2d=upk, sigmas=sig, hold=hold, sampler=samp_name, frac=frac, anchor=anc_sigma)
         if wf is None:
             raise RuntimeError("This MiniMax H3 workflow cannot be used to upscale. Pick a MiniMax H3 reference model.")
         missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)

@@ -1,3 +1,7 @@
+## 1.0.264
+
+- **Fixed: wavy blotches on fine textures in upscales (full installer: one new engine node).** On a corrugated roof, brick or railings, the refine was drawing wavy patterns that are not in your clip. The upscale now keeps the large shapes, colours and brightness from your original clip and takes only the fine detail from the refine. Faithful holds the most, Maximum the least. The new node (MOT Anchor Low Frequencies) is copied into the engine by the program itself the first time you upscale.
+
 ## 1.0.263
 
 - **The upscale detects your model and sets itself up for it.** The refine now takes the end of the model's OWN noise schedule (the same for Fused Turbo, a Turbo Fusion LoRA, another turbo LoRA or a full-step model), with the plain sampler for turbo models. Faithful, Balanced and Maximum take a quarter, half or three quarters of it. The card says which model it detected, when you press Upscale clip and in the Upscale options panel.

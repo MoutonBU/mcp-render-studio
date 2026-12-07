@@ -102,7 +102,7 @@ def ready_2d_upscaler(folder, url, prog=lambda s: None):
     import time
     import mot_studio_render as M
     if install_own(folder):
-        prog("Adding the 2D latent upscaler to the engine...")
+        prog("Adding MOT Studio's own nodes to the engine...")
         M.restart_engine_later()
         time.sleep(2)
         return M.ensure_comfy(url, folder)
