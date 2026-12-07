@@ -305,6 +305,8 @@ def video_body(name, prompt, first=None, last=None, refs=None, dur=5, ratio="16:
         last = None
     if fam == "auto":
         return auto_video_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res, sound)
+    if fam == "happywan":
+        return happywan_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res, sound)
     if first is None and not prompt and not refs and not vids:
         raise CloudError("Write a prompt first (or connect a start picture).")
     if sp.get("needs_image") and first is None:
@@ -425,6 +427,35 @@ def _put(body, f, value):
 
 def _num(f, v):
     return str(v) if f.get("t") == "string" else v
+
+
+def happywan_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res, sound):
+    """HappyWan / HappyWan Prime: one `media` list (first_frame, last_frame, reference_image, reference_video, reference_audio). A start / end frame cannot be mixed with
+    references in one request, so any reference picture, clip or sound makes it a reference run (the start picture then joins the reference pictures)."""
+    import link_host
+    refs, vids, auds = list(refs or []), list(vids or []), list(auds or [])
+    media, task = [], "auto"
+    if refs or vids or auds:
+        task = "reference"
+        pics = ([first] if first is not None else []) + refs
+        media += [{"type": "reference_image", "url": uri(x)} for x in pics]
+        for v in vids:                                      # clips only go in as a web link: kept in your own Comfy cloud account, like the pictures
+            media.append({"type": "reference_video", "url": link_host.upload(v, ext="mp4", mime="video/mp4") if link_host.active() else "https://example.com/reference.mp4"})
+        media += [{"type": "reference_audio", "url": "data:audio/mpeg;base64," + b64(a)} for a in auds]
+    else:
+        if first is not None:
+            media.append({"type": "first_frame", "url": uri(first)})
+        if last is not None:
+            media.append({"type": "last_frame", "url": uri(last)})
+    if not prompt and not media:
+        raise CloudError("Write a prompt first (or connect a start picture).")
+    inp = {"prompt": prompt or "Gently animate this picture."}
+    if media:
+        inp["media"] = media
+    par = {"resolution": str(res).upper() if str(res).upper() in ("480P", "720P", "1080P") else "1080P", "duration": int(dur), "reference_task_type": task,
+           "ratio": "adaptive" if (first is not None or last is not None) and task == "auto" else (ratio if ratio in (sp.get("ratios") or ()) else "adaptive"),
+           "audio": bool(sound) if sp.get("audio") else True}
+    return sp["id"], {"input": inp, "parameters": par}
 
 
 def auto_video_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res, sound):

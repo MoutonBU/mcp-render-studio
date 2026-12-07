@@ -28,21 +28,21 @@ def active():
     return bool(getattr(_tl, "key", ""))
 
 
-def _multipart(name, data, fields):
+def _multipart(name, data, fields, mime="image/png"):
     b = uuid.uuid4().hex
     out = b""
     for k, v in fields.items():
         out += ('--%s\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n' % (b, k, v)).encode()
-    out += ('--%s\r\nContent-Disposition: form-data; name="image"; filename="%s"\r\nContent-Type: image/png\r\n\r\n' % (b, name)).encode() + data + ("\r\n--%s--\r\n" % b).encode()
+    out += ('--%s\r\nContent-Disposition: form-data; name="image"; filename="%s"\r\nContent-Type: %s\r\n\r\n' % (b, name, mime)).encode() + data + ("\r\n--%s--\r\n" % b).encode()
     return out, "multipart/form-data; boundary=" + b
 
 
-def upload(data, base=None):
+def upload(data, base=None, ext="png", mime="image/png"):
     """Uploads the picture to the Comfy cloud and returns a temporary web address for it."""
     base = base or BASE
     key = getattr(_tl, "key", "")
-    name = uuid.uuid4().hex + ".png"
-    body, ctype = _multipart(name, data, {"type": "input", "overwrite": "true"})
+    name = uuid.uuid4().hex + "." + ext
+    body, ctype = _multipart(name, data, {"type": "input", "overwrite": "true"}, mime)
     req = urllib.request.Request(base + "/api/upload/image", data=body, method="POST", headers={"X-API-Key": key, "Content-Type": ctype, "User-Agent": "MOT-Studio-Render"})
     with urllib.request.urlopen(req, timeout=120) as r:
         j = json.loads(r.read().decode("utf-8"))

@@ -1,3 +1,6 @@
+## 1.0.286
+- HappyWan and HappyWan Prime now work with the Video Generator's picture modes: start frame, start + end frame, and references (up to 10 pictures, 3 clips, 3 sounds), sent the way Comfy expects (one media list). Start/end frames and references cannot be mixed in one request, so any reference makes it a reference run and the start picture joins the reference pictures. Reference clips are sent as a temporary link kept in your own Comfy cloud account.
+
 ## 1.0.285
 - Fixed "Prompt outputs failed validation" on Upscale and on Finish: the sharper 2D upscaler file was never downloaded because the downloader did not know MOT Studio's own upscale node. It now fetches the file automatically (about 0.4 GB) the first time, then runs.
 
