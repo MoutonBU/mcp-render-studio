@@ -1,3 +1,8 @@
+## 1.0.265
+
+- **Upscale: Source matching.** A new slider (Upscale options, default 70 percent) keeps the upscale true to your original clip: its shapes, colours and brightness stay, only fine detail comes from the refine, with a light sharpening so the result stays crisp, not mushy. Higher is truer, 0 is off.
+- **Fixed: face close-ups were skipped** on computers without numpy. They are now found with no extra packages.
+
 ## 1.0.264
 
 - **Fixed: wavy blotches on fine textures in upscales (full installer: one new engine node).** On a corrugated roof, brick or railings, the refine was drawing wavy patterns that are not in your clip. The upscale now keeps the large shapes, colours and brightness from your original clip and takes only the fine detail from the refine. Faithful holds the most, Maximum the least. The new node (MOT Anchor Low Frequencies) is copied into the engine by the program itself the first time you upscale.

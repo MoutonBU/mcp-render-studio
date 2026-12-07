@@ -23,25 +23,26 @@ def detect_workflow(image_name):
 
 def boxes_from_mask(mask_png, max_boxes=MAX_CROPS):
     """Bounding boxes (x0, y0, x1, y1 as fractions of the picture) of the separate white blobs in a mask picture, biggest first."""
-    import numpy as np
     from PIL import Image
     im = Image.open(io.BytesIO(mask_png)).convert("L")
     w, h = im.size
-    a = np.asarray(im.resize((96, max(1, round(96 * h / w))), Image.BILINEAR)) > 127
-    seen = np.zeros_like(a, dtype=bool)
+    sm = im.resize((96, max(1, round(96 * h / w))), Image.BILINEAR)
+    W, H = sm.size
+    px = list(sm.getdata())                                   # plain Python: no numpy needed on the user's computer
+    a = [[px[y * W + x] > 127 for x in range(W)] for y in range(H)]
+    seen = [[False] * W for _ in range(H)]
     out = []
-    H, W = a.shape
     for y in range(H):
         for x in range(W):
-            if a[y, x] and not seen[y, x]:
+            if a[y][x] and not seen[y][x]:
                 stack, pts = [(y, x)], []
-                seen[y, x] = True
+                seen[y][x] = True
                 while stack:
                     cy, cx = stack.pop()
                     pts.append((cy, cx))
                     for ny, nx in ((cy + 1, cx), (cy - 1, cx), (cy, cx + 1), (cy, cx - 1)):
-                        if 0 <= ny < H and 0 <= nx < W and a[ny, nx] and not seen[ny, nx]:
-                            seen[ny, nx] = True
+                        if 0 <= ny < H and 0 <= nx < W and a[ny][nx] and not seen[ny][nx]:
+                            seen[ny][nx] = True
                             stack.append((ny, nx))
                 if len(pts) >= max(3, 0.0008 * H * W):
                     ys, xs = [p[0] for p in pts], [p[1] for p in pts]

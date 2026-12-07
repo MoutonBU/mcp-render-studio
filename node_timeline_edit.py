@@ -1312,6 +1312,11 @@ def _embed(self):
     self.up_hold.setValue(70)
     self.up_hold.setSuffix(" %")
     self.up_hold.setToolTip("Hold people still: inside every person the picture stays the original (enlarged and sharpened) so they cannot morph or drift. 0 = off, 100 = fully the original. The rest of the picture is refined as usual.")
+    self.up_match = QSpinBox()
+    self.up_match.setRange(0, 100)
+    self.up_match.setValue(70)
+    self.up_match.setSuffix(" %")
+    self.up_match.setToolTip("Source matching: how closely the upscale follows your original clip. Higher keeps its shapes, colours and brightness and only adds fine detail, so the result stays true and crisp, not mushy. 0 = off.")
     self.up_faces = QCheckBox("Face close-ups")
     self.up_faces.setChecked(True)
     self.up_faces.setToolTip("Finds the faces in your reference pictures and sends close-ups of them as extra references, so faces match your photos.")
@@ -1533,7 +1538,7 @@ def _act_changed(self):
 
 def extra_json(self):
     d = _orig_extra(self)
-    d.update(ed_area=self.ed_area.text(), ed_paint=self.ed_paint_path, ed_crop=self.ed_crop.isChecked(), ed_margin=self.ed_margin.value(), ed_keep=self.ed_keep.isChecked(), ed_win=self.ed_win.value(), up_scale=self.up_scale.value(), up_detail=self.up_detail.currentIndex(), up_hold=self.up_hold.value(), up_faces=self.up_faces.isChecked(), up_off=list(self.up_off), masks=list(self.masks), tl_model=self.tl_model, pending=getattr(self, "pending", None), tk_batches=TH.hist(self)[:TH.MAX_BATCHES], proxies=TH.proxies(self), secs=self.secs.value(), secs_user=self.secs_user)
+    d.update(ed_area=self.ed_area.text(), ed_paint=self.ed_paint_path, ed_crop=self.ed_crop.isChecked(), ed_margin=self.ed_margin.value(), ed_keep=self.ed_keep.isChecked(), ed_win=self.ed_win.value(), up_scale=self.up_scale.value(), up_detail=self.up_detail.currentIndex(), up_hold=self.up_hold.value(), up_match=self.up_match.value(), up_faces=self.up_faces.isChecked(), up_off=list(self.up_off), masks=list(self.masks), tl_model=self.tl_model, pending=getattr(self, "pending", None), tk_batches=TH.hist(self)[:TH.MAX_BATCHES], proxies=TH.proxies(self), secs=self.secs.value(), secs_user=self.secs_user)
     return d
 
 
@@ -1548,6 +1553,7 @@ def load_extra(self, d):
     self.up_scale.setValue(float(d.get("up_scale", 2.0) or 2.0))
     self.up_detail.setCurrentIndex(int(d.get("up_detail", 1)))
     self.up_hold.setValue(int(d.get("up_hold", 70)))
+    self.up_match.setValue(int(d.get("up_match", 70)))
     self.up_faces.setChecked(bool(d.get("up_faces", True)))
     self.up_off = [x for x in (d.get("up_off") or []) if isinstance(x, str)]
     _paint_state(self)
