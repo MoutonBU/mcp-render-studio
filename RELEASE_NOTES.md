@@ -1,3 +1,11 @@
+## 1.0.242
+- **Live preview while a take is made.** The big picture at the top of the Video Timeline card now shows the engine's live preview (the taeh3 decoder, downloaded once, small) with a step counter and a gold progress line, instead of sitting empty.
+- **Cleaner seed hunt drafts.** The new default draft is "small and clean": every sampling step runs at half size, so the take keeps the picture and follows the prompt to the end. The old dual stage (half the steps small, then enlarged inside the model) is still there as "Draft: dual stage", but it was the one that went to a grid pattern and faded. Add to timeline still makes the picked seed again at full size.
+- **Camera moves are followed.** The prompt writer now treats "move toward, dolly in, trucking in" as a slow Push In (Truck means sideways in MiniMax), builds the shot around it from the first frame to the last, and tells the model the building does not change.
+- **Pick the sound separately.** Each take has its own sound; a Sound menu next to Play lets you add the picture of one take with the sound of another (it is put on the full-quality picture after the remake).
+- **Model, LoRA and quality are back in step 1**, between Seed hunt and Generate, for every action including Generate a new clip.
+- Same install: no new modules.
+
 ## 1.0.241
 - The MiniMax prompt writing in the Video Timeline is now fully automatic: no switch to find. Type simply and Generate does the rest (the writing assistant is offered for download once if it is missing).
 - Same install: no new modules.

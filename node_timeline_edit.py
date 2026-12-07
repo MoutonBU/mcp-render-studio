@@ -776,6 +776,16 @@ def _takes_rebuild(self):
     r, it, tk = _takes(self)
     pend = _pend(self)
     self.tk_sel = max(0, min(getattr(self, "tk_sel", 0), len(tk) - 1)) if tk else 0
+    if hasattr(self, "tk_snd"):
+        keep = self.tk_snd.currentIndex()
+        self.tk_snd.blockSignals(True)
+        self.tk_snd.clear()
+        self.tk_snd.addItem("Sound: this take's own")
+        for k in range(len(tk)):
+            self.tk_snd.addItem("Sound: from Take %d" % (k + 1))
+        self.tk_snd.setCurrentIndex(keep if 0 <= keep <= len(tk) else 0)
+        self.tk_snd.setVisible(len(tk) > 1)
+        self.tk_snd.blockSignals(False)
     if not tk or (len(tk) < 2 and not pend):
         hint = QLabel("No takes yet. Switch Seed hunt on and press Generate: the drafts appear here." if it is not None else "Switch Seed hunt on and press Generate.")
         hint.setStyleSheet("color:#6c7078;font-size:11px;")
@@ -834,6 +844,16 @@ def _take_add(self):
         k = max(0, min(self.tk_sel, len(p["takes"]) - 1))
         t = p["takes"][k]
         item = dict(path=t["path"], gen=True, head=bool(p.get("head")), tail=bool(p.get("tail")), loop=bool(p.get("loop")), recipe=t.get("recipe"), ctx=p.get("ctx", CTX), draft=bool(p.get("draft")), alts=[dict(path=o["path"], recipe=o.get("recipe")) for j, o in enumerate(p["takes"]) if j != k])
+        ks = self.tk_snd.currentIndex() - 1 if hasattr(self, "tk_snd") else -1
+        if 0 <= ks < len(p["takes"]) and ks != k:               # the picture of one take with the sound of another
+            snd = p["takes"][ks]["path"]
+            if item["draft"]:
+                item["recipe"] = dict(item["recipe"] or {}, snd=snd)
+            else:
+                try:
+                    item["path"] = T.mux_sound(item["path"], snd)
+                except Exception as ex:
+                    self.status.setText("Could not put that take's sound on it (%s): its own sound is kept." % str(ex)[:60])
         at = max(0, min(int(p.get("at", len(self.items))), len(self.items)))
         self.items.insert(at, item)
         self.pending = None
@@ -1051,7 +1071,7 @@ def _restructure(self):
         if lay is not None and lay.count() and type(lay.itemAt(0).widget()).__name__ == "PromptGrip":
             grip = lay.itemAt(0).widget()
     st = next((it.widget() for it in taken if type(it.widget()).__name__ == "StatusLine"), None)
-    fade = next((it.widget() for it in taken if it.widget() is not None and it.widget() not in (self.prompt, self.lrow, self.info, self.ed_row, self.ed_open, self.h3, self.full_btn, self.lst, st)), None)
+    fade = next((it.widget() for it in taken if it.widget() is not None and it.widget() not in (self.prompt, self.h3fmt, self.lrow, self.info, self.ed_row, self.ed_open, self.h3, self.full_btn, self.lst, st)), None)
 
     # ---- the switch and its seeds
     self.hunt_btn = QPushButton("Seed hunt: off")
@@ -1097,6 +1117,11 @@ def _restructure(self):
         l3.addWidget(holder(grip))
     l3.addWidget(hbox)
     l3.addWidget(self.hunt_lab)
+    tools = QLabel("<span style='color:#8a8f98;'>Model, LoRA and quality for this clip</span>")
+    l3.addWidget(tools)
+    l3.addWidget(holder(self.anchor))                         # the row: anchor, quality (direct / small draft / dual stage), 2D upscaler, takes, chain steps
+    l3.addWidget(holder(self.h3))                             # the MiniMax H3 model
+    l3.addWidget(self.lrow)                                   # LoRAs: add, remove, switch off
     self.step3_lay = l3
     s5, l5 = _section("4", "Finish", "The last passes, applied when a take is added or a single version is made: enlarge to 1080p or 4K, and calm flicker.")
     l5.addWidget(holder(self.finish))
@@ -1107,7 +1132,7 @@ def _restructure(self):
     ml = QVBoxLayout(mbox)
     ml.setContentsMargins(0, 0, 0, 0)
     ml.setSpacing(6)
-    for w in widgets([self.anchor, pin_add, self.preset, self.lrow]) + ([holder(fade)] if fade is not None else []) + [holder(self.h3), holder(self.full_btn)]:
+    for w in widgets([pin_add, self.preset]) + ([holder(fade)] if fade is not None else []) + [holder(self.full_btn)]:
         ml.addWidget(w)
     mbox.hide()
     more.toggled.connect(lambda on: (mbox.setVisible(on), more.setText("Fewer options  -" if on else "More options  +"), self.set_local_row(True)))
@@ -1131,6 +1156,10 @@ def _takes_panel(self):
     self.pic_lab.setStyleSheet("color:#8a8f98;font-size:11px;")
     self.pic_lab.setWordWrap(True)
     head.addStretch(1)
+    self.tk_snd = QComboBox()
+    self.tk_snd.setToolTip("The picture and the sound of a take come from the same seed. Pick the picture with the take buttons below, and here the take whose sound you like best: its sound goes on the picture you add to the timeline.")
+    self.tk_snd.addItem("Sound: this take's own")
+    head.addWidget(self.tk_snd)
     for text, tip, fn in (("Play", "Plays the chosen take joined to the clips next to it", lambda: _take_play(self)),
                           ("Dismiss", "Throws the chosen take out (the file stays on disk)", lambda: _take_dismiss(self)),
                           ("Add to timeline", "Puts the chosen take on the timeline, then runs the final passes: it is made again at full quality with the same seed, then your Finish and Flicker settings", lambda: _take_add(self))):
@@ -1312,6 +1341,9 @@ _orig_init = T.TimelineNode.__init__
 def _init(self, *a, **k):
     _orig_init(self, *a, **k)
     _place_generate(self)
+    self._live_timer = QTimer()                         # repaints the live preview in the big picture while a take is made
+    self._live_timer.timeout.connect(lambda: self.update() if self.busy and getattr(self, "_live", None) else None)
+    self._live_timer.start(350)
 
 
 def _place_generate(self):

@@ -26,6 +26,12 @@ Rules for SHOTS:
 - Camera moves use only these official names, with direction, amplitude (small / large) and speed (slow / fast), and what it ends on: Zoom In, Zoom Out, Push In, Pull Out, Pan Left, Pan Right,
   Truck Left, Truck Right, Tilt Up, Tilt Down, Pedestal Up, Pedestal Down, Arc Shot, Tracking Shot, Static Shot, Shake Slightly, Shake Strongly, POV, Roll Clockwise, Roll Counterclockwise.
   (orbit = Arc Shot, swoop or rush in = Push In at fast speed, handheld = Shake Slightly, crane = Pedestal Up / Down.)
+- Words for moving toward the subject (move toward, approach, dolly in, track in, truck in, trucking in, glide toward, drift closer, slowly closer) ALWAYS mean Push In. In this format Truck Left / Truck Right is
+  sideways, never forward. Words for moving away (dolly out, back off, retreat) mean Pull Out. Keep the speed the user gave ("very slowly" = slow speed with small amplitude).
+- When the user asks for a camera move, it is the main action: begin SHOTS with it and carry it through the WHOLE shot, one steady continuous move at the speed asked, from the first frame to the last, as a sentence like:
+  "From the first frame to the last the camera performs one continuous Push In at slow speed with small amplitude toward the house, never stopping, never changing direction, ending closer on the front door."
+  The scene itself stays still and true to the picture: the building, its shape, windows, roof, materials, plants and the light do not change, morph, melt or turn into something else; only small natural
+  motion (leaves, grass, clouds, light flicker) moves. Do not add other camera moves, cuts or new objects the user did not ask for.
 - Every effect has a cause and a physical consequence (snow that lands and settles, dust that falls, light that flickers on wet glass). Name the key light and how it falls on surfaces.
 - Show emotion by small actions, not adjectives.
 - Dialogue: give every speaking person an ID (S1), (S2) kept for the whole prompt. Describe who they are, their action and voice OUTSIDE the tag, and put only the language and the exact words

@@ -66,6 +66,13 @@ def _norm(src, dst, wd, ht):
         run_ffmpeg(["-i", src, "-vf", vf, "-c:v", "libx264", "-crf", "14", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-an", dst], 900)
 
 
+def mux_sound(video, sound_src, out=None):
+    """The picture of `video` with the sound of `sound_src` (same length), picture copied untouched. Returns the new file."""
+    out = out or os.path.join(tempfile.mkdtemp(), "snd.mp4")
+    run_ffmpeg(["-i", video, "-i", sound_src, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-shortest", out], 600)
+    return out
+
+
 def _cut(src, dst, start, count):
     run_ffmpeg(["-i", src, "-vf", "trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS" % (start, start + count), "-an", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", dst], 600)
 
@@ -215,8 +222,8 @@ class TimelineNode(SoundMixin, GenNode):
         self.res.setFixedWidth(132)
         self.res.setToolTip("Size of the new footage and of the finished video. Try 480p first, then the full size.")
         row2(self, [self.action, self.length, self.ratio, self.res])
-        self.draft = combo(["Quality: direct (most faithful)", "Quality: dual stage (like the workflow: half the steps small, then the model enlarges it and finishes)"], t)
-        self.draft.setToolTip("Dual stage, as in the obvpm Timeline workflow: the first half of the sampling steps run at half the size (composition and motion), the H3 latent upscaler (downloaded the first time) enlarges the result inside the model, and the second half of the steps finish it at full size with your clip frames anchored again. Direct runs every step at full size.")
+        self.draft = combo(["Quality: direct (most faithful)", "Draft: small and clean (every step at half size; made again at full size when you add it)", "Draft: dual stage (half the steps small, then enlarged inside the model)"], t)
+        self.draft.setToolTip("Small and clean: every sampling step runs at half the size, so the preview keeps the picture and follows your prompt all the way through. Add to timeline then makes the take again at full size with the same seed. Direct runs every step at full size. Dual stage, as in the obvpm Timeline workflow: the first half of the sampling steps run at half the size (composition and motion), the H3 latent upscaler (downloaded the first time) enlarges the result inside the model, and the second half of the steps finish it at full size with your clip frames anchored again. Direct runs every step at full size.")
         self.anchor = combo(["Anchor: 22 frames (smooth motion)", "Anchor: last frame only (exact picture)"], t)
         self.anchor.setToolTip("How the new footage is tied to your clip. 22 frames carries the motion on smoothly. Last frame only starts exactly from the final picture (5 frames shared) and may move on differently.")
         self.upk = combo(["Upscaler: 3D (default)", "Upscaler: 2D (newer, sharper)"], t)
@@ -628,7 +635,8 @@ def run_timeline(c, g):
     secs_n = g.secs.value() if hasattr(g, "secs") else None
     url, folder = M.comfy_target()
     wf_text = json.dumps(w["wf"]) if w else ""
-    draft = g.draft.currentIndex() == 1
+    draft = g.draft.currentIndex() in (1, 2)
+    dual = g.draft.currentIndex() == 2
     n_takes = g.takes.currentIndex() + 1
     n_chain = (g.steps.currentIndex() + 1) if act == 0 else 1
     pins = [dict(x) for x in g.pins if os.path.exists(x["path"])]
@@ -679,7 +687,7 @@ def run_timeline(c, g):
             msg = M.ensure_comfy(url, folder)
             if msg:
                 raise RuntimeError(msg)
-            if draft and up2d and act != 5:
+            if dual and up2d and act != 5:
                 import obvpm_setup as _O
                 msg = _O.ready_2d_upscaler(folder, url, prog)
                 if msg:
@@ -697,6 +705,10 @@ def run_timeline(c, g):
             import engine as _eng
             if "RenderStudio/" in wf_text and not M.SETTINGS.get("one_gpu"):
                 wf_run = VW.multigpu(wf_run, _eng.gpu_count())
+            if "MiniMaxH3" in wf_text:
+                import model_kits
+                if model_kits.ensure_preview_decoder(prog):          # the tiny taeh3 decoder that draws the live preview, downloaded once; the engine restarts to see it
+                    M.restart_engine_later()
             cl = ComfyClient(url)
             stamp = int(time.time())
             names_v = []
@@ -764,14 +776,22 @@ def run_timeline(c, g):
                 if wf is None:
                     raise RuntimeError("This MiniMax H3 workflow cannot be used for the timeline. Pick a MiniMax H3 reference model.")
                 wf = VW.h3_pins(wf, pin_names)
+                lw, lh = wd, ht
                 if dr:
                     lw, lh = node_vedit._fast_sizes(wd, ht)
-                    wf = VW.h3_dual(wf, lw, lh, wd, ht, up2d=up2d)
+                    if dual:
+                        wf = VW.h3_dual(wf, lw, lh, wd, ht, up2d=up2d)
                 missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
                 if missing:
                     raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
-                wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=base_p, seed=seed, width=wd, height=ht, frames=total, fps=24, image=""))))
+                wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=base_p, seed=seed, width=(lw if dr and not dual else wd), height=(lh if dr and not dual else ht), frames=total, fps=24, image=""))))
                 prog("%squeued in ComfyUI..." % label_text(label))
+                g._live, g._live_step = None, (0, 0)
+
+                def on_step(v, mx):
+                    if v != -1:
+                        g._live_step = (v, mx)
+                stop_watch = cl.watch_previews(lambda b: setattr(g, "_live", b), on_step)
                 pid = cl.queue(wfx)
 
                 def tick(s):
@@ -780,11 +800,18 @@ def run_timeline(c, g):
                         raise ComfyError("Stopped.")
                     mm, ss = divmod(int(s), 60)
                     prog("%sMaking the new footage on this computer...  %d:%02d%s" % (label_text(label), mm, ss, ("   " + cl.step_text()) if cl.step_text() else ""))
-                info = cl.wait(pid, tick, timeout=3600, want="video")[0]
+                try:
+                    info = cl.wait(pid, tick, timeout=3600, want="video")[0]
+                finally:
+                    stop_watch()
+                    g._live = None
                 data = cl.fetch_image(info)
                 if not info["filename"].lower().endswith((".mp4", ".mov", ".webm")):
                     raise RuntimeError("The engine did not return a video.")
                 gp = save_clip(c, data, None)
+                snd = recipe.get("snd") if act == 5 else None
+                if snd and os.path.exists(snd):                 # the sound of the take you picked goes on the full-quality picture
+                    gp = save_clip(c, open(mux_sound(gp, snd), "rb").read(), None)
                 gn = os.path.join(tmp, "gen_%s.mp4" % label)
                 _norm(gp, gn, wd, ht)
                 return gp, gn
