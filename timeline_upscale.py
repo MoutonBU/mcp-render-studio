@@ -138,7 +138,7 @@ def run_upscale(c, g):
             wf_run = VW.set_references(wf_run, [cl.upload("rs_up_%d_r%d.png" % (int(time.time()), k), png) for k, png in enumerate(ref_pngs)])
         match = (g.up_match.value() / 100.0) if hasattr(g, "up_match") else 0.7     # Source matching: how closely the result follows the original clip's shapes, colours, brightness
         anc_sigma = hi_w / (100.0 + 300.0 * match) if match > 0 else 0.0            # only detail finer than this comes from the refine
-        wf = VW.h3_enhance(wf_run, sname, lo_w, lo_h, hi_w, hi_h, up2d=upk, sigmas=sig, hold=hold, sampler=samp_name, frac=frac, anchor=anc_sigma, crisp=0.6 * match)
+        wf = VW.h3_enhance(wf_run, sname, lo_w, lo_h, hi_w, hi_h, up2d=upk, sigmas=sig, hold=hold, sampler=samp_name, frac=frac, anchor=anc_sigma, crisp=0.6 * match, smatch=match)
         if wf is None:
             raise RuntimeError("This MiniMax H3 workflow cannot be used to upscale. Pick a MiniMax H3 reference model.")
         missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)

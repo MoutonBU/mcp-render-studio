@@ -525,6 +525,7 @@ H3_UPSCALER = ("LBH-123-AI/Minimax_h3_latent_Upscaler", "minimax_h3_latent_upsca
 H3_UPSCALER_2D = ("LBH-123-AI/Minimax_h3_latent_Upscaler", "minimax_h3_latent_upscaler_2d_conv_v1/minimax_h3_latent_upscaler_2d_conv_v1_fp16.safetensors",
                   "latent_upscale_models", 0.36)
 H3_UPSCALER_LMS = ("Alissonerdx/Minimax-H3-ComfyUI", "latent_upscaler/h3_upscaler_lms_v0.1.safetensors", "latent_upscale_models", 0.69)       # sharpness-tuned 3D upscaler (same loader and node as the 3D one)
+SOURCE_MATCH_NODE = "MOTSourceMatch"                         # MOT Studio's own node (mot_nodes/mot_source_match.py)
 ANCHOR_NODE = "MOTAnchorLowFrequencies"                    # MOT Studio's own node (mot_nodes/mot_anchor.py)
 UP2D_NODE = "MOTH3LatentUpscale2D"                         # MOT Studio's own node (folder mot_nodes, copied into the engine when the 2D upscaler is chosen)
 
@@ -587,7 +588,7 @@ def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=False, up2d=False):
     return wf
 
 
-def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", hold=0.0, sampler="er_sde", frac=None, anchor=0.0, crisp=0.0):
+def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", hold=0.0, sampler="er_sde", frac=None, anchor=0.0, crisp=0.0, smatch=0.0):
     """Upscale a finished clip in the model's own latent space, as in the Timeline workflow's upscale: the clip (already at lo_w x lo_h) is encoded into the H3 latent, enlarged by the
     trained H3 latent upscaler to hi_w x hi_h (no pixel resize), and a few refine steps at the full size bring the detail back. Only part of the noise is put back (sigmas start at 0.63),
     so the picture and the motion stay as made. The clip's own sound is kept unchanged. Returns a new workflow, or None when `wf` is not a MiniMax H3 reference workflow."""
@@ -621,7 +622,16 @@ def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.59
         except (KeyError, TypeError, ValueError):
             pass
     wf[smp] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": sampler}}
-    wf[ref] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": s["noise"], "guider": s["guider"], "sampler": [smp, 0], "sigmas": [sig, 0], "latent_image": [up, 0]}}
+    guider = s["guider"]
+    g0 = wf.get(guider[0]) if isinstance(guider, list) else None
+    if smatch and smatch > 0 and g0 and isinstance(g0["inputs"].get("model"), list):        # source matching inside the model's own latent space, at every refine step
+        sm_id, gd_id = str(n + 10), str(n + 11)
+        wf[sm_id] = {"class_type": SOURCE_MATCH_NODE, "inputs": {"model": g0["inputs"]["model"], "source": [up, 0], "strength": float(smatch), "sigma_cells": round(2.0 - float(smatch), 2), "tone": float(smatch)}}
+        gi = dict(g0["inputs"])
+        gi["model"] = [sm_id, 0]
+        wf[gd_id] = {"class_type": g0["class_type"], "inputs": gi}
+        guider = [gd_id, 0]
+    wf[ref] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": s["noise"], "guider": guider, "sampler": [smp, 0], "sigmas": [sig, 0], "latent_image": [up, 0]}}
     for x in wf.values():
         if isinstance(x, dict) and x.get("class_type") == "VAEDecode" and x["inputs"].get("samples") == [samp, 0]:
             x["inputs"]["samples"] = [ref, 0]

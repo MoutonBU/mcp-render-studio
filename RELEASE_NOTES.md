@@ -1,3 +1,7 @@
+## 1.0.266
+
+- **Upscale: Source matching now works inside the model (full installer: one new engine node).** At every refine step the model's clean-picture estimate gets the large-scale structure and the per-channel colour and brightness of your original clip put back, in the model's own latent space, while the fine detail is still drawn by the model. The same Source matching slider controls it. If the engine ever cannot apply it, the upscale carries on without it and says so in the engine log.
+
 ## 1.0.265
 
 - **Upscale: Source matching.** A new slider (Upscale options, default 70 percent) keeps the upscale true to your original clip: its shapes, colours and brightness stay, only fine detail comes from the refine, with a light sharpening so the result stays crisp, not mushy. Higher is truer, 0 is off.
