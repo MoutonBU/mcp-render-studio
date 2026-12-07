@@ -1,3 +1,7 @@
+## 1.0.253
+
+- **Fixed: drafts and dual stage clips had almost no sound.** The sound went through the enlarge and refine pass, which flattened it. It is now taken straight from the first stage, so draft takes and dual stage clips have the same sound as a direct clip.
+
 ## 1.0.252
 
 - **Fixed: the seed hunt made nothing.** The take history added in 1.0.250 clashed with the card's own list of results, so once the card had made anything, the takes could not be shown. Seed hunt with 2, 3 or 4 seeds works again, and the history of earlier takes is kept apart from your results.

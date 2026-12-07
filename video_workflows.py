@@ -581,8 +581,8 @@ def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=False, up2d=False):
             guider = [str(nx), 0]
     wf[ref] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": s["noise"], "guider": guider, "sampler": [smp, 0], "sigmas": [sig, 0], "latent_image": [up, 0]}}
     for k, n in wf.items():
-        if isinstance(n, dict) and n.get("class_type") in ("VAEDecode", "VAEDecodeAudio") and n["inputs"].get("samples") == [samp, 0]:
-            n["inputs"]["samples"] = [ref, 0]
+        if isinstance(n, dict) and n.get("class_type") == "VAEDecode" and n["inputs"].get("samples") == [samp, 0]:
+            n["inputs"]["samples"] = [ref, 0]                  # only the picture goes through the enlarge and refine; the sound is read from the first stage, where it is full strength
     return wf
 
 
