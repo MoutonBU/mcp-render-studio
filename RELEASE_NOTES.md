@@ -1,3 +1,7 @@
+## 1.0.255
+
+- **Delete batch** (Video Timeline): pick an earlier batch in the Earlier takes list and press Delete batch. It asks whether the video files of that batch go from the disk too. Files used on your timeline or in other batches are never deleted.
+
 ## 1.0.254
 
 - **Seed hunt and takes now work like the obvpm Timeline.** When the drafts are ready, the first take is on show at the top at once, and clicking a take shows it there and plays it. The other takes of a hunt stay on the clip after you add one, so you can swap between them later, also after the full quality remake. A draft take you swap in is marked (draft) and is made again at full quality with its own seed, so a small draft never ends up on the timeline as the final clip.

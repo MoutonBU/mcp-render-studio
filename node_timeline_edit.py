@@ -947,6 +947,22 @@ def _take_dismiss(self):
     self.status.setText("Take dismissed (the file stays on disk).")
 
 
+def _hist_delete(self):
+    i = self.tk_hist.currentIndex() - 1
+    if i < 0:
+        self.status.setText("Pick an earlier batch in the Earlier takes list first, then press Delete batch.")
+        return
+    from PySide6.QtWidgets import QMessageBox
+
+    def ask(n, mb):
+        r = QMessageBox.question(self.canvas.window(), "Delete batch", "Also delete the %d video files of this batch from the disk (%.0f MB)?\n\nYes: files and list entry go.\nNo: only the list entry goes, the files stay.\nFiles used on your timeline are never deleted." % (n, mb),
+                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel)
+        return None if r == QMessageBox.StandardButton.Cancel else r == QMessageBox.StandardButton.Yes
+    if TH.delete_batch(self, i, ask):
+        self.tk_hist.setCurrentIndex(0)
+        self.canvas.touch()
+
+
 def _take_show(self):
     """The chosen take is on show at the top (its first picture), as the Result Preview does in the obvpm Timeline."""
     r, it, tk = _takes(self)
@@ -1203,6 +1219,10 @@ def _takes_panel(self):
     self.tk_hist.setToolTip("Every seed hunt is remembered with its seeds and words. Open an earlier one, pick another take of it, and carry on from there.")
     self.tk_hist.activated.connect(lambda i: (TH.open_batch(self, i - 1) and (_takes_rebuild(self), _take_play(self, True))) if i > 0 else None)
     head.addWidget(self.tk_hist)
+    self.tk_del = QPushButton("Delete batch")
+    self.tk_del.setToolTip("Removes the batch picked in the Earlier takes list. You are asked whether its video files go from the disk too.")
+    self.tk_del.clicked.connect(lambda: _hist_delete(self))
+    head.addWidget(self.tk_del)
     self.tk_snd = QComboBox()
     self.tk_snd.setToolTip("The picture and the sound of a take come from the same seed. Pick the picture with the take buttons below, and here the take whose sound you like best: its sound goes on the picture you add to the timeline.")
     self.tk_snd.addItem("Sound: this take's own")

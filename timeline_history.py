@@ -52,6 +52,8 @@ def refresh_combo(g):
     for b in hist(g):
         cb.addItem(_label(b))
     cb.setVisible(len(hist(g)) > 0)
+    if getattr(g, "tk_del", None) is not None:
+        g.tk_del.setVisible(len(hist(g)) > 0)
     cb.blockSignals(False)
 
 
@@ -142,3 +144,45 @@ def free_space(g, confirm=None):
 
 def is_proxy(g, path):
     return path in proxies(g)
+
+
+def delete_batch(g, idx, ask=None):
+    """Forgets an earlier batch. ask(n_files, mb) -> True to also delete its video files from the disk (only files no other batch, take or timeline clip uses), False to keep them, None to cancel."""
+    h = hist(g)
+    if not (0 <= idx < len(h)):
+        return False
+    b = h[idx]
+    keep = used_paths(g)
+    for j, o in enumerate(h):
+        if j != idx:
+            for t in o["p"].get("takes", []):
+                keep |= {t.get("path"), t.get("preview")}
+    for t in (getattr(g, "pending", None) or {}).get("takes", []):
+        keep |= {t.get("path"), t.get("preview")}
+    for it in g.items:
+        for a in it.get("alts") or []:
+            keep.add(a.get("path"))
+    files = []
+    for t in b["p"].get("takes", []):
+        for f in (t.get("path"), t.get("preview")):
+            if f and f not in keep and os.path.exists(f) and f not in files:
+                files.append(f)
+    size = sum(os.path.getsize(f) for f in files)
+    kill = False
+    if files and ask is not None:
+        kill = ask(len(files), size / 1e6)
+        if kill is None:
+            return False
+    del h[idx]
+    n = 0
+    if kill:
+        for f in files:
+            for x in (f, os.path.splitext(f)[0] + ".png"):
+                try:
+                    os.remove(x)
+                    n += 1
+                except OSError:
+                    pass
+    refresh_combo(g)
+    g.status.setText("Batch forgotten." + (" %d files deleted from the disk." % n if kill else (" The video files stay on the disk." if files else "")))
+    return True
