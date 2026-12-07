@@ -1,3 +1,7 @@
+## 1.0.263
+
+- **The upscale detects your model and sets itself up for it.** The refine now takes the end of the model's OWN noise schedule (the same for Fused Turbo, a Turbo Fusion LoRA, another turbo LoRA or a full-step model), with the plain sampler for turbo models. Faithful, Balanced and Maximum take a quarter, half or three quarters of it. The card says which model it detected, when you press Upscale clip and in the Upscale options panel.
+
 ## 1.0.262
 
 - **Fixed: blotchy upscales.** A turbo model (like Fused Turbo) only knows its own noise levels, and the upscale refine used other ones with a noisy sampler, which drew blotches into roofs, walls and railings and changed faces. With a turbo model the refine now uses the model's own levels and its plain sampler. Faithful, Balanced and Maximum are now 1, 2 and 3 steps of them. Models without turbo keep the 6 step refine.

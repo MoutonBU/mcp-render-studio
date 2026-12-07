@@ -27,6 +27,16 @@ def show(g):
     d.setMinimumWidth(520)
     v = QVBoxLayout(d)
     v.addWidget(QLabel("<b style='color:#b39a55;font-size:15px;'>Upscale clip</b><br><span style='color:#8a8f98;'>Pick the clip on the timeline first. Everything here is also used by the Upscale clip button.</span>"))
+    try:
+        import timeline_upscale
+        dt = timeline_upscale.detect_text(g.canvas, g)
+    except Exception:
+        dt = ""
+    if dt:
+        ml = QLabel(dt)
+        ml.setWordWrap(True)
+        ml.setStyleSheet("color:#b39a55;")
+        v.addWidget(ml)
     size = QDoubleSpinBox()
     size.setRange(1.1, 4.0)
     size.setSingleStep(0.1)

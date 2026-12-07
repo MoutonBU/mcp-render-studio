@@ -15,6 +15,23 @@ def _r32(v):
     return max(32, int(round(v / 32.0)) * 32)
 
 
+def detect_text(c, g):
+    """One plain line saying which model the upscale will refine with and how it is set up for it."""
+    import video_workflows as VW
+    try:
+        names = g.h3_names()
+        pick = g.h3.currentText() if g.h3.currentIndex() > 0 else ""
+        w = next((c.win.workflow_by_name(nm) for nm in ([pick] if pick else names)), None)
+        if not w:
+            return "No MiniMax H3 model found."
+        kind, steps = VW.h3_profile(w["wf"])
+        what = {"fused": "Fused Turbo model (%d steps)", "fusion": "Turbo Fusion LoRA (%d steps)", "turbo": "turbo LoRA (%d steps)"}.get(kind)
+        nm = pick or (names[0] if names else "")
+        return "Model: %s. %s" % (nm[:60], ("Detected a " + what % steps + ": the refine takes the end of its own noise schedule and uses a plain sampler.") if what else "Detected a full-step model: the refine takes part of its own noise schedule.")
+    except Exception:
+        return ""
+
+
 def run_upscale(c, g):
     import mot_studio_render as M
     import model_kits
@@ -50,15 +67,12 @@ def run_upscale(c, g):
             base += "\nKeep every face exactly like the reference pictures: crisp eyes, skin texture, teeth and hair."
     upk = g.upk.currentIndex()
     up2d = upk == 1
-    kind = VW.h3_profile(w["wf"])[0]
-    if kind:                                                     # a turbo model only knows its own noise levels: other ones draw blotches. These are its levels, with its plain sampler.
-        sig = ("0.3158, 0.0000", "0.6316, 0.3158, 0.0000", "0.9035, 0.6316, 0.3158, 0.0000")[max(0, min(2, g.up_detail.currentIndex()))] if hasattr(g, "up_detail") else "0.6316, 0.3158, 0.0000"
-        samp_name = "euler"
-    else:
-        samp_name = "er_sde"
-    sig_full = ("0.4400, 0.2900, 0.1400, 0.0000", "0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", "0.8500, 0.7400, 0.6200, 0.5000, 0.3800, 0.2600, 0.1300, 0.0000")[max(0, min(2, g.up_detail.currentIndex()))] if hasattr(g, "up_detail") else "0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000"
-    if not kind:
-        sig = sig_full
+    kind, base_steps = VW.h3_profile(w["wf"])
+    lvl = max(0, min(2, g.up_detail.currentIndex())) if hasattr(g, "up_detail") else 1
+    frac = (0.25, 0.5, 0.75)[lvl]                                # how much of the model's own noise schedule the refine takes: faithful, balanced, maximum
+    samp_name = "euler" if kind else "er_sde"                    # a turbo model is sampled plainly; a full model keeps the stochastic refine
+    sig = ("0.4400, 0.2900, 0.1400, 0.0000", "0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", "0.8500, 0.7400, 0.6200, 0.5000, 0.3800, 0.2600, 0.1300, 0.0000")[lvl]   # only used when the model has no scheduler of its own to take it from
+    model_note = {"fused": "Fused Turbo model", "fusion": "Turbo Fusion LoRA", "turbo": "turbo LoRA", "": "full-step model"}[kind or ""]
     trial = bool(getattr(g, "_up_trial", False))
     g._up_trial = False
     hold = (g.up_hold.value() / 100.0) if hasattr(g, "up_hold") else 0.0
@@ -69,6 +83,7 @@ def run_upscale(c, g):
     steps_, loras_ = g.local_extras()
 
     def work(prog):
+        prog("Model detected: %s. The refine uses its own noise schedule (%s)." % (model_note, ("faithful", "balanced", "maximum")[lvl]))
         prog(("Preparing the clip... using %d reference picture%s for faces and detail (%s)" % (len(pics), "" if len(pics) == 1 else "s", ", ".join("@" + x.title.replace(" ", "_") for x in pics[:4]))) if pics
              else "Preparing the clip... no pictures are connected to this card, so nothing is drawn back from references")
         secs, W, H = node_vedit._clip_info(src)
@@ -122,7 +137,7 @@ def run_upscale(c, g):
                 prog(notes[0])
         if ref_pngs:
             wf_run = VW.set_references(wf_run, [cl.upload("rs_up_%d_r%d.png" % (int(time.time()), k), png) for k, png in enumerate(ref_pngs)])
-        wf = VW.h3_enhance(wf_run, sname, lo_w, lo_h, hi_w, hi_h, up2d=upk, sigmas=sig, hold=hold, sampler=samp_name)
+        wf = VW.h3_enhance(wf_run, sname, lo_w, lo_h, hi_w, hi_h, up2d=upk, sigmas=sig, hold=hold, sampler=samp_name, frac=frac)
         if wf is None:
             raise RuntimeError("This MiniMax H3 workflow cannot be used to upscale. Pick a MiniMax H3 reference model.")
         missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
