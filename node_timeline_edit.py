@@ -818,13 +818,13 @@ def _takes_rebuild(self):
         lay.addStretch(1)
         return
     for k, t in enumerate(tk):
-        b = QPushButton("Take %d%s" % (k + 1, " (draft)" if pend and pend.get("draft") else (" (in use)" if k == 0 else "")))
+        b = QPushButton("Take %d%s" % (k + 1, " (draft)" if (pend and pend.get("draft")) or t.get("draft") else (" (in use)" if k == 0 else "")))
         b.setCheckable(True)
         b.setChecked(k == self.tk_sel)
         b.setIcon(QIcon(_take_icon(t.get("preview") or t["path"], 1.0)))
         b.setIconSize(QSize(128, 72))
         b.setStyleSheet("QPushButton{text-align:bottom;padding:3px;} QPushButton:checked{border:1px solid #b39a55;}")
-        b.clicked.connect(lambda _=False, k=k: (setattr(self, "tk_sel", k), _takes_rebuild(self), _take_play(self, True)))
+        b.clicked.connect(lambda _=False, k=k: (setattr(self, "tk_sel", k), _takes_rebuild(self), _take_show(self), _take_play(self, True)))
         lay.addWidget(b)
     lay.addStretch(1)
 
@@ -868,7 +868,7 @@ def _take_add(self):
     if p:
         k = max(0, min(self.tk_sel, len(p["takes"]) - 1))
         t = p["takes"][k]
-        item = dict(path=t["path"], gen=True, head=bool(p.get("head")), tail=bool(p.get("tail")), loop=bool(p.get("loop")), recipe=t.get("recipe"), ctx=p.get("ctx", CTX), draft=bool(p.get("draft")), alts=[dict(path=o["path"], recipe=o.get("recipe")) for j, o in enumerate(p["takes"]) if j != k])
+        item = dict(path=t["path"], gen=True, head=bool(p.get("head")), tail=bool(p.get("tail")), loop=bool(p.get("loop")), recipe=t.get("recipe"), ctx=p.get("ctx", CTX), draft=bool(p.get("draft")), alts=[dict(path=o["path"], recipe=o.get("recipe"), draft=bool(p.get("draft"))) for j, o in enumerate(p["takes"]) if j != k])
         ks = self.tk_snd.currentIndex() - 1 if hasattr(self, "tk_snd") else -1
         if 0 <= ks < len(p["takes"]) and ks != k:               # the picture of one take with the sound of another
             snd = p["takes"][ks]["path"]
@@ -915,6 +915,7 @@ def _take_use(self, k=None):
         return bool(it is not None and len(tk) >= 1 and k == 0)
     new = tk.pop(k)
     it["path"], it["recipe"] = new["path"], new.get("recipe")
+    it["draft"] = bool(new.get("draft"))                           # a small draft take is made again at full quality with its own seed
     it["alts"] = tk
     self.tk_sel = 0
     self.refresh(r)
@@ -944,6 +945,17 @@ def _take_dismiss(self):
     self.tk_sel = 0
     self.refresh(r)
     self.status.setText("Take dismissed (the file stays on disk).")
+
+
+def _take_show(self):
+    """The chosen take is on show at the top (its first picture), as the Result Preview does in the obvpm Timeline."""
+    r, it, tk = _takes(self)
+    if tk:
+        t = tk[min(self.tk_sel, len(tk) - 1)]
+        try:
+            node_media.video_show(self, t.get("preview") or t["path"])
+        except Exception:
+            pass
 
 
 def _take_play(self, fresh=False):

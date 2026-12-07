@@ -871,6 +871,7 @@ def run_timeline(c, g):
                 gn = outs[0][1]
                 if act == 5:
                     item["orig"] = items[sel]["path"]            # the timeline swaps the old file for this one
+                    item["alts"] = [dict(a_) for a_ in (items[sel].get("alts") or [])] + item["alts"]       # the other takes of the hunt stay swappable
                     new_items[sel] = item
                     new_norm[sel] = gn
                 elif act == 6:
@@ -912,6 +913,11 @@ def run_timeline(c, g):
             except Exception:
                 pass
             g.refresh()
+            try:
+                t0 = r["pending"]["takes"][0]
+                video_show(g, t0.get("preview") or t0["path"])         # the first take is on show at the top at once (click a take to play it)
+            except Exception:
+                pass
             return
         g.pending = None
         g.refresh()

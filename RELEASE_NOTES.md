@@ -1,3 +1,7 @@
+## 1.0.254
+
+- **Seed hunt and takes now work like the obvpm Timeline.** When the drafts are ready, the first take is on show at the top at once, and clicking a take shows it there and plays it. The other takes of a hunt stay on the clip after you add one, so you can swap between them later, also after the full quality remake. A draft take you swap in is marked (draft) and is made again at full quality with its own seed, so a small draft never ends up on the timeline as the final clip.
+
 ## 1.0.253
 
 - **Fixed: drafts and dual stage clips had almost no sound.** The sound went through the enlarge and refine pass, which flattened it. It is now taken straight from the first stage, so draft takes and dual stage clips have the same sound as a direct clip.
