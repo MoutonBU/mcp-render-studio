@@ -40,6 +40,42 @@ def workflows():
     return sorted(os.listdir(d)) if os.path.isdir(d) else []
 
 
+MOT_NODES = "mot_nodes"                                   # MOT Studio's own ComfyUI nodes (written for this program, not part of obvpm_pack)
+
+
+def own_dir():
+    base = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
+    return os.path.join(base, MOT_NODES)
+
+
+def install_own(folder):
+    """Copies MOT Studio's own node folder into the engine's custom_nodes (only when missing or changed). Returns True when something was copied (the engine must restart)."""
+    main = comfy_main(folder)
+    src, dst = own_dir(), os.path.join(main, "custom_nodes", MOT_NODES)
+    if not main or not os.path.isdir(main) or not os.path.isdir(src):
+        raise RuntimeError("The MOT node files are not part of this copy of the program. Install the latest installer.")
+    n, t = 0, 0
+    for r, _d, fs in os.walk(src):
+        for f in fs:
+            if f.endswith(".py"):
+                st = os.stat(os.path.join(r, f))
+                n += st.st_size
+                t = max(t, int(st.st_mtime))
+    mk = "%d-%d" % (n, t)
+    try:
+        have = open(os.path.join(dst, STAMP), encoding="utf-8").read().strip()
+    except OSError:
+        have = ""
+    if os.path.isdir(dst) and have == mk:
+        return False
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.rmtree(dst, ignore_errors=True)
+    shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__"))
+    with open(os.path.join(dst, STAMP), "w", encoding="utf-8") as f:
+        f.write(mk)
+    return True
+
+
 def install_pack(folder, pack):
     """Copies one bundled pack into the engine's custom_nodes folder (only when missing or older). Returns True when something was copied, which needs an engine restart."""
     main = comfy_main(folder)
@@ -62,10 +98,10 @@ def install_pack(folder, pack):
 
 
 def ready_2d_upscaler(folder, url, prog=lambda s: None):
-    """Makes sure the engine has the 2D H3 latent upscaler node: copies it from the bundled pack and restarts the engine when it was new. Returns '' or a message."""
+    """Makes sure the engine has the 2D H3 latent upscaler node: copies the program's own node folder (mot_nodes) and restarts the engine when it was new. Returns '' or a message."""
     import time
     import mot_studio_render as M
-    if install_pack(folder, "Comfyui_Minimax_h3_latent_Upscaler"):
+    if install_own(folder):
         prog("Adding the 2D latent upscaler to the engine...")
         M.restart_engine_later()
         time.sleep(2)

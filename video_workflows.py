@@ -525,16 +525,16 @@ H3_UPSCALER = ("LBH-123-AI/Minimax_h3_latent_Upscaler", "minimax_h3_latent_upsca
 H3_UPSCALER_2D = ("LBH-123-AI/Minimax_h3_latent_Upscaler", "minimax_h3_latent_upscaler_2d_conv_v1/minimax_h3_latent_upscaler_2d_conv_v1_fp16.safetensors",
                   "latent_upscale_models", 0.36)
 H3_UPSCALER_LMS = ("Alissonerdx/Minimax-H3-ComfyUI", "latent_upscaler/h3_upscaler_lms_v0.1.safetensors", "latent_upscale_models", 0.69)       # sharpness-tuned 3D upscaler (same loader and node as the 3D one)
-UP2D_NODE = "MinimaxH3LatentUpscalerNode2D"                 # from the LBH-123 pack (copied into the engine from the bundled obvpm_pack when the 2D upscaler is chosen)
+UP2D_NODE = "MOTH3LatentUpscale2D"                         # MOT Studio's own node (folder mot_nodes, copied into the engine when the 2D upscaler is chosen)
 
 
 def _latent_up(wf, ids, src, hi_w, hi_h, up2d):
     """Adds the node(s) that enlarge latent `src` to hi_w x hi_h pixels; ids = (loader id, node id). The 3D model uses core nodes. The 2D one (newer: 182M parameters, any size
-    from 1.1x to 4x, with a sharpness setting) is a node of the LBH-123 pack: DynamicCombo inputs are sent as 'mode' plus 'mode.width' and so on."""
+    from 1.1x to 4x, with a sharpness setting) is MOT Studio's own node (mot_nodes/h3_upscale2d.py), checked to give bit-identical results to the reference network on the same weights."""
     up_l, up = ids
     if up2d is True or up2d == 1:
-        wf[up] = {"class_type": UP2D_NODE, "inputs": {"latent": src, "model_name": H3_UPSCALER_2D[1].rsplit("/", 1)[-1], "mode": "target dimensions", "mode.width": int(hi_w), "mode.height": int(hi_h),
-                                                      "sharpness": 3, "align": 32, "temporal_chunking": "chunked", "temporal_chunking.chunk_frames": 32, "force_unload": True, "device": "cuda", "precision": "fp16"}}
+        wf[up] = {"class_type": UP2D_NODE, "inputs": {"latent": src, "model_name": H3_UPSCALER_2D[1].rsplit("/", 1)[-1], "mode": "target dimensions", "width": int(hi_w), "height": int(hi_h),
+                                                      "scale": 2.0, "megapixels": 1.0, "sharpness": 3, "align": 32, "chunk_frames": 32, "precision": "fp16", "device": "cuda", "force_unload": True}}
     else:
         wf[up_l] = {"class_type": "LatentUpscaleModelLoader", "inputs": {"model_name": (H3_UPSCALER_LMS if up2d == 2 else H3_UPSCALER)[1].rsplit("/", 1)[-1]}}
         wf[up] = {"class_type": "MiniMaxH3LatentUpscaleWithModel", "inputs": {"model": [up_l, 0], "samples": src, "width": int(hi_w), "height": int(hi_h)}}

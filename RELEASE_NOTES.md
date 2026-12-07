@@ -1,3 +1,11 @@
+## 1.0.248
+
+Full installer (new folder mot_nodes).
+
+- The 2D H3 latent upscaler is now **MOT Studio's own node** (`mot_nodes`, one file, inference only). It reads the network layout from the weights, so every 2D checkpoint loads. Tested against the reference network with random weights across all layouts (multi-scale and single temporal, learned and plain upsampling, sharpness steps, large kernels, chunked and whole clip): outputs are identical.
+- The 2D upscaler no longer needs the LBH-123 pack: the program copies its own node folder into the engine the first time. The 3D and Sharp (LMS) upscalers were already core-only.
+- The program's own features (generate, dual stage, Upscale, seed hunt, Director) need no third-party node pack. The bundled obvpm packs are only copied in when you open the obvpm Timeline in the browser.
+
 ## 1.0.247
 
 - **Upscale clip** button right in the timeline bar: click a clip on the timeline, press it, and that clip is upscaled in the model (sharp upscaler, references for faces, sound kept). No need to change the action box; it switches back afterwards.
