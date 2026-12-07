@@ -760,7 +760,7 @@ def _takes_rebuild(self):
     pend = _pend(self)
     self.tk_sel = max(0, min(getattr(self, "tk_sel", 0), len(tk) - 1)) if tk else 0
     if not tk or (len(tk) < 2 and not pend):
-        hint = QLabel("No takes to choose from yet. Switch Seed hunt on in step 3 and press Generate." if it is not None else "Switch Seed hunt on in step 3 and press Generate.")
+        hint = QLabel("No takes to choose from yet. Switch Seed hunt on in step 1 and press Generate." if it is not None else "Switch Seed hunt on in step 1 and press Generate.")
         hint.setStyleSheet("color:#6c7078;font-size:11px;")
         lay.addWidget(hint)
         lay.addStretch(1)
@@ -827,7 +827,7 @@ def _take_add(self):
     else:
         r, it, tk = _takes(self)
         if it is None:
-            self.status.setText("Switch Seed hunt on in step 3 and press Generate first.")
+            self.status.setText("Switch Seed hunt on in step 1 and press Generate first.")
             return
         _take_use(self)
         r, it = self._picked()
@@ -1051,12 +1051,12 @@ def _restructure(self):
     _takes_rebuild(self)
 
     # ---- the steps
-    s1, l1 = _section("1", "Your clips", "Connect your videos to this card and press Add connected clips. Pick a clip in the list to work on it. No clips yet? Skip to step 3 and make a new one from your pictures.")
+    s1, l1 = _section("2", "Your clips", "Connect your videos to this card and press Add connected clips. Pick a clip in the list to work on it. No clips yet? Use step 1 to make a new one from your pictures.")
     for w in widgets([self.lst, add_conn]) + (widgets([sound]) if sound is not None else []):
         l1.addWidget(w)
-    s2, l2 = _section("2", "Timeline", "Drag clips to move them, drag the edges to trim, S splits. Right-click a clip to Extend, Prepend, Bridge or Loop it.")
+    s2, l2 = _section("3", "Timeline", "Drag clips to move them, drag the edges to trim, S splits. Right-click a clip to Extend, Prepend, Bridge or Loop it.")
     l2.addWidget(self.ed_open)
-    s3, l3 = _section("3", "Make new footage", "Pick what to make, describe it, press Generate. Connected pictures keep a person or a look.")
+    s3, l3 = _section("1", "Make new footage", "Pick what to make, describe it, press Generate. Connected pictures keep a person or a look.")
     l3.addWidget(self.pic_lab)
     l3.addWidget(holder(self.action))
     self.info.setMinimumHeight(34)
@@ -1083,7 +1083,7 @@ def _restructure(self):
         ml.addWidget(w)
     mbox.hide()
     more.toggled.connect(lambda on: (mbox.setVisible(on), more.setText("Fewer options  -" if on else "More options  +"), self.set_local_row(True)))
-    for w in (s1, s2, s3, s4, s5):
+    for w in (s3, s1, s2, s4, s5):
         self.vbox.addWidget(w)
     self.vbox.addWidget(more)
     self.vbox.addWidget(mbox)

@@ -1,3 +1,7 @@
+## 1.0.236
+- Video Timeline card: Make new footage is now step 1 at the top, with Seed hunt and Generate. Then 2 Your clips, 3 Timeline, 4 Pick the best take, 5 Finish.
+- Same install: no new modules.
+
 ## 1.0.235
 - **The Video Timeline card is laid out in numbered steps** so a new user can follow it top to bottom: 1 Your clips, 2 Timeline, 3 Make new footage, 4 Pick the best take, 5 Finish. Rarely used settings (anchor, quality, upscaler, pins, presets, LoRAs, fades, model) are folded under More options.
 - **Seed hunt is now a switch.** Press Seed hunt and it turns gold (ON), choose 2, 3 or 4 seeds, and Generate makes that many quick drafts that wait in step 4. Switched off, Generate makes one version and puts it straight in the row. The Takes box under More options stays in step with it.
