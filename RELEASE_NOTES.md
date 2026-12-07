@@ -1,3 +1,7 @@
+## 1.0.281
+
+- **Upscale: much quicker.** Found the slow part. After the model finished refining, my own matching steps (the colour anchor, holding people to the original, the halo clean-up) were being calculated on the computer's processor instead of the graphics card, because the engine keeps the pictures between two steps in ordinary memory. A test of the same maths on a processor took about 12 s per frame, which fits the ~3 minutes of silence you saw after "step 2 of 2". The maths now runs on the graphics card, in small batches. Nothing about the result changes. The first upscale after this update restarts the engine once.
+
 ## 1.0.280
 
 - **Upscale: people keep their own face.** In the last upscale the man came back with different hair and no moustache: the refine redrew his face, and the matching deliberately lets large differences through (to avoid ghost outlines). Deep inside a person (away from the outline) the original is now held firmly at the scale of the face, hair and moustache, while fine detail still comes from the refine, so he stays himself. Nothing changes outside the person.

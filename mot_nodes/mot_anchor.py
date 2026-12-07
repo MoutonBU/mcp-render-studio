@@ -5,6 +5,15 @@ import torch
 import torch.nn.functional as F
 
 
+def _dev(like):
+    """The graphics card the engine uses. The pictures between two nodes sit in ordinary memory, so the maths must be moved to the card or it runs on the processor, many times slower."""
+    try:
+        import comfy.model_management as mm
+        return mm.get_torch_device()
+    except Exception:
+        return torch.device("cuda") if torch.cuda.is_available() else like.device
+
+
 def _gauss(x, sigma):
     """Gaussian blur of x (N, C, H, W) with the given sigma in pixels; done on a shrunk copy so large sigmas stay cheap."""
     n, c, h, w = x.shape
@@ -40,11 +49,11 @@ def _gauss_w(x, w, sigma):
     return _gauss(x * w, sigma) / (_gauss(w, sigma) + 1e-4)
 
 
-def anchor(refined, reference, sigma, strength, chunk=8, tau=0.08, gated=True):
+def anchor(refined, reference, sigma, strength, chunk=4, tau=0.08, gated=True):
     """refined, reference: (T, H, W, C) in 0..1. Returns refined + strength * w * (blur_w(reference) - blur_w(refined)), where w is 0 on strong edges: the large tones and
     shapes come from the reference, and nothing is pulled across an edge (no halos)."""
     out = torch.empty_like(refined)
-    dev = refined.device
+    dev = _dev(refined)
     if reference.shape[1:3] != refined.shape[1:3]:
         reference = F.interpolate(reference.permute(0, 3, 1, 2), size=refined.shape[1:3], mode="bilinear", align_corners=False).permute(0, 2, 3, 1)
     for i in range(0, refined.shape[0], chunk):
@@ -165,18 +174,25 @@ class MOTAnchorLowFrequencies:
             if m.shape[1:] != out.shape[1:3]:
                 m = F.interpolate(m[:, None].float(), size=out.shape[1:3], mode="bilinear", align_corners=False)[:, 0]
             m = m.to(out.device, out.dtype).clamp(0, 1)[..., None]
-            out = out + m * (inner - out)
             # deep inside a person (away from the outline, so no ghost can show outside) the original is held tightly: the face, hair and moustache keep the shapes of the original
             # even where the refine wanted to draw something different. Fine detail still comes from the refine.
-            wpx = int(out.shape[2])
-            kk = 2 * max(2, int(0.006 * wpx)) + 1
-            mt = m.permute(0, 3, 1, 2)
-            core = 1.0 - F.max_pool2d(1.0 - mt, kk, stride=1, padding=kk // 2)
-            core = _gauss(core, max(1.0, kk / 4.0)).permute(0, 2, 3, 1)
             strong = anchor(refined, reference, sigma_in, 1.0, gated=False)
-            out = out + core * (strong - out)
+            dev = _dev(out)
+            kk = 2 * max(2, int(0.006 * int(out.shape[2]))) + 1
+            res = torch.empty_like(out)
+            for i in range(0, n, 4):
+                o = out[i:i + 4].to(dev).permute(0, 3, 1, 2).float()
+                inn = inner[i:i + 4].to(dev).permute(0, 3, 1, 2).float()
+                st = strong[i:i + 4].to(dev).permute(0, 3, 1, 2).float()
+                mt = m[i:i + 4].to(dev).permute(0, 3, 1, 2).float()
+                o = o + mt * (inn - o)
+                core = 1.0 - F.max_pool2d(1.0 - mt, kk, stride=1, padding=kk // 2)
+                core = _gauss(core, max(1.0, kk / 4.0))
+                o = o + core * (st - o)
+                res[i:i + 4] = o.clamp(0, 1).permute(0, 2, 3, 1).to(res.device, res.dtype)
+            out = res
         if dehalo and dehalo > 0:
-            dev = out.device
+            dev = _dev(out)
             o2 = torch.empty_like(out)
             pmk = None
             if mask is not None:
