@@ -1,3 +1,7 @@
+## 1.0.276
+
+- **Upscale options: a Fast switch.** One tick skips the face and material close-up pictures, the tiles and uses the lightest refine, which cuts the time a lot (your 2304 wide clip took about 4 minutes per piece, two pieces) for a little less detail. Off by default, so the best quality stays the default. Your choice is remembered per card.
+
 ## 1.0.275
 
 - **Upscale: the soft glow around edges is taken out.** The pale band in the sky along a roof line and the light rim hugging outlines were already in the clip you upscaled (they show even in the small draft), and the upscale kept them faithfully. A new clean-up step now compares each calm area next to an edge (sky, plain wall) with the same kind of area further away and removes only the extra brightening, gently and never by more than a small amount, so shading, clouds and detail stay. It runs on every upscale and takes a fraction of a second per frame. The first upscale after this update restarts the engine once to pick up the changed node.

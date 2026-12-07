@@ -71,13 +71,20 @@ def run_upscale(c, g):
     lvl = max(0, min(2, g.up_detail.currentIndex())) if hasattr(g, "up_detail") else 1
     frac = (0.25, 0.5, 0.75)[lvl]                                # how much of the model's own noise schedule the refine takes: faithful, balanced, maximum
     samp_name = "euler" if kind else "er_sde"                    # a turbo model is sampled plainly; a full model keeps the stochastic refine
-    sig = ("0.4400, 0.2900, 0.1400, 0.0000", "0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", "0.8500, 0.7400, 0.6200, 0.5000, 0.3800, 0.2600, 0.1300, 0.0000")[lvl]   # only used when the model has no scheduler of its own to take it from
+    sig_levels = ("0.4400, 0.2900, 0.1400, 0.0000", "0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", "0.8500, 0.7400, 0.6200, 0.5000, 0.3800, 0.2600, 0.1300, 0.0000")
+    sig = sig_levels[lvl]   # only used when the model has no scheduler of its own to take it from
     model_note = {"fused": "Fused Turbo model", "fusion": "Turbo Fusion LoRA", "turbo": "turbo LoRA", "": "full-step model"}[kind or ""]
     trial = bool(getattr(g, "_up_trial", False))
     g._up_trial = False
     hold = (g.up_hold.value() / 100.0) if hasattr(g, "up_hold") else 0.0
     want_faces = bool(g.up_faces.isChecked()) if hasattr(g, "up_faces") else False
     want_mats = bool(g.up_mats.isChecked()) if hasattr(g, "up_mats") else False
+    fast = bool(g.up_fast.isChecked()) if hasattr(g, "up_fast") else False        # Fast: one piece, no close-up pictures, the lightest refine
+    if fast:
+        want_faces, want_mats = False, False
+        frac = min(frac, 0.25)
+        lvl = 0
+        sig = sig_levels[0]
     up_x = max(1.1, min(4.0, float(g.up_scale.value()))) if hasattr(g, "up_scale") else 2.0
     url, folder = M.comfy_target()
     wf_text = json.dumps(w["wf"])
@@ -159,7 +166,7 @@ def run_upscale(c, g):
             wf_run = VW.set_references(wf_run, [cl.upload("rs_up_%d_r%d.png" % (int(time.time()), k), png) for k, png in enumerate(ref_pngs)])
         match = (g.up_match.value() / 100.0) if hasattr(g, "up_match") else 0.7     # Source matching: how closely the result follows the original clip's shapes, colours, brightness
         import timeline_tiles as TT
-        cols, rows = TT.pick_grid(g.up_tiles.currentIndex() if hasattr(g, "up_tiles") else 0, hi_w, hi_h)
+        cols, rows = TT.pick_grid(1 if fast else (g.up_tiles.currentIndex() if hasattr(g, "up_tiles") else 0), hi_w, hi_h)
         tiles = TT.layout(hi_w, hi_h, cols, rows) if cols * rows > 1 else [dict(x=0, y=0, w=hi_w, h=hi_h, col=0, row=0, ox=0, oy=0)]
         seed = random.randint(0, 2 ** 31 - 1)
         tile_files = []

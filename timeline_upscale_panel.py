@@ -79,6 +79,10 @@ def show(g):
     mats = QCheckBox("Material close-ups (roof, stone, timber) from my reference pictures")
     mats.setChecked(g.up_mats.isChecked())
     v.addWidget(mats)
+    fast = QCheckBox("Fast: one piece, no close-up pictures, lightest refine (about twice as quick)")
+    fast.setChecked(g.up_fast.isChecked())
+    fast.setToolTip("Skips the face and material close-ups and the tiles and uses the lightest detail level. Quicker and a little less detailed. Turn it off for the best quality.")
+    v.addWidget(fast)
     v.addWidget(QLabel("Reference pictures used (untick one to leave it out):"))
     lst = QListWidget()
     lst.setMaximumHeight(120)
@@ -104,6 +108,7 @@ def show(g):
         g.up_match.setValue(mt.value())
         g.up_faces.setChecked(faces.isChecked())
         g.up_mats.setChecked(mats.isChecked())
+        g.up_fast.setChecked(fast.isChecked())
         g.up_off = [lst.item(i).text() for i in range(lst.count()) if pics and lst.item(i).checkState() == Qt.CheckState.Unchecked]
         g.canvas.touch()
     row = QHBoxLayout()
