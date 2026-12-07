@@ -1,3 +1,9 @@
+## 1.0.251
+
+Full installer (new file timeline_help.py).
+
+- **How to** button in the Video Timeline bar: a step by step guide inside the program for sharp footage (dual stage), Upscale clip, Finish, the upscaler choices, take history, Free space and what to do when something looks wrong.
+
 ## 1.0.250
 
 Full installer (new file timeline_history.py).
