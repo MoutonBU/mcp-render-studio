@@ -1054,7 +1054,7 @@ class GenNode(Node):
 
     def paint(self, p, opt, widget=None):
         super().paint(p, opt, widget)
-        if len(self.history) > 1:                                # browse earlier results, like Magnific's arrows
+        if len(self.history) > 1 and not getattr(self, "NO_ARROWS", False):                                # browse earlier results, like Magnific's arrows
             a, b = self._arrow_rects()
             c = pal()
             p.setPen(QPen(QColor(c["edge"]), 1))
@@ -1070,7 +1070,7 @@ class GenNode(Node):
             p.drawText(QRectF(a.right(), a.top(), b.left() - a.right(), a.height()), Qt.AlignmentFlag.AlignCenter, "%d/%d" % (self.hi + 1, len(self.history)))
 
     def mousePressEvent(self, e):
-        if e.button() == Qt.MouseButton.LeftButton and len(self.history) > 1:
+        if e.button() == Qt.MouseButton.LeftButton and len(self.history) > 1 and not getattr(self, "NO_ARROWS", False):
             a, b = self._arrow_rects()
             if a.contains(e.pos()):
                 self.show_history(self.hi - 1)

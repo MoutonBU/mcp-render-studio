@@ -1,3 +1,7 @@
+## 1.0.260
+
+- **The player at the top of the Video Timeline shows only the clip you picked.** The 9/9, 8/9 arrows through earlier results are gone. The top shows the clip you click on the timeline or in the list, the take you click under Generate, or the clip that was just made.
+
 ## 1.0.259
 
 - **Detail setting for Upscale clip**: faithful (only sharpens), balanced (default) or maximum (the most detail and the closest faces to your reference pictures, a little more change from the original, slower). It sits next to the size box.

@@ -133,6 +133,7 @@ def join_pieces(pieces, out, drop_end=0):
 
 
 class TimelineNode(SoundMixin, GenNode):
+    NO_ARROWS = True                                             # no browsing through earlier results at the top: it shows the clip you picked or just made
     """Video Timeline: clips in a row; Extend, Bridge or Loop make new footage that joins them without a visible cut."""
     kind = "timeline"
     out_type = "video"
@@ -904,6 +905,7 @@ def run_timeline(c, g):
         return dict(items=new_items + refs, final=out)
 
     def done(r):
+        old_paths = {i["path"] for i in g.items}
         g.items = r["items"]
         if r.get("pending"):
             g.pending = r["pending"]
@@ -922,6 +924,9 @@ def run_timeline(c, g):
         g.pending = None
         g.refresh()
         g.add_result(r["final"])
+        fresh = [i["path"] for i in r["items"] if i["path"] not in old_paths and not i.get("ref") and os.path.exists(i["path"])]
+        if fresh:
+            video_show(g, fresh[0])                               # the top shows the clip that was just made, not the whole row
     return local_call(c, g, work, done, lambda r: ("%d takes are ready under Generate. Click one to watch it at the top, then press Add to timeline on the one you like." % len(r["pending"]["takes"])) if r.get("pending") else "Done. The clips are joined. Pick another clip to extend or bridge, or double-click to play.")
 
 

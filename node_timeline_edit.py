@@ -376,7 +376,20 @@ def _rebind(self):
         _tl_selected(self, None)
 
 
+def _show_clip(self, path):
+    """The player at the top shows the clip that is picked (on the timeline or in the list), nothing else."""
+    if path and os.path.exists(path) and path != getattr(self, "path", None):
+        try:
+            import inline_player
+            inline_player.stop_node(self)
+            node_media.video_show(self, path)
+        except Exception:
+            pass
+
+
 def _tl_selected(self, c):
+    if c and c.get("path"):
+        _show_clip(self, c["path"])
     for sp, key in ((self.tl_fin, "fade_in"), (self.tl_fout, "fade_out"), (self.tl_vol, "vol")):
         sp.blockSignals(True)
         sp.setValue(float(c.get(key, 1.0 if key == "vol" else 0.0)) if c else (1.0 if key == "vol" else 0.0))
@@ -1420,7 +1433,7 @@ def build_panel(self):
     self.vbox.insertWidget(max(0, self.vbox.indexOf(self.h3)), row)
     self.w = max(self.w, 900)                       # wide, so the timeline has room and the options sit in one row
     self.ed_open = _embed(self)
-    self.lst.currentRowChanged.connect(lambda _=0, s=self: (setattr(s, "tk_sel", 0), _takes_rebuild(s)))
+    self.lst.currentRowChanged.connect(lambda _=0, s=self: (setattr(s, "tk_sel", 0), _takes_rebuild(s), _show_clip(s, s.items[s.lst.currentRow()]["path"] if 0 <= s.lst.currentRow() < len(s.items) else "")))
     self.vbox.insertWidget(max(0, self.vbox.indexOf(self.h3)), self.ed_open)
     _restructure(self)
     self._act_changed()
