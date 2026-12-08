@@ -140,6 +140,35 @@ def dehalo_pass(a, strength, person=None):
     return dehalo(a, strength, reach=0.008, cap=0.05)
 
 
+def person_texture(out, mask, tex, refined=None, chunk=4):
+    """Inside `mask` (white = person) lifts the fine local contrast (pores, hair strands, cloth weave) and lays a fine, even grain, a few frames at a time on the graphics card. The rest of the
+    picture is untouched. tex 0..1."""
+    n = out.shape[0]
+    if out is refined:
+        out = refined.clone()
+    m = mask if mask.ndim == 3 else mask[None]
+    if m.shape[0] != n:
+        m = m[torch.clamp(torch.arange(n) * m.shape[0] // max(1, n), max=m.shape[0] - 1)]
+    dev = _dev(out)
+    gen = torch.Generator(device="cpu")
+    for i in range(0, n, chunk):
+        a = out[i:i + chunk].to(dev).permute(0, 3, 1, 2).float()
+        mt = m[i:i + chunk].to(dev).float()[:, None]
+        if mt.shape[-2:] != a.shape[-2:]:
+            mt = F.interpolate(mt, size=a.shape[-2:], mode="bilinear", align_corners=False)
+        mt = F.avg_pool2d(mt.clamp(0, 1), 5, 1, 2)                                   # a soft edge, no cut-out look
+        bl = F.avg_pool2d(F.pad(a, (4, 4, 4, 4), mode="reflect"), 9, 1)               # a wide blur: what is left after subtracting it is the fine detail
+        fine = a - bl
+        b2 = F.avg_pool2d(F.pad(a, (1, 1, 1, 1), mode="reflect"), 3, 1)
+        a2 = a + (0.9 * tex) * fine + (0.5 * tex) * (a - b2)                           # local contrast of the medium and the finest detail
+        gen.manual_seed(1234 + i)
+        g_ = torch.randn((a.shape[0], 1) + a.shape[-2:], generator=gen).to(dev) * (0.014 * tex)
+        a2 = a2 + g_ * (0.35 + 0.65 * a.mean(1, keepdim=True).clamp(0, 1))           # grain a little stronger in the mid tones and highlights than in the deep shadows
+        a = a + mt * (a2 - a)
+        out[i:i + chunk] = a.clamp(0, 1).permute(0, 2, 3, 1).to(out.device, out.dtype)
+    return out
+
+
 class MOTAnchorLowFrequencies:
     @classmethod
     def INPUT_TYPES(s):
@@ -153,13 +182,15 @@ class MOTAnchorLowFrequencies:
             "sigma_in": ("FLOAT", {"default": 4.0, "min": 1.0, "max": 200.0, "step": 0.5}),
             "dehalo": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "Takes out the soft glow around strong edges (a pale band in the sky along a roof line, a ring around a person)."}),
             "crisp": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 2.0, "step": 0.05, "tooltip": "A light sharpening of the finished picture, done a few frames at a time."}),
+            "tex": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "Fine skin, hair and fabric texture inside the people (SAM 3 mask), against a plastic look."}),
+            "tex_mask": ("MASK", {"tooltip": "Where the people are (white)."}),
         }}
 
     RETURN_TYPES = ("IMAGE",)
     FUNCTION = "run"
     CATEGORY = "MOT Studio"
 
-    def run(self, refined, reference, sigma, strength, mask=None, sigma_in=4.0, dehalo=0.0, crisp=0.0):
+    def run(self, refined, reference, sigma, strength, mask=None, sigma_in=4.0, dehalo=0.0, crisp=0.0, tex=0.0, tex_mask=None):
         n = refined.shape[0]
         if reference.shape[0] != n:
             idx = torch.clamp(torch.arange(n) * reference.shape[0] // max(1, n), max=reference.shape[0] - 1)
@@ -201,6 +232,8 @@ class MOTAnchorLowFrequencies:
                     print("[MOT] halo clean-up skipped:", e)
                 o2[i:i + 4] = a.permute(0, 2, 3, 1).to(o2.device, o2.dtype)
             out = o2
+        if tex and tex > 0 and tex_mask is not None:                  # SAM 3 person detail: only inside the people, give skin, hair and fabric back their fine texture (local contrast and a fine grain)
+            out = person_texture(out, tex_mask, float(tex), refined)
         if crisp and crisp > 0:                                       # the light sharpening, a few frames at a time (ComfyUI's own ImageSharpen takes the whole clip at once and fails on long 2K clips)
             if out is refined:
                 out = refined.clone()

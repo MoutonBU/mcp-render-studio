@@ -588,7 +588,7 @@ def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=False, up2d=False):
     return wf
 
 
-def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", hold=0.0, sampler="er_sde", frac=None, anchor=0.0, crisp=0.0, smatch=0.0, dehalo=0.0):
+def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", hold=0.0, sampler="er_sde", frac=None, anchor=0.0, crisp=0.0, smatch=0.0, dehalo=0.0, person_tex=0.0):
     """Upscale a finished clip in the model's own latent space, as in the Timeline workflow's upscale: the clip (already at lo_w x lo_h) is encoded into the H3 latent, enlarged by the
     trained H3 latent upscaler to hi_w x hi_h (no pixel resize), and a few refine steps at the full size bring the detail back. Only part of the noise is put back (sigmas start at 0.63),
     so the picture and the motion stay as made. The clip's own sound is kept unchanged. Returns a new workflow, or None when `wf` is not a MiniMax H3 reference workflow."""
@@ -638,7 +638,8 @@ def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.59
         if isinstance(x, dict) and x.get("class_type") == "CreateVideo":
             x["inputs"]["audio"] = [gv, 1]                                                           # the clip's own sound, untouched
     pm = _hold_people(wf, gv, hi_w, hi_h, float(hold)) if (hold and hold > 0) else None
-    if (anchor and anchor > 0) or pm:                            # large shapes and tones come from the original clip, fine detail from the refine (no wavy blotches on roofs, brick, fences)
+    tm_ = pm if pm else (_hold_people(wf, gv, hi_w, hi_h, 1.0) if (person_tex and person_tex > 0) else None)          # SAM 3 person mask for the person texture
+    if (anchor and anchor > 0) or pm or tm_:                            # large shapes and tones come from the original clip, fine detail from the refine (no wavy blotches on roofs, brick, fences)
         m0 = max(int(k) for k in wf if k.isdigit()) + 1
         ref_i, anc = str(m0), str(m0 + 1)
         wf[ref_i] = {"class_type": "ImageScale", "inputs": {"image": [gv, 0], "upscale_method": "lanczos", "width": int(hi_w), "height": int(hi_h), "crop": "disabled"}}
@@ -652,6 +653,9 @@ def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.59
                     ai["sigma_in"] = round(hi_w / (250.0 + 350.0 * min(1.0, float(hold))), 2)
                 wf[anc] = {"class_type": ANCHOR_NODE, "inputs": ai}
                 x["inputs"]["images"] = [anc, 0]
+                if person_tex and person_tex > 0 and tm_:
+                    ai["tex"] = float(person_tex)
+                    ai["tex_mask"] = tm_
                 if crisp and crisp > 0:                          # a light sharpening so the matched picture stays crisp (inside the anchor node, a few frames at a time)
                     ai["crisp"] = float(crisp)
                 break

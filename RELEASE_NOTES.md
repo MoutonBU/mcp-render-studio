@@ -1,3 +1,7 @@
+## 1.0.294
+- Upscale: new "Person detail (SAM 3)" setting (60 percent by default, in the Upscale options). SAM 3 finds every person and follows them through the clip, and only inside them skin, hair and clothes get their fine texture back (local contrast and a fine grain), against the plastic, mushy look. The rest of the picture is not touched. 0 = off. The engine restarts once to load the changed node.
+- This is the first step of the Person pass. The next step (each person enlarged on their own with a reference picture you choose for them) is not built yet.
+
 ## 1.0.293
 - HappyWan and HappyWan Prime now show a real price: seconds x the maker's list rate (HappyWan 0.05 / 0.10 / 0.20 dollars per second at 480p / 720p / 1080p, Prime 0.068 / 0.14 / 0.28; sound included), instead of the Router's 0.40 to 9.40 dollar range. A 10 second 1080p HappyWan clip shows about 2 dollars (422 credits). Reference clips you add are billed by their length too and are not in this figure; the real credits used are still remembered after each run.
 
