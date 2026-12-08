@@ -1,3 +1,6 @@
+## 1.0.298
+- MiniMax H3 prompt: a connected audio file is now written into the prompt as the voice sample of the speaker: "<Audio 1> is the voice-timbre reference for the speaker (S1)", and the spoken line reads "...says using the voice timbre referenced from <Audio 1>: <d>...</d>". The prompt assistant is also told that the audio is the voice, not music. (Audio only shows up when an audio node with a file is connected to the card.)
+
 ## 1.0.297
 - Seed hunt: each take now appears in the takes tab (under Generate) the moment it is made, and the first one is shown at the top. You can click and play the ready takes while the rest are still being made. Add to timeline waits until all takes are done.
 - Sound: a silent clip next to the take (the clip before or after it) no longer removes the sound from the whole joined preview or final clip. Silent pieces now get a silent track.

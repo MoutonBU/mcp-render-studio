@@ -67,7 +67,8 @@ def brief(text, secs, mode, n_pics=0, n_vids=0, n_auds=0, camera_ref=False, seen
         if n_vids:
             lines.append("Reference videos: %s." % ", ".join("<Video %d>" % (i + 1) for i in range(n_vids)))
         if n_auds:
-            lines.append("Reference audio: %s." % ", ".join("<Audio %d>" % (i + 1) for i in range(n_auds)))
+            lines.append("Reference audio: %s. Each is the VOICE SAMPLE of a speaking person (<Audio 1> is the voice of (S1), <Audio 2> of (S2)): any spoken line is said in that voice, so give the speaker the ID (S1) and "
+                         "keep the dialogue exactly as the user wrote it." % ", ".join("<Audio %d>" % (i + 1) for i in range(n_auds)))
     if (n_pics or mode == "image") and not seen:
         lines.append("You cannot see the pictures. Do NOT invent any subject, room, person or story: write only the movement, the camera and the light the user asked for, in general terms that fit any scene.")
     if camera_ref:
@@ -147,8 +148,8 @@ def build(mode, f, secs, n_pics=0, n_vids=0, n_auds=0, camera_ref=False, first_f
             ret.append("<Video %d> (movement and camera): reference - Its movement and timing guide the target video without editing the source video." % v)
     for k in range(n_auds):
         a = k + 1
-        defs.append("<Audio %d> is the audio reference (voice timbre, music or rhythm) for the target video." % a)
-        ret.append("<Audio %d>: reference - Its sound guides the target without copying the original signal." % a)
+        defs.append("<Audio %d> is the voice-timbre reference for the speaker (S%d): the speaker's voice, pitch, accent and manner of speaking follow this sample." % (a, a))
+        ret.append("<Audio %d>: reference - Its vocal timbre guides the voice of (S%d) without copying the original audio signal." % (a, a))
     kinds = ["reference generation"]
     if n_auds:
         kinds.append("audio reference")
@@ -161,6 +162,11 @@ def build(mode, f, secs, n_pics=0, n_vids=0, n_auds=0, camera_ref=False, first_f
     elif n_pics:
         lead += "%s is in frame from the first instant, its details consistent with the reference." % labels[0]
     desc = _shots(shots, lead.strip())
+    if n_auds:                                           # the spoken lines say whose voice they use
+        def _voice(m):
+            k = int(m.group(2))
+            return "%s using the voice timbre referenced from <Audio %d>%s" % (m.group(1), k if k <= n_auds else 1, m.group(3))
+        desc = re.sub(r"(\(S(\d)\)[^<\n]*?\bsays(?: in an off-screen voiceover)?)(:\s*<d>)", _voice, desc)
     return ("subject_definitions:\n" + "\n".join(defs) + "\n\nsummary: " + summary + "\n\nretention_analysis:\n" + "\n".join(ret) + "\n\ndetailed_description: " + desc + tail)
 
 
