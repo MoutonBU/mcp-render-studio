@@ -1027,3 +1027,53 @@ def model_upscale_wf(clip_name, wd, ht, fps=24):
         "6": {"class_type": "CreateVideo", "inputs": {"images": ["5", 0], "fps": float(fps)}},
         "7": {"class_type": "SaveVideo", "inputs": {"video": ["6", 0], "filename_prefix": "RenderStudio/esrgan", "format": "auto", "codec": "auto"}},
     }
+
+
+SOL_VAE = "minimax_h3_sol_vae_int8_convrot.safetensors"
+
+
+def sol_path():
+    """Full path of the Sol-H3-VAE file when it is on this computer ('' when not)."""
+    import model_kits
+    import mot_studio_render as M
+    roots = [model_kits.models_root()] + [r for r in (M.SETTINGS.get("model_folders") or []) if isinstance(r, str)]
+    for r in roots:
+        for base in (r, os.path.join(r, "models")):
+            f = os.path.join(base, "vae", SOL_VAE)
+            if os.path.isfile(f):
+                return f
+    return ""
+
+
+def sol_decode(wf):
+    """Only when ticked on the Models page and the file is here: the video is decoded with Sol-H3-VAE (about 3 to 8 times faster than the normal decoder). The picture encoder stays as it is."""
+    import mot_studio_render as M
+    if not M.SETTINGS.get("sol_vae") or not sol_path():
+        return wf
+    nid = "sol_vae_loader"
+    done = False
+    for k, n in list(wf.items()):
+        if isinstance(n, dict) and n.get("class_type") == "VAEDecode":
+            v = n["inputs"].get("vae")
+            src = wf.get(v[0]) if isinstance(v, list) and v else None
+            if src and src.get("class_type") == "VAELoader" and "video_vae" in str(src["inputs"].get("vae_name", "")).lower():
+                wf[nid] = {"class_type": "VAELoader", "inputs": {"vae_name": SOL_VAE}}
+                n["inputs"]["vae"] = [nid, 0]
+                done = True
+    return wf
+
+
+def get_sol(progress=None, cancel=None):
+    """Downloads the Sol-H3-VAE (INT8, about 2 GB) into the app's models folder. Returns '' or an error text."""
+    import local_ai
+    import model_kits
+    try:
+        model_kits.apply_token()
+    except Exception:
+        pass
+    dst = os.path.join(model_kits.models_root(), "vae", SOL_VAE)
+    try:
+        local_ai.download(local_ai.HF % ("Comfy-Org/MiniMax-H3", "vae/" + SOL_VAE), dst, progress, cancel, SOL_VAE[:34])
+    except Exception as ex:
+        return "Download stopped: %s" % str(ex)[:140]
+    return "" if os.path.isfile(dst) else "The file is still missing."

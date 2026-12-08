@@ -892,6 +892,7 @@ def run_local_video(c, g, w):
         missing = model_kits.ensure_files(wf_run, prog, lambda: c._stopped)        # text encoder, VAE, LoRAs... come by themselves
         if missing:
             raise RuntimeError("These files are missing and I do not know where to get them: %s. Put them in your models folder." % ", ".join(missing[:4]))
+        wf_run = VW.sol_decode(wf_run)
         cl = ComfyClient(url)
         if is_ref:                     # MiniMax H3 reference: every connected picture, video and audio clip goes in (up to 9 / 3 / 3)
             prog("Sending the references...")

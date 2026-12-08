@@ -1423,6 +1423,13 @@ class MainWindow(QMainWindow):
         self.tela_get.setToolTip("Downloads the model files Tela itself needs (INT4 models, text encoder, VAEs) into your user folder (.tela\\models). Your ComfyUI files are not touched.")
         self.tela_get.clicked.connect(self.tela_models)
         gel.addWidget(self.tela_get, 0, Qt.AlignmentFlag.AlignLeft)
+        self.sol_cb = QCheckBox("ComfyUI: decode MiniMax H3 clips with Sol-H3-VAE (much faster decoding; needs a recent ComfyUI and the file below)")
+        self.sol_cb.setChecked(bool(SETTINGS.get("sol_vae")))
+        self.sol_cb.toggled.connect(lambda on: (SETTINGS.__setitem__("sol_vae", bool(on)), save_settings()))
+        gel.addWidget(self.sol_cb)
+        self.sol_get = QPushButton("Get Sol-H3-VAE (about 2 GB)")
+        self.sol_get.clicked.connect(self.sol_download)
+        gel.addWidget(self.sol_get, 0, Qt.AlignmentFlag.AlignLeft)
         self.tela_ex = QPushButton("Get extra H3 LoRAs (AnyFlow 4-step, Turbo 4-step, about 7 GB)")
         self.tela_ex.setToolTip("Optional speed LoRAs for Singularity v1.3 / v2 and the fused turbo model. They go into Tela's loras folder and the app's own ComfyUI loras folder. Use only ONE speed LoRA at a time. The fused turbo model already has one built in.")
         self.tela_ex.clicked.connect(self.tela_extras)
@@ -1741,6 +1748,20 @@ class MainWindow(QMainWindow):
         msg = err or (_res if isinstance(_res, str) else "")
         self.tela_state()
         QMessageBox.information(self, "Tela", msg or "Done. Press Check Tela on this computer.")
+
+    def sol_download(self):
+        import ai_ui
+        import video_workflows as VW
+        if VW.sol_path():
+            QMessageBox.information(self, "Sol-H3-VAE", "Sol-H3-VAE is already here:\n" + VW.sol_path())
+            return
+        _res, err = ai_ui.run_with_progress(self, "Getting Sol-H3-VAE", lambda p, c: VW.get_sol(p, c))
+        msg = err or (_res if isinstance(_res, str) else "")
+        if not msg:
+            SETTINGS["sol_vae"] = True
+            save_settings()
+            self.sol_cb.setChecked(True)
+        QMessageBox.information(self, "Sol-H3-VAE", msg or "Done. ComfyUI now decodes H3 clips with Sol-H3-VAE. If ComfyUI says it cannot load it, update ComfyUI and untick the box.")
 
     def tela_extras(self):
         import ai_ui

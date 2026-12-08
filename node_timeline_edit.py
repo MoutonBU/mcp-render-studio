@@ -864,6 +864,13 @@ def _takes_rebuild(self):
         b.setStyleSheet("QPushButton{text-align:bottom;padding:3px;} QPushButton:checked{border:1px solid #b39a55;}")
         b.clicked.connect(lambda _=False, k=k: (setattr(self, "tk_sel", k), _takes_rebuild(self), _take_show(self), _take_play(self, True)))
         lay.addWidget(b)
+    if pend and pend.get("live") and int(pend.get("total_takes", 0) or 0) > len(tk):      # seed hunt still running: show the takes that are not ready yet
+        for k in range(len(tk), int(pend["total_takes"])):
+            w = QLabel("Take %d\nbeing made..." % (k + 1))
+            w.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            w.setFixedSize(140, 96)
+            w.setStyleSheet("color:#b39a55;border:1px dashed #6c7078;font-size:11px;")
+            lay.addWidget(w)
     lay.addStretch(1)
 
 

@@ -901,6 +901,7 @@ def run_timeline(c, g):
                 missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
                 if missing:
                     raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
+                wf = VW.sol_decode(wf)
                 wfx = json.loads(json.dumps(fill_workflow(wf, dict(prompt=base_p, seed=seed, width=(lw if dr else wd), height=(lh if dr else ht), frames=total, fps=24, image=""))))
                 prog("%squeued in ComfyUI..." % label_text(label))
                 g._live, g._live_step = None, (0, 0)
@@ -946,7 +947,7 @@ def run_timeline(c, g):
                     if nt > 1 and nc == 1 and act in (0, 1, 2, 4, 6):          # seed hunt: this take goes into the takes tab as soon as it is made
                         try:
                             at_l = (sel + 1 if items else 0) if act == 6 else (len(items) if act == 2 else (sel if act == 4 else a + 1))
-                            g._lt.got.emit(dict(act=act, at=at_l, draft=bool(dr), loop=(act == 2), ctx=ctx, head=bool(head) and a is not None, tail=bool(tail), live=True,
+                            g._lt.got.emit(dict(act=act, at=at_l, draft=bool(dr), loop=(act == 2), ctx=ctx, head=bool(head) and a is not None, tail=bool(tail), live=True, total_takes=nt,
                                                 takes=[dict(path=o[0], recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=base_p, pins=[(x["path"], x["sec"]) for x in pin_src])) for o in outs]))
                             prog("Take %d of %d is ready: look at it under Generate while the rest are made." % (len(outs), nt))
                         except Exception:

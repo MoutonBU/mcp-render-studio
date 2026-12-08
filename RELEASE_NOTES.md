@@ -1,3 +1,8 @@
+## 1.0.331
+- Director's cut seed hunt: the strip now shows the takes that are not ready yet ("Take 2 being made...") so it is clear that all drafts are coming (your log showed take 2 of 2 arriving 70 s after take 1; it was never missing, just not shown yet).
+- Sol-H3-VAE for ComfyUI: new tick box and "Get Sol-H3-VAE (about 2 GB)" button on the Models page. When ticked and the file is here, H3 clips in the Video Generator and the Director's cut are decoded with it (decoding is several times faster); the picture encoder is unchanged. Needs a ComfyUI that supports Sol-H3-VAE; if it cannot load it, untick the box. Tela keeps its own decoder.
+- Note: your settings.json showed Tela switched off (tela_on and tela_serve false), which is why 15:25 and 15:31 used ComfyUI. Tick Tela again on the Models page.
+
 ## 1.0.330
 - Why 1080p Tela clips took 9+ minutes: Tela made the whole 8 s clip at 1920x1088 (about 5 times the pixels of a 960x544 clip, and the cost grows faster than the pixels). Now, like the ComfyUI path, 1080p and up is made at 540p and then enlarged (the card says so); choose Best quality to make it at full size. Video Generator only for now.
 
