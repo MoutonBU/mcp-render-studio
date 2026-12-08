@@ -72,8 +72,15 @@ def make_body(g, changed=lambda: None):
     v = QVBoxLayout(body)
     sc.setWidget(body)
 
+    # -- our own enhancer
+    gb = QGroupBox("MOT Enhancer (our own, no third-party app)")
+    gl = QVBoxLayout(gb)
+    own_ai = _Row(gl, "AI strength", 0, 100, o["own_ai"], unit=" %", tip="Used when the card's list says MOT Enhancer. How much of the picture comes from the AI upscale (ESRGAN model) and how much from a plain enlarge: 100 = all AI, 0 = plain.")
+    own_fi = _combo(gl, "Frame model", VT.OWN_FI, o["own_fi"], "Frame generation of the MOT Enhancer: RIFE is sharp and quick, FILM copes better with large movements.")
+    v.addWidget(gb)
+
     # -- upscaler
-    gb = QGroupBox("Upscaler")
+    gb = QGroupBox("Visual Enhancer: upscaler")
     gl = QVBoxLayout(gb)
     eng = _combo(gl, "Engine", VT.ENGINES, o["engine"], "RTX Super Resolution and DLSS give an exact size on your RTX card. The AI models (VisionNext, RazorNext, ResolveNext, PeakMagnetar, OptiPulsar) enlarge 2x or 4x and add detail. Used when the card's list says RTX Super Resolution.")
     dm = _combo(gl, "DLSS mode", VT.DLSS_MODES, o["dlss_mode"], "Only for DLSS Super Resolution.")
@@ -82,7 +89,7 @@ def make_body(g, changed=lambda: None):
     v.addWidget(gb)
 
     # -- neural rendering
-    gb = QGroupBox("Neural rendering over the picture")
+    gb = QGroupBox("Visual Enhancer: neural rendering")
     gl = QVBoxLayout(gb)
     nr_on = QCheckBox("Apply before upscaling")
     nr_on.setChecked(o["nr_on"])
@@ -132,7 +139,8 @@ def make_body(g, changed=lambda: None):
                     nr_on=nr_on.isChecked(), nr_style=nr_style.currentData(), nr_strength=nr_str.value(), nr_preset=nr_pre.currentData(),
                     sharp=sh.currentData(), sharp_amount=sh_a.value(),
                     grain_on=gr_on.isChecked(), grain_amount=gr_amt.value(), grain_size=gr_size.value(), grain_color=gr_col.value(), grain_animated=gr_anim.isChecked(), grain_seed=int(gr_seed.value()),
-                    fi_on=fi_on.isChecked(), fi_mode=fi_mode.currentData(), fi_mult=int(fi_mult.value()), fi_fps=int(fi_fps.value()), fi_interp=fi_int.currentData())
+                    fi_on=fi_on.isChecked(), fi_mode=fi_mode.currentData(), fi_mult=int(fi_mult.value()), fi_fps=int(fi_fps.value()), fi_interp=fi_int.currentData(),
+                    own_ai=int(own_ai.value()), own_fi=own_fi.currentData())
 
     def moved(*_a):
         g.ve = collect()

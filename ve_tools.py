@@ -17,6 +17,7 @@ ENGINES = [("RTX Super Resolution (exact size)", "rtx"), ("DLSS Super Resolution
 DLSS_MODES = [("Quality", "quality"), ("Balanced", "balanced"), ("DLAA (best, same size)", "dlaa"), ("Performance", "performance"), ("Ultra performance", "ultra-performance")]
 NR_STYLES = [("Style 1", 0), ("Style 2", 1), ("Style 3", 2)]
 INTERP = [("DLSS (RTX 40/50)", "dlss"), ("FSR 3", "fsr3"), ("Glide", "glide")]
+OWN_FI = [("RIFE 4.26 (sharp, fast)", "rife"), ("FILM (large motion)", "film")]
 TARGETS = [("720p", 720), ("1080p", 1080), ("1440p", 1440), ("2160p (4K)", 2160), ("Same as the source", 0)]
 QUALITY = [("Best (default)", "best"), ("Maximum", "max"), ("Good (smaller file)", "good")]
 SHARP = [("Off", "off"), ("AMD CAS (clean, adaptive)", "cas"), ("Unsharp mask (classic)", "unsharp")]
@@ -25,7 +26,8 @@ DEFAULTS = dict(engine="rtx", dlss_mode="quality", imagination=2, target=1080, q
                 nr_on=False, nr_style=0, nr_strength=1.0, nr_preset="a",
                 sharp="off", sharp_amount=50,
                 grain_on=False, grain_amount=20, grain_size=1.0, grain_color=0, grain_animated=True, grain_seed=0,
-                fi_on=False, fi_mode="multiplier", fi_mult=2, fi_fps=60, fi_interp="dlss")
+                fi_on=False, fi_mode="multiplier", fi_mult=2, fi_fps=60, fi_interp="dlss",
+                own_ai=100, own_fi="rife", own_piece=16)
 
 
 def merged(o):

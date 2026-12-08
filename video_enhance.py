@@ -3,9 +3,10 @@ import glob
 import os
 import re
 import subprocess
+import sys
 import time
 
-ENGINES = ["Smooth (Lanczos, built in)", "Sharpen (built in)", "RTX Super Resolution (Visual Enhancer, this computer)", "Topaz Video (command, runs by itself)", "Send to Topaz Video (opens the app, e.g. Starlight)"]
+ENGINES = ["Smooth (Lanczos, built in)", "Sharpen (built in)", "RTX Super Resolution (Visual Enhancer, this computer)", "Topaz Video (command, runs by itself)", "Send to Topaz Video (opens the app, e.g. Starlight)", "MOT Enhancer (our own: AI upscale, frame generation, sharpen, grain)"]
 TARGETS = [("1080p", 1080), ("1440p", 1440), ("2160p (4K)", 2160), ("720p", 720)]
 
 
@@ -191,6 +192,124 @@ def enhance_pro(src, out, engine, opts, prog, stopped=lambda: False, run_ffmpeg=
     prog("Finishing: size%s%s..." % (", sharpening" if o["sharp"] != "off" else "", ", grain" if o["grain_on"] else ""))
     VT.finish(cur, out, o, w1, h1, fps, run_ffmpeg)
     return " ".join(note)
+
+
+def _frames(p_):
+    """(width, height, frame count) of a clip."""
+    import re
+    import node_media
+    w_, h_ = node_media.video_size(p_)
+    r = subprocess.run([node_media.ffmpeg_exe(), "-hide_banner", "-i", p_, "-map", "0:v:0", "-f", "null", "-"], capture_output=True, text=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0)
+    m = re.findall(r"frame=\s*(\d+)", r.stderr or "")
+    return (w_, h_, int(m[-1]) if m else 0)
+
+
+def own_interpolate(src, out, kind, mult, prog, stopped, run_ffmpeg, piece=48):
+    """Frame generation with ComfyUI's own RIFE / FILM nodes: the clip goes through in pieces of `piece` frames that share one frame, so there is no seam and memory stays low."""
+    import tempfile
+    import mot_studio_render as M
+    import model_kits
+    import video_workflows as VW
+    from comfy_client import ComfyClient, ComfyError
+    url, folder = M.comfy_target()
+    msg = M.ensure_comfy(url, folder)
+    if msg:
+        raise RuntimeError(msg)
+    fps = 24.0
+    try:
+        import ve_tools as VT
+        fps = VT.fps_of(src)
+    except Exception:
+        pass
+    _w, _h, n = _frames(src)
+    cl = ComfyClient(url)
+    tmp = tempfile.mkdtemp()
+    stamp = int(time.time())
+    step = max(2, piece - 1)
+    starts = list(range(0, max(1, n - 1), step))
+    parts = []
+    first = True
+    for i, a0 in enumerate(starts):
+        if stopped():
+            raise ComfyError("Stopped.")
+        a1 = min(n, a0 + piece)
+        a = os.path.join(tmp, "ia_%d.mp4" % i)
+        run_ffmpeg(["-i", src, "-vf", "trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS" % (a0, a1), "-r", str(fps), "-an", "-c:v", "libx264", "-crf", "8", "-pix_fmt", "yuv420p", a], 600)
+        name = cl.upload("rs_if_%d_%d.mp4" % (stamp, i), open(a, "rb").read())
+        wf = VW.interp_wf(name, kind, mult, fps)
+        if first:
+            missing = model_kits.ensure_files(wf, prog, stopped)
+            if missing:
+                raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))
+            first = False
+        pid = cl.queue(wf)
+
+        def tick(sec, i=i):
+            if stopped():
+                cl.interrupt()
+                raise ComfyError("Stopped.")
+            prog("Making in-between frames (%s), part %d of %d...  %d s" % (kind.upper(), i + 1, len(starts), int(sec)))
+        info = cl.wait(pid, tick, timeout=3600, want="video")[0]
+        raw = os.path.join(tmp, "io_%d%s" % (i, os.path.splitext(info["filename"])[1] or ".mp4"))
+        open(raw, "wb").write(cl.fetch_image(info))
+        if i > 0:                                                  # the first frame of this piece is the last frame of the one before
+            cut = os.path.join(tmp, "ic_%d.mp4" % i)
+            run_ffmpeg(["-i", raw, "-vf", "trim=start_frame=1,setpts=PTS-STARTPTS", "-r", str(fps * mult), "-an", "-c:v", "libx264", "-crf", "8", "-pix_fmt", "yuv420p", cut], 600)
+            raw = cut
+        parts.append(raw)
+    lst = os.path.join(tmp, "iparts.txt")
+    with open(lst, "w") as f:
+        for p_ in parts:
+            f.write("file '%s'\n" % p_.replace("\\", "/"))
+    joined = os.path.join(tmp, "ijoined.mp4")
+    run_ffmpeg(["-f", "concat", "-safe", "0", "-i", lst, "-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", "-an", joined], 3600)
+    try:
+        run_ffmpeg(["-i", joined, "-i", src, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-shortest", out], 1800)
+    except RuntimeError:
+        run_ffmpeg(["-i", joined, "-c", "copy", out], 600)
+    return out
+
+
+def enhance_own(src, out, opts, prog, stopped=lambda: False, run_ffmpeg=None):
+    """MOT's own enhancer, no third-party program: frame generation (RIFE / FILM), AI upscale (ESRGAN model, blended with a plain enlarge by the AI-strength slider), sharpening and film grain.
+    Everything runs through this program's own engine and ffmpeg."""
+    import tempfile
+    import ve_tools as VT
+    if run_ffmpeg is None:
+        from node_media import run_ffmpeg
+    o = VT.merged(opts)
+    tmp = tempfile.mkdtemp()
+    cur = src
+    notes = []
+    if o["fi_on"]:
+        mid = os.path.join(tmp, "own_fi.mp4")
+        mult = max(2, int(o["fi_mult"])) if o["fi_mode"] == "multiplier" else max(2, int(round(float(o["fi_fps"]) / max(1.0, VT.fps_of(cur)))))
+        cur = own_interpolate(cur, mid, o["own_fi"], min(8, mult), prog, stopped, run_ffmpeg)
+    w0, h0, _n = _frames(cur)
+    tgt = int(o["target"]) or h0
+    ai = max(0.0, min(100.0, float(o["own_ai"]))) / 100.0
+    big = cur
+    if ai > 0 and tgt > h0:
+        mid = os.path.join(tmp, "own_up.mp4")
+        try:
+            model_upscale(cur, mid, tgt, prog, stopped, run_ffmpeg, _frames, fps=VT.fps_of(cur))
+            big = mid
+        except Exception as ex:
+            if "Stopped" in str(ex):
+                raise
+            notes.append("The AI upscale did not run (%s): a plain enlarge was used." % str(ex)[:100])
+            ai = 0.0
+    if big is not cur and ai < 1.0:                                # AI strength: part AI picture, part plain enlarge
+        bw, bh, _n = _frames(big)
+        mixed = os.path.join(tmp, "own_mix.mp4")
+        run_ffmpeg(["-i", big, "-i", cur, "-filter_complex", "[1:v]scale=%d:%d:flags=lanczos[b];[0:v][b]blend=all_mode=normal:all_opacity=%.3f,format=yuv420p[o]" % (bw, bh, ai),
+                    "-map", "[o]", "-map", "1:a?", "-c:v", "libx264", "-crf", "10", "-c:a", "copy", mixed], 3600)
+        big = mixed
+    w1, h1, _n = _frames(big)
+    prog("Finishing: size%s%s..." % (", sharpening" if o["sharp"] != "off" else "", ", grain" if o["grain_on"] else ""))
+    VT.finish(big, out, o, w1, h1, VT.fps_of(big), run_ffmpeg)
+    return " ".join(notes)
 
 
 def height_of(text):

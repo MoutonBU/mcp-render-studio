@@ -438,11 +438,13 @@ def install(kit, roots, dest, progress=None, cancel=None, extra=()):
 LOADERS = {"UNETLoader": ("unet_name", "diffusion_models"), "CLIPLoader": ("clip_name", "text_encoders"), "VAELoader": ("vae_name", "vae"), "CLIPVisionLoader": ("clip_name", "clip_vision"),
            "LoraLoaderModelOnly": ("lora_name", "loras"), "CheckpointLoaderSimple": ("ckpt_name", "checkpoints"),
            "LatentUpscaleModelLoader": ("model_name", "latent_upscale_models"), "ModelPatchLoader": ("name", "model_patches"),
-           "MinimaxH3LatentUpscalerNode2D": ("model_name", "latent_upscale_models"), "MOTH3LatentUpscale2D": ("model_name", "latent_upscale_models"), "UpscaleModelLoader": ("model_name", "upscale_models")}
+           "MinimaxH3LatentUpscalerNode2D": ("model_name", "latent_upscale_models"), "MOTH3LatentUpscale2D": ("model_name", "latent_upscale_models"), "UpscaleModelLoader": ("model_name", "upscale_models"), "FrameInterpolationModelLoader": ("model_name", "frame_interpolation")}
 
 
 EXTRA_FILES = [("LBH-123-AI/Minimax_h3_latent_Upscaler", "minimax_h3_latent_upscaler_2d_conv_v1/minimax_h3_latent_upscaler_2d_conv_v1_fp16.safetensors", "latent_upscale_models", 0.36),
-               ("Comfy-Org/Real-ESRGAN_repackaged", "RealESRGAN_x4plus.safetensors", "upscale_models", 0.07)]       # the newer 2D H3 latent upscaler; a general 4x picture upscaler
+               ("Comfy-Org/Real-ESRGAN_repackaged", "RealESRGAN_x4plus.safetensors", "upscale_models", 0.07),
+               ("Comfy-Org/frame_interpolation", "frame_interpolation/rife_v4.26_heavy.safetensors", "frame_interpolation", 0.02),
+               ("Comfy-Org/frame_interpolation", "frame_interpolation/film_net_fp16.safetensors", "frame_interpolation", 0.07)]       # the newer 2D H3 latent upscaler; a general 4x picture upscaler
 
 
 def known_files():

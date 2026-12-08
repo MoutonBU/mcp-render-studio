@@ -1353,6 +1353,8 @@ def run_vupscale(c, g):
                 _s, w_, h_ = node_vedit._clip_info(tz)
                 o_["target"] = 0
                 VT.finish(tz, mid, o_, w_, h_, VT.fps_of(tz), run_ffmpeg)
+        elif eng == 5:                                           # MOT Enhancer: our own system (ESRGAN upscale, RIFE / FILM frame generation, sharpen, grain), no third-party program
+            note = VE.enhance_own(src, mid, ve_o, prog, lambda: c._stopped, run_ffmpeg)
         else:
             note = VE.enhance_pro(src, mid, eng, ve_o, prog, lambda: c._stopped, run_ffmpeg)
         if fps60:

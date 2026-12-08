@@ -1041,6 +1041,21 @@ def model_upscale_wf(clip_name, wd, ht, fps=24):
     }
 
 
+INTERP_FILES = {"rife": "rife_v4.26_heavy.safetensors", "film": "film_net_fp16.safetensors"}
+
+
+def interp_wf(clip_name, kind, mult, fps=24):
+    """A short clip with in-between frames made by ComfyUI's own frame interpolation (RIFE or FILM): mult x the frames at mult x the frame rate."""
+    return {
+        "1": {"class_type": "LoadVideo", "inputs": {"file": clip_name}},
+        "2": {"class_type": "GetVideoComponents", "inputs": {"video": ["1", 0]}},
+        "3": {"class_type": "FrameInterpolationModelLoader", "inputs": {"model_name": INTERP_FILES.get(kind, INTERP_FILES["rife"])}},
+        "4": {"class_type": "FrameInterpolate", "inputs": {"interp_model": ["3", 0], "images": ["2", 0], "multiplier": int(mult)}},
+        "5": {"class_type": "CreateVideo", "inputs": {"images": ["4", 0], "fps": float(fps) * int(mult)}},
+        "6": {"class_type": "SaveVideo", "inputs": {"video": ["5", 0], "filename_prefix": "RenderStudio/interp", "format": "auto", "codec": "auto"}},
+    }
+
+
 SOL_VAE = "minimax_h3_sol_vae_int8_convrot.safetensors"
 
 
