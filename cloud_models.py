@@ -98,7 +98,7 @@ def image_caps(model_id):
     """What the picture settings of a model offer: sizes (1K..4K), shapes, and whether it can make a see-through (transparent) picture."""
     fam = FAMILY.get(model_id, "auto")
     order = ["0.5K", "1K", "1.5K", "2K", "3K", "4K", "8K"]
-    top = FAM_MAX_TIER.get(fam, "2K")
+    top = "8K" if "banana-3" in (model_id or "") else FAM_MAX_TIER.get(fam, "2K")
     tiers = [t for t in order if order.index(t) <= order.index(top)]          # sizes the model has no exact setting for are made at the next size up and brought down (see fit_tier)
     ratios = list(IMAGE_RATIOS)
     pf = IMAGE_AUTO.get(model_id)
@@ -181,7 +181,7 @@ def image_body(model_id, prompt, pngs, seed, size, opts=None):
         nb3 = "banana-3" in model_id
         parts = [{"text": prompt}] + [{"inlineData": {"mimeType": "image/png", "data": b64(p)}} for p in pngs[:10]]
         return {"contents": [{"role": "user", "parts": parts}],
-                "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": dict({"aspectRatio": nearest(ratio, NB3_RATIOS if nb3 else GEMINI_RATIOS)}, **({"imageSize": {"1.5K": "2K", "2K": "2K", "3K": "4K", "4K": "4K", "8K": "8K" if nb3 else "4K"}[opts["tier"]]} if opts.get("tier") in ("1.5K", "2K", "3K", "4K", "8K") and ("gemini-3" in model_id or nb3) else {}))}}
+                "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": dict({"aspectRatio": nearest(ratio, NB3_RATIOS if nb3 else GEMINI_RATIOS)}, **({"imageSize": {"1.5K": "2K", "2K": "2K", "3K": "4K", "4K": "4K", "8K": "8K" if nb3 else "4K"}[opts["tier"]]} if opts.get("tier") in ("1.5K", "2K", "3K", "4K", "8K") and ("gemini-3" in model_id or "banana" in model_id) else {}))}}
     if fam == "grok":
         body = {"prompt": prompt, "n": 1, "aspect_ratio": nearest(ratio, GROK_RATIOS), "resolution": "1k" if opts.get("tier") in ("0.5K", "1K") else "2k", "response_format": "b64_json"}
         if pngs:

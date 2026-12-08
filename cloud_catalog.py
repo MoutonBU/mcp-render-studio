@@ -357,6 +357,11 @@ def apply(data):
             nm = pretty(mid)[:-1] + ", cloud)"
             M.IMAGE_MODELS[nm] = (mid, "auto")
             M.IMAGE_AUTO[mid] = pf
+    for mid in sorted(set(avail) | set(models)):                   # Google's Nano Banana models (2.1, Pro 3, 3 ...): Vertex-style request, so they are driven like the built-in Gemini picture models
+        if re.match(r"^vertexai/gemini-nano-banana-", mid) and mid not in M.IMAGE_STATIC_IDS and mid not in M.IMAGE_AUTO and (not avail or mid in avail):
+            nm = re.sub(r"\s+", " ", mid.split("/", 1)[1].replace("gemini-", "", 1).replace("-", " ")).strip().title() + " (cloud)"
+            if nm not in M.IMAGE_MODELS:
+                M.IMAGE_MODELS[nm] = (mid, "gemini")
     M.MODELS.clear()
     M.MODELS.update({n: v[0] for n, v in M.IMAGE_MODELS.items()})
     M.FAMILY.clear()

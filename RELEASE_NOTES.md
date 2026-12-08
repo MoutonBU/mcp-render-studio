@@ -1,3 +1,6 @@
+## 1.0.353
+- Nano Banana models now show up in the image Generator. Your Comfy key lists Google's Nano Banana 2.1 and Nano Banana Pro 3, but the program was hiding both because it could not read their request form. They are now driven like the other Gemini picture models and appear as "Nano Banana 2.1 (cloud)" and "Nano Banana Pro 3 (cloud)". Nano Banana 3 appears under the same rule ("Nano Banana 3 (cloud)", with the 8K size) the moment Comfy adds it to your key's list; at the time of writing the list on your computer did not have it yet.
+
 ## 1.0.352
 - Fix: "Preview with Visual Enhancer" failed with "--codec, --container and --quality are video options". Visual Enhancer refuses those options on a single picture; the preview frame now goes without them.
 - The Enhancer controls beside the Video Upscaler no longer cut off their numbers on the right (shorter labels, drop-downs shrink to the panel).
