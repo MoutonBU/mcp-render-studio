@@ -728,7 +728,7 @@ def run_timeline(c, g):
                 tail = os.path.join(tmp, "tail.mp4")
                 _cut(norm[b], tail, 0, min(ctx, nB))
             import tela_engine as TE
-            tela_only = bool(TE.enabled() and "MiniMaxH3" in wf_text and not head and not tail and not (recipe.get("pins") if act == 5 else pins) and not dual and not loras_ and not steps_)
+            tela_only = bool(TE.enabled() and "MiniMaxH3" in wf_text and not loras_ and not steps_ and not (dual and up2d))
             if not tela_only:                                         # ComfyUI is only started when Tela cannot make this clip (or fails)
                 prog("Starting the engine...")
                 msg = M.ensure_comfy(url, folder)
@@ -828,22 +828,24 @@ def run_timeline(c, g):
             dr = draft and act != 5
             nt, nc = (1, 1) if act == 5 else (n_takes, n_chain)
             pin_src = [dict(path=x[0], sec=x[1]) for x in recipe.get("pins", [])] if act == 5 else pins
-            pin_names = []
+            pin_names, pin_local = [], []
             for k, pn in enumerate(pin_src):
                 lo = ctx if head else 1
                 hi = total - (ctx + 1 if tail else 1)
                 if not os.path.exists(pn["path"]):
                     continue
                 idx = max(lo, min(hi, int(round(pn["sec"] * 24))))
-                pin_names.append((cl.upload("rs_tl_%d_pin%d.png" % (stamp, k), open(pn["path"], "rb").read()), idx))
+                pin_local.append((pn["path"], idx, k))
+                if cl is not None:
+                    pin_names.append((cl.upload("rs_tl_%d_pin%d.png" % (stamp, k), open(pn["path"], "rb").read()), idx))
             def o_head(o):
                 return o[3]
             made = []                                       # [(path, normalised path)] one per chain step
 
             def gen_one(hd, tl, seed, label):
                 import tela_engine as TE
-                if TE.enabled() and not hd and not tl and not pin_names and not dual and not loras_ and not steps_ and "MiniMaxH3" in wf_text:
-                    try:                                              # a new clip with no neighbours to continue: the optional Tela engine can make it
+                if tela_only:
+                    try:
                         tdir = tempfile.mkdtemp(prefix="telatl_")
                         trefs = []
                         for k_, pb in enumerate(pngs[:9]):
@@ -851,8 +853,27 @@ def run_timeline(c, g):
                             open(fp_, "wb").write(pb)
                             trefs.append(fp_)
                         trefs += [r_["path"] for r_ in refs] + [a_.path for a_ in auds]
-                        tw, th_ = node_vedit._fast_sizes(wd, ht) if dr else (wd, ht)            # a draft is the same clip at a smaller size
-                        data = TE.render(base_p, "", tw, th_, total, seed, trefs, "", folder, lambda s_: prog(label_text(label) + s_), lambda: c._stopped)
+                        pins_csv = ""
+                        if pin_local:                                 # painted pictures pinned to a frame: extra reference pictures with a frame number
+                            n_plain = len(trefs)
+                            trefs += [pl[0] for pl in pin_local]
+                            pins_csv = ",".join(["none"] * n_plain + [str(pl[1]) for pl in pin_local])
+                        cv, mk = ("", "")
+                        if hd or tl:                                  # clips that continue from or join other clips: the old frames are kept (black in the mask), the new ones made (white)
+                            cv, mk = TE.fill_canvas(hd, tl, ctx, total, wd, ht, tdir)
+                        sd = lambda s_: prog(label_text(label) + s_)
+                        stp = lambda: c._stopped
+                        if dual and not dr:                           # dual stage: a quick small clip first, then the same clip made again at full size from it
+                            sw, sh = node_vedit._fast_sizes(wd, ht)
+                            if cv:
+                                cv, mk = TE.fill_canvas(hd, tl, ctx, total, sw, sh, tdir)
+                            small = TE.render_to(base_p, tdir, "small.mp4", sw, sh, total, seed, trefs, folder, "Tela, small version: ", sd, stp, cv, mk, None, pins_csv)
+                            data = TE.render(base_p, "", wd, ht, total, seed, trefs, "", folder, lambda s_: sd("Tela, full size: " + s_), stp, small, "", 0.6, pins_csv)
+                        else:
+                            tw, th_ = node_vedit._fast_sizes(wd, ht) if dr else (wd, ht)
+                            if cv and dr:
+                                cv, mk = TE.fill_canvas(hd, tl, ctx, total, tw, th_, tdir)
+                            data = TE.render(base_p, "", tw, th_, total, seed, trefs, "", folder, sd, stp, cv, mk, None, pins_csv)
                         gp = save_clip(c, data, None)
                         gn = os.path.join(tmp, "gen_%s.mp4" % label)
                         _norm(gp, gn, wd, ht)
@@ -862,6 +883,8 @@ def run_timeline(c, g):
                             raise ComfyError("Stopped.")
                         prog("Tela could not make it (%s): using ComfyUI." % str(ex)[:140])
                 comfy_ready()
+                if pin_local and not pin_names:
+                    pin_names.extend((cl.upload("rs_tl_%d_pin%d.png" % (stamp, pl[2]), open(pl[0], "rb").read()), pl[1]) for pl in pin_local)
                 hname = cl.upload("rs_tl_%d_%s_head.mp4" % (stamp, label), open(hd, "rb").read()) if hd else None
                 tname = cl.upload("rs_tl_%d_%s_tail.mp4" % (stamp, label), open(tl, "rb").read()) if tl else None
                 wf = VW.h3_context(wf_run, hname, tname, ctx) if (hname or tname) else json.loads(json.dumps(wf_run))

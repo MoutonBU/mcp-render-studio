@@ -117,7 +117,7 @@ def can_do(camref, loras, steps, mode):
     return ""
 
 
-def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", comfy_folder="", prog=None, stopped=None):
+def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", comfy_folder="", prog=None, stopped=None, canvas="", mask="", denoise=None, pins="", audio=""):
     """One clip through `tela render`. Returns the mp4 bytes; raises RuntimeError with a short reason on failure."""
     say = prog or (lambda s: None)
     tmp = tempfile.mkdtemp(prefix="tela_")
@@ -130,6 +130,16 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
         cmd += ["--models", md]
     if first_frame:
         cmd += ["--first-frame", first_frame]
+    if canvas:
+        cmd += ["--canvas", canvas]
+    if mask:
+        cmd += ["--mask", mask]
+    if denoise is not None:
+        cmd += ["--denoise", "%.2f" % denoise]
+    if pins:
+        cmd += ["--pins", pins]
+    if audio:
+        cmd += ["--audio", audio]
     for r in refs:
         cmd += ["--ref", r]
     env = dict(os.environ, NO_COLOR="1", TELA_PREVIEW_PROTO="off")
@@ -161,3 +171,48 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
     data = open(dst, "rb").read()
     shutil.rmtree(tmp, ignore_errors=True)
     return data
+
+
+def _ff(args, timeout=900):
+    from node_media import run_ffmpeg
+    run_ffmpeg(args, timeout)
+
+
+def fill_canvas(head, tail, ctx, total, w, h, tmp):
+    """For clips that continue from / join other clips: a canvas video (the last `ctx` frames of the head clip, grey filler, the first `ctx` frames of the tail clip)
+    and a mask video (black = keep, white = make), both `total` frames at 24 fps. Returns (canvas, mask)."""
+    nh = ctx if head else 0
+    nt = ctx if tail else 0
+    mid = max(1, total - nh - nt)
+    fmt = "scale=%d:%d:flags=lanczos,setsar=1,fps=24,format=yuv420p" % (w, h)
+    inputs, labels, mlabels = [], [], []
+    k = 0
+    if nh:
+        inputs += ["-i", head]
+        labels.append("[%d:v]trim=end_frame=%d,setpts=PTS-STARTPTS,%s[c%d]" % (k, nh, fmt, k))
+        mlabels.append("color=c=black:s=%dx%d:r=24,format=yuv420p,trim=end_frame=%d,setpts=PTS-STARTPTS[m%d]" % (w, h, nh, k))
+        k += 1
+    labels.append("color=c=0x808080:s=%dx%d:r=24,format=yuv420p,trim=end_frame=%d,setpts=PTS-STARTPTS[c%d]" % (w, h, mid, k))
+    mlabels.append("color=c=white:s=%dx%d:r=24,format=yuv420p,trim=end_frame=%d,setpts=PTS-STARTPTS[m%d]" % (w, h, mid, k))
+    k += 1
+    if nt:
+        inputs += ["-i", tail]
+        labels.append("[%d:v]trim=end_frame=%d,setpts=PTS-STARTPTS,%s[c%d]" % (k - 1 if not nh else 1, nt, fmt, k))
+        mlabels.append("color=c=black:s=%dx%d:r=24,format=yuv420p,trim=end_frame=%d,setpts=PTS-STARTPTS[m%d]" % (w, h, nt, k))
+        k += 1
+    canvas, mask = os.path.join(tmp, "canvas.mp4"), os.path.join(tmp, "mask.mp4")
+    cs = "".join("[c%d]" % i for i in range(k))
+    ms = "".join("[m%d]" % i for i in range(k))
+    fc = ";".join(labels) + ";" + cs + "concat=n=%d:v=1:a=0[o]" % k
+    _ff(inputs + ["-filter_complex", fc, "-map", "[o]", "-r", "24", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", canvas])
+    fm = ";".join(mlabels) + ";" + ms + "concat=n=%d:v=1:a=0[o]" % k
+    _ff(["-filter_complex", fm, "-map", "[o]", "-r", "24", "-c:v", "libx264", "-crf", "8", "-pix_fmt", "yuv420p", mask])
+    return canvas, mask
+
+
+def render_to(prompt, tdir, name, width, height, frames, seed, refs, comfy_folder, label, prog, stopped, canvas="", mask="", denoise=None, pins=""):
+    """Like render(), but keeps the clip as a file in tdir (for a first pass that feeds a second one). Returns its path."""
+    data = render(prompt, "", width, height, frames, seed, refs, "", comfy_folder, (lambda s_: prog(label + s_)) if prog else None, stopped, canvas, mask, denoise, pins)
+    fp = os.path.join(tdir, name)
+    open(fp, "wb").write(data)
+    return fp

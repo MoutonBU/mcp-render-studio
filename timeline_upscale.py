@@ -109,6 +109,27 @@ def run_upscale(c, g):
             run_ffmpeg(["-i", src, "-vf", vf, "-af", "atrim=start=0:duration=%.4f,asetpts=PTS-STARTPTS" % (n / 24.0), "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", "-c:a", "aac", sv], 900)
         except RuntimeError:
             run_ffmpeg(["-i", src, "-vf", vf, "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", "-an", sv], 900)
+        import tela_engine as TE
+        if TE.enabled() and "MiniMaxH3" in wf_text and not loras_ and not steps_:
+            try:                                                      # the optional Tela engine: the clip, enlarged, is re-made from itself with part of the noise (a refine)
+                big = os.path.join(tmp, "src_big.mp4")
+                run_ffmpeg(["-i", sv, "-vf", "scale=%d:%d:flags=lanczos,format=yuv420p" % (hi_w, hi_h), "-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", "-c:a", "aac", big], 1800)
+                trefs = []
+                for k_, pb in enumerate(pngs[:9]):
+                    fp_ = os.path.join(tmp, "up_ref%d.png" % k_)
+                    open(fp_, "wb").write(pb)
+                    trefs.append(fp_)
+                keep = base + "\nKeep everything exactly as in the source clip. Do not add any person, face or object that is not in it."
+                den = (0.35, 0.5, 0.65)[lvl]
+                prog("Upscaling %dx%d to %dx%d with Tela..." % (lo_w, lo_h, hi_w, hi_h))
+                data = TE.render(keep, "", hi_w, hi_h, n, random.randint(0, 2 ** 31 - 1), trefs, "", folder, prog, lambda: c._stopped, big, "", den, "", big)
+                gp = save_clip(c, data, None)
+                out = node_vedit._finish(c, g, gp, prog)
+                return dict(path=out, orig=picked, lo=src, base=gp, trial=trial)
+            except Exception as ex:
+                if c._stopped or str(ex) == "Stopped.":
+                    raise ComfyError("Stopped.")
+                prog("Tela could not upscale it (%s): using ComfyUI." % str(ex)[:140])
         msg = M.ensure_comfy(url, folder)
         if msg:
             raise RuntimeError(msg)

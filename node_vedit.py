@@ -1069,6 +1069,26 @@ def run_vedit_local(c, g):
             run_ffmpeg(["-i", matte or alpha_matte(c, src_ltx, n, wd, ht, tmp, prog, url, folder), "-r", "24", "-frames:v", str(n), "-vf", vf + ",format=gray,format=yuv420p", "-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", "-an", mv], 900)
         else:                                     # the painted frame, the same on every frame of the clip
             run_ffmpeg(["-loop", "1", "-framerate", "24", "-i", g.mask_path, "-frames:v", str(n), "-vf", vf + ":flags=neighbor,format=yuv420p", "-c:v", "libx264", "-crf", "10", "-an", mv], 900)
+        import tela_engine as TE
+        if TE.enabled() and "MiniMaxH3" in wf_text and not subject and not whole and not (restyle and g.ref_frame):
+            try:                                          # the optional Tela engine: the clip is the canvas; a painted mask says where to redraw, or a part of the noise restyles all of it
+                trefs = []
+                for k_, p_ in enumerate(pics):
+                    fp_ = os.path.join(tmp, "ve_ref%d.png" % k_)
+                    open(fp_, "wb").write(c._png_of(p_.path)[0])
+                    trefs.append(fp_)
+                if restyle:
+                    mk_, dn_ = "", (0.35, 0.5, 0.65)[g.amount.currentIndex()]
+                else:
+                    inv_ = keep_painted or bool(matte) or use_ltx
+                    mk_, dn_ = mv + (":invert" if inv_ else "") + ":feather=8", None
+                prog("Editing the clip with Tela...")
+                data = TE.render(base, "", wd, ht, n, random.randint(0, 2 ** 31 - 1), trefs, "", folder, prog, lambda: c._stopped, sv, mk_, dn_, "", sv)
+                return _finish(c, g, _restore_shape(save_clip(c, data, None), wd0, ht0, prog), prog)
+            except Exception as ex:
+                if c._stopped or str(ex) == "Stopped.":
+                    raise ComfyError("Stopped.")
+                prog("Tela could not edit it (%s): using ComfyUI." % str(ex)[:140])
         prog("Starting the engine...")
         msg = M.ensure_comfy(url, folder)
         if msg:

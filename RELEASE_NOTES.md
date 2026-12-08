@@ -1,3 +1,11 @@
+## 1.0.310
+- Tela engine (optional, Models page) now covers nearly everything that makes or changes H3 video, not just new clips:
+  - Video Timeline: clips that continue from, join or fill between other clips (the old frames are kept, the new ones made, using Tela's canvas and mask), pinned pictures, draft clips and dual stage (a quick small clip first, then the same clip made again at full size from it).
+  - Upscale clip: the enlarged clip is re-made from itself with part of the noise, using your reference pictures, and the Finish settings run after it.
+  - Video editor: painted-area edits and whole-clip restyle (the clip is the canvas, your painted mask says where to redraw).
+  - Edit part of a clip: each window with a painted or clip mask.
+  Still on ComfyUI: edits that need to find a subject by words (SAM), restyle from an approved season frame, tiled Upscale with the 2D upscaler, anything with extra LoRAs or step changes on the card, and camera-from-video clips. These are new, untested on a real card, and not identical to the ComfyUI versions (for example the dual stage and the upscale are a different method), so compare. Any Tela failure falls back to ComfyUI with a note.
+
 ## 1.0.309
 - Tela engine: when Tela makes a Video Timeline clip, ComfyUI is no longer started at all (it used to start first and show "Starting the engine" and "queued in ComfyUI", and take graphics memory for nothing). If Tela fails, ComfyUI is started then and makes the clip.
 

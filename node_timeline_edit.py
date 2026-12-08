@@ -237,6 +237,25 @@ def run_edit_part(c, g):
                 mv = os.path.join(tmp, "mask%d.mp4" % k)
                 run_ffmpeg(["-loop", "1", "-framerate", "24", "-i", pm_path, "-frames:v", str(L), "-vf", "scale=%d:%d:flags=neighbor,format=yuv420p" % (wd, ht), "-c:v", "libx264", "-crf", "10", "-an", mv], 900)
                 mname = cl.upload("rs_ed_%d_w%d_mask.mp4" % (stamp, k), open(mv, "rb").read())
+            import tela_engine as TE
+            if TE.enabled() and "MiniMaxH3" in wf_text and mname and not loras_ and not steps_:
+                try:                                              # the optional Tela engine: this window is the canvas, the mask says what to redraw
+                    trefs = []
+                    for k_, pb in enumerate(pngs[:9]):
+                        fp_ = os.path.join(tmp, "ed_ref%d.png" % k_)
+                        open(fp_, "wb").write(pb)
+                        trefs.append(fp_)
+                    data = TE.render(base, "", wd, ht, L, seed, trefs, "", folder, lambda s_, tag=tag: prog("%s: %s" % (tag.capitalize(), s_)), lambda: c._stopped, sv, mv + (":invert" if keep_painted else "") + ":feather=8", None, "", sv)
+                    gp = save_clip(c, data, None)
+                    gn = os.path.join(tmp, "win%d.mp4" % k)
+                    T._norm(gp, gn, wd, ht)
+                    done_w.append((gn, s))
+                    prev_path, prev_start = gn, s
+                    continue
+                except Exception as ex:
+                    if c._stopped or str(ex) == "Stopped.":
+                        raise ComfyError("Stopped.")
+                    prog("Tela could not edit it (%s): using ComfyUI." % str(ex)[:140])
             if k > 0 and prev_path:                                # the window starts from the end of the one before, so a long edit stays one piece
                 hd = os.path.join(tmp, "head%d.mp4" % k)
                 T._cut(prev_path, hd, s - prev_start, CTX)
