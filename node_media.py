@@ -889,6 +889,7 @@ def run_local_video(c, g, w):
             prog("%s on a %.0f GB card is heavy: if it runs out of memory, use 1080p (made at 540p and enlarged)." % (res_t, _eng.vram_gb()))
         if "RenderStudio/" in wf_text and not M.SETTINGS.get("one_gpu"):
             wf_run = VW.multigpu(wf_run, _eng.gpu_count())          # a second graphics card takes the text encoder and VAE (and shares the steps)
+        wf_run = VW.anyflow(wf_run)
         missing = model_kits.ensure_files(wf_run, prog, lambda: c._stopped)        # text encoder, VAE, LoRAs... come by themselves
         if missing:
             raise RuntimeError("These files are missing and I do not know where to get them: %s. Put them in your models folder." % ", ".join(missing[:4]))

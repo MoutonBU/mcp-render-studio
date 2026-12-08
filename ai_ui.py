@@ -29,10 +29,12 @@ def llm_key():
 
 
 def llm_key_local():
-    """The writing assistant for clips made on this computer. When the assistant is set to a cloud one (it spends Comfy credits on every clip), local clips use the best local writer that is installed instead.
+    """The writing assistant for clips made on this computer. When the assistant is set to a cloud one (only the Comfy credits one spends credits on every clip), local clips use the best local writer that is installed instead.
     Set "cloud_writer_local_too" to true in settings.json to keep the cloud writer for local clips."""
     k = llm_key()
     if not str(k).startswith("cloud:") or settings().get("cloud_writer_local_too"):
+        return k
+    if str(k) != "cloud:comfy":       # Claude/ChatGPT/Gemini with the user's own key are billed by that company, not in Comfy credits
         return k
     import local_ai
     for cand in (settings().get("llm_local_key"), "gemma12b", "gemma4b", "gemma1b"):

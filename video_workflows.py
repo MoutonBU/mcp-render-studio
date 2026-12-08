@@ -1045,6 +1045,43 @@ def sol_path():
     return ""
 
 
+ANYFLOW_R2V = "anyflow2_h3_ref2va_33b_4step_bf16.safetensors"
+
+
+def anyflow(wf):
+    """AnyFlow 2 four-step mode in ComfyUI (Models page tick-box "tela_anyflow", which also drives the Tela engine). Only for MiniMax H3 reference (ref2va) jobs and only when the LoRA file is in the app's loras folder:
+    other speed LoRAs come off, the AnyFlow LoRA goes on at 1.0, and the first pass runs 4 steps with euler / simple (guidance stays 1.0)."""
+    import mot_studio_render as M
+    if not M.SETTINGS.get("tela_anyflow"):
+        return wf
+    if not any(isinstance(n, dict) and n.get("class_type") == "MiniMaxH3ReferenceToVideo" for n in wf.values()):
+        return wf
+    try:
+        import model_kits
+        if not os.path.isfile(os.path.join(model_kits.models_root(), "loras", ANYFLOW_R2V)):
+            return wf
+    except Exception:
+        return wf
+    wf = strip_loras(wf)
+    unet = next((k for k, n in wf.items() if isinstance(n, dict) and n.get("class_type") == "UNETLoader"), None)
+    if not unet:
+        return wf
+    nid = "anyflow_lora"
+    wf[nid] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": [unet, 0], "lora_name": ANYFLOW_R2V, "strength_model": 1.0}}
+    for k, n in wf.items():
+        if k == nid or not isinstance(n, dict):
+            continue
+        for ik, iv in (n.get("inputs") or {}).items():
+            if iv == [unet, 0]:
+                n["inputs"][ik] = [nid, 0]
+        if n.get("class_type") == "BasicScheduler" and float(n["inputs"].get("denoise", 1.0)) >= 1.0:
+            n["inputs"]["steps"], n["inputs"]["scheduler"] = 4, "simple"
+        elif n.get("class_type") == "KSamplerSelect":
+            n["inputs"]["sampler_name"] = "euler"
+    wf[nid]["inputs"]["model"] = [unet, 0]
+    return wf
+
+
 def sol_decode(wf):
     """Only when ticked on the Models page and the file is here: the video is decoded with Sol-H3-VAE (about 3 to 8 times faster than the normal decoder). The picture encoder stays as it is."""
     import mot_studio_render as M

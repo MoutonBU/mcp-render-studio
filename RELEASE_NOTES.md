@@ -1,3 +1,8 @@
+## 1.0.340
+- AnyFlow 2 four-step mode, in ComfyUI (Tela off) and in Tela: Models page, tick "AnyFlow 2 four-step mode", and run "Get extra H3 LoRAs" once. Video Generator and Director's cut clips made from reference images then use the AnyFlow LoRA at 1.0 with 4 steps (euler / simple, guidance 1.0); other speed LoRAs are removed for that clip. In ComfyUI the LoRA is added to the workflow; in Tela it runs Tela's AnyFlow preset on the INT8 Singularity model (one-shot, no kept-loaded model). First-frame, text-only and edit clips are unchanged. Tela stays off unless you tick it.
+- Claude (Anthropic) now defaults to the cheapest model, Haiku 5.5; Sonnet 5.5 and Opus 5.5 stay in the model box. A key you saved before keeps its chosen model.
+- Local clips use a Claude/ChatGPT/Gemini writer when you picked one with your own key (billed by that company). Only the Comfy credits writer is swapped for local Gemma.
+
 ## 1.0.339
 - The local writer (Gemma) now writes MiniMax prompts as reliably as the cloud one. You type plain words; the program builds the strict MiniMax H3 layout (integrated_multimodal_description, subject_definitions, overall_soundscape, non_diegetic_music, labels, timestamps) itself, and the writer supplies the creative parts. For a local writer: (1) it gets a worked example of a correct answer, (2) if its answer lacks the fields or is too short it is asked once more with a stricter instruction, (3) camera words in the camera sentences are corrected to MiniMax's own names ("dollies in slowly toward the house" becomes "performs a Push In at slow speed toward the house"; orbit becomes Arc Shot; pull back becomes Pull Out). The cloud writer path is unchanged.
 

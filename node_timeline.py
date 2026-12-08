@@ -898,6 +898,7 @@ def run_timeline(c, g):
                     lw, lh = node_vedit._fast_sizes(wd, ht)
                     if dual and not dr:
                         wf = VW.h3_dual(wf, lw, lh, wd, ht, up2d=upk)
+                wf = VW.anyflow(wf)
                 missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
                 if missing:
                     raise RuntimeError("These files are missing and I do not know where to get them: %s." % ", ".join(missing[:4]))

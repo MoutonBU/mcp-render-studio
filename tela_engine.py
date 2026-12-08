@@ -377,7 +377,7 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
             if nm and nm.lower() != "none" and not ensure_lora(nm):
                 raise RuntimeError("The LoRA %s is not in Tela's models folder: press Get Tela models on the Models page." % nm)
     if (kind == "ref2va" and refs and "--checkpoint" in cmd and not (first_frame or canvas or mask or denoise is not None or pins or audio or extra)
-            and _settings().get("tela_serve", True) and not long_ and not _SRV["bad"]):
+            and _settings().get("tela_serve", True) and "--preset" not in cmd and not long_ and not _SRV["bad"]):
         try:
             _serve_render(cmd[cmd.index("--checkpoint"):], prompt, dst, width, height, frames, seed, refs, comfy_folder, say, stopped)
             data = open(dst, "rb").read()
@@ -708,8 +708,25 @@ def get_models(progress=None, cancel=None):
     return "" if models_ready() else "Some files are still missing."
 
 
+ANYFLOW_R2V = "anyflow2_h3_ref2va_33b_4step_bf16.safetensors"
+
+
+def anyflow_flags(kind):
+    """AnyFlow 2 four-step mode (Settings tela_anyflow): Tela's own AnyFlow preset on the INT8 Singularity model, LoRA folded in, 4 steps. [] when it does not apply (no reference-image clip, no INT8 Singularity file, no AnyFlow file)."""
+    if kind != "ref2va" or not _settings().get("tela_anyflow"):
+        return []
+    base = int8_flags("ref2va")
+    if not base or not (os.path.isfile(os.path.join(models_home(), "loras", ANYFLOW_R2V)) or ensure_lora(ANYFLOW_R2V)):
+        return []
+    return ["--preset", "anyflow2-ref2va", "--checkpoint", base[1], "--quant", "dit=int8", "--quant", "text=int8", "--quant", "vae-video-dec=int8",
+            "--spark", "on", "--lora", ANYFLOW_R2V + ":1.0:fold", "--steps", "4"]
+
+
 def flags(kind, has_first, refs):
     """The model flags for a render: Sfumato's INT4 checkpoints with the LoRA and sampler settings from Tela's own examples. [] when the INT4 files are not there (Tela then uses its default)."""
+    af = anyflow_flags(kind)
+    if af:
+        return af
     ck = "minimax-h3-%s-int4.safetensors" % ("fl2va" if kind == "fl2va" else "ref2va")
     if not os.path.isfile(os.path.join(models_home(), "diffusion_models", ck)):
         return int8_flags(kind)

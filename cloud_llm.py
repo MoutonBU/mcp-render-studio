@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 
 PROVIDERS = {
-    "anthropic": {"label": "Claude (Anthropic)", "model": "claude-sonnet-5-5", "models": ("claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"),
+    "anthropic": {"label": "Claude (Anthropic)", "model": "claude-haiku-5-5", "models": ("claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"),
                   "url": "https://console.anthropic.com/settings/keys", "short": "Claude"},
     "openai": {"label": "ChatGPT (OpenAI)", "model": "gpt-6.1-sol", "models": ("gpt-6.1-sol", "gpt-5.5", "gpt-5.4-mini"),
                "url": "https://platform.openai.com/api-keys", "short": "OpenAI"},
