@@ -87,16 +87,21 @@ def run_upscale(c, g):
         lvl = 0
         sig = sig_levels[0]
     crisp_c = False                                              # crisp through ComfyUI (Tela off): NVIDIA's refiner LoRA at 1.0, 3 Euler steps from sigma 0.909, no CFG
-    if crisp and not fast and "MiniMaxH3" in json.dumps(w["wf"]):
+    crisp_file = ""
+    if crisp and "MiniMaxH3" in json.dumps(w["wf"]):
         try:
             import shutil
             import model_kits
             import tela_engine as _T
-            dstl = os.path.join(model_kits.models_root(), "loras", _T.REFINER)
-            srcl = os.path.join(_T.models_home(), "loras", _T.REFINER)
-            if not os.path.isfile(dstl) and os.path.isfile(srcl):
-                shutil.copy2(srcl, dstl)
-            crisp_c = os.path.isfile(dstl)
+            for nm in ((_T.REFINER_FAST, _T.REFINER) if fast else (_T.REFINER,)):      # Fast: the small refiner (loads much faster)
+                dstl = os.path.join(model_kits.models_root(), "loras", nm)
+                srcl = os.path.join(_T.models_home(), "loras", nm)
+                if not os.path.isfile(dstl) and os.path.isfile(srcl):
+                    shutil.copy2(srcl, dstl)
+                if os.path.isfile(dstl):
+                    crisp_file = nm
+                    break
+            crisp_c = bool(crisp_file)
         except Exception:
             crisp_c = False
     up_x = max(1.1, min(4.0, float(g.up_scale.value()))) if hasattr(g, "up_scale") else 2.0
@@ -190,9 +195,9 @@ def run_upscale(c, g):
             wf_run = VW.customize(wf_run, steps=steps_, loras=loras_)
         if crisp_c:
             import tela_engine as _T2
-            wf_run = VW.customize(wf_run, loras=[(_T2.REFINER, 1.0)])
+            wf_run = VW.customize(wf_run, loras=[(crisp_file, 1.0)])
             sig, frac, samp_name = "0.9091, 0.8571, 0.6667, 0.0000", None, "euler"
-            prog("Crisp: NVIDIA Open-H3 refiner in ComfyUI (3 steps from sigma 0.909).")
+            prog("Crisp: NVIDIA Open-H3 refiner in ComfyUI (3 steps from sigma 0.909)%s." % (", small fast file" if "rank_16" in crisp_file else ""))
         elif crisp:
             prog("Crisp needs the refiner LoRA: press Get extra H3 LoRAs on the Models page. Using Detail: maximum instead.")
         if "MiniMaxH3" in wf_text:

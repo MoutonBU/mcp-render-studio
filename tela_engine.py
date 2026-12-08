@@ -608,10 +608,12 @@ EXTRAS = [   # optional speed / quality LoRAs for H3 (work with Singularity v1.3
     ("Halpak/MiniMax-H3-Turbo-Lora-ComfyUI", "minimax_h3_ref2v_turbo_4step_v0.1_comfyui_resized_avg_rank_21_bf16.safetensors", "loras", 0.33),
     ("Halpak/MiniMax-H3-Turbo-Lora-ComfyUI", "minimax_h3_turbo_v4_step600_ema_pruned_comfyui.safetensors", "loras", 0.62),
     ("Kijai/MiniMax-H3-experimental", "loras/minimax_h3_open_regenerate_2k_refiner_rank_384_bf16.safetensors", "loras", 5.87),
+    ("Kijai/MiniMax-H3-experimental", "loras/minimax_h3_open_regenerate_2k_refiner_rank_16_bf16.safetensors", "loras", 0.16),
 ]
 
 
 REFINER = "minimax_h3_open_regenerate_2k_refiner_rank_384_bf16.safetensors"
+REFINER_FAST = "minimax_h3_open_regenerate_2k_refiner_rank_16_bf16.safetensors"      # 155 MB: loads fast, a little less detail
 
 
 def refiner_ready():
