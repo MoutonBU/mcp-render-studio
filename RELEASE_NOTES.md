@@ -1,3 +1,6 @@
+## 1.0.339
+- The local writer (Gemma) now writes MiniMax prompts as reliably as the cloud one. You type plain words; the program builds the strict MiniMax H3 layout (integrated_multimodal_description, subject_definitions, overall_soundscape, non_diegetic_music, labels, timestamps) itself, and the writer supplies the creative parts. For a local writer: (1) it gets a worked example of a correct answer, (2) if its answer lacks the fields or is too short it is asked once more with a stricter instruction, (3) camera words in the camera sentences are corrected to MiniMax's own names ("dollies in slowly toward the house" becomes "performs a Push In at slow speed toward the house"; orbit becomes Arc Shot; pull back becomes Pull Out). The cloud writer path is unchanged.
+
 ## 1.0.338
 - Credits were being used for local clips: your writing assistant was set to the cloud one (Comfy, Claude Sonnet 5.5), and the Video Generator and Director's cut asked it to write the MiniMax prompt for every clip ("Asking Comfy..." in the log). Clips made on this computer now use your local writer instead (Gemma 12B, 4B or 1B, whichever is installed; if none is, the app offers to install one). The cloud writer is still used for image prompts. To keep the cloud writer for local clips, set "cloud_writer_local_too" to true in settings.json.
 

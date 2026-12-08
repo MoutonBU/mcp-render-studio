@@ -183,11 +183,69 @@ def mode_for(is_ref, n_pics, n_vids, n_auds, camera_ref, needs_pic):
     return "image" if (needs_pic and n_pics) else "text"
 
 
+EXAMPLE = """Example of a correct answer (for a brief like "slow push in on the house at sunset, birds, light wind", 5 seconds, one picture):
+SUBJECTS: 1: a two-storey contemporary house with a pergola, a glass balcony and a green lawn, seen from the garden at sunset
+STYLE: Realistic cinematic architectural film, warm low sunset light with long soft shadows.
+SHOTS: From the first frame to the last the camera performs one continuous Push In at slow speed with small amplitude toward the house, never stopping, never changing direction, ending closer on the front door. The building, its roof, windows and timber stay exactly as they are; only the grass and the leaves of the nearby tree sway gently in the light wind, and two small birds cross the sky from the left edge of the frame.
+SOUND: A soft steady breeze in the grass and leaves, distant birdsong, and a faint rustle of the pergola timber.
+MUSIC: N/A
+Now answer the real brief below in exactly the same way."""
+
+# camera words that mean one of MiniMax's official moves (only changed in sentences that talk about the camera)
+_VERB = r"(?:dolly(?:ing)?|dollies|track(?:s|ing)?|truck(?:s|ing)?|push(?:es|ing)?|glid(?:e|es|ing)|drift(?:s|ing)?|mov(?:e|es|ing)|zoom(?:s|ing)?|approach(?:es|ing)?|creep(?:s|ing)?)"
+_VERB_OUT = r"(?:dolly(?:ing)?|dollies|pull(?:s|ing)?|back(?:s|ing)?|retreat(?:s|ing)?|mov(?:e|es|ing)|drift(?:s|ing)?|glid(?:e|es|ing)|zoom(?:s|ing)?)"
+_ADV = r"(?:(slowly|gently|steadily|very slowly|quickly|fast|rapidly)\s+)?"
+
+
+def _speed(adv):
+    a = (adv or "").lower()
+    return " at slow speed" if a in ("slowly", "gently", "steadily", "very slowly") else (" at fast speed" if a in ("quickly", "fast", "rapidly") else "")
+
+
+def fix_camera(text):
+    """Small models write 'dolly in' or 'orbit': inside sentences about the camera these become MiniMax's own names."""
+    def push(m):
+        return "performs a Push In" + _speed(m.group(1) or m.group(2)) + (" toward" if (m.group(3) or "").lower().startswith("toward") else "")
+
+    def pull(m):
+        return "performs a Pull Out" + _speed(m.group(1) or m.group(2))
+    out = []
+    for sent in re.split(r"(?<=[.!?])\s+", text or ""):
+        if re.search(r"\bcamera\b", sent, re.I) and not re.search(r"\b(?:Push In|Pull Out|Arc Shot|Zoom In|Zoom Out|Tracking Shot)\b", sent):
+            sent = re.sub(r"\b" + _VERB + r"\s+" + _ADV + r"(in|closer|toward|towards)\b", lambda m: "performs a Push In" + _speed(m.group(1)) + (" toward" if m.group(2).lower().startswith("toward") else ""), sent, flags=re.I)
+            sent = re.sub(r"\b" + _VERB_OUT + r"\s+" + _ADV + r"(out|back|away)\b", lambda m: "performs a Pull Out" + _speed(m.group(1)), sent, flags=re.I)
+            sent = re.sub(r"\borbit(?:s|ing)?\b", "performs an Arc Shot around", sent, flags=re.I)
+            sent = re.sub(r"\b(Push In|Pull Out) (slowly|gently|steadily|very slowly)\b", r"\1 at slow speed", sent)
+            sent = re.sub(r"\b(Push In|Pull Out) (quickly|fast|rapidly)\b", r"\1 at fast speed", sent)
+            sent = re.sub(r"\bPush In to\b", "Push In toward", sent)
+        out.append(sent)
+    return " ".join(out)
+
+
+def _complete(f, mode):
+    """True when the answer has the fields the format needs (a local model sometimes answers in loose prose)."""
+    return bool(len((f.get("SHOTS") or "").split()) >= 12 and f.get("STYLE") and f.get("SOUND"))
+
+
 def write(chat, key, text, secs, mode, n_pics=0, n_vids=0, n_auds=0, camera_ref=False, progress=None, images=None):
-    """Plain words in, finished MiniMax H3 prompt out. chat(key, system, user, max_tokens, temperature, progress) is local_ai.Llm.chat."""
+    """Plain words in, finished MiniMax H3 prompt out. chat(key, system, user, max_tokens, temperature, progress) is local_ai.Llm.chat.
+    A cloud writer gets the guide; a local one also gets a worked example, is asked again once when its answer lacks the fields, and has its camera words fixed."""
     images = images or []
-    reply = chat(key, GUIDE, brief(text, secs, mode, n_pics, n_vids, n_auds, camera_ref, len(images)), max_tokens=1100, temperature=0.5, progress=progress, images=images or None)
-    return build(mode, parse(reply), secs, n_pics, n_vids, n_auds, camera_ref)
+    local = not str(key).startswith("cloud:")
+    user = brief(text, secs, mode, n_pics, n_vids, n_auds, camera_ref, len(images))
+    system = GUIDE + ("\n\n" + EXAMPLE if local else "")
+    reply = chat(key, system, user, max_tokens=1100, temperature=0.4 if local else 0.5, progress=progress, images=images or None)
+    f = parse(reply)
+    if local and not _complete(f, mode):
+        if progress:
+            progress("The writer's answer was incomplete: asking once more...")
+        reply = chat(key, system, user + "\n\nYour last answer did not use the required labels or was too short. Answer again with exactly the fields SUBJECTS (only if pictures are attached), STYLE, SHOTS, SOUND and MUSIC, each on its own line starting with its label.",
+                     max_tokens=1100, temperature=0.3, progress=progress, images=images or None)
+        f2 = parse(reply)
+        if _complete(f2, mode) or len((f2.get("SHOTS") or "")) > len((f.get("SHOTS") or "")):
+            f = f2
+    f["SHOTS"] = fix_camera(f.get("SHOTS", ""))
+    return build(mode, f, secs, n_pics, n_vids, n_auds, camera_ref)
 
 
 CONTINUE = {
