@@ -162,7 +162,7 @@ class TimelineNode(SoundMixin, GenNode):
     """Video Timeline: clips in a row; Extend, Bridge or Loop make new footage that joins them without a visible cut."""
     kind = "timeline"
     out_type = "video"
-    in_types = ("video", "image", "text")
+    in_types = ("video", "image", "text", "audio")
     is_video = True
     PANEL_H = 392
     paint_body = video_paint

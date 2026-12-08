@@ -1,3 +1,6 @@
+## 1.0.299
+- Video Timeline: the card now has an audio input, so a voice sample (mp3, wav, m4a, ogg ...) can be connected to it like the pictures and videos. Before, the card had no audio pin and an audio node could not be hooked up. Use the name in the prompt (for example @My_voice) or leave it out; the prompt now says the audio is the speaker's voice.
+
 ## 1.0.298
 - MiniMax H3 prompt: a connected audio file is now written into the prompt as the voice sample of the speaker: "<Audio 1> is the voice-timbre reference for the speaker (S1)", and the spoken line reads "...says using the voice timbre referenced from <Audio 1>: <d>...</d>". The prompt assistant is also told that the audio is the voice, not music. (Audio only shows up when an audio node with a file is connected to the card.)
 
