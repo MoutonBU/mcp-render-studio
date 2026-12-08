@@ -1,3 +1,9 @@
+## 1.0.351
+- Nano Banana 3 (Google, released 8 December 2026): the image Generator now offers its extra size, 8K, in the size list when the model lists it (1K and 2K are made natively, 4K and 8K are upscaled), takes any shape from 1:8 to 8:1 (a very tall or very wide picture is no longer forced to the nearest ordinary shape), and uses transparent backgrounds when the model offers them. The Angles card prefers it as its default picture model when it is available. The models list is read from your Comfy key, so Nano Banana 3 appears after "Refresh models" as soon as Comfy lists it. Layers / SVG output of the model is not used yet.
+
+## 1.0.350
+- Prompt boxes: an @name that holds dots, such as @Seedream5.0_Pro_image_edit_00047, is now marked in blue as ONE whole word (it used to stop at the first dot), and the @ list keeps working while you type a name with dots. The whole name is what gets swapped for "picture 1" / <Picture 1> in the prompt that is sent.
+
 ## 1.0.349
 - Typing @ in a prompt box (image Generator, Video Generator, Director's cut) now opens a list of everything connected to the card: pictures (blue), videos (green) and sounds (amber), with a small thumbnail where there is one. Keep typing to narrow the list, use the arrow keys and Enter or Tab (or click) to put the name in; Esc closes it. Names that match a connected item are shown in blue in the box, a name that matches nothing is shown in orange so you can see it will not be used. The "@" button next to the card now lists videos and sounds as well.
 

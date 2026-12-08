@@ -7,8 +7,8 @@ from PySide6.QtGui import QColor, QFont, QIcon, QSyntaxHighlighter, QTextCharFor
 from PySide6.QtWidgets import QListWidget, QListWidgetItem
 
 KINDS = (("image", "Picture", "#5aa9ff"), ("video", "Video", "#7fd48a"), ("audio", "Audio", "#e0a84f"))
-TOKEN = re.compile(r"@([\w\-]*)$")
-MENTION = re.compile(r"@[\w\-]+")
+TOKEN = re.compile(r"@([\w\-.]*)$")                         # names can hold dots (Seedream5.0_Pro_image_edit_00047)
+MENTION = re.compile(r"@[\w\-]+(?:\.[\w\-]+)*")
 
 
 def sources(node):
@@ -32,16 +32,23 @@ class _Light(QSyntaxHighlighter):
 
     def highlightBlock(self, text):
         known = {nm.lower(): col for _l, col, nm, _n in sources(self.node)}
-        for m in MENTION.finditer(text):
-            nm = m.group(0)[1:].lower()
-            f = QTextCharFormat()
-            if nm in known:
+        taken = []
+        for nm in sorted(known, key=len, reverse=True):                # connected names first, longest first: the WHOLE name is marked, dots and all
+            for m in re.finditer(r"@" + re.escape(nm) + r"(?![\w\-])", text, re.I):
+                if any(a < m.end() and m.start() < b for a, b in taken):
+                    continue
+                taken.append((m.start(), m.end()))
+                f = QTextCharFormat()
                 f.setForeground(QColor(known[nm]))
-                f.setBackground(QColor(90, 169, 255, 45) if known[nm] == "#5aa9ff" else QColor(255, 255, 255, 28))
+                f.setBackground(QColor(90, 169, 255, 60) if known[nm] == "#5aa9ff" else QColor(255, 255, 255, 30))
                 f.setFontWeight(QFont.Weight.Bold)
-            else:
-                f.setForeground(QColor("#e08a4f"))
-                f.setFontUnderline(True)
+                self.setFormat(m.start(), m.end() - m.start(), f)
+        for m in MENTION.finditer(text):
+            if any(a < m.end() and m.start() < b for a, b in taken):
+                continue
+            f = QTextCharFormat()                                       # matches nothing connected
+            f.setForeground(QColor("#e08a4f"))
+            f.setFontUnderline(True)
             self.setFormat(m.start(), m.end() - m.start(), f)
 
 

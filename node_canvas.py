@@ -615,7 +615,7 @@ def fmt_took(s):
 
 def local_size(ratio, tier, picture=None, grid=16):
     """Width and height for a ratio like 16:9 and a size 0.5K..4K (megapixels: 0.25, 1, 4, 16), on a grid of 16. Auto = the connected picture's shape (1:1 with no picture)."""
-    mp = {"0.5K": 0.25, "1K": 1.0, "1.5K": 2.25, "2K": 4.0, "3K": 9.0, "4K": 16.0}.get(tier, 1.0) * 1048576
+    mp = {"0.5K": 0.25, "1K": 1.0, "1.5K": 2.25, "2K": 4.0, "3K": 9.0, "4K": 16.0, "8K": 64.0}.get(tier, 1.0) * 1048576
     try:
         a, b = [float(x) for x in ratio.split(":")]
     except Exception:

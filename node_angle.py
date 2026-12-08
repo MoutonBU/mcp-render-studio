@@ -24,7 +24,7 @@ PLANNERS = (("Planner: Gemini 3.5 Flash (cheap, fast)", "vertexai/gemini-3.5-fla
             ("Planner: Gemini 3.1 Pro (more accurate)", "vertexai/gemini-3.1-pro-preview", "about 3 to 5 credits a call"),
             ("Planner: Claude Sonnet 5.5 (careful)", "anthropic/claude-sonnet-5-5", "about 4 credits a call"))
 _PLAN = {"model": ANALYSE_MODEL}
-PREFERRED = ("Nano Banana Pro", "Gemini 3.1 Flash Image", "Seedream 5.5", "Seedream 5.0 Pro", "FLUX.2 Max")
+PREFERRED = ("Nano Banana 3", "Gemini nano banana 3", "Nano Banana Pro", "Gemini 3.1 Flash Image", "Seedream 5.5", "Seedream 5.0 Pro", "FLUX.2 Max")
 
 PREAMBLE = ("Picture 1 is the NEW CAMERA ANGLE: a plain, untextured model view of a scene (it may be a building, an interior, a landscape, a set or any designed environment). "
             "TREAT PICTURE 1 AS A LOCKED LAYOUT: trace it. Every structure, surface, edge, opening, object and volume in it must keep exactly the same outline, size and position in the frame, "

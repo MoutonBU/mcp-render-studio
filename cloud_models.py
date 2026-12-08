@@ -82,12 +82,13 @@ MODELS = {n: v[0] for n, v in IMAGE_MODELS.items()}
 FAMILY = {v[0]: v[1] for v in IMAGE_MODELS.values()}
 MAX_IMAGES = 10
 GEMINI_RATIOS = ("1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9")
+NB3_RATIOS = GEMINI_RATIOS + ("1:4", "4:1", "1:8", "8:1")                    # Nano Banana 3 takes any shape from 1:8 to 8:1
 GROK_RATIOS = ("1:1", "3:4", "4:3", "9:16", "16:9", "2:3", "3:2")
 IDEOGRAM_RATIOS = ("1x1", "4x3", "3x4", "16x9", "9x16", "3x2", "2x3")
 RECRAFT_SIZES = ("1024x1024", "1365x1024", "1024x1365", "1536x1024", "1024x1536", "1820x1024", "1024x1820")
 
 
-TIER_MP = {"0.5K": 0.25, "1K": 1.0, "1.5K": 2.25, "2K": 4.0, "3K": 9.0, "4K": 16.0}
+TIER_MP = {"0.5K": 0.25, "1K": 1.0, "1.5K": 2.25, "2K": 4.0, "3K": 9.0, "4K": 16.0, "8K": 64.0}
 FAM_MAX_TIER = {"seedream": "2K", "bfl": "2K", "bfl31": "4K", "openai": "1K", "gemini": "4K", "grok": "2K", "ideogram": "1K", "recraft": "1K", "auto": "2K"}
 SEEDREAM_TRANSPARENT = ("seedream-5-5", "seedream-5-0-pro", "seedream-5-0-flash")        # their schema documents background: transparent
 IMAGE_RATIOS = ("Auto", "1:1", "4:3", "3:2", "16:9", "21:9", "3:4", "2:3", "9:16")
@@ -96,7 +97,7 @@ IMAGE_RATIOS = ("Auto", "1:1", "4:3", "3:2", "16:9", "21:9", "3:4", "2:3", "9:16
 def image_caps(model_id):
     """What the picture settings of a model offer: sizes (1K..4K), shapes, and whether it can make a see-through (transparent) picture."""
     fam = FAMILY.get(model_id, "auto")
-    order = ["0.5K", "1K", "1.5K", "2K", "3K", "4K"]
+    order = ["0.5K", "1K", "1.5K", "2K", "3K", "4K", "8K"]
     top = FAM_MAX_TIER.get(fam, "2K")
     tiers = [t for t in order if order.index(t) <= order.index(top)]          # sizes the model has no exact setting for are made at the next size up and brought down (see fit_tier)
     ratios = list(IMAGE_RATIOS)
@@ -177,9 +178,10 @@ def image_body(model_id, prompt, pngs, seed, size, opts=None):
             body["image"] = [uri(p) for p in pngs]
         return body
     if fam == "gemini":
+        nb3 = "banana-3" in model_id
         parts = [{"text": prompt}] + [{"inlineData": {"mimeType": "image/png", "data": b64(p)}} for p in pngs[:10]]
         return {"contents": [{"role": "user", "parts": parts}],
-                "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": dict({"aspectRatio": nearest(ratio, GEMINI_RATIOS)}, **({"imageSize": {"1.5K": "2K", "2K": "2K", "3K": "4K", "4K": "4K"}[opts["tier"]]} if opts.get("tier") in ("1.5K", "2K", "3K", "4K") and "gemini-3" in model_id else {}))}}
+                "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": dict({"aspectRatio": nearest(ratio, NB3_RATIOS if nb3 else GEMINI_RATIOS)}, **({"imageSize": {"1.5K": "2K", "2K": "2K", "3K": "4K", "4K": "4K", "8K": "8K" if nb3 else "4K"}[opts["tier"]]} if opts.get("tier") in ("1.5K", "2K", "3K", "4K", "8K") and ("gemini-3" in model_id or nb3) else {}))}}
     if fam == "grok":
         body = {"prompt": prompt, "n": 1, "aspect_ratio": nearest(ratio, GROK_RATIOS), "resolution": "1k" if opts.get("tier") in ("0.5K", "1K") else "2k", "response_format": "b64_json"}
         if pngs:
