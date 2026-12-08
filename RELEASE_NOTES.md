@@ -1,3 +1,6 @@
+## 1.0.333
+- Crisp upscale (Open-H3 refiner) now also works with Tela switched off: ComfyUI loads the refiner LoRA at strength 1.0 on top of your H3 model and refines the enlarged clip in 3 Euler steps from sigma 0.909 (the ComfyUI recipe from NVIDIA's release). Same download (Get extra H3 LoRAs); the app copies the LoRA into ComfyUI's loras folder. Not tested on real hardware. Needs a ComfyUI with the H3 latent upscaler (the app's Upscale already uses it).
+
 ## 1.0.332
 - Upscale: new Detail level "crisp" using NVIDIA's Open-H3-Regenerate-2K refiner through Tela. It follows NVIDIA's recipe from the ComfyUI write-up: the enlarged clip is re-noised to sigma 0.909 and redrawn in 3 Euler steps with the refiner LoRA (strength 1.0) beside the turbo LoRA, no CFG. The refiner LoRA (Kijai's rank-384 conversion, 5.9 GB) comes with "Get extra H3 LoRAs" (now about 13 GB). If the refiner file is missing or Tela refuses it, the normal Tela refine runs and the card says so. Not tested on real hardware yet.
 - Not built in (need ComfyUI custom nodes or details that are not published): the X2 Detail VAE (needs the node pack ComfyUI-MiniMaxH3_LatentUpscaler and a 5.2 GB VAE) and the LMS sharpness LoRA (its caption, strength and steps are not on its page).
