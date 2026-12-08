@@ -939,11 +939,15 @@ def run_timeline(c, g):
                 return ("(%s) " % label.replace("_", " ")) if label != "0_0" else ""
             seed0 = recipe.get("seed") if act == 5 else random.randint(0, 2 ** 31 - 1)
             hd = head
+            base_p0 = base_p
+            import h3_prompt
             for step in range(nc):
                 outs = []
                 for tk in range(nt):
-                    sd = seed0 + tk * 7919 + step * 104729 if act != 5 else seed0
+                    sd = (seed0 + tk * 1000003 + step * 104729) % (2 ** 31 - 1) if act != 5 else seed0      # far apart seeds
+                    base_p = h3_prompt.vary(base_p0, tk) if (nt > 1 and act != 5 and M.SETTINGS.get("seed_hunt_vary", True) and "MiniMaxH3" in wf_text) else base_p0     # a different camera move per draft
                     gp_, gn_ = gen_one(hd, tail, sd, "step%d_take%d" % (step + 1, tk + 1) if (nt > 1 or nc > 1) else "0_0")
+                    base_p = base_p0
                     outs.append((gp_, gn_, sd, hd))
                     if nt > 1 and nc == 1 and act in (0, 1, 2, 4, 6):          # seed hunt: this take goes into the takes tab as soon as it is made
                         try:

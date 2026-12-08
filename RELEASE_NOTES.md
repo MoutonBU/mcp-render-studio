@@ -1,3 +1,6 @@
+## 1.0.341
+- Seed hunt drafts now look different from each other. A new seed alone changes little when the clip is held to reference pictures, so each extra draft (2nd, 3rd...) also gets a different camera move in its MiniMax prompt: Arc Shot, Pull Out, Pan Left, faster Push In, Pan Right, Tilt Up; every second extra draft also asks for clearer natural motion (leaves, water, clouds, shadows). The 1st draft is the prompt exactly as written. The seeds are also spread much further apart. Applies to MiniMax H3 clips in the Director's cut. To turn the camera variation off, set "seed_hunt_vary" to false in settings.json.
+
 ## 1.0.340
 - AnyFlow 2 four-step mode, in ComfyUI (Tela off) and in Tela: Models page, tick "AnyFlow 2 four-step mode", and run "Get extra H3 LoRAs" once. Video Generator and Director's cut clips made from reference images then use the AnyFlow LoRA at 1.0 with 4 steps (euler / simple, guidance 1.0); other speed LoRAs are removed for that clip. In ComfyUI the LoRA is added to the workflow; in Tela it runs Tela's AnyFlow preset on the INT8 Singularity model (one-shot, no kept-loaded model). First-frame, text-only and edit clips are unchanged. Tela stays off unless you tick it.
 - Claude (Anthropic) now defaults to the cheapest model, Haiku 5.5; Sonnet 5.5 and Opus 5.5 stay in the model box. A key you saved before keeps its chosen model.

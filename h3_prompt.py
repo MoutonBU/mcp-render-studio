@@ -222,6 +222,32 @@ def fix_camera(text):
     return " ".join(out)
 
 
+_MOVES = ("Arc Shot around the scene", "Pull Out at slow speed", "Pan Left at slow speed", "Push In at fast speed", "Pan Right at slow speed", "Tilt Up at slow speed")
+_CAM = re.compile(r"\b(?:Push In|Pull Out|Arc Shot|Pan Left|Pan Right|Tilt Up|Tilt Down)(?: at (?:slow|fast|normal) speed)?(?: with (?:small|large|medium) amplitude)?(?: (?:toward|towards|around|away from) [^.,;\n]*)?")
+
+
+def vary(prompt, k):
+    """Seed hunt: take k (1, 2, ...) gets a different camera move (and, on every second take, livelier motion), so the drafts do not look alike. Take 0 is left as written.
+    A reference clip keeps its subjects fixed, so a new seed alone changes very little: the move is what makes the drafts different."""
+    if k <= 0 or not prompt:
+        return prompt
+    mv = _MOVES[(k - 1) % len(_MOVES)]
+    p = prompt
+    if _CAM.search(p):
+        p = _CAM.sub("@@", p, count=1)
+        p = _CAM.sub("", p)
+        p = p.replace("@@", mv)
+    else:
+        add = " The camera performs a %s, one steady continuous move, while the subjects stay exactly as in the references." % mv
+        i = p.find("\n\noverall_soundscape:")
+        p = (p[:i] + add + p[i:]) if i > 0 else (p + add)
+    if k % 2 == 0:
+        add = " The natural motion is clearer than usual: leaves, water, clouds and shadows move noticeably."
+        i = p.find("\n\noverall_soundscape:")
+        p = (p[:i] + add + p[i:]) if i > 0 else (p + add)
+    return p
+
+
 def _complete(f, mode):
     """True when the answer has the fields the format needs (a local model sometimes answers in loose prose)."""
     return bool(len((f.get("SHOTS") or "").split()) >= 12 and f.get("STYLE") and f.get("SOUND"))
