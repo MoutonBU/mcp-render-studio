@@ -961,6 +961,32 @@ def _take_dismiss(self):
     self.status.setText("Take dismissed (the file stays on disk).")
 
 
+def _take_delete(self):
+    """Delete the chosen take: off the card and out of the remembered batches, with the video file too if you say so."""
+    r, it, tk = _takes(self)
+    if not tk:
+        self.status.setText("There is no take to delete.")
+        return
+    k = max(0, min(self.tk_sel, len(tk) - 1))
+    path = tk[k]["path"]
+    if it is not None and not _pend(self) and k == 0:
+        self.status.setText("Take 1 is the one on the timeline. Pick another take to delete it, or use Remove to take the clip out of the row.")
+        return
+    from PySide6.QtWidgets import QMessageBox
+
+    def ask(mb):
+        q = QMessageBox.question(self.canvas.window(), "Delete take", "Also delete this take's video file from the disk (%.0f MB)?\n\nYes: file and take go.\nNo: only the take is forgotten, the file stays." % mb,
+                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel)
+        return None if q == QMessageBox.StandardButton.Cancel else q == QMessageBox.StandardButton.Yes
+    if TH.delete_take(self, path, ask):
+        self.tk_sel = 0
+        _takes_rebuild(self)
+        if it is not None:
+            self.refresh(r)
+        self.canvas.touch()
+        self.status.setText("Take deleted.")
+
+
 def _hist_delete(self):
     i = self.tk_hist.currentIndex() - 1
     if i < 0:
@@ -1244,6 +1270,7 @@ def _takes_panel(self):
     for text, tip, fn in (("Free space", "Shrinks the video files of takes you are not using to small proxies (the seeds and words are kept, so you can still add them to the timeline at full quality)", lambda: TH.free_space(self)),
                           ("Play", "Plays the chosen take joined to the clips next to it", lambda: _take_play(self)),
                           ("Dismiss", "Throws the chosen take out (the file stays on disk)", lambda: _take_dismiss(self)),
+                          ("Delete take", "Deletes the chosen take from every list, and from the disk too if you say yes", lambda: _take_delete(self)),
                           ("Add to timeline", "Puts the chosen take on the timeline, then runs the final passes: it is made again at full quality with the same seed, then your Finish and Flicker settings", lambda: _take_add(self))):
         b = QPushButton(text)
         if text == "Add to timeline":
@@ -1576,11 +1603,15 @@ def load_extra(self, d):
     self.tk_batches = [b for b in (d.get("tk_batches") or []) if isinstance(b, dict) and isinstance(b.get("p"), dict) and b["p"].get("takes")]
     self.proxies = [p for p in (d.get("proxies") or []) if isinstance(p, str)]
     pd = d.get("pending")
-    self.pending = pd if isinstance(pd, dict) and all(os.path.exists(t.get("path", "")) for t in pd.get("takes", [])) and pd.get("takes") else None
+    if isinstance(pd, dict):                                          # takes whose file is gone are dropped, the others stay
+        pd = dict(pd, takes=[t for t in pd.get("takes", []) if os.path.exists(t.get("path", ""))])
+    self.pending = pd if isinstance(pd, dict) and pd.get("takes") else None
     self.masks = [p for p in (d.get("masks") or []) if isinstance(p, str)]
     self.tl_model = d.get("tl_model") if isinstance(d.get("tl_model"), dict) else None
     _rebind(self)
     self._act_changed()
+    if hasattr(self, "tk_lay"):                                       # the Earlier takes list and the take buttons are shown as soon as the project loads
+        _takes_rebuild(self)
 
 
 def refresh(self, keep=None):

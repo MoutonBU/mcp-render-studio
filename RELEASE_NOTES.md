@@ -1,3 +1,7 @@
+## 1.0.289
+- Video Timeline: when a project loads, the Earlier takes list (your earlier seed hunts) and the take buttons now show straight away instead of staying empty until the next change. A hunt whose take files were partly deleted now keeps the takes that still exist.
+- New Delete take button: delete the chosen take from every list, and from the disk as well if you say yes (asks first; a file the timeline still plays is never deleted). Take 1 on the timeline is protected: pick another take, or use Remove.
+
 ## 1.0.288
 - Upscale is crisper: the 2D upscaler now runs at sharpness 5 of 6 (was 3), for much crisper stone, plants and edges. Use it with the reference photos on and Match the source detail ticked.
 

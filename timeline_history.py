@@ -186,3 +186,50 @@ def delete_batch(g, idx, ask=None):
     refresh_combo(g)
     g.status.setText("Batch forgotten." + (" %d files deleted from the disk." % n if kill else (" The video files stay on the disk." if files else "")))
     return True
+
+
+def delete_take(g, path, ask=None):
+    """Forgets one take everywhere (the card, the open batch, every remembered batch). ask(mb) -> True to also delete its video file from the disk, False to keep it, None to cancel.
+    The file is only deleted when nothing else (the timeline row, another take) still plays it."""
+    keep = used_paths(g)
+    for it in g.items:
+        if it.get("path") != path:
+            for a in it.get("alts") or []:
+                keep.add(a.get("path"))
+    files = [f for f in (path,) if f and f not in keep and os.path.exists(f)]
+    pv = []
+    for b in hist(g):
+        for t in b["p"].get("takes", []):
+            if t.get("path") == path and t.get("preview"):
+                pv.append(t["preview"])
+    for t in (getattr(g, "pending", None) or {}).get("takes", []):
+        if t.get("path") == path and t.get("preview"):
+            pv.append(t["preview"])
+    files += [f for f in pv if f not in keep and f not in files and os.path.exists(f)]
+    kill = False
+    if files and ask is not None:
+        kill = ask(sum(os.path.getsize(f) for f in files) / 1e6)
+        if kill is None:
+            return False
+    pd = getattr(g, "pending", None)
+    if pd:
+        pd["takes"] = [t for t in pd.get("takes", []) if t.get("path") != path]
+        if not pd["takes"]:
+            g.pending = None
+    for b in hist(g):
+        b["p"]["takes"] = [t for t in b["p"].get("takes", []) if t.get("path") != path]
+    hist(g)[:] = [b for b in hist(g) if b["p"].get("takes")]
+    for it in g.items:
+        if it.get("alts"):
+            it["alts"] = [a for a in it["alts"] if a.get("path") != path]
+    n = 0
+    if kill:
+        for f in files:
+            for x in (f, os.path.splitext(f)[0] + ".png"):
+                try:
+                    os.remove(x)
+                    n += 1
+                except OSError:
+                    pass
+    refresh_combo(g)
+    return True
