@@ -1,3 +1,7 @@
+## 1.0.332
+- Upscale: new Detail level "crisp" using NVIDIA's Open-H3-Regenerate-2K refiner through Tela. It follows NVIDIA's recipe from the ComfyUI write-up: the enlarged clip is re-noised to sigma 0.909 and redrawn in 3 Euler steps with the refiner LoRA (strength 1.0) beside the turbo LoRA, no CFG. The refiner LoRA (Kijai's rank-384 conversion, 5.9 GB) comes with "Get extra H3 LoRAs" (now about 13 GB). If the refiner file is missing or Tela refuses it, the normal Tela refine runs and the card says so. Not tested on real hardware yet.
+- Not built in (need ComfyUI custom nodes or details that are not published): the X2 Detail VAE (needs the node pack ComfyUI-MiniMaxH3_LatentUpscaler and a 5.2 GB VAE) and the LMS sharpness LoRA (its caption, strength and steps are not on its page).
+
 ## 1.0.331
 - Director's cut seed hunt: the strip now shows the takes that are not ready yet ("Take 2 being made...") so it is clear that all drafts are coming (your log showed take 2 of 2 arriving 70 s after take 1; it was never missing, just not shown yet).
 - Sol-H3-VAE for ComfyUI: new tick box and "Get Sol-H3-VAE (about 2 GB)" button on the Models page. When ticked and the file is here, H3 clips in the Video Generator and the Director's cut are decoded with it (decoding is several times faster); the picture encoder is unchanged. Needs a ComfyUI that supports Sol-H3-VAE; if it cannot load it, untick the box. Tela keeps its own decoder.

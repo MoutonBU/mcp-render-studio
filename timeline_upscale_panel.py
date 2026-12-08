@@ -44,7 +44,7 @@ def show(g):
     size.setValue(g.up_scale.value())
     v.addLayout(_row("Size", size, "1.2, 1.5, 2 ... any value from 1.1 to 4. Smaller is faster and lighter on the computer."))
     det = QComboBox()
-    det.addItems(["Faithful: only sharpens", "Balanced (default)", "Maximum: most detail, slower"])
+    det.addItems(["Faithful: only sharpens", "Balanced (default)", "Maximum: most detail, slower", "Crisp: NVIDIA Open-H3 refiner (Tela only; needs Get extra H3 LoRAs)"])
     det.setCurrentIndex(g.up_detail.currentIndex())
     v.addLayout(_row("Detail", det))
     upk = QComboBox()

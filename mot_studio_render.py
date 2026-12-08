@@ -1430,7 +1430,7 @@ class MainWindow(QMainWindow):
         self.sol_get = QPushButton("Get Sol-H3-VAE (about 2 GB)")
         self.sol_get.clicked.connect(self.sol_download)
         gel.addWidget(self.sol_get, 0, Qt.AlignmentFlag.AlignLeft)
-        self.tela_ex = QPushButton("Get extra H3 LoRAs (AnyFlow 4-step, Turbo 4-step, about 7 GB)")
+        self.tela_ex = QPushButton("Get extra H3 LoRAs (AnyFlow, Turbo 4-step, Crisp refiner, about 13 GB)")
         self.tela_ex.setToolTip("Optional speed LoRAs for Singularity v1.3 / v2 and the fused turbo model. They go into Tela's loras folder and the app's own ComfyUI loras folder. Use only ONE speed LoRA at a time. The fused turbo model already has one built in.")
         self.tela_ex.clicked.connect(self.tela_extras)
         gel.addWidget(self.tela_ex, 0, Qt.AlignmentFlag.AlignLeft)

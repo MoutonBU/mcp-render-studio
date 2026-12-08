@@ -324,7 +324,7 @@ import atexit
 atexit.register(stop_server)
 
 
-def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", comfy_folder="", prog=None, stopped=None, canvas="", mask="", denoise=None, pins="", audio="", extra=()):
+def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", comfy_folder="", prog=None, stopped=None, canvas="", mask="", denoise=None, pins="", audio="", extra=(), kind_=""):
     """One clip through `tela render`. Returns the mp4 bytes; raises RuntimeError with a short reason on failure."""
     say = prog or (lambda s: None)
     tmp = tempfile.mkdtemp(prefix="tela_")
@@ -348,6 +348,9 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
         cmd += ["--pins", pins]
     if audio:
         cmd += ["--audio", audio]
+    if "--knots" in extra and "--knots" in cmd:                    # the caller's own sigma schedule replaces the preset's
+        i_ = cmd.index("--knots")
+        del cmd[i_:i_ + 2]
     cmd += list(extra)
     long_ = bool(frames) and int(frames) > 150 and "--window-frames" not in cmd      # over about 6 s: render in overlapping time windows (Tela's MultiDiffusion), which keeps memory flat and is faster than one block
     if long_:
@@ -564,7 +567,20 @@ EXTRAS = [   # optional speed / quality LoRAs for H3 (work with Singularity v1.3
     ("Halpak/MiniMax-H3-Turbo-Lora-ComfyUI", "minimax_h3_fl2v_turbo_4step_v1.1_768p_comfyui_resized_avg_rank_28_bf16.safetensors", "loras", 0.39),
     ("Halpak/MiniMax-H3-Turbo-Lora-ComfyUI", "minimax_h3_ref2v_turbo_4step_v0.1_comfyui_resized_avg_rank_21_bf16.safetensors", "loras", 0.33),
     ("Halpak/MiniMax-H3-Turbo-Lora-ComfyUI", "minimax_h3_turbo_v4_step600_ema_pruned_comfyui.safetensors", "loras", 0.62),
+    ("Kijai/MiniMax-H3-experimental", "loras/minimax_h3_open_regenerate_2k_refiner_rank_384_bf16.safetensors", "loras", 5.87),
 ]
+
+
+REFINER = "minimax_h3_open_regenerate_2k_refiner_rank_384_bf16.safetensors"
+
+
+def refiner_ready():
+    return os.path.isfile(os.path.join(models_home(), "loras", REFINER)) or bool(ensure_lora(REFINER))
+
+
+def refiner_args():
+    """NVIDIA's Open-H3-Regenerate-2K recipe: refiner LoRA at 1.0 beside the turbo LoRA, 3 Euler steps from sigma 0.909, no CFG."""
+    return ["--lora", REFINER + ":1.0:branch", "--knots", "0.909091,0.857143,0.666667,0.0"]
 
 
 def missing_extras():

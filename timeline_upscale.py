@@ -68,6 +68,7 @@ def run_upscale(c, g):
     upk = g.upk.currentIndex()
     up2d = upk == 1
     kind, base_steps = VW.h3_profile(w["wf"])
+    crisp = bool(hasattr(g, "up_detail") and g.up_detail.currentIndex() == 3)            # NVIDIA's Open-H3 refiner through Tela
     lvl = max(0, min(2, g.up_detail.currentIndex())) if hasattr(g, "up_detail") else 1
     frac = (0.25, 0.5, 0.75)[lvl]                                # how much of the model's own noise schedule the refine takes: faithful, balanced, maximum
     samp_name = "euler" if kind else "er_sde"                    # a turbo model is sampled plainly; a full model keeps the stochastic refine
@@ -123,7 +124,20 @@ def run_upscale(c, g):
                 keep = base + "\nKeep everything exactly as in the source clip. Do not add any person, face or object that is not in it."
                 den = (0.35, 0.5, 0.65)[lvl]
                 prog("Upscaling %dx%d to %dx%d with Tela..." % (lo_w, lo_h, hi_w, hi_h))
-                data = TE.render(keep, "", hi_w, hi_h, n, random.randint(0, 2 ** 31 - 1), trefs, "", folder, prog, lambda: c._stopped, big, "", den, "", big)
+                data = None
+                if crisp:
+                    if TE.refiner_ready():                              # the draft is re-noised to sigma 0.909 and redrawn in 3 steps with the refiner LoRA and the turbo LoRA (NVIDIA's recipe)
+                        try:
+                            prog("Crisp: Open-H3 refiner through Tela (%dx%d)..." % (hi_w, hi_h))
+                            data = TE.render(keep, "", hi_w, hi_h, n, random.randint(0, 2 ** 31 - 1), [], "", folder, prog, lambda: c._stopped, big, "", 0.909, "", big, TE.refiner_args(), "fl2va")
+                        except Exception as ex2:
+                            if c._stopped or str(ex2) == "Stopped.":
+                                raise
+                            prog("Crisp refiner could not run (%s): normal Tela refine instead." % str(ex2)[:100])
+                    else:
+                        prog("Crisp needs the refiner LoRA: press Get extra H3 LoRAs on the Models page. Normal Tela refine instead.")
+                if data is None:
+                    data = TE.render(keep, "", hi_w, hi_h, n, random.randint(0, 2 ** 31 - 1), trefs, "", folder, prog, lambda: c._stopped, big, "", den, "", big)
                 gp = save_clip(c, data, None)
                 if hasattr(g, "up_far") and g.up_far.isChecked():
                     import face_far
