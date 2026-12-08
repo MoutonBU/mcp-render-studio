@@ -852,6 +852,7 @@ def run_local_video(c, g, w):
                 except Exception as ex:
                     if c._stopped or str(ex) == "Stopped.":
                         raise
+                    TE.stop_server()
                     prog("Tela could not make it (%s): using ComfyUI." % str(ex)[:140])
         prog("Starting the engine...")
         msg = M.ensure_comfy(url, folder)

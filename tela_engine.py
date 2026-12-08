@@ -208,6 +208,122 @@ def can_do(camref, loras, steps, mode):
     return ""
 
 
+# ---------------------------------------------------------------- Tela server: keeps the model loaded between clips (much faster for 2nd, 3rd... clip)
+_SRV = {"p": None, "key": None, "bad": False, "last": 0.0, "log": None}
+_PORT = 8765
+
+
+def _http(path, body=None, timeout=30):
+    import json
+    import urllib.request
+    rq = urllib.request.Request("http://127.0.0.1:%d%s" % (_PORT, path), data=(json.dumps(body).encode("utf-8") if body is not None else None), headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(rq, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8", "replace") or "{}")
+
+
+def stop_server():
+    p = _SRV.get("p")
+    _SRV["p"], _SRV["key"] = None, None
+    if p is not None and p.poll() is None:
+        try:
+            p.terminate()
+            p.wait(10)
+        except Exception:
+            try:
+                p.kill()
+            except Exception:
+                pass
+
+
+def _idle_watch():
+    while True:
+        time.sleep(30)
+        p = _SRV.get("p")
+        if p is None or p.poll() is not None:
+            return
+        if time.time() - _SRV["last"] > 600:                      # 10 minutes unused: give the graphics memory back
+            stop_server()
+            return
+
+
+def _serve_ready(args, comfy_folder, say, stopped):
+    key = tuple(args)
+    p = _SRV.get("p")
+    if p is not None and p.poll() is None and _SRV.get("key") == key:
+        return
+    stop_server()
+    try:
+        import mot_studio_render as M
+        lf = open(os.path.join(M.DATA_DIR, "tela_serve.log"), "w", encoding="utf-8", errors="replace")
+    except Exception:
+        lf = subprocess.DEVNULL
+    cmd = [exe(), "serve", "--lora", "none"] + list(args) + ["--listen", "127.0.0.1:%d" % _PORT]
+    p = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, env=env(comfy_folder), creationflags=NOWIN)
+    _SRV["p"], _SRV["key"] = p, key
+    t0 = time.time()
+    while True:
+        if stopped and stopped():
+            stop_server()
+            raise RuntimeError("Stopped.")
+        if p.poll() is not None:
+            raise RuntimeError("Tela server stopped (exit %s)" % p.returncode)
+        try:
+            if _http("/health", timeout=3).get("ready"):
+                break
+        except Exception:
+            pass
+        if time.time() - t0 > 420:
+            stop_server()
+            raise RuntimeError("Tela server did not start in 7 minutes")
+        say("Tela: loading the models (once, then clips are faster)...  %d:%02d" % ((time.time() - t0) // 60, (time.time() - t0) % 60))
+        time.sleep(1.0)
+    threading.Thread(target=_idle_watch, daemon=True).start()
+
+
+def _serve_render(args, prompt, dst, width, height, frames, seed, refs, comfy_folder, say, stopped):
+    """One clip through the running server. Returns True when dst was made; raises RuntimeError otherwise."""
+    _serve_ready(args, comfy_folder, say, stopped)
+    body = {"refs": [str(r) for r in refs], "prompt": prompt, "size": "%dx%d" % (width, height), "seed": int(seed), "out": dst}
+    if frames:
+        body["frames"] = int(frames)
+    box = {}
+
+    def go():
+        try:
+            box["r"] = _http("/render", body, timeout=3600)
+        except Exception as ex:
+            box["e"] = ex
+    th = threading.Thread(target=go, daemon=True)
+    th.start()
+    t0 = time.time()
+    while th.is_alive():
+        if stopped and stopped():
+            stop_server()
+            raise RuntimeError("Stopped.")
+        s = time.time() - t0
+        say("Tela (server): making the clip...  %d:%02d" % (s // 60, s % 60))
+        time.sleep(0.5)
+    _SRV["last"] = time.time()
+    if "e" in box:
+        raise RuntimeError("Tela server: %s" % str(box["e"])[:120])
+    r = box.get("r") or {}
+    try:
+        import json
+        import mot_studio_render as M
+        open(os.path.join(M.DATA_DIR, "tela_serve_last.json"), "w", encoding="utf-8").write(json.dumps({"request": body, "response": r}, indent=1))
+    except Exception:
+        pass
+    if not r.get("ok") or not os.path.isfile(dst):
+        raise RuntimeError("Tela server: %s" % str(r)[:120])
+    if frames and abs(int(r.get("frames", frames)) - int(frames)) > 1:
+        raise RuntimeError("Tela server ignored the clip length (%s frames, wanted %s)" % (r.get("frames"), frames))
+    return True
+
+
+import atexit
+atexit.register(stop_server)
+
+
 def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", comfy_folder="", prog=None, stopped=None, canvas="", mask="", denoise=None, pins="", audio="", extra=()):
     """One clip through `tela render`. Returns the mp4 bytes; raises RuntimeError with a short reason on failure."""
     say = prog or (lambda s: None)
@@ -239,6 +355,19 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
             nm = cmd[i_ + 1].split(":")[0]
             if nm and nm.lower() != "none" and not ensure_lora(nm):
                 raise RuntimeError("The LoRA %s is not in Tela's models folder: press Get Tela models on the Models page." % nm)
+    if (kind == "ref2va" and refs and "--checkpoint" in cmd and not (first_frame or canvas or mask or denoise is not None or pins or audio or extra)
+            and _settings().get("tela_serve", True) and not _SRV["bad"]):
+        try:
+            _serve_render(cmd[cmd.index("--checkpoint"):], prompt, dst, width, height, frames, seed, refs, comfy_folder, say, stopped)
+            data = open(dst, "rb").read()
+            shutil.rmtree(tmp, ignore_errors=True)
+            return data
+        except Exception as ex:
+            if str(ex) == "Stopped." or (stopped and stopped()):
+                raise
+            _SRV["bad"] = True                                       # the server cannot do it here: use the one-shot command from now on
+            stop_server()
+            say("Tela server not used (%s): one-shot Tela instead." % str(ex)[:80])
     for r in refs:
         cmd += ["--ref", r]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env(comfy_folder), creationflags=NOWIN)
@@ -320,7 +449,7 @@ def _card_flags(cmd):
     out = []
     for name, st in loras:
         if name and name not in have:
-            out += ["--lora", "%s:%.2f%s" % (name, float(st), ":branch" if "dit=w4a8" in have else "")]    # on an INT4 model a LoRA must run as its own branch; on INT8 it is folded in
+            out += ["--lora", "%s:%.2f%s" % (name, float(st), ":branch" if "-int4.safetensors" in have else "")]    # on an INT4 model a LoRA must run as its own branch; on INT8 it is folded in
     if steps <= 0:                                               # a "4step" / "8step" speed LoRA on the card sets its own step count
         for name, st in loras:
             m_ = re.search(r"(\d+)step", (name or "").lower())
@@ -485,7 +614,7 @@ def flags(kind, has_first, refs):
     ck = "minimax-h3-%s-int4.safetensors" % ("fl2va" if kind == "fl2va" else "ref2va")
     if not os.path.isfile(os.path.join(models_home(), "diffusion_models", ck)):
         return int8_flags(kind)
-    base = ["--checkpoint", ck, "--quant", "dit=w4a8", "--quant", "vae-video-dec=int8", "--spark", "on"]
+    base = ["--checkpoint", ck, "--quant", ("dit=w4a8" if _settings().get("tela_hq") else "dit=int4"), "--quant", "vae-video-dec=int8", "--spark", "on"]
     if kind == "fl2va":
         return base + ["--lora", TURBO_FL + ":1.0:branch", "--sampler", "euler", "--cfg", "1.0", "--shift", "6/3", "--knots", KNOTS_FL]
     return base + ["--lora", PIKA + ":1.0:branch", "--knots", KNOTS_R2V]

@@ -1,3 +1,7 @@
+## 1.0.326
+- Tela is now faster: (1) Tela's server mode keeps the model loaded between clips, so only the first clip pays the loading time (Video Generator, Director's cut, Dual stage: every clip made from pictures). It frees the graphics memory after 10 minutes unused, before ComfyUI takes over, and when the app closes. If the server cannot do a clip, the normal one-shot Tela runs it. (2) The fastest Tela setting (W4A4) is now the default; tick "best quality (W4A8)" on the Models page for finals. Both are tick boxes in the Tela section. Timing of each server clip is saved in tela_serve_last.json, and tela_serve.log has the server output.
+- Clips that continue/join/edit/upscale (canvas and mask) still run as one-shot Tela.
+
 ## 1.0.325
 - Director's cut with Tela stopped with ":fold LoRAs cannot be applied" when a Turbo 4-step LoRA was on the card (fixed in 1.0.322 by running card LoRAs as a branch; your copy was still on older code). Also: a LoRA with "4step" or "8step" in its name now sets Tela's steps to 4 or 8 by itself, so the 6-step schedule is not used with it.
 

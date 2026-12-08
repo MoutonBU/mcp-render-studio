@@ -882,6 +882,7 @@ def run_timeline(c, g):
                     except Exception as ex:
                         if c._stopped or str(ex) == "Stopped.":
                             raise ComfyError("Stopped.")
+                        TE.stop_server()
                         prog("Tela could not make it (%s): using ComfyUI." % str(ex)[:140])
                 comfy_ready()
                 if pin_local and not pin_names:
