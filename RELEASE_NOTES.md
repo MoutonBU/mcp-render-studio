@@ -1,3 +1,6 @@
+## 1.0.301
+- Video Timeline: if reference pictures, videos or audio are connected but the chosen model cannot take references, the run now stops with a clear message instead of quietly ignoring them. The status line also says how many references are being sent.
+
 ## 1.0.300
 - Seed hunt: takes now really appear in the takes tab as each one finishes. In 1.0.297 the hand-over from the background job to the window was set up on the wrong thread, so nothing showed until the whole hunt was done. Fixed and tested across threads.
 

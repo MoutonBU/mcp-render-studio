@@ -764,7 +764,10 @@ def run_timeline(c, g):
                 run_ffmpeg(["-i", rv["path"], "-t", "15", "-r", "24", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", rt], 600)
                 names_v.append((cl.upload("rs_tl_%d_ref%d.mp4" % (stamp, k), open(rt, "rb").read()), has_audio(rt) is not False))
             names_a = [cl.upload("rs_tl_%d_a%d%s" % (stamp, k, os.path.splitext(a_.path)[1] or ".mp3"), open(a_.path, "rb").read()) for k, a_ in enumerate(auds)]
+            if (pngs or names_v or names_a) and not any(isinstance(n_, dict) and n_.get("class_type") == "MiniMaxH3ReferenceToVideo" for n_ in wf_run.values()):
+                raise RuntimeError("This model cannot take reference pictures, videos or audio, so they would be ignored. Pick a MiniMax H3 reference model, or disconnect the references.")
             if pngs or names_v or names_a:
+                prog("Sending %d picture(s), %d video(s) and %d audio file(s) as references..." % (len(pngs), len(names_v), len(names_a)))
                 wf_run = VW.set_references(wf_run, [cl.upload("rs_tl_%d_%d.png" % (stamp, k), png) for k, png in enumerate(pngs)], names_v, names_a)
             base0 = base
             if h3_on:
