@@ -306,7 +306,8 @@ class RenderThread(QThread):
                 j = self.job
                 imgs = list(j.get("images") or [p for p in (j.get("markup"), ) if p is not None])
                 cloud_client.pop_credits()
-                res = cloud_client.generate(key, self.wf["router"], j["prompt"], imgs, j["seed"], cloud_client.size_for(j.get("width"), j.get("height")), self.progress.emit, j.get("opts"))
+                import prompt_tools
+                res = cloud_client.generate(key, self.wf["router"], prompt_tools.add_to_prompt(j["prompt"], j.get("negative")), imgs, j["seed"], cloud_client.size_for(j.get("width"), j.get("height")), self.progress.emit, j.get("opts"))
                 self.credits = cloud_client.pop_credits()
                 self.done.emit(res, "")
                 return
@@ -327,6 +328,11 @@ class RenderThread(QThread):
                     names[k] = c.upload("rs_%d_%s.png" % (stamp, k), self.job[k])
             lo = self.job.get("local") or {}
             wf = fill_workflow(self.wf["wf"], dict(prompt=self.job["prompt"], seed=self.job["seed"], width=self.job["width"], height=self.job["height"], steps=lo.get("steps"), cfg=lo.get("cfg"), **names))
+            if self.job.get("negative"):                       # a model with a real negative input gets the words there; otherwise they go into the prompt
+                import prompt_tools
+                wf, n_neg = prompt_tools.apply_negative(wf, self.job["negative"])
+                if not n_neg:
+                    wf = fill_workflow(self.wf["wf"], dict(prompt=prompt_tools.add_to_prompt(self.job["prompt"], self.job["negative"]), seed=self.job["seed"], width=self.job["width"], height=self.job["height"], steps=lo.get("steps"), cfg=lo.get("cfg"), **names))
             self.progress.emit("Queued...")
             pid = c.queue(wf, key if self.wf["cloud"] else "")
             imgs = c.wait(pid, lambda s: self.progress.emit("Generating... %ds" % s))

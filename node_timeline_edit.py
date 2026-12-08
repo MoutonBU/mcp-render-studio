@@ -1248,6 +1248,22 @@ def _restructure(self):
     l3.addWidget(self.prompt)
     if grip is not None:
         l3.addWidget(holder(grip))
+    import prompt_tools
+    self.prompt_h = 120                                       # the words box starts taller here (the card's height already allows for it)
+    self.prompt.setFixedHeight(self.prompt_h)
+    pbar = QHBoxLayout()
+    pbar.setContentsMargins(0, 0, 0, 0)
+    pbar.setSpacing(4)
+    pbar.addStretch(1)
+    for txt, dlt, tip in (("Taller", 70, "Makes the words box taller"), ("Shorter", -70, "Makes the words box shorter")):
+        pb = QPushButton("\u25b2 " + txt if dlt > 0 else "\u25bc " + txt)
+        pb.setFixedHeight(18)
+        pb.setToolTip(tip)
+        pb.setStyleSheet("QPushButton{color:#b39a55;background:transparent;border:1px solid #4a4332;border-radius:3px;font-size:10px;padding:0 6px;}QPushButton:hover{background:#2a261c;}")
+        pb.clicked.connect(lambda _=False, d=dlt: self.set_prompt_h(self.prompt_h + d))
+        pbar.addWidget(pb)
+    l3.addLayout(pbar)
+    l3.addWidget(self.neg_box)
     l3.addWidget(hbox)
     l3.addWidget(self.hunt_lab)
     tools = QLabel("<span style='color:#8a8f98;'>Model, LoRA and quality for this clip</span>")
@@ -1699,5 +1715,5 @@ T.TimelineNode.extra_json = extra_json
 T.TimelineNode.load_extra = load_extra
 T.TimelineNode.refresh = refresh
 T.TimelineNode.pending = None
-T.TimelineNode.PANEL_H = T.TimelineNode.PANEL_H + 60 + 300
+T.TimelineNode.PANEL_H = T.TimelineNode.PANEL_H + 60 + 300 + 66 + 68 + 24      # taller words box, negative prompt box, button row
 T.RUNNERS["timeline"] = run

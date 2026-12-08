@@ -520,11 +520,12 @@ class TimelineNode(SoundMixin, GenNode):
 
     def extra_json(self):
         return dict(items=self.items, upk=self.upk.currentIndex(), anchor=self.anchor.currentIndex(), finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps_n=self.steps_sp.value(), ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), h3fmt=self.h3fmt.isChecked(), match=self.match.isChecked(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
-                    h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, prompt_pt=self.prompt_pt, vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
+                    h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, prompt_pt=self.prompt_pt, neg=self.neg.toPlainText(), vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
 
     def load_extra(self, d):
         self.items = [dict(it) for it in (d.get("items") or []) if isinstance(it, dict) and it.get("path")]
         self.prompt.setPlainText(d.get("prompt", ""))
+        self.neg.setPlainText(d.get("neg", ""))
         self.h3fmt.setChecked(True)
         self.match.setChecked(bool(d.get("match", True)))
         self.ratio.setCurrentIndex(int(d.get("ratio", 0)))
@@ -549,7 +550,7 @@ class TimelineNode(SoundMixin, GenNode):
         self.vol_sl.setValue(int(d.get("vol", 90)))
         self.mute_btn.setChecked(bool(d.get("muted", False)))
         if d.get("prompt_h"):
-            self.set_prompt_h(d["prompt_h"], keep_card=True)
+            self.set_prompt_h(max(120, d["prompt_h"]), keep_card=True)
         if d.get("prompt_pt"):
             self.set_prompt_pt(d["prompt_pt"])
         self.refresh()
@@ -626,6 +627,8 @@ def run_timeline(c, g):
         g.status.setText("Pick a clip that was made here (marked 'new') to remake it.")
         return False
     own = g.prompt.toPlainText().strip()
+    import prompt_tools
+    neg_txt = prompt_tools.neg_of(g)
     if act not in (3, 5) and not own:
         g.status.setText("Say what happens %s." % ("next" if act == 0 else "just before" if act == 4 else "in between"))
         return False
@@ -825,6 +828,8 @@ def run_timeline(c, g):
                 base0 = wr
                 g.last_prompt = base0
                 g.prompt.setToolTip("Prompt sent to MiniMax for the last clip:\n\n" + base0)
+            if neg_txt and act != 5:                                   # the negative prompt: "Avoid showing: ..." inside the MiniMax description
+                base0 = prompt_tools.add_to_prompt(base0, neg_txt, "MiniMaxH3" in wf_text)
             base_p = recipe.get("prompt", base0) if act == 5 else base0
             dr = draft and act != 5
             nt, nc = (1, 1) if act == 5 else (n_takes, n_chain)

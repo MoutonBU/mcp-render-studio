@@ -32,6 +32,21 @@ def detect_text(c, g):
         return ""
 
 
+def _deband(c, gp, tmp, prog):
+    """Crisp results: smooth areas (sky, walls, shadows) can show contour bands after the refiner. A light debanding filter plus a little fine grain (dither) breaks the steps up. Off with "crisp_deband": false in settings.json."""
+    import mot_studio_render as M
+    from node_media import run_ffmpeg, save_clip
+    if not M.SETTINGS.get("crisp_deband", True):
+        return gp
+    try:
+        dst = os.path.join(tmp, "deband_%d.mp4" % random.randint(0, 10 ** 8))
+        run_ffmpeg(["-i", gp, "-vf", "deband=1thr=0.03:2thr=0.03:3thr=0.03:range=24:blur=1,noise=alls=2:allf=t+u", "-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", "-c:a", "copy", dst], 1800)
+        prog("Smoothed colour banding.")
+        return save_clip(c, open(dst, "rb").read(), None)
+    except Exception:
+        return gp
+
+
 def run_upscale(c, g):
     import mot_studio_render as M
     import model_kits
@@ -167,6 +182,8 @@ def run_upscale(c, g):
                             prog("Fixed %d distant face%s." % (nf, "" if nf == 1 else "s"))
                     else:
                         prog("Distant faces: the face finder is not in this build.")
+                if used_crisp:
+                    gp = _deband(c, gp, tmp, prog)
                 out = node_vedit._finish(c, g, gp, prog)
                 return dict(path=out, orig=picked, lo=src, base=gp, trial=trial, note="Made with Tela" + (" and the Open-H3 refiner (crisp)." if used_crisp else "."))
             except Exception as ex:
@@ -323,6 +340,8 @@ def run_upscale(c, g):
             joined = os.path.join(tmp, "tiles_joined.mp4")
             run_ffmpeg(TT.blend_args(tiles, tpaths, mpaths, hi_w, hi_h, sv, joined), 1800)
             gp = save_clip(c, open(joined, "rb").read(), None)
+        if crisp_c:
+            gp = _deband(c, gp, tmp, prog)
         out = node_vedit._finish(c, g, gp, prog)                      # the Finish settings: enlarge, calm flicker, match the source
         return dict(path=out, orig=picked, lo=src, base=gp, trial=trial, note="Made with ComfyUI" + (" and the NVIDIA Open-H3 refiner (crisp, 3 steps)." if crisp_c else "."))
 

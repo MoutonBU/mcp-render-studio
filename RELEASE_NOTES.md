@@ -1,3 +1,10 @@
+## 1.0.343
+- Negative prompt box (what to keep out) in the Video Generator, the image Generator and the Director's cut "Make new footage". Type things you do not want (people, cars, text, watermark, blur, warped lines). Models with a real negative input (Wan, LTX, Qwen-Image and similar) get it there. MiniMax H3 (fast turbo runs without a negative input) and the cloud models (Seedream and others) get it written into the prompt as "Avoid showing: ..." / "Avoid: ...". It is saved with the card.
+- Prompt boxes: every card with a prompt box has an "Enlarge" button that opens the text in a large window (live word and character count). In the Director's cut the words box now starts taller and has Taller / Shorter buttons next to the drag handle.
+
+## 1.0.342
+- Crisp (Open-H3 refiner) results get a banding fix: after the refiner, a light debanding filter plus a little fine grain (dither) is applied, which breaks up the contour steps that can show in skies, walls and shadows. Works with Tela and ComfyUI. To turn it off, set "crisp_deband" to false in settings.json.
+
 ## 1.0.341
 - Seed hunt drafts now look different from each other. A new seed alone changes little when the clip is held to reference pictures, so each extra draft (2nd, 3rd...) also gets a different camera move in its MiniMax prompt: Arc Shot, Pull Out, Pan Left, faster Push In, Pan Right, Tilt Up; every second extra draft also asks for clearer natural motion (leaves, water, clouds, shadows). The 1st draft is the prompt exactly as written. The seeds are also spread much further apart. Applies to MiniMax H3 clips in the Director's cut. To turn the camera variation off, set "seed_hunt_vary" to false in settings.json.
 

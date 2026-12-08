@@ -452,7 +452,7 @@ class VideoNode(SoundMixin, GenNode):
         self.lora_rows = []
         self._lora_model = None
         self._lora_touch = t
-        self.vbox.insertWidget(2, self.lrow)
+        self.vbox.insertWidget(3, self.lrow)
         self.lrow.setVisible(False)
         self.model.currentTextChanged.connect(lambda _=None: self.sync_opts())
         self.use.currentIndexChanged.connect(lambda _=0: self.update())
@@ -670,7 +670,7 @@ class VideoNode(SoundMixin, GenNode):
     def extra_json(self):
         return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), n=self.count.value(), use=self.use.currentIndex(),
                     ratio_t=self.ratio.currentText(), dur_t=self.dur.currentText(), res_t=self.res.currentText(), sound=self.sound.isChecked(), qual=self.qual.currentIndex(),
-                    loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps=self.steps.value(), prompt_h=self.prompt_h, prompt_pt=self.prompt_pt, h3fmt=self.h3fmt.isChecked(), camref=self.camref.isChecked(), vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
+                    loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps=self.steps.value(), prompt_h=self.prompt_h, prompt_pt=self.prompt_pt, h3fmt=self.h3fmt.isChecked(), camref=self.camref.isChecked(), vol=self.vol_sl.value(), muted=self.mute_btn.isChecked(), neg=self.neg.toPlainText())
 
     def load_extra(self, d):
         super().load_extra(d)
@@ -709,6 +709,8 @@ def run_local_video(c, g, w):
     import mot_studio_render as M
     import video_workflows as VW
     from comfy_client import ComfyClient, ComfyError, fill_workflow
+    import prompt_tools
+    neg_txt = prompt_tools.neg_of(g)                         # read here, on the window thread
     texts, lists, pics = c._gather(g)
     own = g.prompt.toPlainText().strip()
     base = "\n".join(texts + ([own] if own else []))
@@ -797,6 +799,8 @@ def run_local_video(c, g, w):
                 if str(ex) != "plain":
                     prog("Could not write the MiniMax prompt (%s): using a plain version." % str(ex)[:70])
                 prompt_text = h3_prompt.build(h3_mode, {"SHOTS": base}, real_secs, counts[0], counts[1], counts[2], camref)
+            import prompt_tools
+            prompt_text = prompt_tools.add_to_prompt(prompt_text, neg_txt, True)      # the negative prompt: "Avoid showing: ..." inside the description
             g.last_prompt = prompt_text
             g.prompt.setToolTip("Prompt sent to MiniMax for the last clip:\n\n" + prompt_text)
         import tela_engine as TE
@@ -918,6 +922,11 @@ def run_local_video(c, g, w):
             name = cl.upload("rs_vid_%d.png" % int(time.time()), png) if png else ""
             wfx = json.loads(json.dumps(fill_workflow(wf_run, dict(prompt=(prompt_text + ("\n" if prompt_text and it else "") + it).strip(), seed=random.randint(0, 2 ** 31 - 1), width=wd, height=ht,
                                                                     frames=frames, fps=st["fps"], image=name))))
+            if not h3_mode and neg_txt:                      # a model with a real negative input gets the words there; otherwise they go into the prompt
+                wfx, n_neg = prompt_tools.apply_negative(wfx, neg_txt)
+                if not n_neg:
+                    wfx = json.loads(json.dumps(fill_workflow(wf_run, dict(prompt=prompt_tools.add_to_prompt((prompt_text + ("\n" if prompt_text and it else "") + it).strip(), neg_txt), seed=random.randint(0, 2 ** 31 - 1), width=wd, height=ht,
+                                                                            frames=frames, fps=st["fps"], image=name))))
             prog(tag + "Queued in ComfyUI...")
             g._live = None
             g._live_step = (0, 0)
@@ -998,6 +1007,9 @@ def run_video(c, g):
     if not base and not lists and not ordered:
         g.status.setText("Write a prompt first (or connect a start picture or a Text node).")
         return False
+    import prompt_tools
+    if base:
+        base = prompt_tools.add_to_prompt(base, prompt_tools.neg_of(g))             # cloud video models have no negative input: "Avoid: ..." goes into the prompt
     use = g.use.currentIndex()
     sp = cloud_client.VIDEO_MODELS.get(g.model.currentText()) or {}
     mi, mv, ma = cloud_client.ref_caps(sp)

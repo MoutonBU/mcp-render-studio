@@ -684,6 +684,9 @@ class GenNode(Node):
         self.w = 420
         if self.kind in ("gen", "angle"):
             self.PANEL_H = 222 if self.kind == "gen" else 248                              # room for the size / shape / seed row, the prompt handle and the write-prompt tick
+        if self.kind in ("gen", "video", "timeline"):
+            import prompt_tools
+            self.PANEL_H += prompt_tools.neg_height() if self.kind != "timeline" else 0              # room for the negative prompt box (the Director's cut card adds its own)
         self.MIN_W = 380
         self.MIN_H = self.PANEL_H + 120
         self.h = self.IMG_H + self.PANEL_H
@@ -720,6 +723,13 @@ class GenNode(Node):
             grow.addWidget(b)
         v.addLayout(grow)
         self.grow_row = grow
+        import prompt_tools
+        if not self.prompt.isHidden():
+            grow.insertWidget(1, prompt_tools.big_button(gw, self.prompt, "Prompt"))
+        if self.kind in ("gen", "video", "timeline"):
+            prompt_tools.make_negative(self)
+            if self.kind != "timeline":
+                v.addWidget(self.neg_box)
         self._wheel = _CtrlWheel(self.prompt, lambda up: self.set_prompt_pt(self.prompt.font().pointSizeF() + (1 if up else -1)))
         self.row = QHBoxLayout()
         self.model = QComboBox()
@@ -993,6 +1003,8 @@ class GenNode(Node):
         if self.local_opts():
             d["lopts"] = self.local_opts()
         d["prompt_h"] = self.prompt_h
+        if getattr(self, "neg", None) is not None and self.neg.toPlainText():
+            d["neg"] = self.neg.toPlainText()
         if self.prompt_pt:
             d["prompt_pt"] = self.prompt_pt
         if hasattr(self, "auto_cb"):
@@ -1001,6 +1013,8 @@ class GenNode(Node):
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
+        if getattr(self, "neg", None) is not None:
+            self.neg.setPlainText(d.get("neg", ""))
         self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
         if d.get("iopts"):
             self.sync_image_opts(d["iopts"])
@@ -2977,6 +2991,9 @@ class NodeCanvas(QGraphicsView):
         except Exception:
             pass
         job = {"width": 1024, "height": 1024}
+        import prompt_tools
+        if prompt_tools.neg_of(g):
+            job["negative"] = prompt_tools.neg_of(g)
         if hasattr(g, "image_opts") and g.image_opts():
             job["opts"] = g.image_opts()
         lo = g.local_opts() if hasattr(g, "local_opts") else None
