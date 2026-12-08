@@ -349,6 +349,9 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
     if audio:
         cmd += ["--audio", audio]
     cmd += list(extra)
+    long_ = bool(frames) and int(frames) > 150 and "--window-frames" not in cmd      # over about 6 s: render in overlapping time windows (Tela's MultiDiffusion), which keeps memory flat and is faster than one block
+    if long_:
+        cmd += ["--window-frames", "141", "--window-overlap", "39", "--window-rope", "local"]
     cmd += _card_flags(cmd)
     for i_, a_ in enumerate(cmd):                                  # every LoRA must be where Tela can read it
         if a_ == "--lora" and i_ + 1 < len(cmd):
@@ -356,7 +359,7 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
             if nm and nm.lower() != "none" and not ensure_lora(nm):
                 raise RuntimeError("The LoRA %s is not in Tela's models folder: press Get Tela models on the Models page." % nm)
     if (kind == "ref2va" and refs and "--checkpoint" in cmd and not (first_frame or canvas or mask or denoise is not None or pins or audio or extra)
-            and _settings().get("tela_serve", True) and not _SRV["bad"]):
+            and _settings().get("tela_serve", True) and not long_ and not _SRV["bad"]):
         try:
             _serve_render(cmd[cmd.index("--checkpoint"):], prompt, dst, width, height, frames, seed, refs, comfy_folder, say, stopped)
             data = open(dst, "rb").read()

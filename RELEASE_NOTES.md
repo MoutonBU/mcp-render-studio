@@ -1,3 +1,6 @@
+## 1.0.327
+- Long Tela clips (over about 6 seconds) now render in overlapping time windows (--window-frames 141 --window-overlap 39 --window-rope local, from Tela's own long-clip example). Tela says this keeps memory flat and is faster than one block. Those clips use the one-shot Tela command, not the server.
+
 ## 1.0.326
 - Tela is now faster: (1) Tela's server mode keeps the model loaded between clips, so only the first clip pays the loading time (Video Generator, Director's cut, Dual stage: every clip made from pictures). It frees the graphics memory after 10 minutes unused, before ComfyUI takes over, and when the app closes. If the server cannot do a clip, the normal one-shot Tela runs it. (2) The fastest Tela setting (W4A4) is now the default; tick "best quality (W4A8)" on the Models page for finals. Both are tick boxes in the Tela section. Timing of each server clip is saved in tela_serve_last.json, and tela_serve.log has the server output.
 - Clips that continue/join/edit/upscale (canvas and mask) still run as one-shot Tela.
