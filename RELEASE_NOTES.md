@@ -1,3 +1,6 @@
+## 1.0.348
+- Video Upscaler: the Visual Enhancer controls now sit in a panel docked to the right of the card (the "Controls" button hides or shows it), and the picture in the card's player follows them live. A frame of the connected clip (at 1 s) is shown with your size, sharpen and film grain settings a moment after you move any slider or change the size or upscaler. "Show original" holds the untouched frame to compare. "Preview with Visual Enhancer" also runs neural rendering and the upscaler on that one frame (a few seconds). Frame generation and the full upscale still happen when you press Upscale. The settings are saved with the card.
+
 ## 1.0.347
 - Director's cut: stepped latent upscaling with MiniMax H3. New "steps" box next to the size (also in Upscale options): 1 = one jump to the full size (as before), 2 or 3 = the size grows in smaller jumps inside the H3 latent space (with the 3D, 2D or sharpness-tuned upscaler you picked), with a light redraw of the detail after each jump, then the usual final refine. Sharper fine detail on big sizes, slower. Steppe itself only supports Wan, Qwen-Image and Krea latents, not H3, so this is the H3 version of the same idea. Saved with the card. With Detail: crisp (the Open-H3 refiner) the steps are not used: the refiner already redraws from sigma 0.91 at the final size.
 

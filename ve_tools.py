@@ -69,7 +69,7 @@ def common_args(o):
     return ["--quality", o["quality"], "--json", "--quiet"]
 
 
-def run_ve(cli, command, src, extra, tmp, label, prog, stopped):
+def run_ve(cli, command, src, extra, tmp, label, prog, stopped, exts=(".mp4", ".mov", ".mkv", ".webm")):
     """One Visual Enhancer command. Returns the new video file, or raises RuntimeError with the tool's own last lines."""
     od = os.path.join(tmp, "ve_%s_%d" % (command, int(time.time() * 1000)))
     os.makedirs(od, exist_ok=True)
@@ -95,7 +95,7 @@ def run_ve(cli, command, src, extra, tmp, label, prog, stopped):
         prog("%s (Visual Enhancer)...  %d:%02d" % (label, s // 60, s % 60))
         time.sleep(1)
     th.join(2)
-    vids = [f for f in glob.glob(os.path.join(od, "**", "*"), recursive=True) if f.lower().endswith((".mp4", ".mov", ".mkv", ".webm"))]
+    vids = [f for f in glob.glob(os.path.join(od, "**", "*"), recursive=True) if f.lower().endswith(tuple(exts))]
     if p.returncode != 0 or not vids:
         raise RuntimeError("Visual Enhancer %s failed: %s" % (command, " | ".join(tail[-3:])[:240]))
     return max(vids, key=os.path.getmtime)

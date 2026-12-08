@@ -1178,8 +1178,28 @@ class VideoUpscaleNode(GenNode):
     single_input = True
     is_video = True
     PANEL_H = 108
-    show_value = video_show
-    paint_body = video_paint
+    SIDE_W = 430
+
+    def show_value(self, v):
+        self.prev_on = False                                     # a finished clip replaces the live preview
+        video_show(self, v)
+
+    def paint_body(self, p, ir, c):
+        video_paint(self, p, ir, c)
+        if getattr(self, "prev_on", False) and self.pix is not None:
+            p.save()
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            r = QRectF(ir.x() + 10, ir.y() + 10, 250, 22)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(20, 18, 14, 210))
+            p.drawRoundedRect(r, 11, 11)
+            p.setPen(QColor("#e0cf94"))
+            f = QFont(p.font())
+            f.setPixelSize(11)
+            f.setBold(True)
+            p.setFont(f)
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, "LIVE PREVIEW  %s  (one frame)" % getattr(self, "prev_size", ""))
+            p.restore()
 
     def build_panel(self):
         t = self.canvas.touch
@@ -1196,9 +1216,15 @@ class VideoUpscaleNode(GenNode):
         self.tz_btn.setToolTip("Paste the FFmpeg command from Topaz Video (Ctrl+Shift+E there) for the model you want, for example Starlight. Used when the upscaler is set to Topaz Video.")
         self.tz_btn.clicked.connect(lambda: __import__("topaz_up").ask_command(self.canvas.window()))
         self.ve = {}
-        self.ve_set = QPushButton("Enhancer settings...")
-        self.ve_set.setToolTip("All the Visual Enhancer tools: upscaler engine, neural rendering, sharpen, film grain and frame generation. Sharpen and grain also work with Smooth and Topaz.")
-        self.ve_set.clicked.connect(lambda: __import__("ve_panel").show(self))
+        self.ve_set = QPushButton("Controls")
+        self.ve_set.setCheckable(True)
+        self.ve_set.setChecked(True)
+        self.ve_set.setToolTip("Show or hide the Enhancer controls beside the card (upscaler engine, neural rendering, sharpen, film grain, frame generation). The picture above updates as you move them.")
+        self.prev_on = False
+        self.build_side()
+        self.ve_set.toggled.connect(lambda on: (self.side.setVisible(on), self.canvas.touch()))
+        self.target.currentIndexChanged.connect(lambda _=0: self.live.ask())
+        self.mode.currentIndexChanged.connect(lambda _=0: self.live.ask())
         self.fps = QCheckBox("60 fps")
         self.fps.setToolTip("FPS boost: adds in-between frames (slower)")
         self.fps.toggled.connect(lambda _=False: t())
@@ -1209,6 +1235,59 @@ class VideoUpscaleNode(GenNode):
         self.row.insertWidget(4, self.ve_set)
         self.row.insertWidget(5, self.fps)
 
+    def build_side(self):
+        """The Enhancer controls, docked to the right of the card (the area beside it on the canvas). Every control that moves asks for a new live preview."""
+        import ve_live
+        import ve_panel
+        from PySide6.QtWidgets import QGraphicsProxyWidget
+        self.live = ve_live.Live(self)
+        root = QWidget()
+        root.setObjectName("vepanel")
+        root.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        root.setStyleSheet(ve_panel.STYLE.replace("QDialog{background:#121110;}", "") + "#vepanel{background:#161410;border:1px solid #3a352b;border-radius:10px;}")
+        v = QVBoxLayout(root)
+        v.setContentsMargins(10, 10, 10, 10)
+        v.addWidget(QLabel("<b style='color:#b39a55;font-size:14px;'>Visual Enhancer</b>  <span style='color:#8a8f98;'>the picture on the left follows these controls</span>"))
+        row = QHBoxLayout()
+        cmp_ = QPushButton("Show original")
+        cmp_.setCheckable(True)
+        cmp_.setToolTip("Hold the original frame in the player to compare. Untick to see the preview again.")
+        vb = QPushButton("Preview with Visual Enhancer")
+        vb.setToolTip("Runs neural rendering and the upscaler of Visual Enhancer on the preview frame too (a few seconds). Size, sharpen and grain are always live.")
+        row.addWidget(cmp_)
+        row.addWidget(vb, 1)
+        v.addLayout(row)
+        body, _collect = ve_panel.make_body(self, lambda: (self.canvas.touch(), self.live.ask() if not cmp_.isChecked() else None))
+        v.addWidget(body, 1)
+        note = QLabel("Live: size, sharpen, grain. Needs the Upscale button: neural rendering, upscaler engine and frame generation (use 'Preview with Visual Enhancer' to try them on one frame).")
+        note.setWordWrap(True)
+        note.setStyleSheet("color:#8a8f98;font-size:11px;")
+        v.addWidget(note)
+        self.side_body, self.side_cmp = body, cmp_
+
+        def compare(on):
+            if on and getattr(self.live, "frame", ""):
+                from PySide6.QtGui import QImage
+                im = QImage(self.live.frame)
+                if not im.isNull():
+                    self.pix = QPixmap.fromImage(im.scaled(1600, 1600, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+                    self.prev_on = False
+                    self.update()
+            elif not on:
+                self.live.ask()
+        cmp_.toggled.connect(compare)
+        vb.clicked.connect(lambda: self.live.ask(use_ve=True))
+        self.side = QGraphicsProxyWidget(self)
+        self.side.setWidget(root)
+        self.side.setPos(self.w + 14, 0)
+        self.side.resize(self.SIDE_W, max(self.h, 420))
+
+    def on_resize(self):
+        GenNode.on_resize(self)
+        if getattr(self, "side", None) is not None:
+            self.side.setPos(self.w + 14, 0)
+            self.side.resize(self.SIDE_W, max(self.h, 420))
+
     def empty_text(self):
         return "Connect a video, choose the size,\nthen press Upscale"
 
@@ -1218,13 +1297,20 @@ class VideoUpscaleNode(GenNode):
     fill_models = lambda self, names, keep="": None             # noqa: E731
 
     def extra_json(self):
-        return dict(target=self.target.currentIndex(), mode=self.mode.currentIndex(), fps=self.fps.isChecked(), ve=dict(self.ve))
+        return dict(target=self.target.currentIndex(), mode=self.mode.currentIndex(), fps=self.fps.isChecked(), ve=dict(self.ve), ve_open=self.ve_set.isChecked())
 
     def load_extra(self, d):
         self.target.setCurrentIndex(int(d.get("target", 0)))
         self.mode.setCurrentIndex(int(d.get("mode", 0)))
         self.fps.setChecked(bool(d.get("fps", False)))
         self.ve = dict(d.get("ve") or {})
+        old = self.side
+        old.setParentItem(None)
+        if old.scene() is not None:
+            old.scene().removeItem(old)
+        self.build_side()                                        # the controls show the saved settings
+        self.ve_set.setChecked(bool(d.get("ve_open", True)))
+        self.side.setVisible(self.ve_set.isChecked())
 
 
 def run_vupscale(c, g):

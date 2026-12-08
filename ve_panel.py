@@ -58,27 +58,21 @@ def _combo(layout, label, items, current, tip=""):
     return c
 
 
-def show(g):
+def make_body(g, changed=lambda: None):
+    """The controls (scrolling list of groups). Returns (widget, collect): collect() gives the settings dict. changed() is called whenever any control moves."""
     o = VT.merged(getattr(g, "ve", None))
-    d = QDialog(g.canvas.window())
-    d.setWindowTitle("Enhancer settings")
-    d.setStyleSheet(STYLE)
-    d.resize(560, 760)
-    outer = QVBoxLayout(d)
-    outer.addWidget(QLabel("<b style='color:#b39a55;font-size:15px;'>Enhancer settings</b><br><span style='color:#8a8f98;'>These apply to the Video Upscaler card. Resolution is chosen on the card itself. "
-                           "Neural rendering, the AI upscalers and frame generation use your Visual Enhancer; sharpening and grain work with every upscaler.</span>"))
     sc = QScrollArea()
     sc.setWidgetResizable(True)
     sc.setStyleSheet("QScrollArea{border:0;background:transparent;} QScrollArea>QWidget>QWidget{background:transparent;}")
+    sc.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     body = QWidget()
     v = QVBoxLayout(body)
     sc.setWidget(body)
-    outer.addWidget(sc, 1)
 
     # -- upscaler
-    gb = QGroupBox("Upscaler (when the card's list says RTX Super Resolution / Visual Enhancer)")
+    gb = QGroupBox("Upscaler")
     gl = QVBoxLayout(gb)
-    eng = _combo(gl, "Engine", VT.ENGINES, o["engine"], "RTX Super Resolution and DLSS give an exact size on your RTX card. The AI models (VisionNext, RazorNext, ResolveNext, PeakMagnetar, OptiPulsar) enlarge 2x or 4x and add detail.")
+    eng = _combo(gl, "Engine", VT.ENGINES, o["engine"], "RTX Super Resolution and DLSS give an exact size on your RTX card. The AI models (VisionNext, RazorNext, ResolveNext, PeakMagnetar, OptiPulsar) enlarge 2x or 4x and add detail. Used when the card's list says RTX Super Resolution.")
     dm = _combo(gl, "DLSS mode", VT.DLSS_MODES, o["dlss_mode"], "Only for DLSS Super Resolution.")
     imag = _Row(gl, "Detail generation", 0, 8, o["imagination"], tip="ResolveNext only: how much new detail it invents (0 = none, 8 = most).")
     qual = _combo(gl, "Encode quality", VT.QUALITY, o["quality"], "How well Visual Enhancer saves its in-between files.")
@@ -137,16 +131,29 @@ def show(g):
                     grain_on=gr_on.isChecked(), grain_amount=gr_amt.value(), grain_size=gr_size.value(), grain_color=gr_col.value(), grain_animated=gr_anim.isChecked(), grain_seed=int(gr_seed.value()),
                     fi_on=fi_on.isChecked(), fi_mode=fi_mode.currentData(), fi_mult=int(fi_mult.value()), fi_fps=int(fi_fps.value()), fi_interp=fi_int.currentData())
 
-    def reset():
-        d.done(2)
-        g.ve = {}
-        g.canvas.touch()
-        show(g)
+    def moved(*_a):
+        g.ve = collect()
+        changed()
+    for w in body.findChildren(QSlider):
+        w.valueChanged.connect(moved)
+    for w in body.findChildren(QComboBox):
+        w.currentIndexChanged.connect(moved)
+    for w in body.findChildren(QCheckBox):
+        w.toggled.connect(moved)
+    return sc, collect
 
+
+def show(g):
+    """The same controls in a window (kept for the Director's cut and as a fallback)."""
+    d = QDialog(g.canvas.window())
+    d.setWindowTitle("Enhancer settings")
+    d.setStyleSheet(STYLE)
+    d.resize(560, 760)
+    outer = QVBoxLayout(d)
+    outer.addWidget(QLabel("<b style='color:#b39a55;font-size:15px;'>Enhancer settings</b>"))
+    sc, collect = make_body(g)
+    outer.addWidget(sc, 1)
     row = QHBoxLayout()
-    rb = QPushButton("Reset")
-    rb.clicked.connect(reset)
-    row.addWidget(rb)
     row.addStretch(1)
     ok = QPushButton("Save")
     ok.setObjectName("go")
