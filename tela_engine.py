@@ -328,6 +328,21 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
     """One clip through `tela render`. Returns the mp4 bytes; raises RuntimeError with a short reason on failure."""
     say = prog or (lambda s: None)
     tmp = tempfile.mkdtemp(prefix="tela_")
+    want_n = 0
+    if canvas and frames and _grid(frames) != int(frames):          # H3 works on 17k+5 frames: the canvas gets its last frame repeated, and the result is cut back
+        want_n, need = int(frames), _grid(frames)
+        try:
+            cp = os.path.join(tmp, "canvas_pad.mp4")
+            _pad(canvas, cp, need)
+            if audio and audio == canvas:
+                audio = cp
+            canvas, frames = cp, need
+            if mask:
+                mp = os.path.join(tmp, "mask_pad.mp4")
+                _pad(mask, mp, need)
+                mask = mp
+        except Exception:
+            want_n = 0
     pf = os.path.join(tmp, "prompt.txt")
     open(pf, "w", encoding="utf-8").write(prompt)
     dst = os.path.join(tmp, "out.mp4")
@@ -425,10 +440,12 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
     except Exception:
         pass
     if p.returncode != 0 or not os.path.isfile(dst):
-        bad = [l for l in full if re.search(r"error|fail|cannot|can't|not found|missing|unsupported|invalid|out of memory|exception|abort|requires", l, re.I)]
+        bad = [re.sub(r"^\[\s*\d+s\]\s*", "", l) for l in full if re.search(r"\]\s*tela:", l)] or [l for l in full if re.search(r"error|fail|cannot|can't|not found|missing|unsupported|invalid|out of memory|exception|abort|requires", l, re.I)]
         raise RuntimeError("Tela stopped (exit %s): %s" % (p.returncode, " | ".join((bad[-3:] or full[-3:]))[:300]))
     data = open(dst, "rb").read()
     shutil.rmtree(tmp, ignore_errors=True)
+    if want_n:
+        data = _trim(data, want_n)
     return data
 
 
@@ -486,6 +503,29 @@ def _card_flags(cmd):
             i = cmd.index("--knots")
             del cmd[i:i + 2]
     return out
+
+
+def _grid(n):
+    """The next frame count H3 accepts (17k+5) that is at least n."""
+    n = int(n)
+    return n if n >= 5 and (n - 5) % 17 == 0 else 17 * (-(-(max(n, 5) - 5) // 17)) + 5
+
+
+def _pad(src, dst, need):
+    """Copy of the video with its last frame repeated (and sound padded with silence) until it has `need` frames at 24 fps."""
+    _ff(["-i", src, "-vf", "fps=24,tpad=stop_mode=clone:stop=%d,format=yuv420p" % max(0, need), "-af", "apad", "-frames:v", str(need), "-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", dst], 900)
+
+
+def _trim(data, n):
+    """The first n frames of the clip (mp4 bytes)."""
+    tmp = tempfile.mkdtemp(prefix="telatrim_")
+    try:
+        a, b = os.path.join(tmp, "a.mp4"), os.path.join(tmp, "b.mp4")
+        open(a, "wb").write(data)
+        _ff(["-i", a, "-frames:v", str(int(n)), "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", "-c:a", "aac", b], 900)
+        return open(b, "rb").read()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def enlarge(data, w, h):

@@ -1,3 +1,7 @@
+## 1.0.334
+- Tela upscale stopped with "inpaint: canvas has 49 frames, 56 needed": H3 only takes 17n+5 frames (22, 39, 56...). Now any Tela job with a canvas (upscale, crisp, face fix, edits) repeats the last frame to reach the next valid count and cuts the result back to your length.
+- When Tela stops, the card now shows Tela's own "tela: ..." message instead of the last lines of its status table.
+
 ## 1.0.333
 - Crisp upscale (Open-H3 refiner) now also works with Tela switched off: ComfyUI loads the refiner LoRA at strength 1.0 on top of your H3 model and refines the enlarged clip in 3 Euler steps from sigma 0.909 (the ComfyUI recipe from NVIDIA's release). Same download (Get extra H3 LoRAs); the app copies the LoRA into ComfyUI's loras folder. Not tested on real hardware. Needs a ComfyUI with the H3 latent upscaler (the app's Upscale already uses it).
 
