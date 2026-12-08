@@ -1,3 +1,6 @@
+## 1.0.322
+- Tela: LoRAs you pick on the card now run as a separate branch when Tela uses its INT4 model (Tela's rule for INT4), and are folded in on INT8.
+
 ## 1.0.321
 - Tela stopped with "lora pika_h3_flex_ref2va_v1_bf16.safetensors not found": that LoRA is in the program's own models folder, and Tela can read only one other folder (your D: ComfyUI folder). Now any LoRA Tela needs (its own, or one you chose on the card) is copied once into Tela's folder from your other model folders, and "Get Tela models" downloads the Pika LoRA too. Your earlier log also showed everything else loading fine (the INT4 model, the text encoder, VAEs).
 
