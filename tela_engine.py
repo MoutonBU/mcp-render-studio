@@ -295,14 +295,14 @@ def render_to(prompt, tdir, name, width, height, frames, seed, refs, comfy_folde
 KNOTS_R2V = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0"
 KNOTS_FL = "1.0,0.976744,0.947368,0.909091,0.857143,0.782609,0.666667,0.461538,0.0"
 PIKA = "pika_h3_flex_ref2va_v1_bf16.safetensors"
-TURBO_FL = "minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors"
+TURBO_FL = "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors"
 FILES = [   # (repo, path in repo, folder in Tela's models, size in GB)
     ("Comfy-Org/MiniMax-H3", "vae/minimax_h3_video_vae_int8_convrot.safetensors", "vae", 2.5),
     ("Comfy-Org/MiniMax-H3", "vae/minimax_h3_audio_vae_fp32.safetensors", "vae", 0.6),
     ("sfumato-ai/MiniMax-H3-INT4", "text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors", "text_encoders", 14.73),
     ("sfumato-ai/MiniMax-H3-INT4", "dit/minimax-h3-ref2va-int4.safetensors", "diffusion_models", 11.77),
     ("sfumato-ai/MiniMax-H3-INT4", "dit/minimax-h3-fl2va-int4.safetensors", "diffusion_models", 11.78),
-    ("Comfy-Org/MiniMax-H3", "loras/" + TURBO_FL, "loras", 0.6),
+    ("Comfy-Org/MiniMax-H3", "loras/" + TURBO_FL, "loras", 1.96),
 ]
 
 

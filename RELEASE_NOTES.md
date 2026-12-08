@@ -1,3 +1,6 @@
+## 1.0.315
+- Get Tela models: the 8-step turbo LoRA was renamed on Hugging Face (the "768p" is gone from its name), so that one file failed with "Download failed (404)". The new name is used. Files already downloaded are kept; pressing the button again fetches only what is missing.
+
 ## 1.0.314
 - Tela models: a new button "Get Tela models (about 41 GB)" on the Models page (Tela section). Tela cannot use the ComfyUI text encoder and VAEs you have, so this downloads its own set into your user folder (.tela\\models): the INT4 Reference and First/Last-frame models (11.8 GB each), the 14.7 GB text encoder, the video and audio VAEs and the 8-step turbo LoRA. It carries on where it stopped, and your ComfyUI files are not touched. When these files are there, Tela is started with the settings from its own examples (INT4 model, Pika LoRA for reference clips, 8-step turbo for start-frame and text clips, Spark attention). The Tela line on the Models page says whether its model files are all here.
 
