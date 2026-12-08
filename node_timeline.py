@@ -22,8 +22,17 @@ CTX = 22                                                    # frames shared with
 EXT_TOTAL = (90, 141, 192)                                  # extend: frames of the new video, the first CTX of them are the clip it continues (about 2.8 / 5 / 7 s of new footage)
 
 class _LiveTakes(QObject):
-    """Carries each finished seed-hunt take from the worker thread to the window, so it shows in the takes tab at once."""
+    """Carries each finished seed-hunt take from the worker thread to the window, so it shows in the takes tab at once.
+    Made on the window thread, and its own method receives the signal, so Qt hands it over to the window thread."""
     got = Signal(object)
+
+    def __init__(self, g):
+        super().__init__()
+        self.g = g
+        self.got.connect(self._on)
+
+    def _on(self, pend):
+        _live_show(self.g, pend)
 
 
 def _live_show(g, pend):
@@ -678,6 +687,8 @@ def run_timeline(c, g):
     steps_, loras_ = g.local_extras()
     ctx = (items[sel].get("ctx", CTX) if act == 5 else (5 if g.anchor.currentIndex() == 1 else CTX))
 
+    g._lt = _LiveTakes(g)                                  # made here on the window thread (work() runs on another one)
+
     def work(prog):
         import node_media
         prog("Preparing the clips...")
@@ -864,9 +875,6 @@ def run_timeline(c, g):
                     outs.append((gp_, gn_, sd, hd))
                     if nt > 1 and nc == 1 and act in (0, 1, 2, 4, 6):          # seed hunt: this take goes into the takes tab as soon as it is made
                         try:
-                            if getattr(g, "_lt", None) is None:
-                                g._lt = _LiveTakes()
-                                g._lt.got.connect(lambda pd, g=g: _live_show(g, pd))
                             at_l = (sel + 1 if items else 0) if act == 6 else (len(items) if act == 2 else (sel if act == 4 else a + 1))
                             g._lt.got.emit(dict(act=act, at=at_l, draft=bool(dr), loop=(act == 2), ctx=ctx, head=bool(head) and a is not None, tail=bool(tail), live=True,
                                                 takes=[dict(path=o[0], recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=base_p, pins=[(x["path"], x["sec"]) for x in pin_src])) for o in outs]))

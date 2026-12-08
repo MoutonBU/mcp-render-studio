@@ -1,3 +1,6 @@
+## 1.0.300
+- Seed hunt: takes now really appear in the takes tab as each one finishes. In 1.0.297 the hand-over from the background job to the window was set up on the wrong thread, so nothing showed until the whole hunt was done. Fixed and tested across threads.
+
 ## 1.0.299
 - Video Timeline: the card now has an audio input, so a voice sample (mp3, wav, m4a, ogg ...) can be connected to it like the pictures and videos. Before, the card had no audio pin and an audio node could not be hooked up. Use the name in the prompt (for example @My_voice) or leave it out; the prompt now says the audio is the speaker's voice.
 
