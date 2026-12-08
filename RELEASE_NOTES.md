@@ -1,3 +1,6 @@
+## 1.0.293
+- HappyWan and HappyWan Prime now show a real price: seconds x the maker's list rate (HappyWan 0.05 / 0.10 / 0.20 dollars per second at 480p / 720p / 1080p, Prime 0.068 / 0.14 / 0.28; sound included), instead of the Router's 0.40 to 9.40 dollar range. A 10 second 1080p HappyWan clip shows about 2 dollars (422 credits). Reference clips you add are billed by their length too and are not in this figure; the real credits used are still remembered after each run.
+
 ## 1.0.292
 - Fixed "input tensor must fit into 32-bit index math" on Upscale: the final light sharpening used ComfyUI's own sharpen node, which handles the whole clip in one piece and breaks on long clips at 2K and above (328 frames at 2304 x 1312). The sharpening now runs inside MOT Studio's own node, a few frames at a time on the graphics card. The engine restarts once to load it.
 
