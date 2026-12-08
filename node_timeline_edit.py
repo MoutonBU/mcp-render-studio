@@ -1383,6 +1383,12 @@ def _embed(self):
     self.up_scale.setToolTip("How much bigger Upscale clip makes the clip: 1.2, 1.5, 2 ... Type any value from 1.1 to 4. A smaller size is faster and uses less of the graphics card.")
     self.up_scale.valueChanged.connect(lambda _=0: self.canvas.touch())
     bar.addWidget(self.up_scale)
+    self.up_steps = QSpinBox()
+    self.up_steps.setRange(1, 3)
+    self.up_steps.setPrefix("steps: ")
+    self.up_steps.setToolTip("Stepped upscaling, inside the MiniMax H3 latent space: 1 = one jump to the full size. 2 or 3 = the size grows in smaller jumps, with a light redraw of the detail after each one (sharper fine detail on big sizes, slower).")
+    self.up_steps.valueChanged.connect(lambda _=0: self.canvas.touch())
+    bar.addWidget(self.up_steps)
     self.up_detail = QComboBox()
     self.up_detail.addItems(["Detail: faithful", "Detail: balanced", "Detail: maximum", "Detail: crisp (Open-H3 refiner, Tela)", "Topaz Video (command)", "Send to Topaz Video (Starlight)"])
     self.up_detail.setCurrentIndex(1)
@@ -1636,7 +1642,7 @@ def _act_changed(self):
 
 def extra_json(self):
     d = _orig_extra(self)
-    d.update(ed_area=self.ed_area.text(), ed_paint=self.ed_paint_path, ed_crop=self.ed_crop.isChecked(), ed_margin=self.ed_margin.value(), ed_keep=self.ed_keep.isChecked(), ed_win=self.ed_win.value(), up_scale=self.up_scale.value(), up_fast=self.up_fast.isChecked(), up_detail=self.up_detail.currentIndex(), up_hold=self.up_hold.value(), up_match=self.up_match.value(), up_ptex=self.up_ptex.value(), up_faces=self.up_faces.isChecked(), up_far=self.up_far.isChecked(), up_mats=self.up_mats.isChecked(), up_tiles=self.up_tiles.currentIndex(), up_off=list(self.up_off), masks=list(self.masks), tl_model=self.tl_model, pending=getattr(self, "pending", None), tk_batches=TH.hist(self)[:TH.MAX_BATCHES], proxies=TH.proxies(self), secs=self.secs.value(), secs_user=self.secs_user)
+    d.update(ed_area=self.ed_area.text(), ed_paint=self.ed_paint_path, ed_crop=self.ed_crop.isChecked(), ed_margin=self.ed_margin.value(), ed_keep=self.ed_keep.isChecked(), ed_win=self.ed_win.value(), up_scale=self.up_scale.value(), up_steps=self.up_steps.value(), up_fast=self.up_fast.isChecked(), up_detail=self.up_detail.currentIndex(), up_hold=self.up_hold.value(), up_match=self.up_match.value(), up_ptex=self.up_ptex.value(), up_faces=self.up_faces.isChecked(), up_far=self.up_far.isChecked(), up_mats=self.up_mats.isChecked(), up_tiles=self.up_tiles.currentIndex(), up_off=list(self.up_off), masks=list(self.masks), tl_model=self.tl_model, pending=getattr(self, "pending", None), tk_batches=TH.hist(self)[:TH.MAX_BATCHES], proxies=TH.proxies(self), secs=self.secs.value(), secs_user=self.secs_user)
     return d
 
 
@@ -1649,6 +1655,7 @@ def load_extra(self, d):
     self.ed_keep.setChecked(bool(d.get("ed_keep", False)))
     self.ed_win.setValue(int(d.get("ed_win", 8)))
     self.up_scale.setValue(float(d.get("up_scale", 2.0) or 2.0))
+    self.up_steps.setValue(int(d.get("up_steps", 1) or 1))
     self.up_detail.setCurrentIndex(int(d.get("up_detail", 1)))
     self.up_hold.setValue(int(d.get("up_hold", 70)))
     self.up_match.setValue(int(d.get("up_match", 70)))

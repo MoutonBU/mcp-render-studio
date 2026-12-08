@@ -1,6 +1,6 @@
 """The Upscale options panel of the Video Timeline: size, detail, upscaler, hold people still, face close-ups, which reference pictures are used, and Try 2 seconds first."""
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QSlider, QVBoxLayout
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QSlider, QSpinBox, QVBoxLayout
 
 import node_media
 
@@ -56,6 +56,10 @@ def show(g):
     size.setPrefix("x ")
     size.setValue(g.up_scale.value())
     v.addLayout(_row("Size", size, "1.2, 1.5, 2 ... any value from 1.1 to 4. Smaller is faster and lighter on the computer."))
+    stp = QSpinBox()
+    stp.setRange(1, 3)
+    stp.setValue(g.up_steps.value())
+    v.addLayout(_row("Steps", stp, "Stepped latent upscaling with MiniMax H3: 1 = one jump. 2 or 3 = the size grows in smaller jumps inside the latent space, with a light redraw of the detail after each (sharper fine detail on big sizes, slower)."))
     det = QComboBox()
     det.addItems(["Faithful: only sharpens", "Balanced (default)", "Maximum: most detail, slower", "Crisp: NVIDIA Open-H3 refiner (Tela only; needs Get extra H3 LoRAs)", "Topaz Video: command, runs by itself (Proteus...)", "Send to Topaz Video (opens the app, e.g. Starlight Precise 2.5)"])
     det.setCurrentIndex(g.up_detail.currentIndex())
@@ -132,6 +136,7 @@ def show(g):
         M.SETTINGS["topaz_cmd"] = tz.toPlainText().strip()
         M.save_settings()
         g.up_scale.setValue(size.value())
+        g.up_steps.setValue(stp.value())
         g.up_detail.setCurrentIndex(det.currentIndex())
         g.upk.setCurrentIndex(upk.currentIndex())
         g.up_hold.setValue(hold.value())

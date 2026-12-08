@@ -286,7 +286,7 @@ def run_upscale(c, g):
         def one(tag, up_name, tlw, tlh, thw, thh, tile=False):
             """The full upscale of one piece (or of the whole picture): returns the finished mp4 as bytes."""
             anc_sigma = thw / (100.0 + 300.0 * match) if match > 0 else 0.0            # only detail finer than this comes from the refine
-            wf = VW.h3_enhance(wf_run, up_name, tlw, tlh, thw, thh, up2d=upk, sigmas=sig, hold=hold, sampler=samp_name, frac=frac, anchor=anc_sigma, crisp=0.3 * match, smatch=match, dehalo=1.0 if match > 0 else 0.0, person_tex=(g.up_ptex.value() / 100.0) if hasattr(g, "up_ptex") else 0.0)
+            wf = VW.h3_enhance(wf_run, up_name, tlw, tlh, thw, thh, up2d=upk, sigmas=sig, hold=hold, sampler=samp_name, frac=frac, anchor=anc_sigma, crisp=0.3 * match, smatch=match, dehalo=1.0 if match > 0 else 0.0, person_tex=(g.up_ptex.value() / 100.0) if hasattr(g, "up_ptex") else 0.0, stages=(1 if crisp_c else (g.up_steps.value() if hasattr(g, "up_steps") else 1)))
             if wf is None:
                 raise RuntimeError("This MiniMax H3 workflow cannot be used to upscale. Pick a MiniMax H3 reference model.")
             missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)

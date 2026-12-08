@@ -588,7 +588,7 @@ def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=False, up2d=False):
     return wf
 
 
-def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", hold=0.0, sampler="er_sde", frac=None, anchor=0.0, crisp=0.0, smatch=0.0, dehalo=0.0, person_tex=0.0):
+def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.5900, 0.4400, 0.2900, 0.1400, 0.0000", hold=0.0, sampler="er_sde", frac=None, anchor=0.0, crisp=0.0, smatch=0.0, dehalo=0.0, person_tex=0.0, stages=1):
     """Upscale a finished clip in the model's own latent space, as in the Timeline workflow's upscale: the clip (already at lo_w x lo_h) is encoded into the H3 latent, enlarged by the
     trained H3 latent upscaler to hi_w x hi_h (no pixel resize), and a few refine steps at the full size bring the detail back. Only part of the noise is put back (sigmas start at 0.63),
     so the picture and the motion stay as made. The clip's own sound is kept unchanged. Returns a new workflow, or None when `wf` is not a MiniMax H3 reference workflow."""
@@ -607,7 +607,19 @@ def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.59
     wf[enc] = {"class_type": "VAEEncode", "inputs": {"pixels": [gv, 0], "vae": vae}}
     wf[sep] = {"class_type": "LTXVSeparateAVLatent", "inputs": {"av_latent": [r2v, 1]}}                # only for the shape of the sound latent
     wf[cat] = {"class_type": "LTXVConcatAVLatent", "inputs": {"video_latent": [enc, 0], "audio_latent": [sep, 1]}}
-    _latent_up(wf, (up_l, up), [cat, 0], hi_w, hi_h, up2d)
+    prev = [cat, 0]
+    stages = max(1, min(4, int(stages or 1)))
+    for i in range(1, stages):                                   # stepped upscaling: enlarge a part of the way in the latent space, redraw the detail lightly, then go on
+        k = n + 40 + i * 6
+        sw = int(round(lo_w * (float(hi_w) / lo_w) ** (i / float(stages)) / 32.0)) * 32
+        sh_ = int(round(lo_h * (float(hi_h) / lo_h) ** (i / float(stages)) / 32.0)) * 32
+        l_i, u_i, sg_i, sm_i, r_i = str(k), str(k + 1), str(k + 2), str(k + 3), str(k + 4)
+        _latent_up(wf, (l_i, u_i), prev, sw, sh_, up2d)
+        wf[sg_i] = {"class_type": "ManualSigmas", "inputs": {"sigmas": "0.5900, 0.2900, 0.0000"}}
+        wf[sm_i] = {"class_type": "KSamplerSelect", "inputs": {"sampler_name": sampler}}
+        wf[r_i] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": s["noise"], "guider": s["guider"], "sampler": [sm_i, 0], "sigmas": [sg_i, 0], "latent_image": [u_i, 0]}}
+        prev = [r_i, 0]
+    _latent_up(wf, (up_l, up), prev, hi_w, hi_h, up2d)
     wf[sig] = {"class_type": "ManualSigmas", "inputs": {"sigmas": sigmas}}
     if frac:                                                     # the refine is the tail of the model's OWN noise schedule (whatever turbo, LoRA or shift it has): frac of its steps
         sg0 = s.get("sigmas")
