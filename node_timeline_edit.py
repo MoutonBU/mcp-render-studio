@@ -879,6 +879,7 @@ def _final_join(c, g):
 def _take_add(self):
     """Add to timeline: put the picked take in the row, then the final passes (full-quality remake of that seed when it was a draft, then Finish and Flicker)."""
     p = _pend(self)
+    picked_k = max(0, min(self.tk_sel, len(p["takes"]) - 1)) if p else max(0, getattr(self, "tk_sel", 0))
     if p:
         k = max(0, min(self.tk_sel, len(p["takes"]) - 1))
         t = p["takes"][k]
@@ -914,11 +915,11 @@ def _take_add(self):
         r, it = self._picked()
         drafted = bool(it and it.get("draft"))
     if drafted:
-        self.status.setText("Take added. Making it again at full quality with the same seed...")
+        self.status.setText("Take %d added. Making it again at full quality with the same seed: it is the same take (same seed and words) but drawn at full size, so details can differ from the small draft..." % (picked_k + 1))
         self.action.setCurrentIndex(5)
         self.canvas.run_node(self)
     else:
-        self.status.setText("Take added. Running the final passes...")
+        self.status.setText("Take %d added. Running the final passes..." % (picked_k + 1))
         _final_join(self.canvas, self)
 
 

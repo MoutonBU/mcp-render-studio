@@ -1,3 +1,6 @@
+## 1.0.290
+- Add to timeline now says which take it added ("Take 3 added") and, for a small draft, that it is drawn again at full size with the same seed, so details can differ from the draft you watched.
+
 ## 1.0.289
 - Video Timeline: when a project loads, the Earlier takes list (your earlier seed hunts) and the take buttons now show straight away instead of staying empty until the next change. A hunt whose take files were partly deleted now keeps the takes that still exist.
 - New Delete take button: delete the chosen take from every list, and from the disk as well if you say yes (asks first; a file the timeline still plays is never deleted). Take 1 on the timeline is protected: pick another take, or use Remove.
