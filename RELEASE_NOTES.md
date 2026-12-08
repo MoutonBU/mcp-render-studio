@@ -1,3 +1,6 @@
+## 1.0.318
+- "Check Tela on this computer" now also says which models folder Tela reads besides its own, and whether Tela's own folder has all its files, so a "models: not found" can be traced.
+
 ## 1.0.317
 - Tela now looks at ALL your model folders (the program's own, and the ones from Models > My models, such as D:\\ComfyUI_windows_portable) and reads from the one that has the most of the files it wants (the Qwen3-VL 32B text encoder, the MiniMax H3 video and audio VAEs, your Singularity model, the Pika LoRA). Tela can only read one folder besides its own, so before this it could pick the wrong one. If you have no Tela INT4 files, it starts with your own INT8 Singularity model and the Pika LoRA (the settings from Tela's default preset) instead of failing on the model it names.
 

@@ -1739,7 +1739,9 @@ class MainWindow(QMainWindow):
         box = QMessageBox(self)
         box.setWindowTitle("Tela")
         box.setIcon(QMessageBox.Icon.Information if ok else QMessageBox.Icon.Warning)
-        box.setText(("Tela works on this computer." if ok else "Tela reported a problem.") + ("\n\n" + "\n".join(bad) if bad else ""))
+        e_ = tela_engine.env()
+        info = "\nModel folder Tela reads besides its own: %s\nTela's own folder: %s (%s)" % (e_.get("TELA_COMFY_PICK", "none found"), tela_engine.models_home(), "all files here" if tela_engine.models_ready() else "files missing: press Get Tela models")
+        box.setText(("Tela works on this computer." if ok else "Tela reported a problem.") + ("\n\n" + "\n".join(bad) if bad else "") + "\n" + info)
         box.setDetailedText(txt)
         box.exec()
 
