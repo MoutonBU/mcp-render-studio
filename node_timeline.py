@@ -821,7 +821,7 @@ def run_timeline(c, g):
 
             def gen_one(hd, tl, seed, label):
                 import tela_engine as TE
-                if TE.enabled() and not hd and not tl and not pin_names and not dr and not dual and not loras_ and not steps_ and "MiniMaxH3" in wf_text:
+                if TE.enabled() and not hd and not tl and not pin_names and not dual and not loras_ and not steps_ and "MiniMaxH3" in wf_text:
                     try:                                              # a new clip with no neighbours to continue: the optional Tela engine can make it
                         tdir = tempfile.mkdtemp(prefix="telatl_")
                         trefs = []
@@ -830,7 +830,8 @@ def run_timeline(c, g):
                             open(fp_, "wb").write(pb)
                             trefs.append(fp_)
                         trefs += [r_["path"] for r_ in refs] + [a_.path for a_ in auds]
-                        data = TE.render(base_p, "", wd, ht, total, seed, trefs, "", folder, lambda s_: prog(label_text(label) + s_), lambda: c._stopped)
+                        tw, th_ = node_vedit._fast_sizes(wd, ht) if dr else (wd, ht)            # a draft is the same clip at a smaller size
+                        data = TE.render(base_p, "", tw, th_, total, seed, trefs, "", folder, lambda s_: prog(label_text(label) + s_), lambda: c._stopped)
                         gp = save_clip(c, data, None)
                         gn = os.path.join(tmp, "gen_%s.mp4" % label)
                         _norm(gp, gn, wd, ht)

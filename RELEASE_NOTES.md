@@ -1,3 +1,6 @@
+## 1.0.308
+- Tela engine: draft clips in the Video Timeline now also go through Tela (the same clip at a smaller size). "Make full quality" on such a draft goes through Tela too, so the draft and the full clip match as long as the Tela box stays ticked. Dual stage, clips that continue from or join other clips, and pins still use ComfyUI.
+
 ## 1.0.307
 - Tela engine (optional, Models page) now also makes NEW clips from the Video Timeline card (a clip with no neighbouring clips to continue from, full quality, no extra LoRAs or steps), with text, pictures, videos and sound as references. Clips that continue from, join or fill between other clips, draft and dual-stage clips, pins, Upscale and the video editor steps still use ComfyUI, because Tela has no matching way to do those yet. Any Tela failure falls back to ComfyUI.
 
