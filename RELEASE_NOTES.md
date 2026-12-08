@@ -1,3 +1,6 @@
+## 1.0.292
+- Fixed "input tensor must fit into 32-bit index math" on Upscale: the final light sharpening used ComfyUI's own sharpen node, which handles the whole clip in one piece and breaks on long clips at 2K and above (328 frames at 2304 x 1312). The sharpening now runs inside MOT Studio's own node, a few frames at a time on the graphics card. The engine restarts once to load it.
+
 ## 1.0.291
 - Texture is now in the Upscale options too ("Texture / flicker"), and there is a stronger choice for plastic-looking people and mushy surfaces: it steadies the noise over time, lifts local contrast (pores, stone, fabric) and lays a fine film grain on top. It is the same setting as in Finish, applied as the last pass of the upscale.
 - Take buttons are clearer: while a hunt is waiting they read Take 1, Take 2...; once one is added the clip on the timeline reads "On the timeline" and the rest "Other take 1, 2...". (After you add Take 2 it used to be renamed "Take 1 (in use)" and the old Take 1 became "Take 2", which looked like the wrong take was added.)

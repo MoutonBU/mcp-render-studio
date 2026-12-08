@@ -152,13 +152,14 @@ class MOTAnchorLowFrequencies:
             "mask": ("MASK", {"tooltip": "Where the mask is white (people) the picture follows the reference more closely."}),
             "sigma_in": ("FLOAT", {"default": 4.0, "min": 1.0, "max": 200.0, "step": 0.5}),
             "dehalo": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "Takes out the soft glow around strong edges (a pale band in the sky along a roof line, a ring around a person)."}),
+            "crisp": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 2.0, "step": 0.05, "tooltip": "A light sharpening of the finished picture, done a few frames at a time."}),
         }}
 
     RETURN_TYPES = ("IMAGE",)
     FUNCTION = "run"
     CATEGORY = "MOT Studio"
 
-    def run(self, refined, reference, sigma, strength, mask=None, sigma_in=4.0, dehalo=0.0):
+    def run(self, refined, reference, sigma, strength, mask=None, sigma_in=4.0, dehalo=0.0, crisp=0.0):
         n = refined.shape[0]
         if reference.shape[0] != n:
             idx = torch.clamp(torch.arange(n) * reference.shape[0] // max(1, n), max=reference.shape[0] - 1)
@@ -200,6 +201,18 @@ class MOTAnchorLowFrequencies:
                     print("[MOT] halo clean-up skipped:", e)
                 o2[i:i + 4] = a.permute(0, 2, 3, 1).to(o2.device, o2.dtype)
             out = o2
+        if crisp and crisp > 0:                                       # the light sharpening, a few frames at a time (ComfyUI's own ImageSharpen takes the whole clip at once and fails on long 2K clips)
+            if out is refined:
+                out = refined.clone()
+            dev = _dev(out)
+            k1 = torch.exp(-torch.tensor([-1.0, 0.0, 1.0], device=dev) ** 2 / (2 * 0.8 ** 2))
+            k2 = (k1[:, None] * k1[None, :])
+            k2 = (k2 / k2.sum())[None, None].repeat(3, 1, 1, 1)
+            for i in range(0, out.shape[0], 4):
+                a = out[i:i + 4].to(dev).permute(0, 3, 1, 2).float()
+                bl = F.conv2d(F.pad(a, (1, 1, 1, 1), mode="reflect"), k2, groups=3)
+                a = (a + float(crisp) * (a - bl)).clamp(0, 1)
+                out[i:i + 4] = a.permute(0, 2, 3, 1).to(out.device, out.dtype)
         return (out,)
 
 

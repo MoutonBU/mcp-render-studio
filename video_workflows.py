@@ -652,10 +652,8 @@ def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.59
                     ai["sigma_in"] = round(hi_w / (250.0 + 350.0 * min(1.0, float(hold))), 2)
                 wf[anc] = {"class_type": ANCHOR_NODE, "inputs": ai}
                 x["inputs"]["images"] = [anc, 0]
-                if crisp and crisp > 0:                          # a light sharpening so the matched picture stays crisp
-                    shp = str(m0 + 2)
-                    wf[shp] = {"class_type": "ImageSharpen", "inputs": {"image": [anc, 0], "sharpen_radius": 1, "sigma": 0.8, "alpha": float(crisp)}}
-                    x["inputs"]["images"] = [shp, 0]
+                if crisp and crisp > 0:                          # a light sharpening so the matched picture stays crisp (inside the anchor node, a few frames at a time)
+                    ai["crisp"] = float(crisp)
                 break
     used = json.dumps({k: x for k, x in wf.items() if x.get("class_type") != "VAEDecodeAudio"})
     for k in [k for k, x in wf.items() if x.get("class_type") == "VAEDecodeAudio" and '["%s", 0]' % k not in used]:
