@@ -1,3 +1,6 @@
+## 1.0.295
+- Fixed "input tensor must fit into 32-bit index math" for real: the failing step was the soft edge of the person mask, which was blurred at the full 2K size for the whole 328 frame clip in one piece. The mask is now grown and softened at the small size SAM 3 looked at, and MOT Studio's own node enlarges it a few frames at a time on the graphics card. This also saves a lot of memory and time. The engine restarts once to load the changed node.
+
 ## 1.0.294
 - Upscale: new "Person detail (SAM 3)" setting (60 percent by default, in the Upscale options). SAM 3 finds every person and follows them through the clip, and only inside them skin, hair and clothes get their fine texture back (local contrast and a fine grain), against the plastic, mushy look. The rest of the picture is not touched. 0 = off. The engine restarts once to load the changed node.
 - This is the first step of the Person pass. The next step (each person enlarged on their own with a reference picture you choose for them) is not built yet.

@@ -140,22 +140,28 @@ def dehalo_pass(a, strength, person=None):
     return dehalo(a, strength, reach=0.008, cap=0.05)
 
 
+def _mask_chunk(m, i, j, n, hw, dev, scale=1.0):
+    """Frames i..j of a mask (any size, any frame count) as a (b, 1, h, w) float tensor at the picture size on `dev`: resized only for these few frames, never for the whole clip."""
+    if m.ndim == 2:
+        m = m[None]
+    idx = torch.clamp(torch.arange(i, j) * m.shape[0] // max(1, n), max=m.shape[0] - 1)
+    mm = m[idx].to(dev).float()[:, None]
+    if tuple(mm.shape[-2:]) != tuple(hw):
+        mm = F.interpolate(mm, size=hw, mode="bilinear", align_corners=False)
+    return (mm * scale).clamp(0, 1)
+
+
 def person_texture(out, mask, tex, refined=None, chunk=4):
     """Inside `mask` (white = person) lifts the fine local contrast (pores, hair strands, cloth weave) and lays a fine, even grain, a few frames at a time on the graphics card. The rest of the
     picture is untouched. tex 0..1."""
     n = out.shape[0]
     if out is refined:
         out = refined.clone()
-    m = mask if mask.ndim == 3 else mask[None]
-    if m.shape[0] != n:
-        m = m[torch.clamp(torch.arange(n) * m.shape[0] // max(1, n), max=m.shape[0] - 1)]
     dev = _dev(out)
     gen = torch.Generator(device="cpu")
     for i in range(0, n, chunk):
         a = out[i:i + chunk].to(dev).permute(0, 3, 1, 2).float()
-        mt = m[i:i + chunk].to(dev).float()[:, None]
-        if mt.shape[-2:] != a.shape[-2:]:
-            mt = F.interpolate(mt, size=a.shape[-2:], mode="bilinear", align_corners=False)
+        mt = _mask_chunk(mask, i, i + a.shape[0], n, a.shape[-2:], dev)
         mt = F.avg_pool2d(mt.clamp(0, 1), 5, 1, 2)                                   # a soft edge, no cut-out look
         bl = F.avg_pool2d(F.pad(a, (4, 4, 4, 4), mode="reflect"), 9, 1)               # a wide blur: what is left after subtracting it is the fine detail
         fine = a - bl
@@ -184,13 +190,14 @@ class MOTAnchorLowFrequencies:
             "crisp": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 2.0, "step": 0.05, "tooltip": "A light sharpening of the finished picture, done a few frames at a time."}),
             "tex": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "Fine skin, hair and fabric texture inside the people (SAM 3 mask), against a plastic look."}),
             "tex_mask": ("MASK", {"tooltip": "Where the people are (white)."}),
+            "mask_scale": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.05, "tooltip": "How strongly the mask counts (the hold amount)."}),
         }}
 
     RETURN_TYPES = ("IMAGE",)
     FUNCTION = "run"
     CATEGORY = "MOT Studio"
 
-    def run(self, refined, reference, sigma, strength, mask=None, sigma_in=4.0, dehalo=0.0, crisp=0.0, tex=0.0, tex_mask=None):
+    def run(self, refined, reference, sigma, strength, mask=None, sigma_in=4.0, dehalo=0.0, crisp=0.0, tex=0.0, tex_mask=None, mask_scale=1.0):
         n = refined.shape[0]
         if reference.shape[0] != n:
             idx = torch.clamp(torch.arange(n) * reference.shape[0] // max(1, n), max=reference.shape[0] - 1)
@@ -198,35 +205,22 @@ class MOTAnchorLowFrequencies:
         out = anchor(refined, reference, sigma, strength) if strength > 0 else refined
         if mask is not None:                                      # inside the mask (people) the picture follows the original more closely, with a smooth change, no pasted edge
             inner = anchor(refined, reference, sigma_in, 1.0, tau=0.035)          # around people: only the smallest tone drift is corrected
-            m = mask
-            if m.ndim == 2:
-                m = m[None]
-            if m.shape[0] != n:
-                m = m[torch.clamp(torch.arange(n) * m.shape[0] // max(1, n), max=m.shape[0] - 1)]
-            if m.shape[1:] != out.shape[1:3]:
-                m = F.interpolate(m[:, None].float(), size=out.shape[1:3], mode="bilinear", align_corners=False)[:, 0]
-            m = m.to(out.device, out.dtype).clamp(0, 1)[..., None]
             dev = _dev(out)
             res = torch.empty_like(out)
             for i in range(0, n, 4):                              # in small batches on the graphics card
                 o = out[i:i + 4].to(dev).permute(0, 3, 1, 2).float()
                 inn = inner[i:i + 4].to(dev).permute(0, 3, 1, 2).float()
-                mt = m[i:i + 4].to(dev).permute(0, 3, 1, 2).float()
+                mt = _mask_chunk(mask, i, i + o.shape[0], n, o.shape[-2:], dev, float(mask_scale))
                 o = o + mt * (inn - o)
                 res[i:i + 4] = o.clamp(0, 1).permute(0, 2, 3, 1).to(res.device, res.dtype)
             out = res
         if dehalo and dehalo > 0:
             dev = _dev(out)
             o2 = torch.empty_like(out)
-            pmk = None
-            if mask is not None:
-                pmk = mask if mask.ndim == 3 else mask[None]
-                if pmk.shape[0] != n:
-                    pmk = pmk[torch.clamp(torch.arange(n) * pmk.shape[0] // max(1, n), max=pmk.shape[0] - 1)]
             for i in range(0, n, 4):
                 a = out[i:i + 4].to(dev).permute(0, 3, 1, 2).float()
                 try:
-                    pi = pmk[i:i + 4].to(dev).float()[:, None] if pmk is not None else None
+                    pi = _mask_chunk(mask, i, i + a.shape[0], n, a.shape[-2:], dev, float(mask_scale)) if mask is not None else None
                     a = dehalo_pass(a, float(dehalo), person=pi)
                 except Exception as e:                                  # never lose the clip over this
                     print("[MOT] halo clean-up skipped:", e)

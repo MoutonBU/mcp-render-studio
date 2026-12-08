@@ -650,6 +650,7 @@ def h3_enhance(wf, src, lo_w, lo_h, hi_w, hi_h, up2d=False, sigmas="0.7250, 0.59
                     ai["dehalo"] = float(dehalo)
                 if pm:
                     ai["mask"] = pm
+                    ai["mask_scale"] = max(0.0, min(1.0, float(hold)))
                     ai["sigma_in"] = round(hi_w / (250.0 + 350.0 * min(1.0, float(hold))), 2)
                 wf[anc] = {"class_type": ANCHOR_NODE, "inputs": ai}
                 x["inputs"]["images"] = [anc, 0]
@@ -676,16 +677,12 @@ def _hold_people(wf, gv, hi_w, hi_h, hold):
     wf[sm] = {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": [gv, 0], "upscale_method": "area", "megapixels": 0.4, "resolution_steps": 1}}
     wf[trk] = {"class_type": "SAM3_VideoTrack", "inputs": {"images": [sm, 0], "model": [sam, 0], "conditioning": [txt, 0], "detection_threshold": 0.5, "max_objects": 12, "detect_interval": 6}}
     wf[tm] = {"class_type": "SAM3_TrackToMask", "inputs": {"track_data": [trk, 0], "object_indices": ""}}
-    wf[tb] = {"class_type": "MaskToImage", "inputs": {"mask": [tm, 0]}}
-    wf[tc] = {"class_type": "ImageScale", "inputs": {"image": [tb, 0], "upscale_method": "bilinear", "width": int(hi_w), "height": int(hi_h), "crop": "disabled"}}
-    wf[im] = {"class_type": "ImageToMask", "inputs": {"image": [tc, 0], "channel": "red"}}
-    wf[gr] = {"class_type": "GrowMask", "inputs": {"mask": [im, 0], "expand": 10, "tapered_corners": True}}              # a little wider than the person, so no edge of the old picture shows
+    # everything on the small copy SAM 3 looked at (ComfyUI's stock image nodes cannot take a long clip at 2K in one piece): grow and soften the mask here, the MOT node enlarges it a few frames at a time
+    wf[gr] = {"class_type": "GrowMask", "inputs": {"mask": [tm, 0], "expand": 3, "tapered_corners": True}}              # a little wider than the person, so no edge of the old picture shows
     wf[b1] = {"class_type": "MaskToImage", "inputs": {"mask": [gr, 0]}}
-    wf[b2] = {"class_type": "ImageBlur", "inputs": {"image": [b1, 0], "blur_radius": 31, "sigma": 10.0}}                   # soft edge, so the join does not show
+    wf[b2] = {"class_type": "ImageBlur", "inputs": {"image": [b1, 0], "blur_radius": 9, "sigma": 3.0}}                     # soft edge, so the join does not show
     wf[b3] = {"class_type": "ImageToMask", "inputs": {"image": [b2, 0], "channel": "red"}}
-    wf[sol] = {"class_type": "SolidMask", "inputs": {"value": max(0.0, min(1.0, hold)), "width": int(hi_w), "height": int(hi_h)}}
-    wf[mul] = {"class_type": "MaskComposite", "inputs": {"destination": [b3, 0], "source": [sol, 0], "x": 0, "y": 0, "operation": "multiply"}}
-    return [mul, 0]                                               # the person mask (0 outside, "hold" inside), used by the source-matching step
+    return [b3, 0]                                                # the person mask (small size, 0 outside, 1 inside; the node scales it by the hold amount), used by the source-matching step
 
 
 def h3_pins(wf, pins):
