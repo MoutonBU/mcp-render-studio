@@ -806,13 +806,46 @@ def run_local_video(c, g, w):
                 msg_p = M.ensure_comfy(url, folder)                          # the engine is back up, with the preview decoder
                 if msg_p:
                     raise RuntimeError(msg_p)
+        st_, lo_ = g.local_extras() if hasattr(g, "local_extras") else (0, [])
+        import tela_engine as TE
+        if h3 and TE.enabled():                                       # the optional Tela engine (Models page); any trouble falls back to ComfyUI below
+            why = TE.can_do(camref, lo_, st_, h3_mode)
+            if why:
+                prog("Tela skipped (%s): using ComfyUI." % why)
+            else:
+                try:
+                    tela_done = []
+                    stamp_t = int(time.time())
+                    tmpd = tempfile.mkdtemp(prefix="telaref_")
+                    refs_t, first_t = [], ""
+
+                    def dump(data, nm):
+                        fp = os.path.join(tmpd, nm)
+                        open(fp, "wb").write(data)
+                        return fp
+                    if is_ref:
+                        refs_t += [dump(c._png_of(p_.path)[0], "p%d.png" % k) for k, p_ in enumerate(ref_pics)]
+                        refs_t += [vn.path for vn in ref_vids] + [an.path for an in ref_auds]
+                    elif png:
+                        first_t = dump(png, "first.png")
+                    for i, it in enumerate(items):
+                        if c._stopped:
+                            break
+                        tag = "" if len(items) == 1 else "Clip %d of %d: " % (i + 1, len(items))
+                        txt = (prompt_text + ("\n" if prompt_text and it else "") + it).strip()
+                        data = TE.render(txt, "", wd, ht, frames, random.randint(0, 2 ** 31 - 1), refs_t, first_t, folder, lambda s_, tag=tag: prog(tag + s_), lambda: c._stopped)
+                        tela_done.append((data, None))
+                    return tela_done, ""
+                except Exception as ex:
+                    if c._stopped or str(ex) == "Stopped.":
+                        raise
+                    prog("Tela could not make it (%s): using ComfyUI." % str(ex)[:140])
         prog("Starting the engine...")
         msg = M.ensure_comfy(url, folder)
         if msg:
             raise RuntimeError(msg)
         import model_kits
         wf_run = w["wf"]
-        st_, lo_ = g.local_extras() if hasattr(g, "local_extras") else (0, [])
         if "RenderStudio/" in wf_text:
             wf_run = VW.strip_loras(wf_run)                         # the LoRAs come from the card, never from inside the model
             if lo_:

@@ -1403,6 +1403,18 @@ class MainWindow(QMainWindow):
         self.two_gpu.setChecked(not SETTINGS.get("one_gpu"))
         self.two_gpu.toggled.connect(lambda on: (SETTINGS.__setitem__("one_gpu", not on), save_settings()))
         gel.addWidget(self.two_gpu)
+        self.tela_cb = QCheckBox("Use the Tela engine for MiniMax H3 clips (experimental: faster and lighter on graphics memory; if it fails, ComfyUI makes the clip)")
+        self.tela_cb.setChecked(bool(SETTINGS.get("tela_on")))
+        self.tela_cb.toggled.connect(self.tela_toggled)
+        gel.addWidget(self.tela_cb)
+        self.tela_msg = QLabel("")
+        self.tela_msg.setWordWrap(True)
+        self.tela_msg.setStyleSheet("color:#9aa0a8;")
+        gel.addWidget(self.tela_msg)
+        self.tela_btn = QPushButton("Check Tela on this computer")
+        self.tela_btn.clicked.connect(self.tela_check)
+        gel.addWidget(self.tela_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        self.tela_state()
         iv.addWidget(ge)
         self.refresh_engine_state()
         gm, gml = self.group("My models (the models you already have in ComfyUI)")
@@ -1672,6 +1684,39 @@ class MainWindow(QMainWindow):
         else:
             self.engine_msg.setText("Not installed yet. Local models need it. It is a one-time download of about 2 GB (about 6 GB on disk) into this program's own folder.")
             self.engine_btn.setText("Install the engine")
+
+    def tela_state(self):
+        import tela_engine
+        if tela_engine.installed():
+            self.tela_msg.setText("Tela is installed (%s)." % tela_engine.exe())
+        else:
+            self.tela_msg.setText("Tela is not installed yet. Ticking the box downloads it (about 1 GB, from github.com/sfumato-ai/tela, Apache 2.0). Needs an NVIDIA RTX 30, 40 or 50 series card.")
+
+    def tela_toggled(self, on):
+        import ai_ui
+        import tela_engine
+        if on and not tela_engine.installed():
+            _res, err = ai_ui.run_with_progress(self, "Installing Tela", lambda p, c: tela_engine.install(lambda t: p(0.0, t), c))
+            msg = err or _res
+            if not tela_engine.installed():
+                self.tela_cb.blockSignals(True)
+                self.tela_cb.setChecked(False)
+                self.tela_cb.blockSignals(False)
+                SETTINGS["tela_on"] = False
+                save_settings()
+                QMessageBox.warning(self, "Tela", (msg if isinstance(msg, str) and msg else "Tela could not be installed.") + "\n\nThe app keeps using ComfyUI.")
+                self.tela_state()
+                return
+        SETTINGS["tela_on"] = bool(on)
+        save_settings()
+        self.tela_state()
+
+    def tela_check(self):
+        import ai_ui
+        import tela_engine
+        res, err = ai_ui.run_with_progress(self, "Checking Tela", lambda p, c: tela_engine.doctor())
+        ok, txt = res if isinstance(res, tuple) else (False, err or "No answer.")
+        QMessageBox.information(self, "Tela", ("Tela works on this computer.\n\n" if ok else "Tela reported a problem:\n\n") + txt)
 
     def install_engine(self):
         """One click: downloads and unpacks the engine with a progress window. Returns True when it is ready."""
