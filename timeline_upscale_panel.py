@@ -37,6 +37,19 @@ def show(g):
         ml.setWordWrap(True)
         ml.setStyleSheet("color:#b39a55;")
         v.addWidget(ml)
+    from PySide6.QtWidgets import QPlainTextEdit
+    import mot_studio_render as M
+    import topaz_up
+    tz = QPlainTextEdit()
+    tz.setPlaceholderText("Only for Detail = Topaz Video. In Topaz Video set up the model on a short clip, press Ctrl+Shift+E, copy the FFmpeg command and paste it here.")
+    tz.setPlainText(M.SETTINGS.get("topaz_cmd", ""))
+    tz.setFixedHeight(64)
+    v.addLayout(_row("Topaz command", tz, "The FFmpeg command Topaz shows (Ctrl+Shift+E). This program replaces the input and output files and runs it with Topaz's own ffmpeg. The model and size come from the command."))
+    tx_ = topaz_up.find_exe(M.SETTINGS)
+    tl_ = QLabel(("Topaz found: " + tx_) if tx_ else "Topaz's ffmpeg.exe was not found in the usual folders. Install Topaz Video, or set \"topaz_ffmpeg\" in settings.json.")
+    tl_.setWordWrap(True)
+    tl_.setStyleSheet("color:#8a8f98;font-size:11px;")
+    v.addWidget(tl_)
     size = QDoubleSpinBox()
     size.setRange(1.1, 4.0)
     size.setSingleStep(0.1)
@@ -44,7 +57,7 @@ def show(g):
     size.setValue(g.up_scale.value())
     v.addLayout(_row("Size", size, "1.2, 1.5, 2 ... any value from 1.1 to 4. Smaller is faster and lighter on the computer."))
     det = QComboBox()
-    det.addItems(["Faithful: only sharpens", "Balanced (default)", "Maximum: most detail, slower", "Crisp: NVIDIA Open-H3 refiner (Tela only; needs Get extra H3 LoRAs)"])
+    det.addItems(["Faithful: only sharpens", "Balanced (default)", "Maximum: most detail, slower", "Crisp: NVIDIA Open-H3 refiner (Tela only; needs Get extra H3 LoRAs)", "Topaz Video: use my Topaz install (Starlight, Proteus...)"])
     det.setCurrentIndex(g.up_detail.currentIndex())
     v.addLayout(_row("Detail", det))
     upk = QComboBox()
@@ -116,6 +129,8 @@ def show(g):
     v.addWidget(lst)
 
     def apply():
+        M.SETTINGS["topaz_cmd"] = tz.toPlainText().strip()
+        M.save_settings()
         g.up_scale.setValue(size.value())
         g.up_detail.setCurrentIndex(det.currentIndex())
         g.upk.setCurrentIndex(upk.currentIndex())

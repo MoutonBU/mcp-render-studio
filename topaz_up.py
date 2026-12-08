@@ -1,0 +1,111 @@
+"""Topaz Video as an upscaler (the Topaz program you have installed does the work; this program only calls it).
+
+Topaz's own ffmpeg runs its models from the command line. The easy, reliable way to use any model, Starlight included:
+  1. In Topaz Video, set up the model and settings you want on a short clip.
+  2. Press Ctrl+Shift+E (or right-click > FFmpeg command) and copy the command.
+  3. Paste it in Upscale options > Topaz command. This program swaps in the clip it is upscaling and the file it writes, and runs it.
+If the model cannot be called from the command line (Topaz says that some Starlight models are not available there), the clip is placed in a folder and Topaz is shown, so you can finish it there.
+"""
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+NAMES = ("Topaz Video", "Topaz Video AI", "Topaz Video AI BETA", "Topaz Video BETA")
+
+
+def _roots():
+    out = []
+    for var in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        b = os.environ.get(var)
+        if b:
+            out.append(b)
+    return out or ["C:\\Program Files"]
+
+
+def find_exe(settings=None):
+    """Topaz's ffmpeg.exe: the path in settings ('topaz_ffmpeg') or the usual install folders. '' when not found."""
+    p = (settings or {}).get("topaz_ffmpeg", "") if settings else ""
+    if p and os.path.isfile(p):
+        return p
+    for root in _roots():
+        for nm in NAMES:
+            for sub in ("Topaz Labs LLC", "Topaz Labs", ""):
+                cand = os.path.join(root, sub, nm, "ffmpeg.exe") if sub else os.path.join(root, nm, "ffmpeg.exe")
+                if os.path.isfile(cand):
+                    return cand
+    return ""
+
+
+def model_env(exe):
+    """TVAI_MODEL_DIR / TVAI_MODEL_DATA_DIR for Topaz's ffmpeg: the usual ProgramData folders, when they exist."""
+    env = dict(os.environ)
+    base = os.environ.get("ProgramData", "C:\\ProgramData")
+    for nm in NAMES:
+        d = os.path.join(base, "Topaz Labs LLC", nm, "models")
+        if os.path.isdir(d):
+            env.setdefault("TVAI_MODEL_DIR", d)
+            env.setdefault("TVAI_MODEL_DATA_DIR", d)
+            break
+    return env
+
+
+def _unquote(t):
+    return t[1:-1] if len(t) >= 2 and t[0] == t[-1] and t[0] in "\"'" else t
+
+
+def build(pasted, src, dst, exe=""):
+    """The pasted Topaz command with this clip as the input (after the first -i) and dst as the output (the last argument). Returns the argument list."""
+    txt = re.sub(r"\^\s*\r?\n|\\\s*\r?\n|`\s*\r?\n", " ", pasted or "").strip()
+    txt = re.sub(r"\s*\r?\n\s*", " ", txt)
+    try:
+        toks = [_unquote(t) for t in shlex.split(txt, posix=False)]
+    except ValueError:
+        raise RuntimeError("The Topaz command could not be read: check the quotes.")
+    if not toks:
+        raise RuntimeError("The Topaz command is empty.")
+    if "-i" not in toks:
+        raise RuntimeError("The Topaz command has no -i (input) part. Copy the whole FFmpeg command from Topaz.")
+    if re.search(r"ffmpeg(\.exe)?$", toks[0], re.I) or toks[0].lower().endswith("ffmpeg.exe"):
+        if exe:
+            toks[0] = exe
+    else:
+        toks.insert(0, exe or "ffmpeg")
+    i = toks.index("-i")
+    toks[i + 1] = src
+    if "-y" not in toks:
+        toks.insert(1, "-y")
+    toks[-1] = dst
+    return toks
+
+
+def run(src, dst, pasted, settings, prog, stopped=None):
+    """Runs the pasted Topaz command. Returns '' on success or a short error text."""
+    exe = find_exe(settings)
+    if not pasted.strip():
+        return "Paste the Topaz command first (Upscale options > Topaz command). In Topaz Video press Ctrl+Shift+E to copy it."
+    args = build(pasted, src, dst, exe)
+    if not os.path.isfile(args[0]) and os.path.basename(args[0]).lower() not in ("ffmpeg", "ffmpeg.exe"):
+        return "Topaz's ffmpeg was not found at %s." % args[0]
+    prog("Topaz is upscaling the clip (this can take a while)...")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+    p = subprocess.Popen(args, env=model_env(exe), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", creationflags=flags)
+    last = []
+    for line in p.stdout:
+        line = line.strip()
+        if line:
+            last.append(line)
+            last = last[-12:]
+            m = re.search(r"time=(\d+:\d+:\d+)", line)
+            if m:
+                prog("Topaz is upscaling the clip... at %s of the clip" % m.group(1).split(".")[0])
+        if stopped and stopped():
+            p.kill()
+            return "Stopped."
+    p.wait()
+    if p.returncode != 0 or not os.path.isfile(dst) or os.path.getsize(dst) < 1000:
+        tail = " | ".join(last[-3:])
+        starlight = bool(re.search(r"slp|astra|starlight|No such filter|Model not found", " ".join(last), re.I))
+        return ("Topaz could not run this model from the command line (%s)." % tail[:200] + (" Some Starlight models can only be run inside the Topaz window: open the clip there." if starlight else ""))
+    return ""

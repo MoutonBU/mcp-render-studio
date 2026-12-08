@@ -3,6 +3,8 @@ refined at the new size; its sound is kept. Then the card's Finish settings (enl
 import json
 import os
 import random
+import subprocess
+import sys
 import tempfile
 import time
 
@@ -62,7 +64,8 @@ def run_upscale(c, g):
         return False
     names = g.h3_names()
     pick = g.h3.currentText() if g.h3.currentIndex() > 0 else ""
-    w = next((c.win.workflow_by_name(nm) for nm in ([pick] if pick else names)), None)
+    topaz = bool(hasattr(g, "up_detail") and g.up_detail.currentIndex() == 4)                # Topaz Video does the upscale (no MiniMax model needed)
+    w = {"wf": {}} if topaz else next((c.win.workflow_by_name(nm) for nm in ([pick] if pick else names)), None)
     if not w:
         g.status.setText("Install a MiniMax H3 reference model first (Models page: MiniMax H3 - reference to video).")
         return False
@@ -124,6 +127,24 @@ def run_upscale(c, g):
     wf_text = json.dumps(w["wf"])
     steps_, loras_ = g.local_extras()
     __import__("tela_engine").use_card(loras_, steps_)
+
+    def topaz_work(prog):
+        import topaz_up
+        tmp = tempfile.mkdtemp()
+        dst = os.path.join(tmp, "topaz_up.mp4")
+        err = topaz_up.run(src, dst, M.SETTINGS.get("topaz_cmd", ""), M.SETTINGS, prog, lambda: c._stopped)
+        if err:
+            if err == "Stopped.":
+                raise ComfyError("Stopped.")
+            try:                                                    # fallback: the clip is put where Topaz can open it
+                if sys.platform == "win32":
+                    subprocess.Popen(["explorer", "/select,", os.path.normpath(src)])
+            except Exception:
+                pass
+            raise ComfyError(err)
+        gp = save_clip(c, open(dst, "rb").read(), None)
+        out = node_vedit._finish(c, g, gp, prog)
+        return dict(path=out, orig=picked, lo=src, base=gp, trial=False, note="Made with Topaz Video.")
 
     def work(prog):
         prog("Model detected: %s. The refine uses its own noise schedule (%s)." % (model_note, ("faithful", "balanced", "maximum")[lvl]))
@@ -365,4 +386,4 @@ def run_upscale(c, g):
             g.items.append(it)
         g.refresh()
         g.add_result(r["path"])
-    return local_call(c, g, work, done, lambda r: "Test of the first 2 seconds is at the top. Happy with it? Press Upscale clip for the whole clip. Your clip is unchanged." if r.get("trial") else ("Done. The clip is upscaled inside the model, with its own sound. The original file is still on disk." + ((" " + r["note"]) if r.get("note") else "")))
+    return local_call(c, g, topaz_work if topaz else work, done, lambda r: "Test of the first 2 seconds is at the top. Happy with it? Press Upscale clip for the whole clip. Your clip is unchanged." if r.get("trial") else ("Done. The clip is upscaled inside the model, with its own sound. The original file is still on disk." + ((" " + r["note"]) if r.get("note") else "")))
