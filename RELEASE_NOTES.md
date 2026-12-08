@@ -1,3 +1,6 @@
+## 1.0.345
+- Topaz Video is also an upscaler choice in the Video Upscaler node (fourth entry in the list, next to Smooth, Sharpen and RTX). Press "Topaz command..." on the card and paste the FFmpeg command from Topaz Video (Ctrl+Shift+E there), then choose Topaz Video and press Upscale. The size and model come from the pasted command, so the size box is ignored. The same command is used by the Director's cut.
+
 ## 1.0.344
 - Topaz Video as an upscaler in the Director's cut: Upscale options > Detail > "Topaz Video: use my Topaz install". In Topaz Video set up the model you want (Starlight, Proteus...) on a short clip, press Ctrl+Shift+E, copy the FFmpeg command and paste it in the new "Topaz command" box. The program swaps in the clip you are upscaling and runs it with Topaz's own ffmpeg (found in the usual install folders, or set "topaz_ffmpeg" in settings.json), then your Finish settings run on the result. No MiniMax model is needed for this. Not every Starlight model can be called from the command line; if Topaz refuses, the program says so and shows the clip in its folder so you can open it in Topaz.
 

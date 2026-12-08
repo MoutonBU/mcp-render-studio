@@ -109,3 +109,34 @@ def run(src, dst, pasted, settings, prog, stopped=None):
         starlight = bool(re.search(r"slp|astra|starlight|No such filter|Model not found", " ".join(last), re.I))
         return ("Topaz could not run this model from the command line (%s)." % tail[:200] + (" Some Starlight models can only be run inside the Topaz window: open the clip there." if starlight else ""))
     return ""
+
+
+def ask_command(parent):
+    """A small window to paste the Topaz FFmpeg command (saved in settings). Used by the Video Upscaler card."""
+    from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout
+    import mot_studio_render as M
+    d = QDialog(parent)
+    d.setWindowTitle("Topaz command")
+    d.resize(680, 300)
+    v = QVBoxLayout(d)
+    ex = find_exe(M.SETTINGS)
+    t = QLabel("In Topaz Video set up the model you want (Starlight, Proteus...) on a short clip, press Ctrl+Shift+E, copy the FFmpeg command and paste it here. "
+               "The program swaps in your video and the file it writes. The size and model come from this command.<br><span style='color:#8a8f98;'>"
+               + (("Topaz found: " + ex) if ex else "Topaz's ffmpeg.exe was not found in the usual folders (set topaz_ffmpeg in settings.json if it is elsewhere).") + "</span>")
+    t.setWordWrap(True)
+    v.addWidget(t)
+    ed = QPlainTextEdit()
+    ed.setPlainText(M.SETTINGS.get("topaz_cmd", ""))
+    v.addWidget(ed, 1)
+    r = QHBoxLayout()
+    r.addStretch(1)
+    ok = QPushButton("Save")
+
+    def save():
+        M.SETTINGS["topaz_cmd"] = ed.toPlainText().strip()
+        M.save_settings()
+        d.accept()
+    ok.clicked.connect(save)
+    r.addWidget(ok)
+    v.addLayout(r)
+    d.exec()

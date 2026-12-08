@@ -1192,13 +1192,17 @@ class VideoUpscaleNode(GenNode):
         self.ve_btn = QPushButton("Find Visual Enhancer...")
         self.ve_btn.setToolTip("Pick VE_CLI.exe from your Visual Enhancer folder (once). Not bundled: download it yourself from github.com/Merserk/dlss5-visual-enhancer.")
         self.ve_btn.clicked.connect(lambda: pick_ve_cli(self))
+        self.tz_btn = QPushButton("Topaz command...")
+        self.tz_btn.setToolTip("Paste the FFmpeg command from Topaz Video (Ctrl+Shift+E there) for the model you want, for example Starlight. Used when the upscaler is set to Topaz Video.")
+        self.tz_btn.clicked.connect(lambda: __import__("topaz_up").ask_command(self.canvas.window()))
         self.fps = QCheckBox("60 fps")
         self.fps.setToolTip("FPS boost: adds in-between frames (slower)")
         self.fps.toggled.connect(lambda _=False: t())
         self.row.insertWidget(0, self.target)
         self.row.insertWidget(1, self.mode, 1)
         self.row.insertWidget(2, self.ve_btn)
-        self.row.insertWidget(3, self.fps)
+        self.row.insertWidget(3, self.tz_btn)
+        self.row.insertWidget(4, self.fps)
 
     def empty_text(self):
         return "Connect a video, choose the size,\nthen press Upscale"
@@ -1234,7 +1238,15 @@ def run_vupscale(c, g):
         import video_enhance as VE
         prog("Upscaling to %dp on this computer... this can take a few minutes." % hgt)
         mid = out if not fps60 else os.path.splitext(out)[0] + "_pre.mp4"
-        note = VE.enhance(src, mid, hgt, eng, prog, lambda: c._stopped, run_ffmpeg)
+        if eng == 3:                                             # Topaz Video: its own ffmpeg runs the command pasted from Topaz (the size and model come from it)
+            import topaz_up
+            import mot_studio_render as M
+            err = topaz_up.run(src, mid, M.SETTINGS.get("topaz_cmd", ""), M.SETTINGS, prog, lambda: c._stopped)
+            if err:
+                raise RuntimeError(err)
+            note = ""
+        else:
+            note = VE.enhance(src, mid, hgt, eng, prog, lambda: c._stopped, run_ffmpeg)
         if fps60:
             prog("Adding in-between frames (60 fps)...")
             try:

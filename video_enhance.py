@@ -5,7 +5,7 @@ import re
 import subprocess
 import time
 
-ENGINES = ["Smooth (Lanczos, built in)", "Sharpen (built in)", "RTX Super Resolution (Visual Enhancer, this computer)"]
+ENGINES = ["Smooth (Lanczos, built in)", "Sharpen (built in)", "RTX Super Resolution (Visual Enhancer, this computer)", "Topaz Video (your Topaz install, e.g. Starlight)"]
 TARGETS = [("1080p", 1080), ("1440p", 1440), ("2160p (4K)", 2160), ("720p", 720)]
 
 
