@@ -1,3 +1,6 @@
+## 1.0.305
+- Talking in videos sounds less robotic: the MiniMax H3 prompt writer now directs the acting for every speaking person. Each line gets how it is delivered (the feeling under it, pace, volume, where the voice catches, breaks or trails off), a voice of its own for each person, and the body acting at the same moment (a breath before the line, eyes dropping, a swallow, a late smile, a held pause). Your own words are still kept exactly; only the delivery is added.
+
 ## 1.0.304
 - Sound when playing videos in the cards (Video Generator, Director's cut, Video Timeline, the viewer window): the player now follows the computer's CURRENT speakers. It used to pick the sound device once, when the program started, so after the default changed (headphones or Bluetooth connected, an HDMI screen switched on or off, another program taking over the sound) every clip played in silence until the program was restarted. The device is now looked up again every time a clip starts and whenever Windows changes its devices, and the sound is un-muted. If the computer has no sound device at all, the card says so. Check that the mute button on the card is not pressed and the volume is up.
 

@@ -37,6 +37,11 @@ Rules for SHOTS:
 - Dialogue: give every speaking person an ID (S1), (S2) kept for the whole prompt. Describe who they are, their action and voice OUTSIDE the tag, and put only the language and the exact words
   inside the tag, like: The tired young woman with a quiet voice (S1) looks toward the door and says: <d>[English] I get off at the next station.</d>
   Voiceover: write 'says in an off-screen voiceover' and say that the visible lips stay closed.
+- Acting for speaking people (so the voice is never flat or robotic): before each line say HOW it is delivered, in the voice description outside the tag: the feeling underneath (nervous, tender, tired, amused, annoyed, hopeful),
+  the pace (hurried, hesitant, slow and weighed), the volume (whispered, low and warm, rising), and where the voice breaks, catches, trails off or lifts. Give each person a distinct voice (age, pitch, accent, warmth).
+  Add the body that carries the feeling at the same moment: eyes dropping or searching, a swallow, a breath before the line, a small smile that arrives late, hands fidgeting, a slight lean in or away, a pause with a held look.
+  Let lines overlap with natural behaviour: a short pause before the answer, a quick breath, a glance away mid-sentence. Never describe the voice as monotone, even or neutral, and never write the feeling as only an adjective: show it in the delivery and the body.
+  When the user supplied the words, keep them exactly and add only the delivery; when they gave none and a person must speak, keep the line short and natural, the way people really talk.
 - Text that is visible in the scene goes in double quotes exactly as given.
 - No ad-copy words (premium, breathtaking, epic). Do not add jokes, glow effects or swelling music the user did not ask for.
 - If the brief names references (<Picture N>, <Video N>, <Audio N>), you may mention those labels where their role applies, but do not define them: the program does."""
