@@ -485,6 +485,18 @@ def _card_flags(cmd):
     return out
 
 
+def enlarge(data, w, h):
+    """The clip (mp4 bytes) scaled up to w x h with a sharp filter; sound is kept."""
+    tmp = tempfile.mkdtemp(prefix="telabig_")
+    try:
+        a, b = os.path.join(tmp, "a.mp4"), os.path.join(tmp, "b.mp4")
+        open(a, "wb").write(data)
+        _ff(["-i", a, "-vf", "scale=%d:%d:flags=lanczos,unsharp=5:5:0.4" % (w, h), "-c:v", "libx264", "-crf", "14", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "copy", b], 900)
+        return open(b, "rb").read()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def _ff(args, timeout=900):
     from node_media import run_ffmpeg
     run_ffmpeg(args, timeout)

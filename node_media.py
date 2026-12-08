@@ -846,7 +846,14 @@ def run_local_video(c, g, w):
                             break
                         tag = "" if len(items) == 1 else "Clip %d of %d: " % (i + 1, len(items))
                         txt = (prompt_text + ("\n" if prompt_text and it else "") + it).strip()
-                        data = TE.render(txt, "", wd, ht, frames, random.randint(0, 2 ** 31 - 1), refs_t, first_t, folder, lambda s_, tag=tag: prog(tag + s_), lambda: c._stopped)
+                        tw, th_ = wd, ht
+                        if wd * ht > 1300 * 740 and not qual.lower().startswith(("best", "high")):     # 1080p and up: made at 540p, then enlarged (cost grows with pixels x frames)
+                            tw, th_ = VW.sizes(g.ratio.currentText(), "540p", st["grid"])
+                            prog(tag + "1080p: making it at 540p, then enlarging (much faster)...")
+                        data = TE.render(txt, "", tw, th_, frames, random.randint(0, 2 ** 31 - 1), refs_t, first_t, folder, lambda s_, tag=tag: prog(tag + s_), lambda: c._stopped)
+                        if (tw, th_) != (wd, ht):
+                            prog(tag + "Enlarging to %dx%d..." % (wd, ht))
+                            data = TE.enlarge(data, wd, ht)
                         tela_done.append((data, None))
                     return tela_done, ""
                 except Exception as ex:

@@ -1,3 +1,6 @@
+## 1.0.330
+- Why 1080p Tela clips took 9+ minutes: Tela made the whole 8 s clip at 1920x1088 (about 5 times the pixels of a 960x544 clip, and the cost grows faster than the pixels). Now, like the ComfyUI path, 1080p and up is made at 540p and then enlarged (the card says so); choose Best quality to make it at full size. Video Generator only for now.
+
 ## 1.0.329
 - tela_last.log is now written while Tela runs (command first, then every Tela line with its seconds), so a long clip can be looked at before it ends.
 
