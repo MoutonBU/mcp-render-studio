@@ -5,10 +5,44 @@ import os
 from PySide6.QtCore import QObject, QUrl
 
 try:
-    from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
+    from PySide6.QtMultimedia import QAudioOutput, QMediaDevices, QMediaPlayer, QVideoSink
     OK = True
 except Exception:                      # an older build without the media part
     OK = False
+
+_DEVICES = []
+
+
+def bind_default_output(audio):
+    """Points a QAudioOutput at the computer's CURRENT default speakers, now and whenever the default changes. A QAudioOutput made at start-up keeps the device it saw then, so after the
+    default moved (headphones or Bluetooth plugged in, HDMI screen switched on or off, a call app taking over) the video played in silence."""
+    if not OK:
+        return
+
+    def refresh(*_a):
+        try:
+            d = QMediaDevices.defaultAudioOutput()
+            if not d.isNull():
+                audio.setDevice(d)
+            audio.setMuted(False)
+        except Exception:
+            pass
+    refresh()
+    try:
+        md = QMediaDevices(audio)                      # lives as long as the audio output
+        md.audioOutputsChanged.connect(refresh)
+        audio._mot_devices = md
+    except Exception:
+        pass
+    audio._mot_refresh = refresh
+
+
+def no_sound_device():
+    """True when the computer reports no audio output at all."""
+    try:
+        return OK and not QMediaDevices.audioOutputs()
+    except Exception:
+        return False
 
 
 class _Player(QObject):
@@ -20,6 +54,7 @@ class _Player(QObject):
         self.audio = QAudioOutput(self)
         self.audio.setVolume(0.9)
         self.player.setAudioOutput(self.audio)
+        bind_default_output(self.audio)
         self.sink = QVideoSink(self)
         self.player.setVideoSink(self.sink)
         self.sink.videoFrameChanged.connect(self._frame)
@@ -69,6 +104,12 @@ class _Player(QObject):
         self.stop()
         self.node, self.path = node, path
         node._paused = False
+        getattr(self.audio, "_mot_refresh", lambda: None)()                 # the speakers may have changed since the last clip
+        if no_sound_device():
+            try:
+                node.status.setText("No sound device found on this computer: playing without sound.")
+            except Exception:
+                pass
         self.apply(node)
         self.player.setSource(QUrl.fromLocalFile(os.path.abspath(path)))
         self.player.play()

@@ -115,6 +115,11 @@ class ViewerDialog(QDialog):
         self.audio = QAudioOutput(self)
         self.audio.setVolume(0.9)
         self.player.setAudioOutput(self.audio)
+        try:
+            import inline_player
+            inline_player.bind_default_output(self.audio)                   # follow the computer's current speakers
+        except Exception:
+            pass
         self.sink = QVideoSink(self)
         self.player.setVideoSink(self.sink)
         self.sink.videoFrameChanged.connect(self._frame)

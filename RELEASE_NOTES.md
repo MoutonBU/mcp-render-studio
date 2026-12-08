@@ -1,3 +1,6 @@
+## 1.0.304
+- Sound when playing videos in the cards (Video Generator, Director's cut, Video Timeline, the viewer window): the player now follows the computer's CURRENT speakers. It used to pick the sound device once, when the program started, so after the default changed (headphones or Bluetooth connected, an HDMI screen switched on or off, another program taking over the sound) every clip played in silence until the program was restarted. The device is now looked up again every time a clip starts and whenever Windows changes its devices, and the sound is un-muted. If the computer has no sound device at all, the card says so. Check that the mute button on the card is not pressed and the volume is up.
+
 ## 1.0.303
 - Source matching (the "matched" clip) no longer swaps the coarse picture across strong edges. It used to take the soft picture from the source and the fine detail from the enlarged clip everywhere, so where a person's or a roof's edge sat a pixel or two differently in the two clips a pale ring appeared, and it changed from frame to frame (the flickering halo). Near strong edges the enlarged clip is now kept as it is; flat areas (sky, walls) are matched as before.
 - The matched clip no longer loses its last frames (it was cut to the length of the sound, 138 frames instead of 141).
