@@ -665,7 +665,7 @@ def run_timeline(c, g):
         if not h3_prompt.already_formatted(base):
             import ai_ui
             import local_ai
-            wkey = ai_ui.llm_key()
+            wkey = ai_ui.llm_key_local()
             if local_ai.llm_ready(wkey) or ai_ui.ensure_llm(c.window(), c.win):
                 h3_on = True
             else:

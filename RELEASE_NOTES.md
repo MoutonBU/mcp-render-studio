@@ -1,3 +1,6 @@
+## 1.0.338
+- Credits were being used for local clips: your writing assistant was set to the cloud one (Comfy, Claude Sonnet 5.5), and the Video Generator and Director's cut asked it to write the MiniMax prompt for every clip ("Asking Comfy..." in the log). Clips made on this computer now use your local writer instead (Gemma 12B, 4B or 1B, whichever is installed; if none is, the app offers to install one). The cloud writer is still used for image prompts. To keep the cloud writer for local clips, set "cloud_writer_local_too" to true in settings.json.
+
 ## 1.0.337
 - Crisp through Tela also uses the small refiner file when Fast is ticked in Upscale options (same as the ComfyUI path). Tela runs the 4-bit model with the turbo and refiner LoRAs, 3 steps from sigma 0.909.
 

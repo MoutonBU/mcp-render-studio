@@ -28,6 +28,22 @@ def llm_key():
     return settings().get("llm_key", "gemma4b")
 
 
+def llm_key_local():
+    """The writing assistant for clips made on this computer. When the assistant is set to a cloud one (it spends Comfy credits on every clip), local clips use the best local writer that is installed instead.
+    Set "cloud_writer_local_too" to true in settings.json to keep the cloud writer for local clips."""
+    k = llm_key()
+    if not str(k).startswith("cloud:") or settings().get("cloud_writer_local_too"):
+        return k
+    import local_ai
+    for cand in (settings().get("llm_local_key"), "gemma12b", "gemma4b", "gemma1b"):
+        try:
+            if cand and local_ai.llm_ready(cand):
+                return cand
+        except Exception:
+            pass
+    return "gemma4b" if not settings().get("llm_local_key") else settings().get("llm_local_key")
+
+
 class Job(QThread):
     progress = Signal(float, str)
     done = Signal(object, str)

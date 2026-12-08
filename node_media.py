@@ -754,7 +754,7 @@ def run_local_video(c, g, w):
         else:
             import ai_ui
             import local_ai
-            wkey = ai_ui.llm_key()
+            wkey = ai_ui.llm_key_local()
             if not local_ai.llm_ready(wkey) and not ai_ui.ensure_llm(c.window(), c.win):
                 use_fmt, wkey = False, None
                 g.status.setText("Writing assistant not installed: your words are sent as they are.")
