@@ -616,13 +616,21 @@ REFINER = "minimax_h3_open_regenerate_2k_refiner_rank_384_bf16.safetensors"
 REFINER_FAST = "minimax_h3_open_regenerate_2k_refiner_rank_16_bf16.safetensors"      # 155 MB: loads fast, a little less detail
 
 
-def refiner_ready():
-    return os.path.isfile(os.path.join(models_home(), "loras", REFINER)) or bool(ensure_lora(REFINER))
+def refiner_name(fast=False):
+    """The refiner file to use: with Fast, the small one when it is here (it loads much faster)."""
+    if fast and (os.path.isfile(os.path.join(models_home(), "loras", REFINER_FAST)) or ensure_lora(REFINER_FAST)):
+        return REFINER_FAST
+    return REFINER
 
 
-def refiner_args():
+def refiner_ready(fast=False):
+    nm = refiner_name(fast)
+    return os.path.isfile(os.path.join(models_home(), "loras", nm)) or bool(ensure_lora(nm))
+
+
+def refiner_args(fast=False):
     """NVIDIA's Open-H3-Regenerate-2K recipe: refiner LoRA at 1.0 beside the turbo LoRA, 3 Euler steps from sigma 0.909, no CFG."""
-    return ["--lora", REFINER + ":1.0:branch", "--knots", "0.909091,0.857143,0.666667,0.0"]
+    return ["--lora", refiner_name(fast) + ":1.0:branch", "--knots", "0.909091,0.857143,0.666667,0.0"]
 
 
 def missing_extras():

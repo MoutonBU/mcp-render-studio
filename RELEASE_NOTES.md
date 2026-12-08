@@ -1,3 +1,6 @@
+## 1.0.337
+- Crisp through Tela also uses the small refiner file when Fast is ticked in Upscale options (same as the ComfyUI path). Tela runs the 4-bit model with the turbo and refiner LoRAs, 3 steps from sigma 0.909.
+
 ## 1.0.336
 - Faster crisp upscale: with Detail crisp and the Fast box ticked in Upscale options, ComfyUI uses the small Open-H3 refiner file (155 MB, rank 16) instead of the 5.9 GB one, and skips the close-up pictures and extra texture steps (what Fast already does). Loading is much quicker; the detail is a little less. Untick Fast for the full refiner. The small file is part of Get extra H3 LoRAs.
 

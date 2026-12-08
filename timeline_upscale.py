@@ -145,10 +145,10 @@ def run_upscale(c, g):
                 data = None
                 used_crisp = False
                 if crisp:
-                    if TE.refiner_ready():                              # (used_crisp is set below when it ran)                              # the draft is re-noised to sigma 0.909 and redrawn in 3 steps with the refiner LoRA and the turbo LoRA (NVIDIA's recipe)
+                    if TE.refiner_ready(fast):                              # (used_crisp is set below when it ran)                              # the draft is re-noised to sigma 0.909 and redrawn in 3 steps with the refiner LoRA and the turbo LoRA (NVIDIA's recipe)
                         try:
                             prog("Crisp: Open-H3 refiner through Tela (%dx%d)..." % (hi_w, hi_h))
-                            data = TE.render(keep, "", hi_w, hi_h, n, random.randint(0, 2 ** 31 - 1), [], "", folder, prog, lambda: c._stopped, big, "", 0.909, "", big, TE.refiner_args(), "fl2va")
+                            data = TE.render(keep, "", hi_w, hi_h, n, random.randint(0, 2 ** 31 - 1), [], "", folder, prog, lambda: c._stopped, big, "", 0.909, "", big, TE.refiner_args(fast), "fl2va")
                             used_crisp = True
                         except Exception as ex2:
                             if c._stopped or str(ex2) == "Stopped.":
