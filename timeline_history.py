@@ -51,9 +51,13 @@ def refresh_combo(g):
     cb.addItem("Earlier takes...")
     for b in hist(g):
         cb.addItem(_label(b))
+    sel = int(getattr(g, "_hist_sel", 0) or 0)                         # the batch you opened stays shown (the list used to jump back to the top, so Delete batch found nothing picked)
+    cb.setCurrentIndex(sel if 0 <= sel <= len(hist(g)) else 0)
     cb.setVisible(len(hist(g)) > 0)
     if getattr(g, "tk_del", None) is not None:
         g.tk_del.setVisible(len(hist(g)) > 0)
+    if getattr(g, "tk_man", None) is not None:
+        g.tk_man.setVisible(len(hist(g)) > 0)
     cb.blockSignals(False)
 
 
@@ -62,6 +66,7 @@ def open_batch(g, idx):
     h = hist(g)
     if not (0 <= idx < len(h)):
         return False
+    g._hist_sel = idx + 1
     p = copy.deepcopy(h[idx]["p"])
     p["takes"] = [t for t in p["takes"] if os.path.exists(t.get("path", ""))]
     if not p["takes"]:
@@ -174,6 +179,7 @@ def delete_batch(g, idx, ask=None):
         if kill is None:
             return False
     del h[idx]
+    g._hist_sel = 0
     n = 0
     if kill:
         for f in files:
@@ -233,3 +239,143 @@ def delete_take(g, path, ask=None):
                     pass
     refresh_combo(g)
     return True
+
+
+def batch_files(g, idx, skip=()):
+    """Video files (and their pictures) that only batch idx holds: (list, megabytes). `skip` = other batch indexes being deleted at the same time (their files do not protect this one)."""
+    h = hist(g)
+    keep = set(used_paths(g))
+    for j, o in enumerate(h):
+        if j != idx and j not in skip:
+            for t in o["p"].get("takes", []):
+                keep |= {t.get("path"), t.get("preview")}
+    for t in (getattr(g, "pending", None) or {}).get("takes", []):
+        keep |= {t.get("path"), t.get("preview")}
+    for it in g.items:
+        for a in it.get("alts") or []:
+            keep.add(a.get("path"))
+    files = []
+    for t in h[idx]["p"].get("takes", []):
+        for f in (t.get("path"), t.get("preview")):
+            if f and f not in keep and os.path.exists(f) and f not in files:
+                files.append(f)
+    return files, sum(os.path.getsize(f) for f in files) / 1e6
+
+
+def delete_batches(g, idxs, kill_files):
+    """Forgets several batches at once; with kill_files their video files go from the disk too (only files nothing else uses). Returns (batches forgotten, files deleted)."""
+    h = hist(g)
+    idxs = sorted({i for i in idxs if 0 <= i < len(h)}, reverse=True)
+    allfiles = []
+    for i in idxs:
+        for f in batch_files(g, i, skip=set(idxs))[0]:
+            if f not in allfiles:
+                allfiles.append(f)
+    for i in idxs:
+        del h[i]
+    g._hist_sel = 0
+    n = 0
+    if kill_files:
+        for f in allfiles:
+            for x in (f, os.path.splitext(f)[0] + ".png"):
+                try:
+                    os.remove(x)
+                    n += 1
+                except OSError:
+                    pass
+    refresh_combo(g)
+    return len(idxs), n
+
+
+def manage(g, parent=None):
+    """The Earlier takes window: every remembered batch in one list (date, your words, how many takes are left), pick one or several, then Open or Delete. Delete asks once whether the video files go from the disk too."""
+    from PySide6.QtWidgets import QAbstractItemView, QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout
+    d = QDialog(parent)
+    d.setWindowTitle("Earlier takes")
+    d.resize(900, 520)
+    v = QVBoxLayout(d)
+    v.addWidget(QLabel("Every seed hunt is remembered. Pick one (or several, hold Ctrl or Shift), then Open it under Generate, or Delete."))
+    lst = QListWidget()
+    lst.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+    v.addWidget(lst, 1)
+    info = QLabel("")
+    info.setStyleSheet("color:#8a8f98;")
+    v.addWidget(info)
+
+    def fill():
+        lst.clear()
+        for i, b in enumerate(hist(g)):
+            it = QListWidgetItem(_label(b))
+            it.setData(0x100, i)
+            lst.addItem(it)
+        info.setText("%d batch%s." % (lst.count(), "" if lst.count() == 1 else "es") if lst.count() else "Nothing remembered yet.")
+
+    def chosen():
+        return [lst.item(r.row()).data(0x100) for r in lst.selectionModel().selectedRows()]
+
+    def sel_info():
+        ix = chosen()
+        if not ix:
+            return
+        tot = 0.0
+        nf = 0
+        for i in ix:
+            f, mb = batch_files(g, i, skip=set(ix))
+            nf += len(f)
+            tot += mb
+        info.setText("%d selected: %d video files that only they use, %.0f MB." % (len(ix), nf, tot))
+    lst.itemSelectionChanged.connect(sel_info)
+
+    def do_open():
+        ix = chosen()
+        if len(ix) != 1:
+            info.setText("Pick one batch to open.")
+            return
+        if open_batch(g, ix[0]):
+            try:
+                import node_timeline_edit as E
+                E._takes_rebuild(g)
+                E._take_play(g, True)
+            except Exception:
+                pass
+            d.accept()
+
+    def do_delete():
+        ix = chosen()
+        if not ix:
+            info.setText("Pick the batches to delete first.")
+            return
+        nf, mb = 0, 0.0
+        for i in ix:
+            f, m_ = batch_files(g, i, skip=set(ix))
+            nf += len(f)
+            mb += m_
+        box = QMessageBox(d)
+        box.setWindowTitle("Delete %d batch%s" % (len(ix), "" if len(ix) == 1 else "es"))
+        box.setText("Delete %d batch%s from the list?" % (len(ix), "" if len(ix) == 1 else "es"))
+        yes = box.addButton("Delete the list entries and the %d video files (%.0f MB)" % (nf, mb) if nf else "Delete the list entries", QMessageBox.ButtonRole.DestructiveRole)
+        keep = box.addButton("Delete the list entries only, keep the files", QMessageBox.ButtonRole.AcceptRole) if nf else None
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        c = box.clickedButton()
+        if c is not yes and c is not keep:
+            return
+        n_b, n_f = delete_batches(g, ix, kill_files=(c is yes and nf > 0))
+        try:
+            g.status.setText("%d batch%s forgotten%s." % (n_b, "" if n_b == 1 else "es", ", %d files deleted from the disk" % n_f if n_f else ""))
+            g.canvas.touch()
+        except Exception:
+            pass
+        fill()
+
+    row = QHBoxLayout()
+    for text, fn, name in (("Select all", lambda: lst.selectAll(), ""), ("Open", do_open, "go"), ("Delete", do_delete, ""), ("Close", d.accept, "")):
+        b = QPushButton(text)
+        if name:
+            b.setObjectName(name)
+        b.clicked.connect(lambda _=False, f=fn: f())
+        row.addWidget(b)
+    v.addLayout(row)
+    lst.itemDoubleClicked.connect(lambda _i: do_open())
+    fill()
+    d.exec()

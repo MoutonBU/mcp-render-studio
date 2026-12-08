@@ -1,3 +1,7 @@
+## 1.0.296
+- Earlier takes: Delete batch works. Picking a batch from the list used to reset the list to its top line, so Delete batch found nothing picked. The list now stays on the batch you opened.
+- New "Manage earlier takes" window: every remembered seed hunt in one list (date, your words, takes left). Pick one or several (Ctrl or Shift, or Select all), then Open (or double click) or Delete. Delete shows how many video files and how many MB only those batches use and lets you delete the list entries and the files, or the entries only.
+
 ## 1.0.295
 - Fixed "input tensor must fit into 32-bit index math" for real: the failing step was the soft edge of the person mask, which was blurred at the full 2K size for the whole 328 frame clip in one piece. The mask is now grown and softened at the small size SAM 3 looked at, and MOT Studio's own node enlarges it a few frames at a time on the graphics card. This also saves a lot of memory and time. The engine restarts once to load the changed node.
 
