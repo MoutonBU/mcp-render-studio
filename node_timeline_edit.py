@@ -832,7 +832,11 @@ def _takes_rebuild(self):
         lay.addStretch(1)
         return
     for k, t in enumerate(tk):
-        b = QPushButton("Take %d%s" % (k + 1, " (draft)" if (pend and pend.get("draft")) or t.get("draft") else (" (in use)" if k == 0 else "")))
+        if pend:
+            lab = "Take %d%s" % (k + 1, " (draft)" if pend.get("draft") or t.get("draft") else "")
+        else:                                                                       # no hunt waiting: the first button is the clip on the timeline, the rest are its other takes
+            lab = "On the timeline" if k == 0 else "Other take %d" % k
+        b = QPushButton(lab)
         b.setCheckable(True)
         b.setChecked(k == self.tk_sel)
         b.setIcon(QIcon(_take_icon(t.get("preview") or t["path"], 1.0)))

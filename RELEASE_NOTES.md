@@ -1,3 +1,7 @@
+## 1.0.291
+- Texture is now in the Upscale options too ("Texture / flicker"), and there is a stronger choice for plastic-looking people and mushy surfaces: it steadies the noise over time, lifts local contrast (pores, stone, fabric) and lays a fine film grain on top. It is the same setting as in Finish, applied as the last pass of the upscale.
+- Take buttons are clearer: while a hunt is waiting they read Take 1, Take 2...; once one is added the clip on the timeline reads "On the timeline" and the rest "Other take 1, 2...". (After you add Take 2 it used to be renamed "Take 1 (in use)" and the old Take 1 became "Take 2", which looked like the wrong take was added.)
+
 ## 1.0.290
 - Add to timeline now says which take it added ("Take 3 added") and, for a small draft, that it is drawn again at full size with the same seed, so details can differ from the draft you watched.
 
