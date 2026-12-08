@@ -237,7 +237,7 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
     for r in refs:
         cmd += ["--ref", r]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env(comfy_folder), creationflags=NOWIN)
-    tail, t0 = [], time.time()
+    tail, full, t0 = [], [], time.time()
     state = {"line": ""}
 
     def pump():
@@ -246,6 +246,7 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
             if ln:
                 state["line"] = ln
                 tail.append(ln)
+                full.append(ln)
                 del tail[:-12]
     th = threading.Thread(target=pump, daemon=True)
     th.start()
@@ -260,7 +261,14 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
         time.sleep(0.5)
     th.join(2)
     if p.returncode != 0 or not os.path.isfile(dst):
-        raise RuntimeError("Tela stopped: " + " | ".join(tail[-3:])[:220])
+        try:                                                       # the whole Tela output, for finding out what went wrong
+            import mot_studio_render as M
+            with open(os.path.join(M.DATA_DIR, "tela_last.log"), "w", encoding="utf-8") as lf:
+                lf.write(" ".join('"%s"' % a for a in cmd) + "\n\n" + "\n".join(full))
+        except Exception:
+            pass
+        bad = [l for l in full if re.search(r"error|fail|cannot|can't|not found|missing|unsupported|invalid|out of memory|exception|abort|requires", l, re.I)]
+        raise RuntimeError("Tela stopped (exit %s): %s" % (p.returncode, " | ".join((bad[-3:] or full[-3:]))[:300]))
     data = open(dst, "rb").read()
     shutil.rmtree(tmp, ignore_errors=True)
     return data

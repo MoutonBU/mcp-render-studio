@@ -1,3 +1,6 @@
+## 1.0.320
+- When Tela stops, the card now shows the real error line (not a harmless model line), and the whole Tela output and command are saved to tela_last.log in your MOT_Studio_Render folder.
+
 ## 1.0.319
 - Tela was skipped whenever the card showed any LoRA or a step count ("Tela skipped (extra LoRAs or steps from the card)"). Now the LoRAs and the steps on the card are passed on to Tela (--lora name:strength, --steps), in the Video Generator, Video Timeline, Upscale clip and Edit part of a clip. A LoRA Tela already uses (the Pika or turbo LoRA) is not added twice, and when you set the steps yourself Tela's built-in step schedule is dropped. Tela is still skipped for camera-from-video clips.
 
