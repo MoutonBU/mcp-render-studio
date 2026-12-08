@@ -1,3 +1,6 @@
+## 1.0.335
+- Upscale: the message that stays on the card when it is done now says what made the clip, for example "Made with ComfyUI and the NVIDIA Open-H3 refiner (crisp, 3 steps)." The "Crisp:" line during the run scrolled past too fast to see.
+
 ## 1.0.334
 - Tela upscale stopped with "inpaint: canvas has 49 frames, 56 needed": H3 only takes 17n+5 frames (22, 39, 56...). Now any Tela job with a canvas (upscale, crisp, face fix, edits) repeats the last frame to reach the next valid count and cuts the result back to your length.
 - When Tela stops, the card now shows Tela's own "tela: ..." message instead of the last lines of its status table.

@@ -138,11 +138,13 @@ def run_upscale(c, g):
                 den = (0.35, 0.5, 0.65)[lvl]
                 prog("Upscaling %dx%d to %dx%d with Tela..." % (lo_w, lo_h, hi_w, hi_h))
                 data = None
+                used_crisp = False
                 if crisp:
-                    if TE.refiner_ready():                              # the draft is re-noised to sigma 0.909 and redrawn in 3 steps with the refiner LoRA and the turbo LoRA (NVIDIA's recipe)
+                    if TE.refiner_ready():                              # (used_crisp is set below when it ran)                              # the draft is re-noised to sigma 0.909 and redrawn in 3 steps with the refiner LoRA and the turbo LoRA (NVIDIA's recipe)
                         try:
                             prog("Crisp: Open-H3 refiner through Tela (%dx%d)..." % (hi_w, hi_h))
                             data = TE.render(keep, "", hi_w, hi_h, n, random.randint(0, 2 ** 31 - 1), [], "", folder, prog, lambda: c._stopped, big, "", 0.909, "", big, TE.refiner_args(), "fl2va")
+                            used_crisp = True
                         except Exception as ex2:
                             if c._stopped or str(ex2) == "Stopped.":
                                 raise
@@ -161,7 +163,7 @@ def run_upscale(c, g):
                     else:
                         prog("Distant faces: the face finder is not in this build.")
                 out = node_vedit._finish(c, g, gp, prog)
-                return dict(path=out, orig=picked, lo=src, base=gp, trial=trial)
+                return dict(path=out, orig=picked, lo=src, base=gp, trial=trial, note="Made with Tela" + (" and the Open-H3 refiner (crisp)." if used_crisp else "."))
             except Exception as ex:
                 if c._stopped or str(ex) == "Stopped.":
                     raise ComfyError("Stopped.")
@@ -317,7 +319,7 @@ def run_upscale(c, g):
             run_ffmpeg(TT.blend_args(tiles, tpaths, mpaths, hi_w, hi_h, sv, joined), 1800)
             gp = save_clip(c, open(joined, "rb").read(), None)
         out = node_vedit._finish(c, g, gp, prog)                      # the Finish settings: enlarge, calm flicker, match the source
-        return dict(path=out, orig=picked, lo=src, base=gp, trial=trial)
+        return dict(path=out, orig=picked, lo=src, base=gp, trial=trial, note="Made with ComfyUI" + (" and the NVIDIA Open-H3 refiner (crisp, 3 steps)." if crisp_c else "."))
 
     def done(r):
         prev = getattr(g, "_up_prev", None)
@@ -339,4 +341,4 @@ def run_upscale(c, g):
             g.items.append(it)
         g.refresh()
         g.add_result(r["path"])
-    return local_call(c, g, work, done, lambda r: "Test of the first 2 seconds is at the top. Happy with it? Press Upscale clip for the whole clip. Your clip is unchanged." if r.get("trial") else "Done. The clip is upscaled inside the model, with its own sound. The original file is still on disk.")
+    return local_call(c, g, work, done, lambda r: "Test of the first 2 seconds is at the top. Happy with it? Press Upscale clip for the whole clip. Your clip is unchanged." if r.get("trial") else ("Done. The clip is upscaled inside the model, with its own sound. The original file is still on disk." + ((" " + r["note"]) if r.get("note") else "")))
