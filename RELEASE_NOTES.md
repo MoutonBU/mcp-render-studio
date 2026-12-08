@@ -1,3 +1,6 @@
+## 1.0.329
+- tela_last.log is now written while Tela runs (command first, then every Tela line with its seconds), so a long clip can be looked at before it ends.
+
 ## 1.0.328
 - Fix: the fast Tela setting used a wrong name (dit=int4), so Tela stopped at once and ComfyUI made the clip. It is now dit=w4a4, the name Tela accepts (w4a4, w4a8, int8...).
 

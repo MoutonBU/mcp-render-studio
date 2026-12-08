@@ -376,6 +376,13 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env(comfy_folder), creationflags=NOWIN)
     tail, full, t0 = [], [], time.time()
     state = {"line": ""}
+    try:                                                           # written while Tela runs, so the log can be read during a long clip
+        import mot_studio_render as M
+        live = open(os.path.join(M.DATA_DIR, "tela_last.log"), "w", encoding="utf-8", errors="replace")
+        live.write(" ".join('"%s"' % a for a in cmd) + "\n\n")
+        live.flush()
+    except Exception:
+        live = None
 
     def pump():
         for ln in p.stdout:
@@ -384,6 +391,12 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
                 state["line"] = ln
                 tail.append(ln)
                 full.append("[%4.0fs] %s" % (time.time() - t0, ln))
+                if live:
+                    try:
+                        live.write(full[-1] + "\n")
+                        live.flush()
+                    except Exception:
+                        pass
                 del tail[:-12]
     th = threading.Thread(target=pump, daemon=True)
     th.start()
@@ -397,6 +410,11 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
         say("Tela: %s...  %d:%02d%s" % ("making the clip", s // 60, s % 60, ("   step %s of %s" % m.groups()) if m else ("   (" + re.sub(r"\s+", " ", ln)[:48] + ")" if ln else "")))
         time.sleep(0.5)
     th.join(2)
+    try:
+        if live:
+            live.close()
+    except Exception:
+        pass
     try:                                                           # the whole Tela output with times, kept for every run (shows where the time goes)
         import mot_studio_render as M
         with open(os.path.join(M.DATA_DIR, "tela_last.log"), "w", encoding="utf-8") as lf:
