@@ -727,10 +727,13 @@ def run_timeline(c, g):
                 nB = _frames(norm[b])
                 tail = os.path.join(tmp, "tail.mp4")
                 _cut(norm[b], tail, 0, min(ctx, nB))
-            prog("Starting the engine...")
-            msg = M.ensure_comfy(url, folder)
-            if msg:
-                raise RuntimeError(msg)
+            import tela_engine as TE
+            tela_only = bool(TE.enabled() and "MiniMaxH3" in wf_text and not head and not tail and not (recipe.get("pins") if act == 5 else pins) and not dual and not loras_ and not steps_)
+            if not tela_only:                                         # ComfyUI is only started when Tela cannot make this clip (or fails)
+                prog("Starting the engine...")
+                msg = M.ensure_comfy(url, folder)
+                if msg:
+                    raise RuntimeError(msg)
             if dual and up2d and (act == 5 or not draft):
                 import obvpm_setup as _O
                 msg = _O.ready_2d_upscaler(folder, url, prog)
@@ -749,26 +752,44 @@ def run_timeline(c, g):
             import engine as _eng
             if "RenderStudio/" in wf_text and not M.SETTINGS.get("one_gpu"):
                 wf_run = VW.multigpu(wf_run, _eng.gpu_count())
-            if "MiniMaxH3" in wf_text:
-                import model_kits
+            import model_kits
+            if "MiniMaxH3" in wf_text and not tela_only:
                 if model_kits.ensure_preview_decoder(prog):          # the tiny taeh3 decoder that draws the live preview, downloaded once; the engine restarts to see it
                     M.restart_engine_later()
                     msg_p = M.ensure_comfy(url, folder)                          # the engine is back up, with the preview decoder
                     if msg_p:
                         raise RuntimeError(msg_p)
-            cl = ComfyClient(url)
+            cl, names_v, names_a = None, [], []
             stamp = int(time.time())
-            names_v = []
-            for k, rv in enumerate(refs):
-                rt = os.path.join(tmp, "ref%d.mp4" % k)
-                run_ffmpeg(["-i", rv["path"], "-t", "15", "-r", "24", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", rt], 600)
-                names_v.append((cl.upload("rs_tl_%d_ref%d.mp4" % (stamp, k), open(rt, "rb").read()), has_audio(rt) is not False))
-            names_a = [cl.upload("rs_tl_%d_a%d%s" % (stamp, k, os.path.splitext(a_.path)[1] or ".mp3"), open(a_.path, "rb").read()) for k, a_ in enumerate(auds)]
-            if (pngs or names_v or names_a) and not any(isinstance(n_, dict) and n_.get("class_type") == "MiniMaxH3ReferenceToVideo" for n_ in wf_run.values()):
-                raise RuntimeError("This model cannot take reference pictures, videos or audio, so they would be ignored. Pick a MiniMax H3 reference model, or disconnect the references.")
-            if pngs or names_v or names_a:
-                prog("Sending %d picture(s), %d video(s) and %d audio file(s) as references..." % (len(pngs), len(names_v), len(names_a)))
-                wf_run = VW.set_references(wf_run, [cl.upload("rs_tl_%d_%d.png" % (stamp, k), png) for k, png in enumerate(pngs)], names_v, names_a)
+
+            def comfy_ready():
+                """Starts ComfyUI and sends the references to it (done up front, or only when Tela fails)."""
+                nonlocal cl, wf_run, names_v, names_a
+                if cl is not None:
+                    return
+                msg_ = M.ensure_comfy(url, folder)
+                if msg_:
+                    raise RuntimeError(msg_)
+                import model_kits as _mk
+                if "MiniMaxH3" in wf_text and _mk.ensure_preview_decoder(prog):
+                    M.restart_engine_later()
+                    msg_p = M.ensure_comfy(url, folder)
+                    if msg_p:
+                        raise RuntimeError(msg_p)
+                cl = ComfyClient(url)
+                names_v = []
+                for k, rv in enumerate(refs):
+                    rt = os.path.join(tmp, "ref%d.mp4" % k)
+                    run_ffmpeg(["-i", rv["path"], "-t", "15", "-r", "24", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", rt], 600)
+                    names_v.append((cl.upload("rs_tl_%d_ref%d.mp4" % (stamp, k), open(rt, "rb").read()), has_audio(rt) is not False))
+                names_a = [cl.upload("rs_tl_%d_a%d%s" % (stamp, k, os.path.splitext(a_.path)[1] or ".mp3"), open(a_.path, "rb").read()) for k, a_ in enumerate(auds)]
+                if (pngs or names_v or names_a) and not any(isinstance(n_, dict) and n_.get("class_type") == "MiniMaxH3ReferenceToVideo" for n_ in wf_run.values()):
+                    raise RuntimeError("This model cannot take reference pictures, videos or audio, so they would be ignored. Pick a MiniMax H3 reference model, or disconnect the references.")
+                if pngs or names_v or names_a:
+                    prog("Sending %d picture(s), %d video(s) and %d audio file(s) as references..." % (len(pngs), len(names_v), len(names_a)))
+                    wf_run = VW.set_references(wf_run, [cl.upload("rs_tl_%d_%d.png" % (stamp, k), png) for k, png in enumerate(pngs)], names_v, names_a)
+            if not tela_only:
+                comfy_ready()
             base0 = base
             if h3_on:
                 import h3_prompt
@@ -840,6 +861,7 @@ def run_timeline(c, g):
                         if c._stopped or str(ex) == "Stopped.":
                             raise ComfyError("Stopped.")
                         prog("Tela could not make it (%s): using ComfyUI." % str(ex)[:140])
+                comfy_ready()
                 hname = cl.upload("rs_tl_%d_%s_head.mp4" % (stamp, label), open(hd, "rb").read()) if hd else None
                 tname = cl.upload("rs_tl_%d_%s_tail.mp4" % (stamp, label), open(tl, "rb").read()) if tl else None
                 wf = VW.h3_context(wf_run, hname, tname, ctx) if (hname or tname) else json.loads(json.dumps(wf_run))

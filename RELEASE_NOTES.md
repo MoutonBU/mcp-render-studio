@@ -1,3 +1,6 @@
+## 1.0.309
+- Tela engine: when Tela makes a Video Timeline clip, ComfyUI is no longer started at all (it used to start first and show "Starting the engine" and "queued in ComfyUI", and take graphics memory for nothing). If Tela fails, ComfyUI is started then and makes the clip.
+
 ## 1.0.308
 - Tela engine: draft clips in the Video Timeline now also go through Tela (the same clip at a smaller size). "Make full quality" on such a draft goes through Tela too, so the draft and the full clip match as long as the Tela box stays ticked. Dual stage, clips that continue from or join other clips, and pins still use ComfyUI.
 
