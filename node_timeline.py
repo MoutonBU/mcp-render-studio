@@ -820,6 +820,25 @@ def run_timeline(c, g):
             made = []                                       # [(path, normalised path)] one per chain step
 
             def gen_one(hd, tl, seed, label):
+                import tela_engine as TE
+                if TE.enabled() and not hd and not tl and not pin_names and not dr and not dual and not loras_ and not steps_ and "MiniMaxH3" in wf_text:
+                    try:                                              # a new clip with no neighbours to continue: the optional Tela engine can make it
+                        tdir = tempfile.mkdtemp(prefix="telatl_")
+                        trefs = []
+                        for k_, pb in enumerate(pngs[:9]):
+                            fp_ = os.path.join(tdir, "p%d.png" % k_)
+                            open(fp_, "wb").write(pb)
+                            trefs.append(fp_)
+                        trefs += [r_["path"] for r_ in refs] + [a_.path for a_ in auds]
+                        data = TE.render(base_p, "", wd, ht, total, seed, trefs, "", folder, lambda s_: prog(label_text(label) + s_), lambda: c._stopped)
+                        gp = save_clip(c, data, None)
+                        gn = os.path.join(tmp, "gen_%s.mp4" % label)
+                        _norm(gp, gn, wd, ht)
+                        return gp, gn
+                    except Exception as ex:
+                        if c._stopped or str(ex) == "Stopped.":
+                            raise ComfyError("Stopped.")
+                        prog("Tela could not make it (%s): using ComfyUI." % str(ex)[:140])
                 hname = cl.upload("rs_tl_%d_%s_head.mp4" % (stamp, label), open(hd, "rb").read()) if hd else None
                 tname = cl.upload("rs_tl_%d_%s_tail.mp4" % (stamp, label), open(tl, "rb").read()) if tl else None
                 wf = VW.h3_context(wf_run, hname, tname, ctx) if (hname or tname) else json.loads(json.dumps(wf_run))
