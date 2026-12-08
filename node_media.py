@@ -799,7 +799,17 @@ def run_local_video(c, g, w):
                 prompt_text = h3_prompt.build(h3_mode, {"SHOTS": base}, real_secs, counts[0], counts[1], counts[2], camref)
             g.last_prompt = prompt_text
             g.prompt.setToolTip("Prompt sent to MiniMax for the last clip:\n\n" + prompt_text)
+        import tela_engine as TE
         if "MiniMaxH3" in wf_text:
+            if TE.enabled():
+                prog("Engine: Tela")
+            elif TE.installed():
+                prog("Engine: ComfyUI (Tela is installed but switched off: tick it on the Models page)")
+            elif M.SETTINGS.get("tela_on"):
+                prog("Engine: ComfyUI (Tela is ticked but not installed: press Check Tela on the Models page)")
+            else:
+                prog("Engine: ComfyUI (the Tela engine is off: Models page)")
+        if "MiniMaxH3" in wf_text and not TE.enabled():
             import model_kits
             if model_kits.ensure_preview_decoder(prog):     # the small H3 preview decoder (taeh3), downloaded once; the engine restarts to see it
                 M.restart_engine_later()
@@ -807,10 +817,12 @@ def run_local_video(c, g, w):
                 if msg_p:
                     raise RuntimeError(msg_p)
         st_, lo_ = g.local_extras() if hasattr(g, "local_extras") else (0, [])
-        import tela_engine as TE
         if h3 and TE.enabled():                                       # the optional Tela engine (Models page); any trouble falls back to ComfyUI below
             why = TE.can_do(camref, lo_, st_, h3_mode)
             if why:
+                import model_kits
+                if model_kits.ensure_preview_decoder(prog):
+                    M.restart_engine_later()
                 prog("Tela skipped (%s): using ComfyUI." % why)
             else:
                 try:

@@ -1,3 +1,6 @@
+## 1.0.313
+- The Video Generator card now says which engine makes the clip, as its first line: "Engine: Tela", or "Engine: ComfyUI (...)" with the reason (Tela off, installed but not ticked, or ticked but not installed). Tela's own progress then shows as "Tela: making the clip...". The ComfyUI preview-decoder step no longer runs when Tela is used.
+
 ## 1.0.312
 - Tela now reads the models this program downloads: it was looking in the ComfyUI folder, but your models are in MOT_Studio_Render\\comfy_models (or the folders added under My models). Tela is pointed at the folder that holds your MiniMax H3 files. ffmpeg and ffprobe are now found (checked on your PC).
 
