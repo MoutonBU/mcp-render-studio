@@ -1,3 +1,6 @@
+## 1.0.324
+- Tela clips: the card now shows what Tela is doing (loading, sampling...) and tela_last.log is saved after every clip (not only failures), with the seconds at each step, so we can see where the time goes. Your log showed Tela running fine since 14:04 (no errors); clips took 1 to 3.5 minutes.
+
 ## 1.0.323
 - New button on the Models page (Tela section): "Get extra H3 LoRAs" (about 7 GB): AnyFlow 2.0 4-step (reference and text clips), Turbo 4-step (start-frame and reference clips) and the Turbo v4 4-step LoRA. They work with Singularity v1.3 / v2 and the fused turbo model, are saved for both Tela and ComfyUI, and show up in the LoRA lists. Use only one speed LoRA at a time; the fused turbo model already has one inside.
 - "Fix distant faces" (Upscale options) was already in since 1.0.316.

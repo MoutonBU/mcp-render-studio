@@ -251,7 +251,7 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
             if ln:
                 state["line"] = ln
                 tail.append(ln)
-                full.append(ln)
+                full.append("[%4.0fs] %s" % (time.time() - t0, ln))
                 del tail[:-12]
     th = threading.Thread(target=pump, daemon=True)
     th.start()
@@ -262,16 +262,16 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
         s = time.time() - t0
         ln = state["line"]
         m = re.search(r"(\d+)\s*/\s*(\d+)", ln)
-        say("Tela: %s...  %d:%02d%s" % ("making the clip", s // 60, s % 60, ("   step %s of %s" % m.groups()) if m else ""))
+        say("Tela: %s...  %d:%02d%s" % ("making the clip", s // 60, s % 60, ("   step %s of %s" % m.groups()) if m else ("   (" + re.sub(r"\s+", " ", ln)[:48] + ")" if ln else "")))
         time.sleep(0.5)
     th.join(2)
+    try:                                                           # the whole Tela output with times, kept for every run (shows where the time goes)
+        import mot_studio_render as M
+        with open(os.path.join(M.DATA_DIR, "tela_last.log"), "w", encoding="utf-8") as lf:
+            lf.write(" ".join('"%s"' % a for a in cmd) + "\n\nTotal %.0f s, exit %s\n\n" % (time.time() - t0, p.returncode) + "\n".join(full))
+    except Exception:
+        pass
     if p.returncode != 0 or not os.path.isfile(dst):
-        try:                                                       # the whole Tela output, for finding out what went wrong
-            import mot_studio_render as M
-            with open(os.path.join(M.DATA_DIR, "tela_last.log"), "w", encoding="utf-8") as lf:
-                lf.write(" ".join('"%s"' % a for a in cmd) + "\n\n" + "\n".join(full))
-        except Exception:
-            pass
         bad = [l for l in full if re.search(r"error|fail|cannot|can't|not found|missing|unsupported|invalid|out of memory|exception|abort|requires", l, re.I)]
         raise RuntimeError("Tela stopped (exit %s): %s" % (p.returncode, " | ".join((bad[-3:] or full[-3:]))[:300]))
     data = open(dst, "rb").read()
