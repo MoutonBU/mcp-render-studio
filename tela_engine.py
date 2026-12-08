@@ -617,7 +617,7 @@ def flags(kind, has_first, refs):
     ck = "minimax-h3-%s-int4.safetensors" % ("fl2va" if kind == "fl2va" else "ref2va")
     if not os.path.isfile(os.path.join(models_home(), "diffusion_models", ck)):
         return int8_flags(kind)
-    base = ["--checkpoint", ck, "--quant", ("dit=w4a8" if _settings().get("tela_hq") else "dit=int4"), "--quant", "vae-video-dec=int8", "--spark", "on"]
+    base = ["--checkpoint", ck, "--quant", ("dit=w4a8" if _settings().get("tela_hq") else "dit=w4a4"), "--quant", "vae-video-dec=int8", "--spark", "on"]
     if kind == "fl2va":
         return base + ["--lora", TURBO_FL + ":1.0:branch", "--sampler", "euler", "--cfg", "1.0", "--shift", "6/3", "--knots", KNOTS_FL]
     return base + ["--lora", PIKA + ":1.0:branch", "--knots", KNOTS_R2V]

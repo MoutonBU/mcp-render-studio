@@ -1,3 +1,6 @@
+## 1.0.328
+- Fix: the fast Tela setting used a wrong name (dit=int4), so Tela stopped at once and ComfyUI made the clip. It is now dit=w4a4, the name Tela accepts (w4a4, w4a8, int8...).
+
 ## 1.0.327
 - Long Tela clips (over about 6 seconds) now render in overlapping time windows (--window-frames 141 --window-overlap 39 --window-rope local, from Tela's own long-clip example). Tela says this keeps memory flat and is faster than one block. Those clips use the one-shot Tela command, not the server.
 
