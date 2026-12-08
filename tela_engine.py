@@ -86,15 +86,27 @@ def env(comfy_folder=""):
     e = dict(os.environ, NO_COLOR="1", TELA_PREVIEW_PROTO="off")
     if os.path.isdir(ffdir()):
         e["PATH"] = ffdir() + os.pathsep + e.get("PATH", "")
-    if not comfy_folder:
-        try:
-            import mot_studio_render as M
+    cands = []
+    try:
+        import mot_studio_render as M
+        import model_kits
+        cands.append(model_kits.models_root())                    # where this program puts the models it downloads (MOT_Studio_Render\\comfy_models)
+        cands += [d for d in (M.SETTINGS.get("model_folders") or []) if d]
+        if not comfy_folder:
             comfy_folder = M.comfy_target()[1]
+    except Exception:
+        pass
+    cands.append(models_dir(comfy_folder))
+
+    def h3(d):
+        try:
+            return any("h3" in f.lower() for f in os.listdir(os.path.join(d, "diffusion_models")))
         except Exception:
-            comfy_folder = ""
-    md = models_dir(comfy_folder)
-    if md:
-        e["COMFYUI_MODELS"] = md
+            return False
+    cands = [d for d in cands if d and os.path.isdir(d)]
+    pick = next((d for d in cands if h3(d)), cands[0] if cands else "")
+    if pick:
+        e["COMFYUI_MODELS"] = pick
     return e
 
 

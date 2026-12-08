@@ -1,3 +1,6 @@
+## 1.0.312
+- Tela now reads the models this program downloads: it was looking in the ComfyUI folder, but your models are in MOT_Studio_Render\\comfy_models (or the folders added under My models). Tela is pointed at the folder that holds your MiniMax H3 files. ffmpeg and ffprobe are now found (checked on your PC).
+
 ## 1.0.311
 - Tela fixes from your check: Tela needs ffmpeg AND ffprobe on its PATH and said both were missing. "Check Tela on this computer" (and ticking the box) now downloads a full ffmpeg build once into the Tela folder and Tela is started with it. Tela also now looks in your ComfyUI models folder for the H3 files (it said "models: not found"). The check window now shows the short list of problems, with the full report under "Show Details".
 
