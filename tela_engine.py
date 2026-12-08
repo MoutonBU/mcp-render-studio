@@ -390,6 +390,52 @@ FILES = [   # (repo, path in repo, folder in Tela's models, size in GB)
 ]
 
 
+EXTRAS = [   # optional speed / quality LoRAs for H3 (work with Singularity v1.3 / v2 and the fused turbo model; use ONE speed LoRA at a time)
+    ("sfumato-ai/AnyFlow2-H3-safetensors", "anyflow2_h3_ref2va_33b_4step_bf16.safetensors", "loras", 2.8),
+    ("sfumato-ai/AnyFlow2-H3-safetensors", "anyflow2_h3_t2va_33b_4step_bf16.safetensors", "loras", 2.8),
+    ("Halpak/MiniMax-H3-Turbo-Lora-ComfyUI", "minimax_h3_fl2v_turbo_4step_v1.1_768p_comfyui_resized_avg_rank_28_bf16.safetensors", "loras", 0.39),
+    ("Halpak/MiniMax-H3-Turbo-Lora-ComfyUI", "minimax_h3_ref2v_turbo_4step_v0.1_comfyui_resized_avg_rank_21_bf16.safetensors", "loras", 0.33),
+    ("Halpak/MiniMax-H3-Turbo-Lora-ComfyUI", "minimax_h3_turbo_v4_step600_ema_pruned_comfyui.safetensors", "loras", 0.62),
+]
+
+
+def missing_extras():
+    return [f for f in EXTRAS if not os.path.isfile(_path(f))]
+
+
+def get_extras(progress=None, cancel=None):
+    """Downloads the optional LoRAs into Tela's loras folder and the app's own ComfyUI loras folder. Returns '' or an error text."""
+    import local_ai, shutil
+    try:
+        import model_kits
+        model_kits.apply_token()
+    except Exception:
+        model_kits = None
+    todo = missing_extras()
+    total = sum(f[3] for f in todo) or 1.0
+    done = 0.0
+    try:
+        for f in todo:
+            os.makedirs(os.path.dirname(_path(f)), exist_ok=True)
+            base, share = done / total, f[3] / total
+            name = f[1].rsplit("/", 1)[-1]
+            local_ai.download(local_ai.HF % (f[0], f[1]), _path(f), (lambda fr, tx, b=base, sh=share: progress(b + fr * sh, tx)) if progress else None, cancel, name[:34])
+            done += f[3]
+    except Exception as ex:
+        return "Download stopped: %s" % str(ex)[:140]
+    try:
+        if model_kits:
+            d = os.path.join(model_kits.models_root(), "loras")
+            os.makedirs(d, exist_ok=True)
+            for f in EXTRAS:
+                dst = os.path.join(d, f[1])
+                if os.path.isfile(_path(f)) and not os.path.isfile(dst):
+                    shutil.copy2(_path(f), dst)
+    except Exception:
+        pass
+    return "" if not missing_extras() else "Some files are still missing."
+
+
 def models_home():
     return os.path.join(os.path.expanduser("~"), ".tela", "models")
 

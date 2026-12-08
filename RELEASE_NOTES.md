@@ -1,3 +1,7 @@
+## 1.0.323
+- New button on the Models page (Tela section): "Get extra H3 LoRAs" (about 7 GB): AnyFlow 2.0 4-step (reference and text clips), Turbo 4-step (start-frame and reference clips) and the Turbo v4 4-step LoRA. They work with Singularity v1.3 / v2 and the fused turbo model, are saved for both Tela and ComfyUI, and show up in the LoRA lists. Use only one speed LoRA at a time; the fused turbo model already has one inside.
+- "Fix distant faces" (Upscale options) was already in since 1.0.316.
+
 ## 1.0.322
 - Tela: LoRAs you pick on the card now run as a separate branch when Tela uses its INT4 model (Tela's rule for INT4), and are folded in on INT8.
 

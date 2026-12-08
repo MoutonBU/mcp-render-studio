@@ -1415,6 +1415,10 @@ class MainWindow(QMainWindow):
         self.tela_get.setToolTip("Downloads the model files Tela itself needs (INT4 models, text encoder, VAEs) into your user folder (.tela\\models). Your ComfyUI files are not touched.")
         self.tela_get.clicked.connect(self.tela_models)
         gel.addWidget(self.tela_get, 0, Qt.AlignmentFlag.AlignLeft)
+        self.tela_ex = QPushButton("Get extra H3 LoRAs (AnyFlow 4-step, Turbo 4-step, about 7 GB)")
+        self.tela_ex.setToolTip("Optional speed LoRAs for Singularity v1.3 / v2 and the fused turbo model. They go into Tela's loras folder and the app's own ComfyUI loras folder. Use only ONE speed LoRA at a time. The fused turbo model already has one built in.")
+        self.tela_ex.clicked.connect(self.tela_extras)
+        gel.addWidget(self.tela_ex, 0, Qt.AlignmentFlag.AlignLeft)
         self.tela_btn = QPushButton("Check Tela on this computer")
         self.tela_btn.clicked.connect(self.tela_check)
         gel.addWidget(self.tela_btn, 0, Qt.AlignmentFlag.AlignLeft)
@@ -1729,6 +1733,18 @@ class MainWindow(QMainWindow):
         msg = err or (_res if isinstance(_res, str) else "")
         self.tela_state()
         QMessageBox.information(self, "Tela", msg or "Done. Press Check Tela on this computer.")
+
+    def tela_extras(self):
+        import ai_ui
+        import tela_engine
+        miss = tela_engine.missing_extras()
+        if not miss:
+            QMessageBox.information(self, "LoRAs", "The extra H3 LoRAs are all here.")
+            return
+        if QMessageBox.question(self, "LoRAs", "Download %d LoRA file(s), about %.1f GB?\n\nUse only one speed LoRA at a time. The fused turbo model already contains one." % (len(miss), sum(f[3] for f in miss))) != QMessageBox.StandardButton.Yes:
+            return
+        _res, err = ai_ui.run_with_progress(self, "Getting H3 LoRAs", lambda p, c: tela_engine.get_extras(p, c))
+        QMessageBox.information(self, "LoRAs", err or (_res if isinstance(_res, str) else "") or "Done. The LoRAs are in your LoRA lists.")
 
     def tela_check(self):
         import ai_ui
