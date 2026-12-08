@@ -685,6 +685,7 @@ def run_timeline(c, g):
     upk = g.upk.currentIndex()
     up2d = upk == 1
     steps_, loras_ = g.local_extras()
+    __import__("tela_engine").use_card(loras_, steps_)
     ctx = (items[sel].get("ctx", CTX) if act == 5 else (5 if g.anchor.currentIndex() == 1 else CTX))
 
     g._lt = _LiveTakes(g)                                  # made here on the window thread (work() runs on another one)
@@ -728,7 +729,7 @@ def run_timeline(c, g):
                 tail = os.path.join(tmp, "tail.mp4")
                 _cut(norm[b], tail, 0, min(ctx, nB))
             import tela_engine as TE
-            tela_only = bool(TE.enabled() and "MiniMaxH3" in wf_text and not loras_ and not steps_ and not (dual and up2d))
+            tela_only = bool(TE.enabled() and "MiniMaxH3" in wf_text and not (dual and up2d))
             if not tela_only:                                         # ComfyUI is only started when Tela cannot make this clip (or fails)
                 prog("Starting the engine...")
                 msg = M.ensure_comfy(url, folder)

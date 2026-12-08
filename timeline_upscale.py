@@ -89,6 +89,7 @@ def run_upscale(c, g):
     url, folder = M.comfy_target()
     wf_text = json.dumps(w["wf"])
     steps_, loras_ = g.local_extras()
+    __import__("tela_engine").use_card(loras_, steps_)
 
     def work(prog):
         prog("Model detected: %s. The refine uses its own noise schedule (%s)." % (model_note, ("faithful", "balanced", "maximum")[lvl]))
@@ -110,7 +111,7 @@ def run_upscale(c, g):
         except RuntimeError:
             run_ffmpeg(["-i", src, "-vf", vf, "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", "-an", sv], 900)
         import tela_engine as TE
-        if TE.enabled() and "MiniMaxH3" in wf_text and not loras_ and not steps_:
+        if TE.enabled() and "MiniMaxH3" in wf_text:
             try:                                                      # the optional Tela engine: the clip, enlarged, is re-made from itself with part of the noise (a refine)
                 big = os.path.join(tmp, "src_big.mp4")
                 run_ffmpeg(["-i", sv, "-vf", "scale=%d:%d:flags=lanczos,format=yuv420p" % (hi_w, hi_h), "-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", "-c:a", "aac", big], 1800)

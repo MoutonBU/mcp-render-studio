@@ -167,6 +167,7 @@ def run_edit_part(c, g):
     url, folder = M.comfy_target()
     wf_text = json.dumps(w["wf"])
     steps_, loras_ = g.local_extras()
+    __import__("tela_engine").use_card(loras_, steps_)
 
     def work(prog):
         prog("Preparing the clip...")
@@ -238,7 +239,7 @@ def run_edit_part(c, g):
                 run_ffmpeg(["-loop", "1", "-framerate", "24", "-i", pm_path, "-frames:v", str(L), "-vf", "scale=%d:%d:flags=neighbor,format=yuv420p" % (wd, ht), "-c:v", "libx264", "-crf", "10", "-an", mv], 900)
                 mname = cl.upload("rs_ed_%d_w%d_mask.mp4" % (stamp, k), open(mv, "rb").read())
             import tela_engine as TE
-            if TE.enabled() and "MiniMaxH3" in wf_text and mname and not loras_ and not steps_:
+            if TE.enabled() and "MiniMaxH3" in wf_text and mname:
                 try:                                              # the optional Tela engine: this window is the canvas, the mask says what to redraw
                     trefs = []
                     for k_, pb in enumerate(pngs[:9]):

@@ -1,3 +1,6 @@
+## 1.0.319
+- Tela was skipped whenever the card showed any LoRA or a step count ("Tela skipped (extra LoRAs or steps from the card)"). Now the LoRAs and the steps on the card are passed on to Tela (--lora name:strength, --steps), in the Video Generator, Video Timeline, Upscale clip and Edit part of a clip. A LoRA Tela already uses (the Pika or turbo LoRA) is not added twice, and when you set the steps yourself Tela's built-in step schedule is dropped. Tela is still skipped for camera-from-video clips.
+
 ## 1.0.318
 - "Check Tela on this computer" now also says which models folder Tela reads besides its own, and whether Tela's own folder has all its files, so a "models: not found" can be traced.
 

@@ -205,8 +205,6 @@ def can_do(camref, loras, steps, mode):
     """Why Tela is not used for this clip ('' when it can do it)."""
     if camref:
         return "camera-from-video clips"
-    if loras or steps:
-        return "extra LoRAs or steps from the card"
     return ""
 
 
@@ -235,6 +233,7 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
     if audio:
         cmd += ["--audio", audio]
     cmd += list(extra)
+    cmd += _card_flags(cmd)
     for r in refs:
         cmd += ["--ref", r]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env(comfy_folder), creationflags=NOWIN)
@@ -265,6 +264,30 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
     data = open(dst, "rb").read()
     shutil.rmtree(tmp, ignore_errors=True)
     return data
+
+
+_CARD = ([], 0)
+
+
+def use_card(loras, steps):
+    """The LoRAs [(file name, strength)] and the step count (0 = auto) chosen on the card; the next renders pass them to Tela."""
+    global _CARD
+    _CARD = (list(loras or []), int(steps or 0))
+
+
+def _card_flags(cmd):
+    loras, steps = _CARD
+    have = " ".join(cmd)
+    out = []
+    for name, st in loras:
+        if name and name not in have:
+            out += ["--lora", "%s:%.2f" % (name, float(st))]
+    if steps > 0:
+        out += ["--steps", str(steps)]
+        if "--knots" in cmd:                                     # the preset's sigma schedule belongs to its own step count
+            i = cmd.index("--knots")
+            del cmd[i:i + 2]
+    return out
 
 
 def _ff(args, timeout=900):

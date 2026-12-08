@@ -817,6 +817,7 @@ def run_local_video(c, g, w):
                 if msg_p:
                     raise RuntimeError(msg_p)
         st_, lo_ = g.local_extras() if hasattr(g, "local_extras") else (0, [])
+        TE.use_card(lo_, st_)
         if h3 and TE.enabled():                                       # the optional Tela engine (Models page); any trouble falls back to ComfyUI below
             why = TE.can_do(camref, lo_, st_, h3_mode)
             if why:
