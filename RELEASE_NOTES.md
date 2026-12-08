@@ -1,3 +1,6 @@
+## 1.0.325
+- Director's cut with Tela stopped with ":fold LoRAs cannot be applied" when a Turbo 4-step LoRA was on the card (fixed in 1.0.322 by running card LoRAs as a branch; your copy was still on older code). Also: a LoRA with "4step" or "8step" in its name now sets Tela's steps to 4 or 8 by itself, so the 6-step schedule is not used with it.
+
 ## 1.0.324
 - Tela clips: the card now shows what Tela is doing (loading, sampling...) and tela_last.log is saved after every clip (not only failures), with the seconds at each step, so we can see where the time goes. Your log showed Tela running fine since 14:04 (no errors); clips took 1 to 3.5 minutes.
 

@@ -321,6 +321,12 @@ def _card_flags(cmd):
     for name, st in loras:
         if name and name not in have:
             out += ["--lora", "%s:%.2f%s" % (name, float(st), ":branch" if "dit=w4a8" in have else "")]    # on an INT4 model a LoRA must run as its own branch; on INT8 it is folded in
+    if steps <= 0:                                               # a "4step" / "8step" speed LoRA on the card sets its own step count
+        for name, st in loras:
+            m_ = re.search(r"(\d+)step", (name or "").lower())
+            if m_ and name not in have:
+                steps = int(m_.group(1))
+                break
     if steps > 0:
         out += ["--steps", str(steps)]
         if "--knots" in cmd:                                     # the preset's sigma schedule belongs to its own step count
