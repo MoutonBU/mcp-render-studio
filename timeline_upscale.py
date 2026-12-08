@@ -64,7 +64,7 @@ def run_upscale(c, g):
         return False
     names = g.h3_names()
     pick = g.h3.currentText() if g.h3.currentIndex() > 0 else ""
-    topaz = bool(hasattr(g, "up_detail") and g.up_detail.currentIndex() == 4)                # Topaz Video does the upscale (no MiniMax model needed)
+    topaz = bool(hasattr(g, "up_detail") and g.up_detail.currentIndex() in (4, 5))                # Topaz Video does the upscale (no MiniMax model needed)
     w = {"wf": {}} if topaz else next((c.win.workflow_by_name(nm) for nm in ([pick] if pick else names)), None)
     if not w:
         g.status.setText("Install a MiniMax H3 reference model first (Models page: MiniMax H3 - reference to video).")
@@ -130,6 +130,9 @@ def run_upscale(c, g):
 
     def topaz_work(prog):
         import topaz_up
+        if g.up_detail.currentIndex() == 5:                         # Send to Topaz Video: the clip goes to a folder and Topaz opens on it
+            msg = topaz_up.send(src, M.SETTINGS)
+            return dict(path=None, send=msg, orig=picked, lo=src, base=None, trial=False, note="")
         tmp = tempfile.mkdtemp()
         dst = os.path.join(tmp, "topaz_up.mp4")
         err = topaz_up.run(src, dst, M.SETTINGS.get("topaz_cmd", ""), M.SETTINGS, prog, lambda: c._stopped)
@@ -371,6 +374,9 @@ def run_upscale(c, g):
         if prev is not None:
             g.action.setCurrentIndex(prev)
             g._up_prev = None
+        if r.get("send"):
+            g.status.setText(r["send"])
+            return
         if r.get("trial"):                                            # a test piece: shown at the top, nothing in the row is changed
             node_media.video_show(g, r["path"])
             g.status.setText("Test of the first 2 seconds is at the top. Happy with it? Press Upscale clip for the whole clip. Your clip is unchanged.")

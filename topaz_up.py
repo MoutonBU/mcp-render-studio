@@ -140,3 +140,46 @@ def ask_command(parent):
     r.addWidget(ok)
     v.addLayout(r)
     d.exec()
+
+
+def gui_exe(settings=None):
+    """The Topaz Video program itself (next to its ffmpeg.exe). '' when not found."""
+    ff = find_exe(settings)
+    base = os.path.dirname(ff) if ff else ""
+    for nm in ("Topaz Video.exe", "Topaz Video AI.exe", "Topaz Video AI BETA.exe"):
+        c = os.path.join(base, nm) if base else ""
+        if c and os.path.isfile(c):
+            return c
+    for root in _roots():
+        for nm in NAMES:
+            for sub in ("Topaz Labs LLC", "Topaz Labs"):
+                for exe in ("Topaz Video.exe", "Topaz Video AI.exe"):
+                    c = os.path.join(root, sub, nm, exe)
+                    if os.path.isfile(c):
+                        return c
+    return ""
+
+
+def send(src, settings=None):
+    """Puts a copy of the clip in a 'To Topaz' folder, shows it, and opens Topaz Video on it. Returns a short message for the card."""
+    import shutil
+    dst_dir = os.path.join(os.path.expanduser("~"), "Videos", "MOT Studio Render", "To Topaz")
+    os.makedirs(dst_dir, exist_ok=True)
+    dst = os.path.join(dst_dir, os.path.basename(src))
+    if os.path.abspath(dst) != os.path.abspath(src):
+        shutil.copy2(src, dst)
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+    gui = gui_exe(settings)
+    opened = False
+    if gui:
+        try:
+            subprocess.Popen([gui, dst], cwd=os.path.dirname(gui), creationflags=flags)
+            opened = True
+        except Exception:
+            opened = False
+    if sys.platform == "win32":
+        try:
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(dst)])
+        except Exception:
+            pass
+    return ("The clip is in %s%s. In Topaz Video choose the model (for example Starlight Precise 2.5) and press Export." % (dst_dir, " and Topaz Video is opening on it" if opened else ""))

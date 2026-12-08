@@ -1195,6 +1195,10 @@ class VideoUpscaleNode(GenNode):
         self.tz_btn = QPushButton("Topaz command...")
         self.tz_btn.setToolTip("Paste the FFmpeg command from Topaz Video (Ctrl+Shift+E there) for the model you want, for example Starlight. Used when the upscaler is set to Topaz Video.")
         self.tz_btn.clicked.connect(lambda: __import__("topaz_up").ask_command(self.canvas.window()))
+        self.ve = {}
+        self.ve_set = QPushButton("Enhancer settings...")
+        self.ve_set.setToolTip("All the Visual Enhancer tools: upscaler engine, neural rendering, sharpen, film grain and frame generation. Sharpen and grain also work with Smooth and Topaz.")
+        self.ve_set.clicked.connect(lambda: __import__("ve_panel").show(self))
         self.fps = QCheckBox("60 fps")
         self.fps.setToolTip("FPS boost: adds in-between frames (slower)")
         self.fps.toggled.connect(lambda _=False: t())
@@ -1202,7 +1206,8 @@ class VideoUpscaleNode(GenNode):
         self.row.insertWidget(1, self.mode, 1)
         self.row.insertWidget(2, self.ve_btn)
         self.row.insertWidget(3, self.tz_btn)
-        self.row.insertWidget(4, self.fps)
+        self.row.insertWidget(4, self.ve_set)
+        self.row.insertWidget(5, self.fps)
 
     def empty_text(self):
         return "Connect a video, choose the size,\nthen press Upscale"
@@ -1213,12 +1218,13 @@ class VideoUpscaleNode(GenNode):
     fill_models = lambda self, names, keep="": None             # noqa: E731
 
     def extra_json(self):
-        return dict(target=self.target.currentIndex(), mode=self.mode.currentIndex(), fps=self.fps.isChecked())
+        return dict(target=self.target.currentIndex(), mode=self.mode.currentIndex(), fps=self.fps.isChecked(), ve=dict(self.ve))
 
     def load_extra(self, d):
         self.target.setCurrentIndex(int(d.get("target", 0)))
         self.mode.setCurrentIndex(int(d.get("mode", 0)))
         self.fps.setChecked(bool(d.get("fps", False)))
+        self.ve = dict(d.get("ve") or {})
 
 
 def run_vupscale(c, g):
@@ -1233,6 +1239,13 @@ def run_vupscale(c, g):
     hgt = int(re.match(r"\d+", g.target.currentText()).group())
     eng = g.mode.currentIndex()
     fps60 = g.fps.isChecked()
+    ve_o = dict(getattr(g, "ve", {}) or {})
+    ve_o["target"] = hgt
+    if eng == 4:                                                 # Send to Topaz Video: the clip is put in a folder and Topaz opens on it
+        import topaz_up
+        import mot_studio_render as M
+        g.status.setText(topaz_up.send(src, M.SETTINGS))
+        return True
 
     def work(prog):
         import video_enhance as VE
@@ -1245,8 +1258,17 @@ def run_vupscale(c, g):
             if err:
                 raise RuntimeError(err)
             note = ""
+            import ve_tools as VT
+            o_ = VT.merged(ve_o)
+            if o_["grain_on"] or o_["sharp"] != "off":           # sharpen and grain work after Topaz too
+                import node_vedit
+                tz = mid
+                mid = os.path.splitext(mid)[0] + "_fx.mp4"
+                _s, w_, h_ = node_vedit._clip_info(tz)
+                o_["target"] = 0
+                VT.finish(tz, mid, o_, w_, h_, VT.fps_of(tz), run_ffmpeg)
         else:
-            note = VE.enhance(src, mid, hgt, eng, prog, lambda: c._stopped, run_ffmpeg)
+            note = VE.enhance_pro(src, mid, eng, ve_o, prog, lambda: c._stopped, run_ffmpeg)
         if fps60:
             prog("Adding in-between frames (60 fps)...")
             try:

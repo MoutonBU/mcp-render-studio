@@ -5,7 +5,7 @@ import re
 import subprocess
 import time
 
-ENGINES = ["Smooth (Lanczos, built in)", "Sharpen (built in)", "RTX Super Resolution (Visual Enhancer, this computer)", "Topaz Video (your Topaz install, e.g. Starlight)"]
+ENGINES = ["Smooth (Lanczos, built in)", "Sharpen (built in)", "RTX Super Resolution (Visual Enhancer, this computer)", "Topaz Video (command, runs by itself)", "Send to Topaz Video (opens the app, e.g. Starlight)"]
 TARGETS = [("1080p", 1080), ("1440p", 1440), ("2160p (4K)", 2160), ("720p", 720)]
 
 
@@ -149,6 +149,48 @@ def enhance(src, out, height, engine, prog, stopped=lambda: False, run_ffmpeg=No
     prog("Finishing at %dp..." % height)
     _encode(run_ffmpeg, work, out, height, engine == 1)
     return note
+
+
+def enhance_pro(src, out, engine, opts, prog, stopped=lambda: False, run_ffmpeg=None):
+    """The Visual Enhancer tool set (see ve_tools): neural rendering, upscale, frame generation through VE_CLI.exe, then size, sharpening and grain through ffmpeg.
+    engine: 0 smooth, 1 sharpen, 2 Visual Enhancer upscaler. Neural rendering and frame generation need Visual Enhancer with any engine. Returns a short note (empty when all went as chosen)."""
+    import ve_tools as VT
+    import node_vedit
+    if run_ffmpeg is None:
+        from node_media import run_ffmpeg
+    o = VT.merged(opts)
+    if engine == 1 and o["sharp"] == "off":
+        o["sharp"], o["sharp_amount"] = "unsharp", 50                     # the old "Sharpen (built in)" choice
+    note = []
+    cur = src
+    tmp = os.path.dirname(out)
+    _s, w0, h0 = node_vedit._clip_info(src)
+    cli = ve_cli_path() if (engine == 2 or VT.needs_cli(o)) else ""
+    if (engine == 2 or VT.needs_cli(o)) and not cli:
+        note.append("Visual Enhancer (VE_CLI.exe) was not found, so its steps were skipped. Choose it with 'Find Visual Enhancer...'.")
+    elif cli:
+        com = VT.common_args(o)
+        if o["nr_on"]:
+            cur = VT.run_ve(cli, "render", cur, VT.nr_args(o) + com, tmp, "Neural rendering", prog, stopped)
+        if engine == 2:
+            try:
+                cur = VT.run_ve(cli, "upscale", cur, VT.upscale_args(o, w0, h0, o["target"]) + com, tmp, "Upscaling", prog, stopped)
+            except RuntimeError as ex:
+                if str(ex) == "Stopped.":
+                    raise
+                big = _ve_pass(cli, cur, tmp, prog, stopped)                         # the plain 2x pass that always worked
+                if big:
+                    cur = big
+                    note.append("Visual Enhancer refused your upscaler settings (%s): a plain 2x pass was used." % str(ex)[:90])
+                else:
+                    note.append("Visual Enhancer could not upscale (%s): the built-in upscaler was used." % str(ex)[:90])
+        if o["fi_on"]:
+            cur = VT.run_ve(cli, "interpolate", cur, VT.fi_args(o) + com, tmp, "Frame generation", prog, stopped)
+    _s, w1, h1 = node_vedit._clip_info(cur)
+    fps = VT.fps_of(cur)
+    prog("Finishing: size%s%s..." % (", sharpening" if o["sharp"] != "off" else "", ", grain" if o["grain_on"] else ""))
+    VT.finish(cur, out, o, w1, h1, fps, run_ffmpeg)
+    return " ".join(note)
 
 
 def height_of(text):

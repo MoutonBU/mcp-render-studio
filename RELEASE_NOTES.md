@@ -1,3 +1,7 @@
+## 1.0.346
+- Video Upscaler: new "Enhancer settings..." window with the Visual Enhancer tools. Upscaler engine (RTX Super Resolution to an exact size, DLSS with its modes, AI models VisionNext / RazorNext / ResolveNext with a detail slider / PeakMagnetar / OptiPulsar), neural rendering over the picture (style, strength 0-2, model preset), sharpen (AMD CAS or unsharp mask, amount slider), film grain (amount, size, colour, seed, animated) and frame generation (multiplier or target fps, DLSS / FSR 3 / Glide). The size comes from the card's size box. Neural rendering, upscale and frame generation run through your Visual Enhancer; if it refuses a setting the plain 2x pass is used and the card says so. Sharpen and grain are done by the program's own ffmpeg, so they work with every upscaler, Topaz included.
+- "Send to Topaz Video": new last choice in the Video Upscaler list and in the Director's cut (Upscale options > Detail). The clip is copied to Videos / MOT Studio Render / To Topaz, shown in Explorer, and Topaz Video opens on it. Choose Starlight Precise 2.5 there and press Export (this Topaz Video gives no command line for it).
+
 ## 1.0.345
 - Topaz Video is also an upscaler choice in the Video Upscaler node (fourth entry in the list, next to Smooth, Sharpen and RTX). Press "Topaz command..." on the card and paste the FFmpeg command from Topaz Video (Ctrl+Shift+E there), then choose Topaz Video and press Upscale. The size and model come from the pasted command, so the size box is ignored. The same command is used by the Director's cut.
 
