@@ -1,3 +1,6 @@
+## 1.0.302
+- Fixed the flickering halo round the person and the building after a Finish or Upscale with a "Texture" choice (the stronger one for plastic-looking skin, and the steady-noise one). Measured on your clip: the flat sky shimmered about 13 times more than the preview did (0.09 before, 1.19 after), because the fine film grain changed on every frame, and the wide, strong sharpening drew a pale ring along the edges. The grain is now the same on every frame (the shimmer in the sky drops to about 0.03) and the sharpening is narrower and gentler. The texture on skin and surfaces stays.
+
 ## 1.0.301
 - Video Timeline: if reference pictures, videos or audio are connected but the chosen model cannot take references, the run now stops with a clear message instead of quietly ignoring them. The status line also says how many references are being sent.
 

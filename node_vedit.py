@@ -942,10 +942,10 @@ def _finish_(c, g, path, prog):
     if lv:                                                  # flicker in leaves and grass: smooth the picture over time (not across the frame), then carry on
         calm = new_video_path(c, "calm")
         if lv == 4:        # plastic skin and mushy surfaces: steady the noise over time, lift local contrast (pores, stone, fabric) and lay a heavier fine grain over it
-            vf = "hqdn3d=0:0:7:7,unsharp=7:7:0.9:5:5:0.0,unsharp=3:3:0.5:3:3:0.0,noise=alls=7:allf=t+u"
+            vf = "hqdn3d=0:0:7:7,unsharp=5:5:0.6:5:5:0.0,unsharp=3:3:0.4:3:3:0.0,noise=alls=6:allf=u"      # the grain is the same on every frame: grain that changes each frame (allf=t) made the sky and edges shimmer, and the wide strong sharpening drew a halo round edges
             prog("Adding skin and surface texture...")
         elif lv == 3:        # AI noise that dances and a too smooth look: smooth only over time (no blur across the frame), bring the edges back a little, then lay one fine steady film grain over it
-            vf = "hqdn3d=0:0:9:9,unsharp=5:5:0.6:5:5:0.0,noise=alls=4:allf=t+u"
+            vf = "hqdn3d=0:0:9:9,unsharp=5:5:0.6:5:5:0.0,noise=alls=4:allf=u"                                                # fixed grain, not changing from frame to frame (that shimmered)
             prog("Steadying the noise and adding fine grain...")
         else:
             t = (6, 12)[min(lv, 2) - 1]
