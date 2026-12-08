@@ -65,8 +65,9 @@ def fi_args(o):
     return a + ["--interpolator", o["fi_interp"]]
 
 
-def common_args(o):
-    return ["--quality", o["quality"], "--json", "--quiet"]
+def common_args(o, image=False):
+    """--quality is a video option (a picture is refused with it), so a single frame gets only --json --quiet."""
+    return ["--json", "--quiet"] if image else ["--quality", o["quality"], "--json", "--quiet"]
 
 
 def run_ve(cli, command, src, extra, tmp, label, prog, stopped, exts=(".mp4", ".mov", ".mkv", ".webm")):

@@ -1,3 +1,7 @@
+## 1.0.352
+- Fix: "Preview with Visual Enhancer" failed with "--codec, --container and --quality are video options". Visual Enhancer refuses those options on a single picture; the preview frame now goes without them.
+- The Enhancer controls beside the Video Upscaler no longer cut off their numbers on the right (shorter labels, drop-downs shrink to the panel).
+
 ## 1.0.351
 - Nano Banana 3 (Google, released 8 December 2026): the image Generator now offers its extra size, 8K, in the size list when the model lists it (1K and 2K are made natively, 4K and 8K are upscaled), takes any shape from 1:8 to 8:1 (a very tall or very wide picture is no longer forced to the nearest ordinary shape), and uses transparent backgrounds when the model offers them. The Angles card prefers it as its default picture model when it is available. The models list is read from your Comfy key, so Nano Banana 3 appears after "Refresh models" as soon as Comfy lists it. Layers / SVG output of the model is not used yet.
 

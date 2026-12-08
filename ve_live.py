@@ -74,7 +74,7 @@ class Live(QObject):
                     note = "Visual Enhancer (VE_CLI.exe) was not found: size, sharpen and grain only."
                 else:
                     try:
-                        com = VT.common_args(o) + ["--format", "png"]
+                        com = VT.common_args(o, image=True) + ["--format", "png"]
                         w0, h0 = _size(cur)
                         if o["nr_on"]:
                             cur = VT.run_ve(cli, "render", cur, VT.nr_args(o) + com, self.dir, "Neural rendering", lambda m: None, lambda: False, exts=(".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"))
