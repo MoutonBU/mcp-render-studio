@@ -883,6 +883,9 @@ def _final_join(c, g):
 def _take_add(self):
     """Add to timeline: put the picked take in the row, then the final passes (full-quality remake of that seed when it was a draft, then Finish and Flicker)."""
     p = _pend(self)
+    if p and p.get("live") and getattr(self, "busy", False):
+        self.status.setText("The other takes are still being made. You can watch the ones that are ready now; press Add to timeline when they are all done.")
+        return
     picked_k = max(0, min(self.tk_sel, len(p["takes"]) - 1)) if p else max(0, getattr(self, "tk_sel", 0))
     if p:
         k = max(0, min(self.tk_sel, len(p["takes"]) - 1))

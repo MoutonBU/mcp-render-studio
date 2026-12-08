@@ -1,3 +1,7 @@
+## 1.0.297
+- Seed hunt: each take now appears in the takes tab (under Generate) the moment it is made, and the first one is shown at the top. You can click and play the ready takes while the rest are still being made. Add to timeline waits until all takes are done.
+- Sound: a silent clip next to the take (the clip before or after it) no longer removes the sound from the whole joined preview or final clip. Silent pieces now get a silent track.
+
 ## 1.0.296
 - Earlier takes: Delete batch works. Picking a batch from the list used to reset the list to its top line, so Delete batch found nothing picked. The list now stays on the batch you opened.
 - New "Manage earlier takes" window: every remembered seed hunt in one list (date, your words, takes left). Pick one or several (Ctrl or Shift, or Select all), then Open (or double click) or Delete. Delete shows how many video files and how many MB only those batches use and lets you delete the list entries and the files, or the entries only.

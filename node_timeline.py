@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import time
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QListWidget, QPushButton, QSpinBox, QVBoxLayout, QWidget
 
 import node_vedit
@@ -20,6 +20,28 @@ from node_media import has_audio, SoundMixin, VideoNode, audios_in, combo, has_a
 
 CTX = 22                                                    # frames shared with a neighbour (17 + 5: the length MiniMax H3 accepts for a clip anchor)
 EXT_TOTAL = (90, 141, 192)                                  # extend: frames of the new video, the first CTX of them are the clip it continues (about 2.8 / 5 / 7 s of new footage)
+
+class _LiveTakes(QObject):
+    """Carries each finished seed-hunt take from the worker thread to the window, so it shows in the takes tab at once."""
+    got = Signal(object)
+
+
+def _live_show(g, pend):
+    """Window thread: the takes made so far appear in the takes tab; the first one is shown at the top."""
+    if not getattr(g, "busy", False):
+        return
+    first = not (getattr(g, "pending", None) or {}).get("live")
+    g.pending = pend
+    try:
+        import node_timeline_edit as TE
+        if first:
+            g.tk_sel = 0
+        TE._takes_rebuild(g)
+        if first and pend["takes"]:
+            video_show(g, pend["takes"][0]["path"])
+    except Exception:
+        pass
+
 def total_for(act, secs, li, ctx, st):
     """Frames of the whole new video for an exact length of new footage in seconds (None: the Short / Medium / Long choice).
     Extend and Prepend start with CTX frames of the neighbouring clip; Bridge and Loop have CTX at both ends. The count is snapped to what
@@ -61,7 +83,10 @@ def _norm(src, dst, wd, ht):
     """The clip at one size and 24 fps (with a sound track), so every clip can be dissolved into every other."""
     vf = "scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,format=yuv420p" % (wd, ht, wd, ht)
     try:
-        run_ffmpeg(["-i", src, "-vf", vf, "-c:v", "libx264", "-crf", "14", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-ac", "2", dst], 900)
+        if has_audio(src) is False:                  # a silent clip gets a silent track, so one quiet piece does not take the sound off the whole joined clip
+            run_ffmpeg(["-i", src, "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-vf", vf, "-map", "0:v:0", "-map", "1:a:0", "-shortest", "-c:v", "libx264", "-crf", "14", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-ac", "2", dst], 900)
+        else:
+            run_ffmpeg(["-i", src, "-vf", vf, "-c:v", "libx264", "-crf", "14", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-ac", "2", dst], 900)
     except RuntimeError:
         run_ffmpeg(["-i", src, "-vf", vf, "-c:v", "libx264", "-crf", "14", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-an", dst], 900)
 
@@ -837,6 +862,17 @@ def run_timeline(c, g):
                     sd = seed0 + tk * 7919 + step * 104729 if act != 5 else seed0
                     gp_, gn_ = gen_one(hd, tail, sd, "step%d_take%d" % (step + 1, tk + 1) if (nt > 1 or nc > 1) else "0_0")
                     outs.append((gp_, gn_, sd, hd))
+                    if nt > 1 and nc == 1 and act in (0, 1, 2, 4, 6):          # seed hunt: this take goes into the takes tab as soon as it is made
+                        try:
+                            if getattr(g, "_lt", None) is None:
+                                g._lt = _LiveTakes()
+                                g._lt.got.connect(lambda pd, g=g: _live_show(g, pd))
+                            at_l = (sel + 1 if items else 0) if act == 6 else (len(items) if act == 2 else (sel if act == 4 else a + 1))
+                            g._lt.got.emit(dict(act=act, at=at_l, draft=bool(dr), loop=(act == 2), ctx=ctx, head=bool(head) and a is not None, tail=bool(tail), live=True,
+                                                takes=[dict(path=o[0], recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=base_p, pins=[(x["path"], x["sec"]) for x in pin_src])) for o in outs]))
+                            prog("Take %d of %d is ready: look at it under Generate while the rest are made." % (len(outs), nt))
+                        except Exception:
+                            pass
                 made.append(outs)
                 if step + 1 < nc:                       # the next chain step continues from the end of this one
                     nG = _frames(outs[0][1])
