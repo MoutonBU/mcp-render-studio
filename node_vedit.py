@@ -906,16 +906,20 @@ def source_match(src, up, out, prog=None):
     if not (sw and uw):
         return False
     sig = max(1.5, 1.6 * uw / float(sw))
+    # Near strong edges (a person against the sky, a roof line) the swap is NOT made: there the AI-enlarged picture is kept as it is. Swapping the coarse picture across an edge that sits a pixel
+    # or two differently in the two clips is what drew a pale ring round people and buildings that flickered from frame to frame. Flat areas (sky, walls) are matched as before.
     fc = ("[1:v]scale=%d:%d:flags=lanczos,format=gbrp,gblur=sigma=%.2f[sl];"
-          "[0:v]format=gbrp,split[a][b];[b]gblur=sigma=%.2f[al];"
+          "[0:v]format=gbrp,split=4[a][b][e][u];[b]gblur=sigma=%.2f[al];"
           "[a][al]blend=all_expr='clip(A-B+128,0,255)'[hf];"
-          "[sl][hf]blend=all_expr='clip(A+B-128,0,255)',format=yuv420p[o]") % (uw, uh, sig, sig)
+          "[sl][hf]blend=all_expr='clip(A+B-128,0,255)'[sw];"
+          "[e]format=gray,edgedetect=low=0.05:high=0.14,dilation,dilation,dilation,dilation,gblur=sigma=%.2f,format=gbrp[m];"
+          "[sw][u][m]maskedmerge,format=yuv420p[o]") % (uw, uh, sig, sig, max(3.0, 0.6 * sig + 2.0))
     if prog:
         prog("Matching the enlarged picture to the source...")
     try:
-        run_ffmpeg(["-i", up, "-i", src, "-filter_complex", fc, "-map", "[o]", "-map", "0:a?", "-c:v", "libx264", "-crf", "14", "-preset", "veryfast", "-c:a", "copy", "-shortest", out], 3600)
+        run_ffmpeg(["-i", up, "-i", src, "-filter_complex", fc, "-map", "[o]", "-map", "0:a?", "-c:v", "libx264", "-crf", "14", "-preset", "veryfast", "-c:a", "copy", out], 3600)
     except RuntimeError:
-        run_ffmpeg(["-i", up, "-i", src, "-filter_complex", fc, "-map", "[o]", "-c:v", "libx264", "-crf", "14", "-preset", "veryfast", "-an", "-shortest", out], 3600)
+        run_ffmpeg(["-i", up, "-i", src, "-filter_complex", fc, "-map", "[o]", "-c:v", "libx264", "-crf", "14", "-preset", "veryfast", "-an", out], 3600)
     return os.path.exists(out)
 
 

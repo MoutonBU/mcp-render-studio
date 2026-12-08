@@ -1,3 +1,7 @@
+## 1.0.303
+- Source matching (the "matched" clip) no longer swaps the coarse picture across strong edges. It used to take the soft picture from the source and the fine detail from the enlarged clip everywhere, so where a person's or a roof's edge sat a pixel or two differently in the two clips a pale ring appeared, and it changed from frame to frame (the flickering halo). Near strong edges the enlarged clip is now kept as it is; flat areas (sky, walls) are matched as before.
+- The matched clip no longer loses its last frames (it was cut to the length of the sound, 138 frames instead of 141).
+
 ## 1.0.302
 - Fixed the flickering halo round the person and the building after a Finish or Upscale with a "Texture" choice (the stronger one for plastic-looking skin, and the steady-noise one). Measured on your clip: the flat sky shimmered about 13 times more than the preview did (0.09 before, 1.19 after), because the fine film grain changed on every frame, and the wide, strong sharpening drew a pale ring along the edges. The grain is now the same on every frame (the shimmer in the sky drops to about 0.03) and the sharpening is narrower and gentler. The texture on skin and surfaces stays.
 
