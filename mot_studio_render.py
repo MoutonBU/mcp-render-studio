@@ -1411,6 +1411,10 @@ class MainWindow(QMainWindow):
         self.tela_msg.setWordWrap(True)
         self.tela_msg.setStyleSheet("color:#9aa0a8;")
         gel.addWidget(self.tela_msg)
+        self.tela_get = QPushButton("Get Tela models (about 41 GB)")
+        self.tela_get.setToolTip("Downloads the model files Tela itself needs (INT4 models, text encoder, VAEs) into your user folder (.tela\\models). Your ComfyUI files are not touched.")
+        self.tela_get.clicked.connect(self.tela_models)
+        gel.addWidget(self.tela_get, 0, Qt.AlignmentFlag.AlignLeft)
         self.tela_btn = QPushButton("Check Tela on this computer")
         self.tela_btn.clicked.connect(self.tela_check)
         gel.addWidget(self.tela_btn, 0, Qt.AlignmentFlag.AlignLeft)
@@ -1688,7 +1692,7 @@ class MainWindow(QMainWindow):
     def tela_state(self):
         import tela_engine
         if tela_engine.installed():
-            self.tela_msg.setText("Tela is installed (%s)." % tela_engine.exe())
+            self.tela_msg.setText("Tela is installed (%s). Its own model files: %s." % (tela_engine.exe(), "all here" if tela_engine.models_ready() else "not downloaded yet (press Get Tela models)"))
         else:
             self.tela_msg.setText("Tela is not installed yet. Ticking the box downloads it (about 1 GB, from github.com/sfumato-ai/tela, Apache 2.0). Needs an NVIDIA RTX 30, 40 or 50 series card.")
 
@@ -1710,6 +1714,21 @@ class MainWindow(QMainWindow):
         SETTINGS["tela_on"] = bool(on)
         save_settings()
         self.tela_state()
+
+    def tela_models(self):
+        import ai_ui
+        import tela_engine
+        miss = tela_engine.missing_models()
+        if not miss:
+            QMessageBox.information(self, "Tela", "Tela's model files are all here.")
+            return
+        gb = sum(f[3] for f in miss)
+        if QMessageBox.question(self, "Tela", "Download %d file(s), about %.0f GB, into %s ?\n\nIt carries on where it stopped if you cancel." % (len(miss), gb, tela_engine.models_home())) != QMessageBox.StandardButton.Yes:
+            return
+        _res, err = ai_ui.run_with_progress(self, "Getting Tela models", lambda p, c: tela_engine.get_models(p, c))
+        msg = err or (_res if isinstance(_res, str) else "")
+        self.tela_state()
+        QMessageBox.information(self, "Tela", msg or "Done. Press Check Tela on this computer.")
 
     def tela_check(self):
         import ai_ui

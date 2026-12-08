@@ -83,7 +83,7 @@ def ensure_ffmpeg(progress=None, cancel=None):
 
 def env(comfy_folder=""):
     """The environment Tela runs in: ffmpeg/ffprobe on the PATH, and the ComfyUI models folder as its fallback model root."""
-    e = dict(os.environ, NO_COLOR="1", TELA_PREVIEW_PROTO="off")
+    e = dict(os.environ, NO_COLOR="1", TELA_PREVIEW_PROTO="off", TELA_MODELS=models_home())
     if os.path.isdir(ffdir()):
         e["PATH"] = ffdir() + os.pathsep + e.get("PATH", "")
     cands = []
@@ -200,6 +200,8 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
     open(pf, "w", encoding="utf-8").write(prompt)
     dst = os.path.join(tmp, "out.mp4")
     cmd = [exe(), "render", "--prompt", "@" + pf, "-o", dst, "--size", "%dx%d" % (width, height), "--frames", str(int(frames)), "--seed", str(int(seed))]
+    kind = "fl2va" if (first_frame or (not refs and not canvas)) else "ref2va"
+    cmd += flags(kind, bool(first_frame), refs)
     if first_frame:
         cmd += ["--first-frame", first_frame]
     if canvas:
@@ -287,3 +289,67 @@ def render_to(prompt, tdir, name, width, height, frames, seed, refs, comfy_folde
     fp = os.path.join(tdir, name)
     open(fp, "wb").write(data)
     return fp
+
+
+# ---------------------------------------------------------------- Tela's own model files (INT4 set from Sfumato AI, as its docs list them)
+KNOTS_R2V = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0"
+KNOTS_FL = "1.0,0.976744,0.947368,0.909091,0.857143,0.782609,0.666667,0.461538,0.0"
+PIKA = "pika_h3_flex_ref2va_v1_bf16.safetensors"
+TURBO_FL = "minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors"
+FILES = [   # (repo, path in repo, folder in Tela's models, size in GB)
+    ("Comfy-Org/MiniMax-H3", "vae/minimax_h3_video_vae_int8_convrot.safetensors", "vae", 2.5),
+    ("Comfy-Org/MiniMax-H3", "vae/minimax_h3_audio_vae_fp32.safetensors", "vae", 0.6),
+    ("sfumato-ai/MiniMax-H3-INT4", "text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors", "text_encoders", 14.73),
+    ("sfumato-ai/MiniMax-H3-INT4", "dit/minimax-h3-ref2va-int4.safetensors", "diffusion_models", 11.77),
+    ("sfumato-ai/MiniMax-H3-INT4", "dit/minimax-h3-fl2va-int4.safetensors", "diffusion_models", 11.78),
+    ("Comfy-Org/MiniMax-H3", "loras/" + TURBO_FL, "loras", 0.6),
+]
+
+
+def models_home():
+    return os.path.join(os.path.expanduser("~"), ".tela", "models")
+
+
+def _path(f):
+    return os.path.join(models_home(), f[2], f[1].rsplit("/", 1)[-1])
+
+
+def missing_models():
+    return [f for f in FILES if not os.path.isfile(_path(f))]
+
+
+def models_ready():
+    return not missing_models()
+
+
+def get_models(progress=None, cancel=None):
+    """Downloads Tela's own model files into ~/.tela/models (about 41 GB, carries on where it stopped). Returns '' or an error text."""
+    import local_ai
+    try:
+        import model_kits
+        model_kits.apply_token()
+    except Exception:
+        pass
+    todo = missing_models()
+    total = sum(f[3] for f in todo) or 1.0
+    done = 0.0
+    try:
+        for f in todo:
+            os.makedirs(os.path.dirname(_path(f)), exist_ok=True)
+            base, share = done / total, f[3] / total
+            local_ai.download(local_ai.HF % (f[0], f[1]), _path(f), (lambda fr, tx, b=base, sh=share: progress(b + fr * sh, tx)) if progress else None, cancel, f[1].rsplit("/", 1)[-1][:34])
+            done += f[3]
+    except Exception as ex:
+        return "Download stopped: %s" % str(ex)[:140]
+    return "" if models_ready() else "Some files are still missing."
+
+
+def flags(kind, has_first, refs):
+    """The model flags for a render: Sfumato's INT4 checkpoints with the LoRA and sampler settings from Tela's own examples. [] when the INT4 files are not there (Tela then uses its default)."""
+    ck = "minimax-h3-%s-int4.safetensors" % ("fl2va" if kind == "fl2va" else "ref2va")
+    if not os.path.isfile(os.path.join(models_home(), "diffusion_models", ck)):
+        return []
+    base = ["--checkpoint", ck, "--quant", "dit=w4a8", "--quant", "vae-video-dec=int8", "--spark", "on"]
+    if kind == "fl2va":
+        return base + ["--lora", TURBO_FL + ":1.0:branch", "--sampler", "euler", "--cfg", "1.0", "--shift", "6/3", "--knots", KNOTS_FL]
+    return base + ["--lora", PIKA + ":1.0:branch", "--knots", KNOTS_R2V]
