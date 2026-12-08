@@ -234,6 +234,11 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
         cmd += ["--audio", audio]
     cmd += list(extra)
     cmd += _card_flags(cmd)
+    for i_, a_ in enumerate(cmd):                                  # every LoRA must be where Tela can read it
+        if a_ == "--lora" and i_ + 1 < len(cmd):
+            nm = cmd[i_ + 1].split(":")[0]
+            if nm and nm.lower() != "none" and not ensure_lora(nm):
+                raise RuntimeError("The LoRA %s is not in Tela's models folder: press Get Tela models on the Models page." % nm)
     for r in refs:
         cmd += ["--ref", r]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env(comfy_folder), creationflags=NOWIN)
@@ -281,6 +286,32 @@ def use_card(loras, steps):
     """The LoRAs [(file name, strength)] and the step count (0 = auto) chosen on the card; the next renders pass them to Tela."""
     global _CARD
     _CARD = (list(loras or []), int(steps or 0))
+
+
+def ensure_lora(name):
+    """Tela reads LoRAs from its own folder or from ONE other models folder. A LoRA that sits in another of your folders (for example the program's own) is copied into Tela's folder once."""
+    dst = os.path.join(models_home(), "loras", name)
+    if os.path.isfile(dst):
+        return True
+    roots = []
+    try:
+        import mot_studio_render as M
+        import model_kits
+        roots = [model_kits.models_root()] + [d for d in (M.SETTINGS.get("model_folders") or []) if d]
+        roots += [m_ for m_ in (models_dir(d) for d in list(roots)) if m_]
+    except Exception:
+        pass
+    for r in roots:
+        src = os.path.join(r, "loras", name)
+        if os.path.isfile(src):
+            try:
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copyfile(src, dst + ".part")
+                os.replace(dst + ".part", dst)
+                return True
+            except Exception:
+                return False
+    return False
 
 
 def _card_flags(cmd):
@@ -355,6 +386,7 @@ FILES = [   # (repo, path in repo, folder in Tela's models, size in GB)
     ("sfumato-ai/MiniMax-H3-INT4", "dit/minimax-h3-ref2va-int4.safetensors", "diffusion_models", 11.77),
     ("sfumato-ai/MiniMax-H3-INT4", "dit/minimax-h3-fl2va-int4.safetensors", "diffusion_models", 11.78),
     ("Comfy-Org/MiniMax-H3", "loras/" + TURBO_FL, "loras", 1.96),
+    ("Comfy-Org/MiniMax-H3", "loras/" + PIKA, "loras", 1.96),
 ]
 
 

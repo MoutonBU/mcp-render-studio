@@ -1,3 +1,6 @@
+## 1.0.321
+- Tela stopped with "lora pika_h3_flex_ref2va_v1_bf16.safetensors not found": that LoRA is in the program's own models folder, and Tela can read only one other folder (your D: ComfyUI folder). Now any LoRA Tela needs (its own, or one you chose on the card) is copied once into Tela's folder from your other model folders, and "Get Tela models" downloads the Pika LoRA too. Your earlier log also showed everything else loading fine (the INT4 model, the text encoder, VAEs).
+
 ## 1.0.320
 - When Tela stops, the card now shows the real error line (not a harmless model line), and the whole Tela output and command are saved to tela_last.log in your MOT_Studio_Render folder.
 
