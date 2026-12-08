@@ -97,16 +97,34 @@ def env(comfy_folder=""):
     except Exception:
         pass
     cands.append(models_dir(comfy_folder))
+    try:                                                           # the folders of your own ComfyUI (Models > My models), read from the file the program writes for ComfyUI
+        import re as _re
+        import mot_studio_render as M
+        ep = open(M.EXTRA_PATHS_FILE, encoding="utf-8").read()
+        cands += [m_.replace("/", os.sep) for m_ in _re.findall(r'base_path:\s*"([^"]+)"', ep)]
+    except Exception:
+        pass
 
-    def h3(d):
-        try:
-            return any("h3" in f.lower() for f in os.listdir(os.path.join(d, "diffusion_models")))
-        except Exception:
-            return False
+    def score(d):
+        """How many of the files Tela wants are in this models folder (Tela can read only one fallback folder, so the fullest one is used)."""
+        pts = 0
+        for sub, keys in (("text_encoders", ("qwen3vl_32b",)), ("clip", ("qwen3vl_32b",)), ("vae", ("minimax_h3_video_vae", "minimax_h3_audio_vae")),
+                          ("diffusion_models", ("singularity", "minimax-h3", "minimax_h3")), ("unet", ("singularity", "minimax-h3", "minimax_h3")), ("loras", ("pika_h3",))):
+            try:
+                names = [f.lower() for f in os.listdir(os.path.join(d, sub))]
+            except Exception:
+                continue
+            pts += sum(1 for k in keys if any(k in n for n in names))
+        return pts
     cands = [d for d in cands if d and os.path.isdir(d)]
-    pick = next((d for d in cands if h3(d)), cands[0] if cands else "")
+    for extra in list(cands):                                      # a ComfyUI root or portable root given instead of its models folder
+        m = models_dir(extra)
+        if m and m not in cands:
+            cands.append(m)
+    pick = max(cands, key=score) if cands else ""
     if pick:
         e["COMFYUI_MODELS"] = pick
+        e["TELA_COMFY_PICK"] = pick
     return e
 
 
@@ -351,8 +369,23 @@ def flags(kind, has_first, refs):
     """The model flags for a render: Sfumato's INT4 checkpoints with the LoRA and sampler settings from Tela's own examples. [] when the INT4 files are not there (Tela then uses its default)."""
     ck = "minimax-h3-%s-int4.safetensors" % ("fl2va" if kind == "fl2va" else "ref2va")
     if not os.path.isfile(os.path.join(models_home(), "diffusion_models", ck)):
-        return []
+        return int8_flags(kind)
     base = ["--checkpoint", ck, "--quant", "dit=w4a8", "--quant", "vae-video-dec=int8", "--spark", "on"]
     if kind == "fl2va":
         return base + ["--lora", TURBO_FL + ":1.0:branch", "--sampler", "euler", "--cfg", "1.0", "--shift", "6/3", "--knots", KNOTS_FL]
     return base + ["--lora", PIKA + ":1.0:branch", "--knots", KNOTS_R2V]
+
+
+def int8_flags(kind):
+    """No INT4 files: use the INT8 Singularity model you already have in your ComfyUI folders (settings from Tela's default preset). [] when there is none (Tela then tries its default)."""
+    if kind == "fl2va":
+        return []
+    root = env().get("TELA_COMFY_PICK", "")
+    for sub in ("diffusion_models", "unet"):
+        try:
+            names = [f for f in os.listdir(os.path.join(root, sub)) if "singularity" in f.lower() and f.lower().endswith(".safetensors")]
+        except Exception:
+            continue
+        if names:
+            return ["--checkpoint", sorted(names)[-1], "--quant", "dit=int8", "--quant", "vae-video-dec=int8", "--spark", "on", "--lora", PIKA + ":1.0", "--knots", KNOTS_R2V]
+    return []
