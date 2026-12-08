@@ -871,6 +871,31 @@ class GenNode(Node):
         self.vbox.addLayout(ar)
         self.opts_row = r
         self.vbox.addLayout(r)
+        r2 = QHBoxLayout()                                   # Nano Banana 3 extras: editable layers (SVG) and exact brand colours
+        self.layers_cb = QCheckBox("Layers (SVG)")
+        self.layers_cb.setToolTip("Nano Banana 3: splits the picture into editable layers and saves a layered SVG next to it (needs a picture connected: it is what gets split).")
+        self.hex_ed = QLineEdit()
+        self.hex_ed.setPlaceholderText("Exact colours, e.g. #1F4E3D #E8DCC4")
+        self.hex_ed.setToolTip("Nano Banana 3 matches hex colours exactly. They are added to the prompt.")
+        self.layers_cb.toggled.connect(lambda _=False: self.canvas.touch())
+        self.hex_ed.textChanged.connect(lambda _=None: self.canvas.touch())
+        r2.addWidget(self.layers_cb)
+        r2.addWidget(self.hex_ed, 1)
+        self.vbox.addLayout(r2)
+        r3 = QHBoxLayout()
+        self.style_cb = QComboBox()
+        self.style_cb.setToolTip("A ready-made look added to the prompt. 'Save the prompt as a style...' keeps the text in the prompt box as your own style.")
+        self.style_cb.currentIndexChanged.connect(self._style_changed)
+        self.cont_cb = QCheckBox("Keep editing this picture")
+        self.cont_cb.setToolTip("Nano Banana: the picture on show is sent along as the picture to edit, so each run changes only what you describe and keeps the rest (step by step edits).")
+        self.cont_cb.toggled.connect(lambda _=False: self.canvas.touch())
+        r3.addWidget(self.style_cb, 1)
+        r3.addWidget(self.cont_cb)
+        self.vbox.addLayout(r3)
+        self._fill_styles("")
+        self._nb_vis = False
+        for w_ in (self.layers_cb, self.hex_ed, self.style_cb, self.cont_cb):
+            w_.setVisible(False)
         self.model.currentIndexChanged.connect(lambda _=0: self.sync_image_opts())
         self.sync_image_opts()
 
@@ -955,17 +980,75 @@ class GenNode(Node):
         self.tier.blockSignals(False)
         self.transp.setVisible(caps["transparent"])
         self.transp.setChecked(bool(keep.get("transparent")) and caps["transparent"])
+        self._nb_show(bool(caps.get("layers")))
+        self.layers_cb.setChecked(bool(keep.get("layers")) and bool(caps.get("layers")))
+        if keep.get("colours") is not None:
+            self.hex_ed.setText(keep.get("colours") or "")
+        if keep.get("style_name"):
+            self._fill_styles(keep.get("style_name"))
+        self.cont_cb.setChecked(bool(keep.get("cont")) and bool(caps.get("layers")))
         if self._local:
             self.tier.setToolTip("Size of the picture: 0.5K about 0.25 megapixel, 1K about 1, 2K about 4, 4K about 16. Bigger needs much more graphics memory and time.")
             if "seed" in keep:
                 self.seed_ed.setText(str(keep.get("seed") or ""))
+
+    def _nb_show(self, on):
+        """The Nano Banana 3 row (layers, exact colours) takes room only for models that have those features."""
+        on = bool(on)
+        for w_ in (self.layers_cb, self.hex_ed, self.style_cb, self.cont_cb):
+            w_.setVisible(on)
+        if on == getattr(self, "_nb_vis", False):
+            return
+        self._nb_vis = on
+        d = 68 if on else -68
+        self.PANEL_H += d
+        self.MIN_H = self.PANEL_H + 120
+        self.gw.layout().activate()
+        self.apply_size(self.w, self.h + d, user=False)
+        self.on_resize()
+
+    def _style_text(self):
+        if not self.style_cb.isVisible() or self.style_cb.currentIndex() <= 0:
+            return ""
+        import style_packs
+        import mot_studio_render as M
+        return style_packs.text(self.style_cb.currentText(), M.SETTINGS)
+
+    def _fill_styles(self, keep):
+        import style_packs
+        import mot_studio_render as M
+        self.style_cb.blockSignals(True)
+        self.style_cb.clear()
+        self.style_cb.addItem("Style: none")
+        self.style_cb.addItems(style_packs.names(M.SETTINGS))
+        self.style_cb.addItem(style_packs.SAVE)
+        i = self.style_cb.findText(keep) if keep else 0
+        self.style_cb.setCurrentIndex(max(0, i))
+        self.style_cb.blockSignals(False)
+
+    def _style_changed(self, _i=0):
+        import style_packs
+        import mot_studio_render as M
+        if self.style_cb.currentText() == style_packs.SAVE:
+            from PySide6.QtWidgets import QInputDialog
+            txt = self.prompt.toPlainText().strip()
+            nm, ok = QInputDialog.getText(self.canvas.window(), "Save style", "Name for this style:") if txt else ("", False)
+            if ok and nm.strip():
+                M.SETTINGS.setdefault("style_packs", {})[nm.strip()] = txt
+                M.save_settings()
+                self._fill_styles(nm.strip())
+            else:
+                self._fill_styles("")
+        self.canvas.touch()
 
     def image_opts(self):
         if getattr(self, "_local", False):
             return None                                      # the cloud options; a local model uses local_opts()
         if not hasattr(self, "ratio_cb") or not self.ratio_cb.isVisible() and not self.tier.isVisible():
             return None
-        return dict(ratio=self.ratio_cb.currentText(), tier=self.tier.currentText(), transparent=self.transp.isChecked() and self.transp.isVisible())
+        return dict(ratio=self.ratio_cb.currentText(), tier=self.tier.currentText(), transparent=self.transp.isChecked() and self.transp.isVisible(),
+                    layers=self.layers_cb.isChecked() and self.layers_cb.isVisible(), colours=(self.hex_ed.text().strip() if self.hex_ed.isVisible() else ""),
+                    style=self._style_text(), cont=self.cont_cb.isChecked() and self.cont_cb.isVisible(), style_name=(self.style_cb.currentText() if self.style_cb.isVisible() else ""))
 
     def local_opts(self):
         """Shape, size and seed for a local model: {ratio, tier, seed (int or None)} or None."""
@@ -2999,6 +3082,9 @@ class NodeCanvas(QGraphicsView):
             job["negative"] = prompt_tools.neg_of(g)
         if hasattr(g, "image_opts") and g.image_opts():
             job["opts"] = g.image_opts()
+        cont = bool((job.get("opts") or {}).get("cont")) and bool(w.get("router")) and bool(g.history) and 0 <= g.hi < len(g.history) and os.path.exists(str(g.history[g.hi]))
+        if cont:
+            base = "Edit the first picture: change only what is described below and keep everything else exactly the same.\n" + base
         lo = g.local_opts() if hasattr(g, "local_opts") else None
         if lo:
             job["local"] = lo
@@ -3013,6 +3099,10 @@ class NodeCanvas(QGraphicsView):
             job.update(width=wd, height=ht, image=png, markup=png)
             if w.get("router"):                               # cloud models take several reference pictures: all connected ones, @-mentioned first
                 job["images"] = [png] + [self._png_of(n.path)[0] for n in ordered[1:10]]
+        if cont:                                              # step by step editing: the picture on show goes first, the connected pictures follow as extra references
+            cpng, cw, ch = self._png_of(str(g.history[g.hi]))
+            rest = job.get("images") or ([job["image"]] if job.get("image") else [])
+            job.update(width=cw, height=ch, image=cpng, markup=cpng, images=[cpng] + rest[:9])
         if lo and "{{width}}" in json.dumps(w.get("wf") or {}):
             job["width"], job["height"] = local_size(lo["ratio"], lo["tier"], (job["width"], job["height"]) if ordered else None)
         g._batch = {"w": w, "job": job, "base": base, "items": items, "i": 0}
@@ -3042,7 +3132,18 @@ class NodeCanvas(QGraphicsView):
         if err:
             self._finish(g, False, "Error: " + err)
             return
-        for p in self.win.save_results(g.post_process(imgs), bt["w"]["name"]):
+        saved = self.win.save_results(g.post_process(imgs), bt["w"]["name"])
+        try:
+            import cloud_client
+            svgs = cloud_client.take_svg()
+            if svgs and saved:                                # Nano Banana 3 layers: the editable layered SVG is saved next to the picture
+                sp = os.path.splitext(saved[0])[0] + ".svg"
+                with open(sp, "w", encoding="utf-8") as fh:
+                    fh.write(svgs[-1])
+                g.status.setText("Layered SVG saved: " + sp)
+        except Exception:
+            pass
+        for p in saved:
             g.add_result(p)                                   # every result stays in the node's history (arrows on the picture)
         bt["i"] += 1
         if bt["i"] < len(bt["items"]) and not self._stopped:

@@ -1,3 +1,9 @@
+## 1.0.355
+- Image Generator, Nano Banana models: three more rows of control. "Style" list: ready-made looks (photoreal golden hour, twilight, bright interior, clean white model, line drawing, watercolour, magazine) added to the prompt, and "Save the prompt as a style..." keeps your own. "Keep editing this picture": the picture on show is sent along as the one to edit, so each run changes only what you describe (step by step edits, like a chat). If a Nano Banana model refuses the 8K size, the run is repeated at 4K and the card says so. Spot edits by drawing on the picture work as before: draw on it with the markup tools and connect it.
+
+## 1.0.354
+- Image Generator, Nano Banana models (2.1, Pro 3, 3): the options your Comfy key documents for them are now in the card. "Transparent" asks for a PNG with a see-through background. A new "Layers (SVG)" tick (with a picture connected) uses the model's layer task: the picture is split into editable layers and a layered SVG is saved next to the result (a picture of it shows on the card). A new "Exact colours" box takes hex colours (#1F4E3D #E8DCC4) that the model matches exactly; they are added to the prompt. Nano Banana 3 also gets the 8K size and shapes from 1:8 to 8:1. These extra rows only appear when a Nano Banana model is chosen.
+
 ## 1.0.353
 - Nano Banana models now show up in the image Generator. Your Comfy key lists Google's Nano Banana 2.1 and Nano Banana Pro 3, but the program was hiding both because it could not read their request form. They are now driven like the other Gemini picture models and appear as "Nano Banana 2.1 (cloud)" and "Nano Banana Pro 3 (cloud)". Nano Banana 3 appears under the same rule ("Nano Banana 3 (cloud)", with the 8K size) the moment Comfy adds it to your key's list; at the time of writing the list on your computer did not have it yet.
 

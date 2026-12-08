@@ -118,6 +118,40 @@ def _download(url):
         return r.read()
 
 
+SVG = []                                                     # layered SVG text(s) that came with the last answer (see take_svg)
+
+
+def take_svg():
+    """The layered SVG(s) of the last picture request (and forgets them)."""
+    out = list(SVG)
+    del SVG[:]
+    return out
+
+
+def svg_png(svg, size=1600):
+    """A picture of an SVG, so the layered result can be shown on the card."""
+    try:
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
+        from PySide6.QtGui import QColor, QImage, QPainter
+        from PySide6.QtSvg import QSvgRenderer
+        r = QSvgRenderer(QByteArray(svg.encode("utf-8")))
+        if not r.isValid():
+            return None
+        sz = r.defaultSize()
+        k = size / float(max(sz.width(), sz.height(), 1))
+        im = QImage(max(1, int(sz.width() * k)), max(1, int(sz.height() * k)), QImage.Format.Format_ARGB32)
+        im.fill(QColor(0, 0, 0, 0))
+        p = QPainter(im)
+        r.render(p)
+        p.end()
+        buf = QBuffer()
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+        im.save(buf, "PNG")
+        return bytes(buf.data())
+    except Exception:
+        return None
+
+
 def images_from(data):
     """All pictures (bytes) in a Router answer: OpenAI / Seedream style data[], Gemini inlineData, BFL result.sample, or any picture address."""
     out = []
@@ -135,8 +169,16 @@ def images_from(data):
         for p in d["candidates"][0]["content"]["parts"]:
             if isinstance(p.get("inlineData"), dict):
                 out.append(base64.b64decode(p["inlineData"]["data"]))
+            tc = p.get("toolCall") or p.get("functionCall")
+            svg = ((tc or {}).get("args") or {}).get("svg_code") if isinstance(tc, dict) else None
+            if svg:
+                SVG.append(svg)                                           # the layered SVG of the SVG_LAYERING task
     except Exception:
         pass
+    if not out and SVG:
+        png = svg_png(SVG[-1])
+        if png:
+            return [png]
     if out:
         return out
     b = find_b64(d)
@@ -151,7 +193,17 @@ def generate(key, model_id, prompt, images_png, seed, size, progress=None, opts=
     if not (prompt or "").strip():
         raise CloudError("Write a prompt first: this model needs a description of what to make.")
     body = image_body(model_id, prompt, images_png, seed, size, opts)
-    data = _post(key, model_id, body, progress, "Sending to the cloud... this takes about a minute.")
+    try:
+        data = _post(key, model_id, body, progress, "Sending to the cloud... this takes about a minute.")
+    except CloudError as ex:
+        if (opts or {}).get("tier") == "8K" and "banana" in model_id and "Stopped" not in str(ex):     # the 8K setting is new: if this model refuses it, 4K
+            if progress:
+                progress("This model refused 8K: making 4K instead...")
+            body = image_body(model_id, prompt, images_png, seed, size, dict(opts, tier="4K"))
+            data = _post(key, model_id, body, progress, "Sending to the cloud... this takes about a minute.")
+            opts = dict(opts, tier="4K")
+        else:
+            raise
     out = images_from(data)
     if not out:
         raise CloudError("The cloud finished but sent no picture.")

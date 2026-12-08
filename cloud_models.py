@@ -113,7 +113,12 @@ def image_caps(model_id):
         tr = any(k in model_id for k in SEEDREAM_TRANSPARENT)
     else:
         tr = fam == "openai" or "gpt-image" in (model_id or "") or bool(pf and pf.get("transp"))
-    return {"tiers": tiers, "ratios": ratios, "transparent": tr}
+    nb = "banana" in (model_id or "")                       # Nano Banana models (Vertex-style): transparent background and editable layers are documented in their schema
+    if nb:
+        tr = True
+    if "banana-3" in (model_id or ""):
+        ratios = ["Auto"] + [r_ for r_ in ("1:1", "4:3", "3:2", "16:9", "21:9", "3:4", "2:3", "9:16", "4:1", "1:4", "8:1", "1:8")]
+    return {"tiers": tiers, "ratios": ratios, "transparent": tr, "layers": nb}
 
 
 def opts_size(opts, w, h, cap_mp=None):
@@ -179,9 +184,19 @@ def image_body(model_id, prompt, pngs, seed, size, opts=None):
         return body
     if fam == "gemini":
         nb3 = "banana-3" in model_id
+        nb = "banana" in model_id
+        if nb and opts.get("style"):
+            prompt += "\nStyle: %s" % opts["style"].strip()
+        if nb and opts.get("colours"):
+            prompt += "\nUse exactly these colours (hex): %s." % opts["colours"].strip()
         parts = [{"text": prompt}] + [{"inlineData": {"mimeType": "image/png", "data": b64(p)}} for p in pngs[:10]]
-        return {"contents": [{"role": "user", "parts": parts}],
-                "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": dict({"aspectRatio": nearest(ratio, NB3_RATIOS if nb3 else GEMINI_RATIOS)}, **({"imageSize": {"1.5K": "2K", "2K": "2K", "3K": "4K", "4K": "4K", "8K": "8K" if nb3 else "4K"}[opts["tier"]]} if opts.get("tier") in ("1.5K", "2K", "3K", "4K", "8K") and ("gemini-3" in model_id or "banana" in model_id) else {}))}}
+        ic = dict({"aspectRatio": nearest(ratio, NB3_RATIOS if nb3 else GEMINI_RATIOS)},
+                  **({"imageSize": {"1.5K": "2K", "2K": "2K", "3K": "4K", "4K": "4K", "8K": "8K" if nb3 else "4K"}[opts["tier"]]} if opts.get("tier") in ("1.5K", "2K", "3K", "4K", "8K") and ("gemini-3" in model_id or nb) else {}))
+        if nb and opts.get("transparent"):
+            ic["background"] = "TRANSPARENT"                          # a PNG with a see-through background
+        if nb and opts.get("layers") and pngs:
+            ic["task"] = "SVG_LAYERING"                               # an editable layered SVG of the connected picture
+        return {"contents": [{"role": "user", "parts": parts}], "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": ic}}
     if fam == "grok":
         body = {"prompt": prompt, "n": 1, "aspect_ratio": nearest(ratio, GROK_RATIOS), "resolution": "1k" if opts.get("tier") in ("0.5K", "1K") else "2k", "response_format": "b64_json"}
         if pngs:
