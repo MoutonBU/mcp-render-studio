@@ -706,6 +706,8 @@ class GenNode(Node):
         self.prompt_h = 54
         self.prompt.setFixedHeight(self.prompt_h)
         self.prompt.textChanged.connect(canvas.touch)
+        import at_complete
+        at_complete.attach(self, self.prompt)
         v.addWidget(self.prompt)
         self.pgrip = PromptGrip(self)
         self.prompt_pt = 0                                  # 0 = the normal text size
@@ -1133,10 +1135,11 @@ class GenNode(Node):
 
     def _at_menu(self):
         m = QMenu(self.at_btn)
-        for n in [x for x in self.canvas.inputs_of(self) if x.out_type == "image"]:
-            m.addAction(n.title, lambda t=n.title: self.prompt.insertPlainText("@" + t.replace(" ", "_") + " "))
+        import at_complete
+        for label, _col, nm, _n in at_complete.sources(self):
+            m.addAction("%s   @%s" % (label, nm), lambda t=nm: self.prompt.insertPlainText("@" + t + " "))
         if not m.actions():
-            m.addAction("Connect a picture first").setEnabled(False)
+            m.addAction("Connect a picture, video or sound first").setEnabled(False)
         m.exec(self.at_btn.mapToGlobal(self.at_btn.rect().bottomLeft()))
 
     def _stage(self, name, i):

@@ -1,3 +1,6 @@
+## 1.0.349
+- Typing @ in a prompt box (image Generator, Video Generator, Director's cut) now opens a list of everything connected to the card: pictures (blue), videos (green) and sounds (amber), with a small thumbnail where there is one. Keep typing to narrow the list, use the arrow keys and Enter or Tab (or click) to put the name in; Esc closes it. Names that match a connected item are shown in blue in the box, a name that matches nothing is shown in orange so you can see it will not be used. The "@" button next to the card now lists videos and sounds as well.
+
 ## 1.0.348
 - Video Upscaler: the Visual Enhancer controls now sit in a panel docked to the right of the card (the "Controls" button hides or shows it), and the picture in the card's player follows them live. A frame of the connected clip (at 1 s) is shown with your size, sharpen and film grain settings a moment after you move any slider or change the size or upscaler. "Show original" holds the untouched frame to compare. "Preview with Visual Enhancer" also runs neural rendering and the upscaler on that one frame (a few seconds). Frame generation and the full upscale still happen when you press Upscale. The settings are saved with the card.
 
