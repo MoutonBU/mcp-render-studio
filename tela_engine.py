@@ -37,6 +37,67 @@ def exe():
     return ""
 
 
+def ffdir():
+    return os.path.join(home(), "ffmpeg")
+
+
+def _have_ff():
+    d = ffdir()
+    if os.path.isfile(os.path.join(d, "ffmpeg.exe" if os.name == "nt" else "ffmpeg")) and os.path.isfile(os.path.join(d, "ffprobe.exe" if os.name == "nt" else "ffprobe")):
+        return True
+    return bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
+
+
+def ensure_ffmpeg(progress=None, cancel=None):
+    """Tela needs ffmpeg AND ffprobe on the PATH. The program's own ffmpeg has no ffprobe, so a full build is fetched once into the Tela folder. Returns '' or an error text."""
+    import urllib.request
+    say = progress or (lambda t: None)
+    if _have_ff() or os.name != "nt":
+        return ""
+    url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
+    os.makedirs(ffdir(), exist_ok=True)
+    zp = os.path.join(ffdir(), "ff.zip")
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "MOT-Studio-Render"}), timeout=60) as r, open(zp, "wb") as f:
+            got = 0
+            while True:
+                if cancel and cancel():
+                    return "Stopped."
+                b = r.read(1 << 20)
+                if not b:
+                    break
+                f.write(b)
+                got += len(b)
+                say("Downloading ffmpeg for Tela... %d MB" % (got >> 20))
+        with zipfile.ZipFile(zp) as z:
+            for nm in z.namelist():
+                base = os.path.basename(nm)
+                if base in ("ffmpeg.exe", "ffprobe.exe"):
+                    with z.open(nm) as src, open(os.path.join(ffdir(), base), "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+        os.remove(zp)
+    except Exception as ex:
+        return "Could not download ffmpeg: %s" % str(ex)[:120]
+    return "" if _have_ff() else "ffmpeg was downloaded but ffprobe was not found."
+
+
+def env(comfy_folder=""):
+    """The environment Tela runs in: ffmpeg/ffprobe on the PATH, and the ComfyUI models folder as its fallback model root."""
+    e = dict(os.environ, NO_COLOR="1", TELA_PREVIEW_PROTO="off")
+    if os.path.isdir(ffdir()):
+        e["PATH"] = ffdir() + os.pathsep + e.get("PATH", "")
+    if not comfy_folder:
+        try:
+            import mot_studio_render as M
+            comfy_folder = M.comfy_target()[1]
+        except Exception:
+            comfy_folder = ""
+    md = models_dir(comfy_folder)
+    if md:
+        e["COMFYUI_MODELS"] = md
+    return e
+
+
 def installed():
     return bool(exe())
 
@@ -84,7 +145,9 @@ def install(progress=None, cancel=None):
         os.remove(zp)
     except Exception as ex:
         return "Could not download Tela: %s" % str(ex)[:120]
-    return "" if installed() else "Tela was downloaded but tela.exe was not found in %s." % home()
+    if not installed():
+        return "Tela was downloaded but tela.exe was not found in %s." % home()
+    return ensure_ffmpeg(progress, cancel)
 
 
 def doctor():
@@ -93,16 +156,16 @@ def doctor():
     if not p:
         return False, "Tela is not installed."
     try:
-        r = subprocess.run([p, "doctor"], capture_output=True, text=True, timeout=90, creationflags=NOWIN)
+        r = subprocess.run([p, "doctor"], capture_output=True, text=True, timeout=90, creationflags=NOWIN, env=env())
         txt = re.sub(r"\x1b\[[0-9;]*m", "", (r.stdout + r.stderr)).strip()
-        return r.returncode == 0, txt[-600:]
+        return r.returncode == 0, txt[-3000:]
     except Exception as ex:
         return False, str(ex)[:200]
 
 
 def models_dir(comfy_folder):
     """The ComfyUI models folder Tela should read, or '' to let Tela find it."""
-    for d in (os.path.join(comfy_folder or "", "models"), os.path.join(comfy_folder or "", "ComfyUI", "models")):
+    for d in (os.path.join(comfy_folder or "", "models"), os.path.join(comfy_folder or "", "ComfyUI", "models"), os.path.join(comfy_folder or "", "ComfyUI_windows_portable", "ComfyUI", "models")):
         if os.path.isdir(os.path.join(d, "diffusion_models")):
             return d
     return ""
@@ -125,9 +188,6 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
     open(pf, "w", encoding="utf-8").write(prompt)
     dst = os.path.join(tmp, "out.mp4")
     cmd = [exe(), "render", "--prompt", "@" + pf, "-o", dst, "--size", "%dx%d" % (width, height), "--frames", str(int(frames)), "--seed", str(int(seed))]
-    md = models_dir(comfy_folder)
-    if md:
-        cmd += ["--models", md]
     if first_frame:
         cmd += ["--first-frame", first_frame]
     if canvas:
@@ -142,8 +202,7 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
         cmd += ["--audio", audio]
     for r in refs:
         cmd += ["--ref", r]
-    env = dict(os.environ, NO_COLOR="1", TELA_PREVIEW_PROTO="off")
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env, creationflags=NOWIN)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env(comfy_folder), creationflags=NOWIN)
     tail, t0 = [], time.time()
     state = {"line": ""}
 

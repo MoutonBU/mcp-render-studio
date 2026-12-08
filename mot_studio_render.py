@@ -1714,9 +1714,15 @@ class MainWindow(QMainWindow):
     def tela_check(self):
         import ai_ui
         import tela_engine
-        res, err = ai_ui.run_with_progress(self, "Checking Tela", lambda p, c: tela_engine.doctor())
+        res, err = ai_ui.run_with_progress(self, "Checking Tela", lambda p, c: (tela_engine.ensure_ffmpeg(lambda t: p(0.0, t), c), tela_engine.doctor())[1])
         ok, txt = res if isinstance(res, tuple) else (False, err or "No answer.")
-        QMessageBox.information(self, "Tela", ("Tela works on this computer.\n\n" if ok else "Tela reported a problem:\n\n") + txt)
+        bad = [" ".join(l.split()) for l in txt.splitlines() if "missing" in l or "not found" in l]
+        box = QMessageBox(self)
+        box.setWindowTitle("Tela")
+        box.setIcon(QMessageBox.Icon.Information if ok else QMessageBox.Icon.Warning)
+        box.setText(("Tela works on this computer." if ok else "Tela reported a problem.") + ("\n\n" + "\n".join(bad) if bad else ""))
+        box.setDetailedText(txt)
+        box.exec()
 
     def install_engine(self):
         """One click: downloads and unpacks the engine with a progress window. Returns True when it is ready."""

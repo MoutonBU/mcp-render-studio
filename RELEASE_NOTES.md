@@ -1,3 +1,6 @@
+## 1.0.311
+- Tela fixes from your check: Tela needs ffmpeg AND ffprobe on its PATH and said both were missing. "Check Tela on this computer" (and ticking the box) now downloads a full ffmpeg build once into the Tela folder and Tela is started with it. Tela also now looks in your ComfyUI models folder for the H3 files (it said "models: not found"). The check window now shows the short list of problems, with the full report under "Show Details".
+
 ## 1.0.310
 - Tela engine (optional, Models page) now covers nearly everything that makes or changes H3 video, not just new clips:
   - Video Timeline: clips that continue from, join or fill between other clips (the old frames are kept, the new ones made, using Tela's canvas and mask), pinned pictures, draft clips and dual stage (a quick small clip first, then the same clip made again at full size from it).
