@@ -9,3 +9,5 @@ pywhispercpp
 websocket-client
 trimesh
 ifcopenshell
+
+opencv-python-headless

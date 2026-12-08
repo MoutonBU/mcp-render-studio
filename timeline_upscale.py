@@ -124,6 +124,14 @@ def run_upscale(c, g):
                 prog("Upscaling %dx%d to %dx%d with Tela..." % (lo_w, lo_h, hi_w, hi_h))
                 data = TE.render(keep, "", hi_w, hi_h, n, random.randint(0, 2 ** 31 - 1), trefs, "", folder, prog, lambda: c._stopped, big, "", den, "", big)
                 gp = save_clip(c, data, None)
+                if hasattr(g, "up_far") and g.up_far.isChecked():
+                    import face_far
+                    if face_far.available():                          # small faces in wide shots: Tela's face fix re-draws each one at high detail
+                        gp, nf = face_far.fix(gp, tmp, folder, random.randint(0, 2 ** 30), trefs, prog, lambda: c._stopped)
+                        if nf:
+                            prog("Fixed %d distant face%s." % (nf, "" if nf == 1 else "s"))
+                    else:
+                        prog("Distant faces: the face finder is not in this build.")
                 out = node_vedit._finish(c, g, gp, prog)
                 return dict(path=out, orig=picked, lo=src, base=gp, trial=trial)
             except Exception as ex:

@@ -192,14 +192,16 @@ def can_do(camref, loras, steps, mode):
     return ""
 
 
-def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", comfy_folder="", prog=None, stopped=None, canvas="", mask="", denoise=None, pins="", audio=""):
+def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", comfy_folder="", prog=None, stopped=None, canvas="", mask="", denoise=None, pins="", audio="", extra=()):
     """One clip through `tela render`. Returns the mp4 bytes; raises RuntimeError with a short reason on failure."""
     say = prog or (lambda s: None)
     tmp = tempfile.mkdtemp(prefix="tela_")
     pf = os.path.join(tmp, "prompt.txt")
     open(pf, "w", encoding="utf-8").write(prompt)
     dst = os.path.join(tmp, "out.mp4")
-    cmd = [exe(), "render", "--prompt", "@" + pf, "-o", dst, "--size", "%dx%d" % (width, height), "--frames", str(int(frames)), "--seed", str(int(seed))]
+    cmd = [exe(), "render", "--prompt", "@" + pf, "-o", dst, "--size", "%dx%d" % (width, height), "--seed", str(int(seed))]
+    if frames:
+        cmd += ["--frames", str(int(frames))]
     kind = "fl2va" if (first_frame or (not refs and not canvas)) else "ref2va"
     cmd += flags(kind, bool(first_frame), refs)
     if first_frame:
@@ -214,6 +216,7 @@ def render(prompt, out, width, height, frames, seed, refs=(), first_frame="", co
         cmd += ["--pins", pins]
     if audio:
         cmd += ["--audio", audio]
+    cmd += list(extra)
     for r in refs:
         cmd += ["--ref", r]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env(comfy_folder), creationflags=NOWIN)

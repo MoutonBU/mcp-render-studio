@@ -1,3 +1,6 @@
+## 1.0.316
+- New: "Fix distant faces" (Upscale clip, in the options window and on the card). In wide shots a far-away face is only 60 to 100 pixels tall and comes out soft or wrong. With the Tela engine on, the program finds the small faces in the clip (a small face finder, downloaded once, about 0.2 MB), follows each one through the clip (up to 4), and uses Tela's own "face fix" to re-draw only that small area at high detail and blend it back, with the clip's sound and the rest of the picture untouched. It runs after the upscale and before Finish. Off by default. Faces taller than about 16% of the picture are left alone, they already have detail. New in the build: OpenCV (face finder), which makes the installer about 50 MB bigger. Needs the Tela engine and its models (Models page); not tested on a real clip yet.
+
 ## 1.0.315
 - Get Tela models: the 8-step turbo LoRA was renamed on Hugging Face (the "768p" is gone from its name), so that one file failed with "Download failed (404)". The new name is used. Files already downloaded are kept; pressing the button again fetches only what is missing.
 

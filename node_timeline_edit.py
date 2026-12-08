@@ -1383,6 +1383,9 @@ def _embed(self):
     self.up_faces = QCheckBox("Face close-ups")
     self.up_faces.setChecked(True)
     self.up_faces.setToolTip("Finds the faces in your reference pictures and sends close-ups of them as extra references, so faces match your photos.")
+    self.up_far = QCheckBox("Fix distant faces")
+    self.up_far.setChecked(False)
+    self.up_far.setToolTip("Tela engine only. Finds small faces in wide shots (people far away), follows each one, and re-draws just that small area at high detail (Tela's face fix), then blends it back. Slower. Turn the Tela engine on in Models first.")
     self.up_tiles = QComboBox()
     self.up_tiles.addItems(["Tiles: automatic", "Tiles: off", "Tiles: 2 x 1", "Tiles: 1 x 2", "Tiles: 2 x 2", "Tiles: 3 x 2", "Tiles: 3 x 3"])
     self.up_tiles.setToolTip("Upscales a big picture in overlapping pieces with soft seams, so the model spends its full detail on every part and needs less memory. Automatic: pieces only when the result is bigger than about 1600 pixels. Slower, because every piece is a full upscale.")
@@ -1609,7 +1612,7 @@ def _act_changed(self):
 
 def extra_json(self):
     d = _orig_extra(self)
-    d.update(ed_area=self.ed_area.text(), ed_paint=self.ed_paint_path, ed_crop=self.ed_crop.isChecked(), ed_margin=self.ed_margin.value(), ed_keep=self.ed_keep.isChecked(), ed_win=self.ed_win.value(), up_scale=self.up_scale.value(), up_fast=self.up_fast.isChecked(), up_detail=self.up_detail.currentIndex(), up_hold=self.up_hold.value(), up_match=self.up_match.value(), up_ptex=self.up_ptex.value(), up_faces=self.up_faces.isChecked(), up_mats=self.up_mats.isChecked(), up_tiles=self.up_tiles.currentIndex(), up_off=list(self.up_off), masks=list(self.masks), tl_model=self.tl_model, pending=getattr(self, "pending", None), tk_batches=TH.hist(self)[:TH.MAX_BATCHES], proxies=TH.proxies(self), secs=self.secs.value(), secs_user=self.secs_user)
+    d.update(ed_area=self.ed_area.text(), ed_paint=self.ed_paint_path, ed_crop=self.ed_crop.isChecked(), ed_margin=self.ed_margin.value(), ed_keep=self.ed_keep.isChecked(), ed_win=self.ed_win.value(), up_scale=self.up_scale.value(), up_fast=self.up_fast.isChecked(), up_detail=self.up_detail.currentIndex(), up_hold=self.up_hold.value(), up_match=self.up_match.value(), up_ptex=self.up_ptex.value(), up_faces=self.up_faces.isChecked(), up_far=self.up_far.isChecked(), up_mats=self.up_mats.isChecked(), up_tiles=self.up_tiles.currentIndex(), up_off=list(self.up_off), masks=list(self.masks), tl_model=self.tl_model, pending=getattr(self, "pending", None), tk_batches=TH.hist(self)[:TH.MAX_BATCHES], proxies=TH.proxies(self), secs=self.secs.value(), secs_user=self.secs_user)
     return d
 
 
@@ -1630,6 +1633,7 @@ def load_extra(self, d):
     self.up_fast.setChecked(bool(d.get("up_fast", False)))
     self.up_tiles.setCurrentIndex(int(d.get("up_tiles", 0)))
     self.up_faces.setChecked(bool(d.get("up_faces", True)))
+    self.up_far.setChecked(bool(d.get("up_far", False)))
     self.up_off = [x for x in (d.get("up_off") or []) if isinstance(x, str)]
     _paint_state(self)
     self.secs_user = bool(d.get("secs_user", False))
