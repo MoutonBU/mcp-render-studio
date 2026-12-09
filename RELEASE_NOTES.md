@@ -1,3 +1,8 @@
+## 1.0.397
+- Back to the way Match Angle (Room) worked well before depth of field: the shot, its depth map, the object sheet and your reference photo are sent, with the full brief. Seedream gets the full brief again.
+- Removed the "camera lens look" paragraph that depth of field added to the prompt (it described wide lenses and made the model redraw the framing). With depth of field on, the model is only told to keep everything sharp and unchanged; the blur is added afterwards from the depth map.
+- "Lock camera" is now OFF by default (it is an option, not the normal way).
+
 ## 1.0.396
 - Seedream now gets a SHORT edit instruction instead of the long brief, and only two pictures: the new shot and the object sheet (no depth map, no reference photo). Seedream follows a short "edit picture 1, keep the composition exactly" far better than a long description, which it treated as a new picture and zoomed out. Other models keep the full brief. If you type or edit the prompt yourself, your wording is used as it stands.
 

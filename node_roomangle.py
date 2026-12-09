@@ -367,8 +367,8 @@ class RoomAngleNode(GenNode):
         self.read_btn.toggled.connect(lambda _=False: self.canvas.touch())
         self.row2.addWidget(self.read_btn)
         self.lock_cb = QCheckBox("Lock camera")
-        self.lock_cb.setChecked(True)
-        self.lock_cb.setToolTip("On: the finished reference photo is NOT sent to the image model (its wide framing is what pulls the new shot back). The new shot keeps its exact camera; the look comes from the object sheet and the written room inventory. Off: the whole reference photo is sent as well.")
+        self.lock_cb.setChecked(False)
+        self.lock_cb.setToolTip("Off (normal): the finished reference photo is sent with the shot, its depth map and the object sheet. On: the finished reference photo is NOT sent to the image model (its wide framing is what pulls the new shot back). The new shot keeps its exact camera; the look comes from the object sheet and the written room inventory. Off: the whole reference photo is sent as well.")
         self.lock_cb.toggled.connect(lambda _=False: self.canvas.touch())
         self.row2.addWidget(self.lock_cb)
         self.fix_cb = QCheckBox("Check and fix")
@@ -439,7 +439,7 @@ class RoomAngleNode(GenNode):
             self.status.setText("1 New shot: %s  ·  2 Depth: %s  ·  3 Reference: %s" % (new.title if hasattr(new, "title") else "picture", d.title if d else "none", os.path.basename(refs[0].path) if len(refs) == 1 else "%d pictures" % len(refs)))
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), auto=getattr(self, "_auto", ""), model=self.model.currentText(), swapped=self.swapped, ref_path=self.ref_path, read_first=self.read_btn.isChecked(), fix=self.fix_cb.isChecked(), lock=self.lock_cb.isChecked(), iopts=self.image_opts())
+        return dict(prompt=self.prompt.toPlainText(), auto=getattr(self, "_auto", ""), model=self.model.currentText(), swapped=self.swapped, ref_path=self.ref_path, read_first=self.read_btn.isChecked(), fix=self.fix_cb.isChecked(), lock2=self.lock_cb.isChecked(), iopts=self.image_opts())
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
@@ -451,7 +451,7 @@ class RoomAngleNode(GenNode):
             self.ref_btn.setText("Reference: " + os.path.basename(self.ref_path)[:18])
         self.read_btn.setChecked(bool(d.get("read_first", True)))
         self.fix_cb.setChecked(bool(d.get("fix", False)))
-        self.lock_cb.setChecked(bool(d.get("lock", True)))
+        self.lock_cb.setChecked(bool(d.get("lock2", False)))
         self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
         if d.get("iopts"):
             self.sync_image_opts(d["iopts"])
@@ -556,7 +556,7 @@ def run_roomangle(c, g):
         mem, plan, sheet = res if (res and not err) else ("", "", "")
         from types import SimpleNamespace
         lk = getattr(g, "lock_cb", None)
-        lock = bool((lk.isChecked() if lk is not None else True) and (sheet or mem))        # no look to describe = the reference must go along
+        lock = bool((lk.isChecked() if lk is not None else False) and (sheet or mem))        # no look to describe = the reference must go along
         order = [new] + ([dep] if dep else []) + ([proj] if proj else []) + ([SimpleNamespace(path=sheet)] if sheet else []) + ([] if lock else list(refs[:5]))
         nview_ = 0 if lock else nview
         strict = bool(not custom and lock and is_strict(g) and sheet)
@@ -585,9 +585,7 @@ def run_roomangle(c, g):
         prompt = custom or rule_text(dep, proj, len(order) - 1 - (1 if dep else 0) - (1 if proj else 0) - (1 if sheet else 0), bool(sheet), lock)
         if mem:
             prompt += "\nINVENTORY OF THE REFERENCE ROOM (fixed and authoritative; reproduce each item, in the new view, with these exact details):\n" + mem
-        mm_ = (getattr(g, "dof", None) or {}).get("mm") or node_dof.shot_mm(c, g)
-        if mm_:
-            prompt += "\n" + node_dof.lens_text(mm_)
+        # no lens-look text any more: the Room shot already has its perspective, and a description of a "wide lens" made the model redraw the framing
         dofs = node_dof.sentence(getattr(g, "dof", None), post=bool(node_dof._depth_path(c, g)))
         if dofs:
             prompt += "\n" + dofs
