@@ -1527,6 +1527,8 @@ class RoomViewer(QDialog):
 
     # ---- the shot
     def take_shot(self, sync_card=None):
+        if not sync_card:                                          # the button's clicked(bool) signal passes False here: that is "no card", the normal Take shot
+            sync_card = None
         if self.mesh is None:
             self.status.setText("Open a 3D model first.")
             return

@@ -1,3 +1,6 @@
+## 1.0.421
+- Fix: the Take shot button made the files but put no cards on the canvas (since 1.0.412): the button's click was read as a request to update a live card. Take shot works again: new Match Angle card, shot, depth map and projection.
+
 ## 1.0.420
 - Take shot: if putting the shot on the canvas fails, the Room viewer now says what went wrong on its bottom line (and keeps the details in place_error.log next to the shots), instead of failing silently.
 
