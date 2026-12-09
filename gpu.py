@@ -34,8 +34,10 @@ def _test():
 
 
 def enabled():
+    """Off unless the environment variable MOT_GPU=1 is set: the OpenCL path crashed the program on one machine (a driver fault cannot be caught), so it must be asked for."""
     if _state["use"] is None:
-        _state["use"] = _test()
+        import os
+        _state["use"] = _test() if os.environ.get("MOT_GPU") == "1" else False
     return _state["use"]
 
 

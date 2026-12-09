@@ -1,3 +1,6 @@
+## 1.0.417
+- Crash fix: the graphics card path for the blur is now OFF by default (it crashed the program hard on one machine, and a driver fault cannot be caught). It only runs if the environment variable MOT_GPU=1 is set.
+
 ## 1.0.416
 - First frame to last frame: when a Room shot is locked to a finished picture (Lock camera to the photo), that picture is now moved to the new camera using the picture's OWN depth, so chairs, plants and sofas land where they really stand (before, it went through the CAD boxes and furniture was stretched). What the first frame could not see stays flat grey for the model to fill in. If the picture's depth does not agree with the model it falls back to the old way.
 - Graphics card: the blur and Lens FX work use the graphics card (OpenCL) when it is faster than the processor. A quick race at first use decides; otherwise the processor is used.
