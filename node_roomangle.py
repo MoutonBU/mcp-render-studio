@@ -20,10 +20,11 @@ ROOM_MEMORY_SYSTEM = ("You study ONE finished interior render and write an exact
                       "pictures on walls. Then describe the floor, walls, ceiling, window and door frames, the view outside, and the light: its direction, colour and time of day. "
                       "The space can be any kind (bedroom, living room, kitchen, bathroom, office, basement, garage, workshop, shop): list whatever it holds, such as cabinets, appliances, worktops, shelving, vehicles, tools, storage and fittings, with the same detail. Be exhaustive and factual. Do not invent anything that is not visible.")
 
-ROOM_RULE = ("Make ONE photorealistic interior photograph.\n"
-             "PICTURE 1 is the NEW SHOT: a plain 3D view of the room from the new camera position. It is a LOCKED LAYOUT: keep its camera position, lens, framing, perspective, walls, windows, ceiling, floor, stairs and every opening exactly. "
-             "Nothing may be moved, added to the architecture or reshaped.\n"
-             "%(depth)s"
+ROOM_RULE = ("Make ONE photorealistic interior photograph by REPAINTING picture 1.\n"
+             "PICTURE 1 is the NEW SHOT: a plain 3D render of the room from the exact camera position wanted. Treat it as the underlying image to repaint, like tracing paper: the result must lie exactly on top of picture 1. "
+             "Every wall corner, floor line, ceiling edge, window and opening, and the outline, position and size of every piece of furniture must be at the SAME place in the frame as in picture 1; same camera position, same lens and field of view, same framing and perspective, same horizon. "
+             "Nothing may be moved, rescaled, re-framed, zoomed out or reshaped, and no part of picture 1 may be cropped away or shifted. The finished reference is a DIFFERENT camera position: never copy its framing or composition.\n"
+"%(depth)s"
              "%(proj)s"
              "%(sheet)s"
              "The plain grey and beige blocks in picture 1 are only untextured placeholders for the furniture (a bed is a box, a lamp a cylinder): never copy their colour, material or plain shape, draw the real designed object from the reference instead.\n"
@@ -170,11 +171,19 @@ VERIFY_SYSTEM = ("You check a generated interior render against the approved ref
                  "The new render shows the room from another camera, so only compare things that are visible in BOTH. "
                  "List every object that is in the new render's view and also in the reference but is wrong in the new render: missing, a different design or shape (for example a different bed, headboard, chair or lamp), wrong colour, material or pattern, linen folds or cushions that differ, or the wrong position relative to the room. "
                  "Ignore anything that only exists in one of them because of the camera angle, and ignore tiny differences. "
-                 "Answer with ONLY JSON: {\"ok\": true} if nothing important is wrong, otherwise {\"ok\": false, \"issues\": [\"short, concrete fix for each, naming the object and what it must look like, from the reference\"]} with at most 6 issues.")
+                 "Picture 4 (if present) is the 3D LAYOUT shot the new render must match exactly: same camera position, field of view, framing, and the same place and size for each wall corner, floor edge, opening and piece of furniture. "
+                 "Also judge that: if the new render's camera is further back, wider, closer, higher, turned or cropped differently from picture 4, or objects stand in other places, list it under layout. "
+                 "Answer with ONLY JSON: {\"ok\": true} if nothing important is wrong, otherwise {\"ok\": false, \"layout\": [\"how the framing differs from picture 4, concretely (for example: camera too far back, the bed foot should fill the lower right)\"], \"issues\": [\"short, concrete fix for each object, naming it and what it must look like, from the reference\"]} with at most 6 of each.")
 
 FIX_RULE = ("Picture 1 is a generated render of a room. Picture 2 is the approved REFERENCE render of the same room. Picture 3 is a sheet of crops of the reference's real objects.\n"
             "Edit picture 1: keep its camera, framing, perspective, walls, windows, lighting, and everything that is already right EXACTLY as it is. Change ONLY these objects so each one is identical to the real object in the reference / sheet (same design, shape, proportions, colour, material, pattern, folds and details, turned to this camera):\n%s\n"
             "Do not move anything else. The sheet's layout and captions must never appear in the result.")
+
+
+FIX_LAYOUT_RULE = ("Picture 1 is a 3D LAYOUT shot: the exact camera position, field of view, framing and object placement wanted. Picture 2 is a photograph of the same room whose camera is WRONG: %s\n"
+                   "Picture 3 is the approved reference render and picture 4 (if present) is a sheet of the reference's real objects.\n"
+                   "Make ONE photorealistic interior photograph by repainting picture 1 like tracing paper: every wall corner, floor line, ceiling edge, opening and the outline, position and size of every object must sit at exactly the same place in the frame as in picture 1, same camera, same lens, same framing. "
+                   "Take the appearance from pictures 2-4: the materials, colours, furniture designs, bed linen and folds, lamps, plant, mirror, painting, light and time of day. Never copy picture 2's framing or composition.%s")
 
 
 def verify_and_fix(c, g, value):
@@ -200,30 +209,37 @@ def verify_and_fix(c, g, value):
 
         def work(prog):
             pics = [A.small(c._png_of(value)[0], 1400), A.small(c._png_of(ctx["ref"])[0], 1400)]
-            if ctx.get("sheet") and os.path.exists(ctx["sheet"]):
-                pics.append(A.small(c._png_of(ctx["sheet"])[0], 1400))
+            pics.append(A.small(c._png_of(ctx["sheet"])[0], 1400) if ctx.get("sheet") and os.path.exists(ctx["sheet"]) else A.small(c._png_of(ctx["ref"])[0], 400))
+            if ctx.get("shot") and os.path.exists(ctx["shot"]):
+                pics.append(A.small(c._png_of(ctx["shot"])[0], 1400))
             return A.ask(key, VERIFY_SYSTEM, "Objects to check include: " + (", ".join(ctx.get("names") or []) or "all main furniture and fittings") + ".", 1200, pics, low=False)
         th = _Work(work, c)
 
         def done(res, err):
             c._threads = [t for t in c._threads if t.isRunning()]
             import json
-            issues = []
+            issues, layout = [], []
             try:
                 raw = res or ""
                 d = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
                 if not d.get("ok", True):
                     issues = [str(x) for x in (d.get("issues") or []) if str(x).strip()][:6]
+                    layout = [str(x) for x in (d.get("layout") or []) if str(x).strip()][:6]
             except Exception:
-                issues = []
-            if err or not issues or c._stopped:
+                issues, layout = [], []
+            if err or not (issues or layout) or c._stopped:
                 g.set_busy(False, "Checked against the reference: nothing important to fix." if not err else "Check skipped.")
                 return
             g.set_busy(False, "")
             from node_media import _Pic
-            order = [_Pic(value), _Pic(ctx["ref"])] + ([_Pic(ctx["sheet"])] if ctx.get("sheet") and os.path.exists(ctx["sheet"]) else [])
             g._fixing = True
-            if not c._start_batch(g, ctx["w"], order, FIX_RULE % "\n".join("- " + x for x in issues), [""]):
+            if layout and ctx.get("shot") and os.path.exists(ctx["shot"]):          # the angle is wrong: repaint the 3D shot again, taking only the look from the picture and the reference
+                order = [_Pic(ctx["shot"]), _Pic(value), _Pic(ctx["ref"])] + ([_Pic(ctx["sheet"])] if ctx.get("sheet") and os.path.exists(ctx["sheet"]) else [])
+                prompt = FIX_LAYOUT_RULE % ("; ".join(layout), ("\nAlso fix: " + "; ".join(issues)) if issues else "")
+            else:
+                order = [_Pic(value), _Pic(ctx["ref"])] + ([_Pic(ctx["sheet"])] if ctx.get("sheet") and os.path.exists(ctx["sheet"]) else [])
+                prompt = FIX_RULE % "\n".join("- " + x for x in issues)
+            if not c._start_batch(g, ctx["w"], order, prompt, [""]):
                 g._fixing = False
         th.done.connect(done)
         th.finished.connect(th.deleteLater)
@@ -429,7 +445,7 @@ def run_roomangle(c, g):
         g.prompt.setPlainText(box)
     custom = ""
     extra = box
-    if box.startswith(ROOM_RULE[:50]):                                  # the preset text is in the box
+    if box.startswith("Make ONE photorealistic interior photograph"):                                  # the preset text is in the box
         if box == getattr(g, "_auto", None):
             extra = ""                                                  # untouched: rebuilt fresh for the pictures that are connected now
         else:

@@ -1,3 +1,7 @@
+## 1.0.389
+- The new angle now stays on the Room shot's camera. The room prompt starts by telling the model to repaint picture 1 like tracing paper: every wall corner, floor line, opening and piece of furniture at the same place, size and framing, with the reference only supplying looks (it is a different camera position; never copy its framing).
+- Check and fix now also checks the angle. If the made picture's camera, framing or object placement differs from the Room shot (camera too far back, bed in the wrong place), the correcting pass repaints the Room shot again with the exact camera, taking only the looks from the first result, the reference and the object sheet.
+
 ## 1.0.388
 - Select in the markup window made reliable and quick: the selection is worked out at screen size in the background (large pictures no longer freeze the window while hovering or clicking), clicks are never ignored while another selection is still working, a failed click now says why in the line above the picture, and the pin and region marks are saved the moment you click.
 
