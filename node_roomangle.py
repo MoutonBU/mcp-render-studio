@@ -63,7 +63,7 @@ PROJ_PART = ("PICTURE %(n)d is the FINISHED REFERENCE PROJECTED onto the 3D room
 SHEET_PART = ("PICTURE %(n)d is an OBJECT SHEET: close crops of the exact objects of the finished reference, each captioned with its name. "
               "The plain grey and beige blocks in picture 1 are only untextured placeholders for the furniture, so never copy their colour, material or plain shape. "
               "Wherever picture 1 shows a label or a block with one of these names, draw THAT object from the sheet: the identical design, shape, headboard, mattress, linen and folds, fabric, colour and finish, "
-              "scaled and turned to the new viewpoint. The sheet's own layout and captions must never appear in the result.\n")
+              "scaled and turned to the new viewpoint. The bed in picture 1 is a CAD (ArchiCAD/IFC) stand-in: keep only its position, footprint and orientation, REPLACE it completely with the real bed from the sheet (its true headboard shape and height, frame, legs or base, mattress thickness, bedding, pillows, throw, folds), never the CAD bed's shape. The sheet's own layout and captions must never appear in the result.\n")
 
 BOX_SYSTEM = ("You find named objects in an interior picture. For each name given, return the tight bounding box of that one object (the biggest or most complete one) as [x0, y0, x1, y1] in thousandths of the picture width and height "
               "(0 to 1000, origin top left). For a bed, include the headboard, mattress, linen and pillows. If an object is not visible, leave it out. Answer with ONLY a JSON object, name to box, no other text.")
@@ -396,7 +396,7 @@ def run_roomangle(c, g):
                     A.save_memory(pk, plan)
         sheet = ""
         try:
-            sheet = object_sheet(c, key, refs[0].path, label_names(new), prog)
+            sheet = object_sheet(c, key, refs[0].path, (label_names(new) + [x for x in ('bed',) if x not in label_names(new)]), prog)   # the CAD bed is always replaced by the real one
         except Exception:
             sheet = ""
         return (mem, plan, sheet)
