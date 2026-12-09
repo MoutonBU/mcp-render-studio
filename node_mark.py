@@ -507,14 +507,27 @@ class MarkNode(SourceOverlay, GenNode):
         self.marks = list(d.get("marks", []))
 
 
-def mark_prompt(marks, own, texts, ref_numbers):
+def mark_legend_lines(marks):
+    out = []
+    for i, m in enumerate(marks):
+        t = (m.get("text") or "").strip() or "improve this object"
+        out.append("%d. %s" % (i + 1, t))
+    return out
+
+
+def mark_prompt(marks, own, texts, ref_numbers, clean=0):
     lines = []
     for i, m in enumerate(marks):
         t = (m.get("text") or "").strip() or "improve this object"
         r = ref_numbers.get(i)
         lines.append("%d. %s%s" % (i + 1, t, " (use picture %d as the reference for this change)" % r if r else ""))
-    head = ("Picture 1 is the original architectural image. Picture 2 is the same image with red numbered markers (pins, arrows, boxes, circles, outlines) and red-tinted selected areas that show which object or surface each instruction below is about; a tinted area is the exact extent of the object, so change all of it and nothing outside it. "
-            "Edit picture 1 and carry out each numbered instruction on the marked object only:\n" + "\n".join(lines) +
+    if clean == 2:
+        intro = ("Picture 2 is the original architectural image. Picture 1 is the same image with red numbered markers (pins, arrows, boxes, circles, outlines) and red-tinted selected areas that show which object or surface each instruction below is about; a tinted area is the exact extent of the object, so change all of it and nothing outside it. "
+                 "Edit picture 2 (the clean original) and carry out each numbered instruction on the marked object only:\n")
+    else:
+        intro = ("Picture 1 is the original architectural image. Picture 2 is the same image with red numbered markers (pins, arrows, boxes, circles, outlines) and red-tinted selected areas that show which object or surface each instruction below is about; a tinted area is the exact extent of the object, so change all of it and nothing outside it. "
+                 "Edit picture 1 and carry out each numbered instruction on the marked object only:\n")
+    head = (intro + "\n".join(lines) +
             "\nKeep everything else exactly as in picture 1: same camera, composition, perspective, lighting and geometry. The result must not contain any red markers or numbers.")
     extra = "\n".join(texts + ([own] if own else []))
     return head + ("\n" + extra if extra else "")

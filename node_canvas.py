@@ -626,6 +626,8 @@ class ImageNode(Node):
         d = super().to_json()
         if self.mark_legend:
             d["mark_legend"] = list(self.mark_legend)
+        if getattr(self, "marks", None):
+            d["marks"] = list(self.marks)
         if getattr(self, "room_shot", False):
             d["room_shot"] = True
         if getattr(self, "room_proj", False):
@@ -2274,7 +2276,8 @@ class NodeCanvas(QGraphicsView):
                 else:
                     m.addAction("Mark up in the Render page", lambda n=it: self._markup(n))
                     if isinstance(it, ImageNode):
-                        m.addAction("Mark up this picture (pens, text, stamps)...", lambda n=it: self.draw_on(n))
+                        m.addAction("Mark up this picture (select objects, say what to change)...", lambda n=it: self.draw_on(n))
+                        m.addAction("Draw on this picture (pens, text, stamps)...", lambda n=it: self.draw_pens(n))
                         if getattr(it, "orig_path", ""):
                             m.addAction("Remove my drawing (back to the original)", lambda n=it: self.undraw(n))
             if isinstance(it, GenNode) and it.kind in ("gen", "video", "upscale", "camera"):
@@ -2399,7 +2402,33 @@ class NodeCanvas(QGraphicsView):
         video_viewer.open_full(n.path, self.window(), other=src[0][1] if (compare and src) else None, names=("New", "Original"))
 
     def draw_on(self, n):
-        """Opens the drawing window for a picture card; the marked-up copy replaces the card's picture (the original is kept and can be restored)."""
+        """Mark up a picture card: point (SAM 3 selects the whole object), circle, draw, say what to change. The marked copy replaces the card's picture (the original is kept); whatever generator it is connected to gets the clean original, the marked copy and the numbered instructions."""
+        import node_mark
+        src = getattr(n, "orig_path", "") or n.path
+        try:
+            d = node_mark.MarkDialog(self.win, QImage(src), list(getattr(n, "marks", None) or []), canvas=self, img_path=src)
+        except Exception:
+            return self.draw_pens(n)
+        if not d.exec():
+            return
+        if not d.marks:
+            self.undraw(n)
+            return
+        out = os.path.join(self.win.outputs_dir(), "%s_marked_%d.png" % (os.path.splitext(os.path.basename(src))[0][:40], int(time.time())))
+        node_mark.marked_image(QImage(src), d.marks).save(out, "PNG")
+        n.orig_path = src
+        n.marks = list(d.marks)
+        n.mark_legend = node_mark.mark_legend_lines(d.marks)
+        n.set_picture(out)
+        n.update()
+        self.touch()
+        try:
+            self.win.toast("%d mark%s on the picture. Connect it to a generator and press Generate." % (len(d.marks), "" if len(d.marks) == 1 else "s"))
+        except Exception:
+            pass
+
+    def draw_pens(self, n):
+        """The older drawing window (pens, text, stamps)."""
         import markup_dialog
         src = getattr(n, "orig_path", "") or n.path
         dlg = markup_dialog.MarkupDialog(self.win, n.path)
@@ -2408,7 +2437,8 @@ class NodeCanvas(QGraphicsView):
         out = os.path.join(self.win.outputs_dir(), "%s_marked_%d.png" % (os.path.splitext(os.path.basename(src))[0][:40], int(time.time())))
         dlg.result_image.save(out, "PNG")
         n.orig_path = src
-        n.mark_legend = list(getattr(n, "mark_legend", ()) or ()) + list(dlg.legend)      # what each note and stamp says and where it is: told to the model
+        n.marks = []
+        n.mark_legend = list(getattr(n, "mark_legend", ()) or ()) + list(dlg.legend)
         n.set_picture(out)
         n.update()
         self.touch()
@@ -2418,6 +2448,7 @@ class NodeCanvas(QGraphicsView):
             n.set_picture(n.orig_path)
             n.orig_path = ""
             n.mark_legend = ()
+            n.marks = []
             n.update()
             self.touch()
 
@@ -3339,6 +3370,21 @@ class NodeCanvas(QGraphicsView):
             job["local"] = lo
         if ordered and any(getattr(o, "orig_path", "") for o in ordered):
             leg = [t for o in ordered if getattr(o, "orig_path", "") for t in (getattr(o, "mark_legend", None) or [])]
+            o0 = ordered[0]
+            if getattr(o0, "marks", None) and os.path.exists(getattr(o0, "orig_path", "") or ""):
+                import node_mark
+                from types import SimpleNamespace as _NS
+                refs = {}
+                extra = [_NS(path=o0.orig_path), o0]                  # picture 1: the clean original (it is the one edited), picture 2: the marked copy
+                for i, mk in enumerate(o0.marks):
+                    rp = mk.get("ref") or ""
+                    if rp and os.path.exists(rp) and len(extra) < 10:
+                        extra.append(_NS(path=rp))
+                        refs[i] = len(extra)
+                ordered = extra + list(ordered[1:])
+                base = node_mark.mark_prompt(o0.marks, base, [], refs)
+                leg = []
+        if ordered and any(getattr(o, "orig_path", "") for o in ordered) and not getattr(ordered[0], "marks", None):
             base = (base + "\n" if base else "") + ("The first picture has hand-drawn annotations (coloured lines, highlights, arrows, boxes, circles, labelled pointers, written notes). "
                                                     "Treat them as instructions for what to add or change and where, and keep everything else exactly as it is; "
                                                     "do not draw the annotations, labels or pointers themselves in the result." +
@@ -3857,6 +3903,7 @@ class NodeCanvas(QGraphicsView):
             if n is not None and d.get("orig_path"):
                 n.orig_path = d["orig_path"]
                 n.mark_legend = list(d.get("mark_legend") or [])
+                n.marks = list(d.get("marks") or [])
             if n is not None:
                 n.room_shot = bool(d.get("room_shot"))
                 n.room_proj = bool(d.get("room_proj"))
