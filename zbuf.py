@@ -42,6 +42,9 @@ def _clip_near(tri):
 def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True):
     """The picture as a QImage. mode "color": flat-shaded surfaces in their colours on a pale sky. mode "depth": near is white, far is black, sky black. ss = supersampling (2 = smoother edges, 4x the work)."""
     Vt, F, C = soup
+    if C.ndim == 2 and C.shape[1] == 4:                                   # glass and other see-through triangles are left out of the plain shot, so windows show what is outside
+        solid = C[:, 3] >= 128
+        F, C = F[solid], C[solid][:, :3]
     w, h = int(W * ss), int(H * ss)
     eye, r, u, fw = basis(cam)
     f = (w / 2.0) / math.tan(math.radians(cam.fov / 2.0))

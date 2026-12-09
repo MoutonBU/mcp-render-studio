@@ -443,7 +443,7 @@ def _ifc_cache_file(path):
     try:
         import mot_studio_render as M
         st = os.stat(path)
-        key = hashlib.sha1(("%s|%d|%d|v2" % (os.path.abspath(path), st.st_size, int(st.st_mtime))).encode("utf-8")).hexdigest()[:20]
+        key = hashlib.sha1(("%s|%d|%d|v3" % (os.path.abspath(path), st.st_size, int(st.st_mtime))).encode("utf-8")).hexdigest()[:20]
         return os.path.join(M.DATA_DIR, "ifc_cache", key + ".npz")
     except Exception:
         return ""
@@ -460,9 +460,28 @@ def _ifc_colour(m):
         return DEFAULT
 
 
+def _ifc_rgba(m):
+    """The material's colour as the model has it, plus how see-through it is (255 = solid). Glass is found by the style's transparency or by a name like glass / glazing."""
+    r, g, b = _ifc_colour(m)
+    a = 1.0
+    try:
+        t = m.transparency
+        if t is not None and t == t and 0.0 < float(t) < 1.0:
+            a = 1.0 - float(t)
+    except Exception:
+        pass
+    try:
+        nm = str(getattr(m, "name", "") or "").lower()
+        if a > 0.6 and any(k in nm for k in ("glass", "glas", "glazing", "vidro", "verre", "vitr")):
+            a = 0.3
+    except Exception:
+        pass
+    return (r, g, b, int(max(0.12, min(1.0, a)) * 255))
+
+
 def _load_ifc(path, progress=None):
     v, fa, col = _ifc_arrays(path, progress)
-    return v.tolist(), fa.tolist(), [tuple(c) for c in col.tolist()], None
+    return v.tolist(), fa.tolist(), [tuple(c[:3]) for c in col.tolist()], None
 
 
 def load_ifc_soup(path, y_up=False, progress=None):
@@ -482,7 +501,7 @@ def load_ifc_soup(path, y_up=False, progress=None):
         v = v * np.float32(scale)
         size = size * scale
     info = "%d triangles, %.1f x %.1f m on the ground, %.1f m tall%s" % (len(f), size[0], size[1], size[2], note)
-    return (v, f.astype(np.int64), c.astype(np.uint8)), info
+    return (v, f.astype(np.int64), c.astype(np.uint8)), info                 # c is red, green, blue, opacity per triangle (opacity 255 = solid)
 
 
 def _ifc_arrays(path, progress=None):
@@ -516,12 +535,12 @@ def _ifc_arrays(path, progress=None):
         fs = np.asarray(g.faces, dtype=np.int64).reshape(-1, 3)
         if not len(vs) or not len(fs):
             return
-        cols = np.array([_ifc_colour(m) for m in g.materials] or [DEFAULT], dtype=np.uint8)
+        cols = np.array([_ifc_rgba(m) for m in g.materials] or [DEFAULT + (255,)], dtype=np.uint8)
         mids = np.asarray(g.material_ids, dtype=np.int64)
         if len(mids) < len(fs):
             mids = np.concatenate([mids, np.full(len(fs) - len(mids), -1)])
         mids = mids[:len(fs)]
-        cc = np.where(((mids >= 0) & (mids < len(cols)))[:, None], cols[np.clip(mids, 0, len(cols) - 1)], np.array(DEFAULT, dtype=np.uint8)[None, :])
+        cc = np.where(((mids >= 0) & (mids < len(cols)))[:, None], cols[np.clip(mids, 0, len(cols) - 1)], np.array(DEFAULT + (255,), dtype=np.uint8)[None, :])
         V.append(vs)
         F.append(fs + base[0])
         C.append(cc.astype(np.uint8))

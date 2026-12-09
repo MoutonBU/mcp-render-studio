@@ -8,7 +8,7 @@ import time
 
 from PySide6.QtCore import QPointF, QRectF, QTimer, Qt
 from PySide6.QtGui import QColor, QImage, QMatrix4x4, QOpenGLFunctions, QPainter, QPen, QSurfaceFormat, QVector3D
-from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram, QOpenGLVertexArrayObject
+from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLFramebufferObject, QOpenGLFramebufferObjectFormat, QOpenGLShader, QOpenGLShaderProgram, QOpenGLVertexArrayObject
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget)
 
@@ -94,7 +94,9 @@ def box_cut(soup, box):
 def clay(soup):
     """The same shape with every surface one plain grey."""
     Vt, F, C = soup
-    return (Vt, F, np.full(C.shape, 205, dtype=np.uint8))
+    C2 = C.copy()
+    C2[:, :3] = 205                                    # the grey keeps each triangle's see-through value
+    return (Vt, F, C2)
 
 
 def floor_under(soup, x, y, z, reach=2.0):
@@ -345,30 +347,105 @@ class RoomView(_Nav, QWidget):
 
 _VS = """#version 330 core
 layout(location=0) in vec3 pos;
-layout(location=1) in vec3 col;
+layout(location=1) in vec4 col;
 uniform mat4 mvp;
 out vec3 wp;
-out vec3 vc;
-void main(){ wp = pos; vc = col; gl_Position = mvp * vec4(pos, 1.0); }
+out vec4 vc;
+out float vz;
+void main(){ wp = pos; vc = col; gl_Position = mvp * vec4(pos, 1.0); vz = gl_Position.w; }
 """
 _FS = """#version 330 core
 in vec3 wp;
-in vec3 vc;
+in vec4 vc;
+in float vz;
 uniform vec3 sun;
 uniform float lit;
 out vec4 o;
 void main(){
     vec3 n = normalize(cross(dFdx(wp), dFdy(wp)));
     float lam = abs(dot(n, sun));
-    float sh = mix(1.0, 0.45 + 0.55 * lam, lit);
-    o = vec4(clamp(vc * sh, 0.0, 1.0), 1.0);
+    float sh = mix(1.0, 0.78 + 0.22 * lam, lit);          // gentle: the model's own colours stay as they are, the sun only separates the faces
+    o = vec4(clamp(vc.rgb * sh, 0.0, 1.0), vc.a);
+}
+"""
+_FS_Z = """#version 330 core
+in float vz;
+out vec4 o;
+void main(){ o = vec4(vz, 0.0, 0.0, 1.0); }
+"""
+_VS_POST = """#version 330 core
+out vec2 uv;
+void main(){
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    uv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+"""
+_FS_POST = """#version 330 core
+in vec2 uv;
+uniform sampler2D colTex;
+uniform sampler2D zTex;
+uniform vec2 px;
+uniform float fpx;
+uniform float rad;
+uniform float strength;
+out vec4 o;
+float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+void main(){
+    vec4 c = texture(colTex, uv);
+    float z0 = texture(zTex, uv).r;
+    if (z0 <= 0.0 || strength <= 0.0) { o = vec4(c.rgb, 1.0); return; }
+    float rpx = clamp(rad * fpx / z0, 3.0, 70.0);
+    float ang = ign(gl_FragCoord.xy) * 6.2831853;
+    float occ = 0.0;
+    const int N = 32;
+    for (int i = 0; i < N; i++) {
+        float t = (float(i) + 0.5) / float(N);
+        float a = ang + float(i) * 2.399963;
+        vec2 d = vec2(cos(a), sin(a)) * rpx * sqrt(t);
+        float zs = texture(zTex, uv + d * px).r;
+        if (zs <= 0.0) continue;
+        float dz = z0 - zs;                                 // positive: the neighbour is nearer to the camera, so it can block light
+        float bias = 0.06 + 0.01 * z0;
+        if (dz > bias) occ += clamp(rad * 0.6 / max(dz, 0.001), 0.0, 1.0) * (1.0 - t * 0.35);
+    }
+    float ao = clamp(1.0 - strength * occ / float(N) * 0.75, 0.55, 1.0);
+    o = vec4(c.rgb * ao, 1.0);
 }
 """
 
 
+class _Batch:
+    """One set of triangles on the card: positions and colours (red, green, blue, opacity)."""
+    def __init__(self, parent):
+        self.vao = QOpenGLVertexArrayObject(parent)
+        self.vao.create()
+        self.vbo = QOpenGLBuffer(QOpenGLBuffer.Type.VertexBuffer)
+        self.vbo.create()
+        self.cbo = QOpenGLBuffer(QOpenGLBuffer.Type.VertexBuffer)
+        self.cbo.create()
+        self.count = 0
+
+    def fill(self, prog, pos, col):
+        self.count = 0
+        if not len(pos):
+            return
+        self.vao.bind()
+        self.vbo.bind()
+        self.vbo.allocate(pos.tobytes(), pos.nbytes)
+        prog.enableAttributeArray(0)
+        prog.setAttributeBuffer(0, 0x1406, 0, 3, 12)                                          # GL_FLOAT
+        self.cbo.bind()
+        self.cbo.allocate(col.tobytes(), col.nbytes)
+        prog.enableAttributeArray(1)
+        prog.setAttributeBuffer(1, 0x1401, 0, 4, 4)                                           # GL_UNSIGNED_BYTE (Qt normalises it to 0..1)
+        self.cbo.release()
+        self.vao.release()
+        self.count = int(len(pos))
+
+
 class GLRoomView(_Nav, QOpenGLWidget):
-    """The same view drawn on the graphics card: flat-shaded triangles with a depth buffer, so a big IFC moves smoothly. If the card or driver cannot do it,
-    the owner falls back to the processor-drawn view."""
+    """The same view drawn on the graphics card: the model's own colours, glass see-through, smoothed edges and ambient occlusion (soft shadow in corners and where things meet),
+    so a big IFC moves smoothly and corners read clearly. If the card or driver cannot do it, the owner falls back to the processor-drawn view."""
     gl = True
 
     def __init__(self, owner):
@@ -376,17 +453,16 @@ class GLRoomView(_Nav, QOpenGLWidget):
         fmt.setVersion(3, 3)
         fmt.setProfile(QSurfaceFormat.OpenGLContextProfile.CoreProfile)
         fmt.setDepthBufferSize(24)
-        fmt.setSamples(4)
         fmt.setSwapInterval(1)
         super().__init__()
         self.setFormat(fmt)
         self.o = owner
         self.img = None
         self.failed = False
-        self.prog = None
-        self.vao = None
-        self.vbo = None
-        self.cbo = None
+        self.prog = self.pz = self.pp = None
+        self.solid = self.glass = self.empty = None
+        self.fbo_ms = self.fbo_c = self.fbo_z = None
+        self._fsize = None
         self.count = 0
         self._soup = None
         self._pending = None
@@ -412,21 +488,23 @@ class GLRoomView(_Nav, QOpenGLWidget):
             self.ctr = None
         self.update()
 
+    def _program(self, vs, fs):
+        p = QOpenGLShaderProgram(self)
+        ok = p.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Vertex, vs) and p.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Fragment, fs) and p.link()
+        if not ok:
+            raise RuntimeError(p.log())
+        return p
+
     def initializeGL(self):
         try:
             self.f = QOpenGLFunctions(self.context())
             self.f.initializeOpenGLFunctions()
-            self.prog = QOpenGLShaderProgram(self)
-            ok = self.prog.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Vertex, _VS) and self.prog.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Fragment, _FS) \
-                and self.prog.link()
-            if not ok:
-                raise RuntimeError(self.prog.log())
-            self.vao = QOpenGLVertexArrayObject(self)
-            self.vao.create()
-            self.vbo = QOpenGLBuffer(QOpenGLBuffer.Type.VertexBuffer)
-            self.vbo.create()
-            self.cbo = QOpenGLBuffer(QOpenGLBuffer.Type.VertexBuffer)
-            self.cbo.create()
+            self.prog = self._program(_VS, _FS)
+            self.pz = self._program(_VS, _FS_Z)
+            self.pp = self._program(_VS_POST, _FS_POST)
+            self.solid, self.glass = _Batch(self), _Batch(self)
+            self.empty = QOpenGLVertexArrayObject(self)
+            self.empty.create()
         except Exception as ex:
             self._fail(str(ex))
 
@@ -438,25 +516,21 @@ class GLRoomView(_Nav, QOpenGLWidget):
     def _upload(self):
         soup, self._pending = self._pending, None
         V_, F_, C_ = np.asarray(soup[0]), np.asarray(soup[1]), np.asarray(soup[2])
-        self.count = 0
+        self.solid.count = self.glass.count = 0
         if not len(F_):
             return
-        pos = np.ascontiguousarray(V_[F_].reshape(-1, 3), dtype=np.float32)               # three corners per triangle
-        col = np.ascontiguousarray(np.repeat(np.clip(C_, 0, 255).astype(np.uint8), 3, axis=0))
-        self.vao.bind()
-        self.vbo.bind()
-        self.vbo.allocate(pos.tobytes(), pos.nbytes)
-        self.prog.bind()
-        self.prog.enableAttributeArray(0)
-        self.prog.setAttributeBuffer(0, 0x1406, 0, 3, 12)                                     # GL_FLOAT
-        self.cbo.bind()
-        self.cbo.allocate(col.tobytes(), col.nbytes)
-        self.prog.enableAttributeArray(1)
-        self.prog.setAttributeBuffer(1, 0x1401, 0, 3, 3)                                      # GL_UNSIGNED_BYTE (Qt normalises it to 0..1)
-        self.cbo.release()
-        self.vao.release()
-        self.prog.release()
-        self.count = int(len(pos))
+        C_ = np.clip(C_, 0, 255).astype(np.uint8)
+        if C_.ndim == 2 and C_.shape[1] == 3:
+            C_ = np.concatenate([C_, np.full((len(C_), 1), 255, np.uint8)], axis=1)
+        see = C_[:, 3] < 250
+        for batch, m in ((self.solid, ~see), (self.glass, see)):
+            if not m.any():
+                batch.count = 0
+                continue
+            pos = np.ascontiguousarray(V_[F_[m]].reshape(-1, 3), dtype=np.float32)            # three corners per triangle
+            col = np.ascontiguousarray(np.repeat(C_[m], 3, axis=0))
+            batch.fill(self.prog, pos, col)
+        self.count = self.solid.count + self.glass.count
 
     def _matrix(self, aspect):
         e = self.o.eye
@@ -476,39 +550,107 @@ class GLRoomView(_Nav, QOpenGLWidget):
                 [fw[0], fw[1], fw[2], d(fw)]]
         return QMatrix4x4(*[float(x) for r in rows for x in r])
 
+    def _fbos(self, w, h):
+        if self._fsize == (w, h) and self.fbo_c is not None:
+            return
+        fm = QOpenGLFramebufferObjectFormat()
+        fm.setAttachment(QOpenGLFramebufferObject.Attachment.Depth)
+        fm.setSamples(4)
+        self.fbo_ms = QOpenGLFramebufferObject(w, h, fm)                                       # the picture, smoothed (4x)
+        fc = QOpenGLFramebufferObjectFormat()
+        self.fbo_c = QOpenGLFramebufferObject(w, h, fc)                                        # the smoothed picture, ready to read
+        fz = QOpenGLFramebufferObjectFormat()
+        fz.setAttachment(QOpenGLFramebufferObject.Attachment.Depth)
+        fz.setInternalTextureFormat(0x8814)                                                    # GL_RGBA32F: the distance of every pixel
+        self.fbo_z = QOpenGLFramebufferObject(w, h, fz)
+        self._fsize = (w, h)
+
+    def _draw_batch(self, b):
+        if b is not None and b.count:
+            b.vao.bind()
+            self.f.glDrawArrays(0x4, 0, b.count)
+            b.vao.release()
+
     def paintGL(self):
         dpr = self.devicePixelRatioF()
         r = self.frame_rect()
+        f = getattr(self, "f", None)
         if not self.failed and self.prog is not None:
             try:
                 if self._pending is not None:
                     self._upload()
-                f = self.f
+                dfbo = self.defaultFramebufferObject()
+                f.glBindFramebuffer(0x8D40, dfbo)
                 f.glViewport(0, 0, int(self.width() * dpr), int(self.height() * dpr))
                 f.glClearColor(24 / 255.0, 26 / 255.0, 30 / 255.0, 1.0)
-                f.glClear(0x4000 | 0x100)                                                         # colour | depth
-                if self.count and r.width() > 1:
-                    x, y, w, h = int(r.x() * dpr), int((self.height() - r.bottom()) * dpr), int(r.width() * dpr), int(r.height() * dpr)
-                    f.glViewport(x, y, w, h)
-                    f.glEnable(0xC11)                                                             # scissor
-                    f.glScissor(x, y, w, h)
+                f.glClear(0x4000 | 0x100)                                                          # colour | depth
+                if self.count and r.width() > 8 and r.height() > 8:
+                    w, h = int(r.width() * dpr), int(r.height() * dpr)
+                    self._fbos(w, h)
+                    mvp = self._matrix(r.width() / max(1.0, r.height()))
+                    sun = QVector3D(*[float(x_) for x_ in Z.SUN])
+                    # 1. the scene: solid surfaces, then glass blended over them
+                    self.fbo_ms.bind()
+                    f.glViewport(0, 0, w, h)
                     f.glClearColor(Z.SKY[0] / 255.0, Z.SKY[1] / 255.0, Z.SKY[2] / 255.0, 1.0)
                     f.glClear(0x4000 | 0x100)
-                    f.glEnable(0xB71)                                                             # depth test
-                    f.glDepthFunc(0x201)                                                          # less
-                    self.prog.bind()
+                    f.glEnable(0xB71)                                                              # depth test
+                    f.glDepthFunc(0x201)
                     P_ = self.prog
-                    P_.setUniformValue(P_.uniformLocation("mvp"), self._matrix(r.width() / max(1.0, r.height())))
-                    P_.setUniformValue(P_.uniformLocation("sun"), QVector3D(*[float(x_) for x_ in Z.SUN]))
-                    P_.setUniformValue(P_.uniformLocation("lit"), 0.0 if self.o.unlit else 1.0)
-                    self.vao.bind()
-                    f.glDrawArrays(0x4, 0, self.count)                                            # triangles
-                    self.vao.release()
-                    self.prog.release()
+                    P_.bind()
+                    P_.setUniformValue(P_.uniformLocation("mvp"), mvp)
+                    f.glUniform3f(P_.uniformLocation("sun"), float(Z.SUN[0]), float(Z.SUN[1]), float(Z.SUN[2]))
+                    f.glUniform1f(P_.uniformLocation("lit"), 0.0 if self.o.unlit else 1.0)
+                    self._draw_batch(self.solid)
+                    if self.glass.count:
+                        f.glEnable(0xBE2)                                                          # blend
+                        f.glBlendFunc(0x302, 0x303)                                                # source alpha, one minus source alpha
+                        f.glDepthMask(0)
+                        self._draw_batch(self.glass)
+                        f.glDepthMask(1)
+                        f.glDisable(0xBE2)
+                    P_.release()
                     f.glDisable(0xB71)
-                    f.glDisable(0xC11)
-                elif self.img is not None:
-                    pass
+                    self.fbo_ms.release()
+                    QOpenGLFramebufferObject.blitFramebuffer(self.fbo_c, self.fbo_ms)
+                    # 2. the distance of every solid pixel (for the ambient occlusion)
+                    ao = float(getattr(self.o, "ao_strength", 1.0))
+                    if ao > 0:
+                        self.fbo_z.bind()
+                        f.glViewport(0, 0, w, h)
+                        f.glClearColor(0.0, 0.0, 0.0, 0.0)
+                        f.glClear(0x4000 | 0x100)
+                        f.glEnable(0xB71)
+                        f.glDepthFunc(0x201)
+                        Z_ = self.pz
+                        Z_.bind()
+                        Z_.setUniformValue(Z_.uniformLocation("mvp"), mvp)
+                        self._draw_batch(self.solid)
+                        Z_.release()
+                        f.glDisable(0xB71)
+                        self.fbo_z.release()
+                    # 3. onto the widget: the picture, darkened a little in corners and creases
+                    f.glBindFramebuffer(0x8D40, dfbo)
+                    f.glViewport(int(r.x() * dpr), int((self.height() - r.bottom()) * dpr), w, h)
+                    Q_ = self.pp
+                    Q_.bind()
+                    f.glActiveTexture(0x84C0)
+                    f.glBindTexture(0xDE1, self.fbo_c.texture())
+                    f.glActiveTexture(0x84C1)
+                    f.glBindTexture(0xDE1, self.fbo_z.texture())
+                    f.glTexParameteri(0xDE1, 0x2801, 0x2600)                                       # nearest: exact distances, no blending between pixels
+                    f.glTexParameteri(0xDE1, 0x2800, 0x2600)
+                    f.glActiveTexture(0x84C0)
+                    f.glUniform1i(Q_.uniformLocation("colTex"), 0)
+                    f.glUniform1i(Q_.uniformLocation("zTex"), 1)
+                    f.glUniform2f(Q_.uniformLocation("px"), 1.0 / w, 1.0 / h)
+                    f.glUniform1f(Q_.uniformLocation("fpx"), (w / 2.0) / math.tan(math.radians(hfov(self.o.eye.mm)) / 2.0))
+                    f.glUniform1f(Q_.uniformLocation("rad"), 0.6)
+                    f.glUniform1f(Q_.uniformLocation("strength"), ao)
+                    self.empty.bind()
+                    f.glDrawArrays(0x4, 0, 3)
+                    self.empty.release()
+                    Q_.release()
             except Exception as ex:
                 self._fail(str(ex))
         p = QPainter(self)
