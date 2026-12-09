@@ -142,6 +142,9 @@ class LensFxDialog(QDialog):
                 g.addWidget(w, r, c + 1)
             g.setRowStretch(g.rowCount(), 1)
             tabs.addTab(page, tname)
+        import presets
+        self.pbar = presets.PresetBar("lensfx", self._look, self._set_look)
+        v.addWidget(self.pbar)
         v.addWidget(tabs)
         self.pic = QLabel("Make a picture first to see the effect here." if self.src is None else "")
         self.pic.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -180,6 +183,30 @@ class LensFxDialog(QDialog):
             else:
                 d[k] = self.files.get(k, "")
         return d
+
+    def _look(self):
+        d = self.vals()
+        d.pop("on", None)
+        for k in ("obst", "filt"):                     # a picture file belongs to the card it was chosen for
+            d.pop(k, None)
+        return d
+
+    def _set_look(self, d):
+        """Set every control from a preset: what the preset does not mention goes back to the default."""
+        base = dict(lensfx.DEFAULTS)
+        base.update(d)
+        for k, (kind, w, sc) in self.w.items():
+            if kind == "f":
+                continue
+            val = base[k]
+            if kind == "s":
+                w.setValue(int(round(float(val) * sc)))
+            elif kind == "k":
+                w.setChecked(bool(val))
+            elif kind == "c":
+                w.setCurrentText(str(val))
+            elif kind == "i":
+                w.setValue(int(val))
 
     def _pick(self, key, btn):
         f, _ = QFileDialog.getOpenFileName(self, "Choose a picture (dark = blocked)", "", "Pictures (*.png *.jpg *.jpeg *.bmp *.webp)")

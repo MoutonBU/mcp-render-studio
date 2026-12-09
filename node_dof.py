@@ -145,6 +145,9 @@ class DofDialog(QDialog):
         top.addWidget(self.lens)
         top.addStretch(1)
         v.addLayout(top)
+        import presets
+        self.pbar = presets.PresetBar("dof", self._look, self._set_look)
+        v.addWidget(self.pbar)
         ap = QHBoxLayout()                                                      # the aperture: the shape of every out-of-focus highlight
         ap.addWidget(QLabel("Blades:"))
         self.blades = QSpinBox()
@@ -221,6 +224,21 @@ class DofDialog(QDialog):
 
     def _vals(self):
         return dict(blades=int(self.blades.value()), round=self.rnd.value() / 100.0, rot=float(self.rot.value()), hl=self.hl.value() / 100.0, edge=self.edge.value() / 100.0, aniso=self.aniso.value() / 100.0, cat=self.cat.value() / 100.0, glass=self.glass.value() / 100.0, frost=self.frost.value() / 100.0)
+
+    def _look(self):
+        d = self._vals()
+        d["lens"] = self.lens.currentData()
+        return d
+
+    def _set_look(self, d):
+        """Set every control from a preset (the focus spot and the bokeh picture stay as they are)."""
+        i = self.lens.findData(d.get("lens", "deep"))
+        if i >= 0:
+            self.lens.setCurrentIndex(i)
+        self.blades.setValue(int(d.get("blades", 7)))
+        for q, k, dflt in ((self.rnd, "round", 0.25), (self.hl, "hl", 1.5), (self.edge, "edge", 0.15), (self.aniso, "aniso", 0.0), (self.cat, "cat", 0.0), (self.glass, "glass", 0.35), (self.frost, "frost", 0.0)):
+            q.setValue(int(round(float(d.get(k, dflt)) * 100)))
+        self.rot.setValue(int(round(float(d.get("rot", 0)))))
 
     def _shape(self, *_a):
         """A small picture of the aperture the settings give."""
