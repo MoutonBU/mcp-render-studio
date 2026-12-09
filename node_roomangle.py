@@ -608,7 +608,10 @@ def run_roomangle(c, g):
             if mem:
                 A.save_memory(mkey, mem)
         plan = ""
-        if read_first:
+        _lk = getattr(g, "lock_cb", None)
+        _sb = getattr(g, "sheet_cb", None)
+        short_req = bool(not custom and _lk is not None and _lk.isChecked() and is_strict(g) and (_sb is None or _sb.isChecked()))
+        if read_first and not short_req:                          # the short Seedream request never uses the plan: do not pay for it
             pk = "roomplan:" + A.memory_key([new.path, mkey]) + str(len(shot_png))
             plan = A.load_memory(pk)
             if not plan:

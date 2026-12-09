@@ -1,3 +1,6 @@
+## 1.0.429
+- Match Angle (Room): one paid request less. With Lock camera, Object sheet and Seedream, the extra "planning what the new view shows" request (it uploaded the shot, depth and reference pictures to a text model) is skipped, because the short Seedream request never used its answer. The room description and object sheet are still made once and remembered, so later runs of the same reference cost nothing extra.
+
 ## 1.0.428
 - Match Angle (Room): the object sheet is cut from the sharp picture, not the copy with depth of field or lens effects baked in, so small objects and ornaments keep their detail.
 
