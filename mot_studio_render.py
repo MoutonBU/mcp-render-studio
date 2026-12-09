@@ -1196,9 +1196,83 @@ class MainWindow(QMainWindow):
         w, v = self.page("Workspace")
         v.setContentsMargins(0, 12, 0, 0)
         v.itemAt(0).layout().setContentsMargins(36, 0, 36, 0)
+        self.ws_strip = QWidget()
+        self.ws_lay = QHBoxLayout(self.ws_strip)
+        self.ws_lay.setContentsMargins(36, 0, 36, 6)
+        self.ws_lay.setSpacing(6)
+        v.addWidget(self.ws_strip)
         self.nodes = NodeCanvas(self, self.projects.workspace())
         v.addWidget(self.nodes, 1)
+        self._refresh_ws_strip()
         return w
+
+    def _refresh_ws_strip(self):
+        """The workspace folders along the top of the Workspace page: one chip each, click to go in, + for a new one, Save a copy, and right-click a chip to rename or remove it."""
+        lay = getattr(self, "ws_lay", None)
+        if lay is None:
+            return
+        while lay.count():
+            it = lay.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        cur = self.projects.get()["id"]
+        for p in self.projects.all():
+            b = QPushButton("\U0001F4C1  " + p["name"])
+            on = p["id"] == cur
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setToolTip("Workspace '%s'. Click to open it; right-click to rename or remove." % p["name"])
+            b.setStyleSheet("QPushButton{background:%s;border:1px solid %s;border-radius:14px;color:%s;font-weight:600;padding:5px 14px;}QPushButton:hover{border-color:#cdb675;}" % (("#b39a55", "#b39a55", "#1a1608") if on else ("transparent", "#2a2721", "#cdb675")))
+            b.clicked.connect(lambda _=False, i=p["id"]: self.switch_project(i))
+            b.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            b.customContextMenuRequested.connect(lambda pos, i=p["id"], bb=b: self._ws_menu(i, bb.mapToGlobal(pos)))
+            lay.addWidget(b)
+        for txt, tip, fn in (("+", "A new empty workspace", self._ws_new), ("Save a copy", "Saves the workspace you are in as a new workspace, so you can go on from here and come back to this one later", self._ws_copy)):
+            nb = QPushButton(txt)
+            nb.setToolTip(tip)
+            nb.setCursor(Qt.CursorShape.PointingHandCursor)
+            nb.setStyleSheet("QPushButton{background:transparent;border:1px dashed #5a5238;border-radius:14px;color:#cdb675;font-weight:600;padding:5px 12px;}QPushButton:hover{border-color:#cdb675;}")
+            nb.clicked.connect(lambda _=False, f=fn: f())
+            lay.addWidget(nb)
+        lay.addStretch(1)
+
+    def _ws_new(self):
+        from PySide6.QtWidgets import QInputDialog
+        nm, ok = QInputDialog.getText(self, "New workspace", "Name (for example the room or the client):")
+        if ok and nm.strip():
+            self.switch_project(self.projects.add(nm))
+
+    def _ws_copy(self):
+        from PySide6.QtWidgets import QInputDialog
+        if self._nodes_loaded:
+            self.nodes.save()
+        nm, ok = QInputDialog.getText(self, "Save a copy", "Name for the copy:", text=self.projects.name() + " copy")
+        if ok and nm.strip():
+            self.switch_project(self.projects.duplicate(self.projects.get()["id"], nm))
+
+    def _ws_menu(self, pid, pos):
+        from PySide6.QtWidgets import QInputDialog
+        mn = QMenu(self)
+
+        def ren():
+            nm, ok = QInputDialog.getText(self, "Rename workspace", "Name:", text=self.projects.name(pid))
+            if ok:
+                self.projects.edit(pid, nm)
+                self._refresh_ws_strip()
+                self._refresh_project()
+
+        def rem():
+            if QMessageBox.question(self, APP_NAME, "Take workspace '%s' off the list? Its file stays on your computer." % self.projects.name(pid)) == QMessageBox.StandardButton.Yes:
+                was = self.projects.get()["id"]
+                if self.projects.remove(pid):
+                    if was == pid:
+                        self.nodes.open_store(self.projects.workspace())
+                    self._refresh_ws_strip()
+                    self._refresh_project()
+                else:
+                    self.toast("The first workspace cannot be removed.")
+        mn.addAction("Rename...", ren)
+        mn.addAction("Remove from the list", rem)
+        mn.exec(pos)
 
     def _build_director(self):
         """Director's Cut: a page of its own. Inputs (pictures, videos, audio, notes) are added with plain buttons on the left; the Video Timeline card is on the right.
@@ -2033,7 +2107,7 @@ class MainWindow(QMainWindow):
             self._bal_last = b
             low = b["usd"] < 1.0
             col = "#d9822b" if low else "#cdb675"
-            self.bal.setText("%.0f cr  \u00b7  $%.2f left" % (b["credits"], b["usd"]))
+            self.bal.setText("Comfy  \u00b7  %.0f cr  \u00b7  $%.2f left" % (b["credits"], b["usd"]))
             self.bal.setToolTip("Credits left on your Comfy account: $%.2f in total (top-ups $%.2f, plan $%.2f). Click to refresh." % (b["usd"], b["prepaid_usd"], b["plan_usd"]))
             self.bal.setStyleSheet("QPushButton{background:transparent;border:1px solid #2a2721;border-radius:14px;color:%s;font-weight:600;padding:5px 14px;}QPushButton:hover{border-color:%s;}" % (col, col))
             self.bal.show()
@@ -2127,8 +2201,9 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         self._refresh_project()
+        self._refresh_ws_strip()
         self.show_page(self.nodes_page)
-        self.toast("Project: %s" % self.projects.name())
+        self.toast("Workspace: %s" % self.projects.name())
 
     def projects_dialog(self):
         from PySide6.QtWidgets import QDialog, QListWidget, QListWidgetItem, QInputDialog

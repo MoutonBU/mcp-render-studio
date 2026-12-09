@@ -87,3 +87,25 @@ class Projects:
         if any(p["id"] == pid for p in self.d["list"]):
             self.d["current"] = pid
             self.save()
+
+    def duplicate(self, src, name):
+        """A new project that starts as a copy of src's workspace file (the credit total starts at zero). Returns the new id."""
+        import shutil
+        pid = self.add(name, self.client(src))
+        try:
+            a = self.workspace(src)
+            if os.path.isfile(a):
+                shutil.copyfile(a, self.workspace(pid))
+        except OSError:
+            pass
+        return pid
+
+    def remove(self, pid):
+        """Takes a project off the list (its files stay on disk). The first one cannot be removed."""
+        if pid == self.d["list"][0]["id"] or len(self.d["list"]) < 2:
+            return False
+        self.d["list"] = [x for x in self.d["list"] if x["id"] != pid]
+        if self.d["current"] == pid:
+            self.d["current"] = self.d["list"][0]["id"]
+        self.save()
+        return True

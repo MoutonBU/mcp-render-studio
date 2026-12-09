@@ -1,3 +1,7 @@
+## 1.0.363
+- Workspace folders: along the top of the Workspace page there is now a row of folder chips, one per saved workspace. Click a chip to go into that workspace (the one you leave is saved first), "+" starts a new empty one, "Save a copy" keeps what you have as a new workspace so you can carry on here and come back to it later, and right-click a chip to rename it or take it off the list (its file stays on your computer). Each workspace keeps its own cards and its own credit total (these are the same as Projects).
+- Header: the Comfy credit badge now says "Comfy" in front, like the OpenRouter one.
+
 ## 1.0.362
 - Room viewer: "Cut to a box". With a whole house loaded, tick it and press "Box round me" (stand in the room first), then adjust the six numbers (x, y and height in metres). Everything outside the box is gone, walls that run through it are cut exactly at its sides, and the box is drawn as yellow edges. Much faster to move in and to aim, and shots only contain the box.
 - IFC models open much faster: the elements are read on all processor cores at once, and the finished triangles are kept on this computer (a cache named by the file's date and size), so the same model opens instantly the next time. (The IFC geometry kernel cannot use the graphics card.)
