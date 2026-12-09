@@ -24,12 +24,14 @@ ROOM_RULE = ("Make ONE photorealistic interior photograph.\n"
              "PICTURE 1 is the NEW SHOT: a plain 3D view of the room from the new camera position. It is a LOCKED LAYOUT: keep its camera position, lens, framing, perspective, walls, windows, ceiling, floor, stairs and every opening exactly. "
              "Nothing may be moved, added to the architecture or reshaped.\n"
              "%(depth)s"
+             "%(proj)s"
              "PICTURE %(ref)s is the FINISHED REFERENCE render of the same room (the approved look). Copy from it everything that stands in or fills the room: all materials, finishes and colours, the furniture design, "
              "fabrics, cushions, bed linen and its folds, curtains and how they hang, rugs, lamps, decor and objects, the view outside the windows, and the lighting direction, colour and time of day. "
              "A piece of furniture appears in the new view ONLY if it physically stands inside what picture 1 shows; then it keeps its design, size and details. "
              "Anything that stands behind the camera or outside the frame is left out entirely, even if it is a main feature of the reference (a fireplace, desk, chairs or bed that the new camera cannot see must not be drawn). "
              "If something is only partly in frame, show only that part. Soft details (folds of linen, cushion arrangement, curtain drape) keep their exact look, "
              "only turned to the new viewing direction. Do not add extra furniture that is not in the reference or in the inventory. Do not copy the composition of the reference, only what stands in the room.\n"
+             "If picture 1 carries red labels or notes (for example 'lamp', 'bed', 'end table'), each names the object that stands exactly there: draw that object from the reference, in its design, at that spot, and do not draw the labels. "
              "Where the new view shows a part of the room the reference never showed (the far side, behind furniture, another wall, the corridor beyond a door), complete it with what would sensibly be there: "
              "the same materials, colours, style and light as the rest of the room, plain and consistent, nothing dramatic or new in character.\n"
              "The whole set of views of this room must read as ONE room photographed by one photographer on one day: the same light direction, colour temperature, exposure and finish in every view, "
@@ -50,6 +52,24 @@ DEPTH_PART = ("PICTURE 2 is the DEPTH MAP of picture 1, made from the same 3D mo
               "and every piece of furniture sits on the floor at the distance the depth map gives.\n")
 
 
+PROJ_PART = ("PICTURE %(n)d is the FINISHED REFERENCE PROJECTED onto the 3D room, seen from the new camera: it shows exactly WHERE everything the reference photo saw lands in the new view (the bed and its linen, painting, mirror, vanity, plant, curtains, lamps), "
+             "with their true colours and patterns. Where the 3D model only has rough boxes the projection is stretched or smeared, and flat grey means the reference never saw that spot. "
+             "Use it as the strong guide for position, size and appearance: every object in it must appear in the new photograph at that place, redrawn as a real, correctly shaped object, never stretched, and the grey gaps completed in the room's own style. "
+             "Its smeared look must never appear in the result.\n")
+
+
+def proj_pic(c, g):
+    d = [n for n in c.inputs_of(g) if n.out_type == "image" and getattr(n, "room_proj", False) and getattr(n, "path", "") and os.path.exists(n.path)]
+    return d[-1] if d else None
+
+
+def rule_text(dep, proj, nref):
+    pn = 2 + (1 if dep else 0)
+    first = pn + (1 if proj else 0)
+    ref_no = first if nref <= 1 else "%d to %d" % (first, first + nref - 1)
+    return ROOM_RULE % {"depth": DEPTH_PART if dep else "", "proj": (PROJ_PART % {"n": pn}) if proj else "", "ref": ref_no}
+
+
 def depth_pic(c, g):
     d = A.depth_nodes(c, g)
     return d[-1] if d else None
@@ -57,7 +77,7 @@ def depth_pic(c, g):
 
 def room_roles(c, g):
     """(reference pictures, new shot). The card's own reference wins; a Room viewer shot is always the new shot; otherwise the older rule (generated picture first = reference)."""
-    ins = [n for n in c.inputs_of(g) if n.out_type == "image" and getattr(n, "path", "") and os.path.exists(n.path) and not getattr(n, "site", False) and not getattr(n, "depth", False)]
+    ins = [n for n in c.inputs_of(g) if n.out_type == "image" and getattr(n, "path", "") and os.path.exists(n.path) and not getattr(n, "site", False) and not getattr(n, "depth", False) and not getattr(n, "room_proj", False)]
     own = getattr(g, "ref_path", "")
     own = own if own and os.path.exists(own) else ""
     shots = [n for n in ins if getattr(n, "room_shot", False)]
@@ -131,11 +151,7 @@ class RoomAngleNode(GenNode):
 
     def auto_prompt(self):
         refs, new = room_roles(self.canvas, self)
-        dep = depth_pic(self.canvas, self)
-        first = 3 if dep else 2
-        n = len(refs[:5])
-        ref_no = first if n <= 1 else "%d to %d" % (first, first + n - 1)
-        return ROOM_RULE % {"depth": DEPTH_PART if dep else "", "ref": ref_no}
+        return rule_text(depth_pic(self.canvas, self), proj_pic(self.canvas, self), len(refs[:5]))
 
     def new_angle(self):
         """Preset: the full room prompt goes into the box (readable, editable) and the shot is made."""
@@ -223,6 +239,7 @@ def run_roomangle(c, g):
         g.status.setText("Add your Comfy or OpenRouter key under Cloud account first.")
         return False
     dep = depth_pic(c, g)
+    proj = proj_pic(c, g)
     box = g.prompt.toPlainText().strip() if g.kind == "roomangle" else ""
     if g.kind == "roomangle" and not box:                              # the preset text is written into the box, so it can be read and edited
         box = g.auto_prompt()
@@ -293,10 +310,8 @@ def run_roomangle(c, g):
             c._finish(g, False, "Stopped.")
             return
         mem, plan = res if (res and not err) else ("", "")
-        order = [new] + ([dep] if dep else []) + list(refs[:5])
-        first = 3 if dep else 2
-        ref_no = first if len(order) == first else "%d to %d" % (first, len(order))
-        prompt = custom or (ROOM_RULE % {"depth": DEPTH_PART if dep else "", "ref": ref_no})
+        order = [new] + ([dep] if dep else []) + ([proj] if proj else []) + list(refs[:5])
+        prompt = custom or rule_text(dep, proj, len(order) - 1 - (1 if dep else 0) - (1 if proj else 0))
         if mem:
             prompt += "\nINVENTORY OF THE REFERENCE ROOM (fixed and authoritative; reproduce each item, in the new view, with these exact details):\n" + mem
         dofs = node_dof.sentence(getattr(g, "dof", None))
@@ -326,7 +341,8 @@ def _cost(c, g):
         return None
     dep = depth_pic(c, g)
     _p, wd, ht = c._png_of(new.path)
-    pics = [new] + ([dep] if dep else []) + list(refs[:5])
+    proj = proj_pic(c, g)
+    pics = [new] + ([dep] if dep else []) + ([proj] if proj else []) + list(refs[:5])
     body = cloud_client.image_body(w["router"], "x", [standin_png(c, q) for q in pics[:10]], 1, cloud_client.size_for(wd, ht), g.image_opts())
     return w["router"], body, 1
 
@@ -336,6 +352,17 @@ def install():
     RUNNERS["roomangle"] = run_roomangle
     COSTERS["roomangle"] = _cost
     EXTRA_ENTRIES.append(("roomangle", "Match angle (room)", "Interior version: the new shot, its depth map and your finished reference render give the same furniture, folds and materials from a new camera angle", ("image",)))
+    _rg = NodeCanvas._run_gen
+
+    def _run_gen(self, g):
+        """An Image Generator with a Room viewer shot connected and nothing typed: Generate does the room method (reference, shot plan, depth, earlier views), not a bare two-picture call."""
+        try:
+            if g.kind == "gen" and not g.prompt.toPlainText().strip() and any(getattr(n, "room_shot", False) for n in self.inputs_of(g)):
+                return run_roomangle(self, g)
+        except Exception:
+            pass
+        return _rg(self, g)
+    NodeCanvas._run_gen = _run_gen
     _rc = NodeCanvas.refresh_costs
 
     def refresh_costs(self):

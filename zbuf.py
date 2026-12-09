@@ -40,6 +40,7 @@ def _clip_near(tri):
 
 
 LAST_RANGE = None
+LAST_Z = None
 
 
 def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True):
@@ -116,6 +117,8 @@ def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True):
                 q = sel[a:a + per]
                 _raster(wt[q], wx0[q], wy0[q], wx1[q], wy1[q], sx, sy, zz, cw, ch, w, h, zbuf, tid)
     if mode == "depth":
+        global LAST_Z
+        LAST_Z = (zbuf.reshape(h, w).copy(), w, h)
         vis_z = zbuf[np.isfinite(zbuf)]
         out = np.zeros((h, w), dtype=np.uint8)
         if len(vis_z):
@@ -171,3 +174,50 @@ def _raster(s, bx0, by0, bx1, by1, sx, sy, zz, cw, ch, w, h, zbuf, tid):
     fi, fz, ft = fi[order], fz[order], ft[order]
     zbuf[fi] = fz
     tid[fi] = ft
+
+
+def _rgb(img):
+    im = img.convertToFormat(QImage.Format.Format_RGB888)
+    w, h = im.width(), im.height()
+    a = np.frombuffer(im.constBits(), dtype=np.uint8).reshape(h, im.bytesPerLine())[:, :w * 3]
+    return a.reshape(h, w, 3)
+
+
+def project(soup, cam_new, cam_ref, ref_img, W, H, edge=1400):
+    """The finished reference picture projected onto the 3D model: for every pixel of the NEW view, the colour the reference photo has at that spot of the room.
+    cam_ref is the camera that matches the reference photo. Where the reference could not see (behind something, outside its frame) the pixel stays flat grey.
+    Furniture that the model only has as rough boxes is stretched a little, but it lands where it really stands. Returns a QImage of W x H."""
+    from PySide6.QtCore import Qt
+    render(soup, cam_new, W, H, mode="depth")
+    zn, w, h = LAST_Z
+    ref = ref_img
+    if max(ref.width(), ref.height()) > edge:
+        ref = ref.scaled(edge, edge, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    RW, RH = ref.width(), ref.height()
+    render(soup, cam_ref, RW, RH, mode="depth")
+    zr = LAST_Z[0]
+    rgb = _rgb(ref)
+    eye, r, u, fw = basis(cam_new)
+    f = (w / 2.0) / math.tan(math.radians(cam_new.fov / 2.0))
+    ys, xs = np.nonzero(np.isfinite(zn))
+    zz = zn[ys, xs].astype(np.float64)
+    xc = (xs + 0.5 - w / 2.0) / f * zz
+    yc = -(ys + 0.5 - h / 2.0) / f * zz
+    Pw = eye + xc[:, None] * r + yc[:, None] * u + zz[:, None] * fw
+    e2, r2, u2, f2v = basis(cam_ref)
+    f2 = (RW / 2.0) / math.tan(math.radians(cam_ref.fov / 2.0))
+    d = Pw - e2
+    cx, cy, cz = d @ r2, d @ u2, d @ f2v
+    good = cz > 0.05
+    cz_s = np.where(good, cz, 1.0)
+    px = RW / 2.0 + f2 * cx / cz_s
+    py = RH / 2.0 - f2 * cy / cz_s
+    ix, iy = np.floor(px).astype(np.int64), np.floor(py).astype(np.int64)
+    good &= (ix >= 0) & (ix < RW) & (iy >= 0) & (iy < RH)
+    ixc, iyc = np.clip(ix, 0, RW - 1), np.clip(iy, 0, RH - 1)
+    seen = zr[iyc, ixc]
+    good &= np.isfinite(seen) & (np.abs(seen - cz) < (0.06 + 0.025 * cz))        # the reference camera really saw this spot (nothing nearer in the way)
+    out = np.full((h, w, 3), 128, dtype=np.uint8)
+    out[ys[good], xs[good]] = rgb[iyc[good], ixc[good]]
+    img = QImage(np.ascontiguousarray(out).data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
+    return img

@@ -1,3 +1,12 @@
+## 1.0.380
+- Room viewer: Match reference photo. Tick it to see your finished render faintly over the 3D view, walk the camera and set the lens until the room lines up with the photo, then press Lock camera to the photo (remembered per reference).
+- Every shot after that also makes a "Room projection": the reference photo painted onto the 3D room as seen from the new camera, so the bed and its linen, painting, mirror, vanity, plant and curtains land exactly where they really stand, with their true colours. It joins the Match Angle (Room) card as an extra picture; the prompt tells the model to redraw those objects properly at those places and fill the grey gaps in the room's style.
+- Room shot and projection pictures now remember their roles after the workspace is saved and reopened.
+
+## 1.0.379
+- Image Generator with a Room viewer shot connected and an empty prompt: Generate now uses the room method automatically (written inventory of the reference with positions, shot plan, depth map, earlier views). Before, it sent just two pictures with no instructions, so the bed, painting, mirror and vanity were guessed.
+- Labels you put on the Room shot (lamp, bed, end table...) are explained to the model: each names the object that stands at that spot, drawn from the reference.
+
 ## 1.0.378
 - Match Angle (Room): the main run button on the card is now "New angle" (the preset). It writes the full room prompt into the box and makes the shot. No separate button to hunt for.
 

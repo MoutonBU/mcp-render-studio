@@ -211,6 +211,12 @@ class _Nav:
         p.restore()
 
     def _overlay(self, p, r):
+        o = self.o
+        if getattr(o, "ov_on", False) and getattr(o, "ov_img", None) is not None:      # the reference photo over the 3D view, to line the camera up with it
+            p.save()
+            p.setOpacity(o.ov_op.value() / 100.0)
+            p.drawImage(r, o.ov_img)
+            p.restore()
         self._draw_box(p, r)
         p.setPen(QPen(QColor(255, 255, 255, 70), 1))
         p.drawRect(r)
@@ -818,6 +824,31 @@ class RoomViewer(QDialog):
         r3.addWidget(self.depth_cb)
         r3.addStretch(1)
         lay.addLayout(r3)
+        r5 = QHBoxLayout()
+        self.ov_cb = QCheckBox("Match reference photo")
+        self.ov_cb.setToolTip("Shows the finished reference picture faintly over the 3D view. Walk the camera (and set the lens) until the walls, windows and ceiling line up with the photo, then press Lock camera. After that every new shot also gets the reference projected onto the 3D room, so the bed, painting, mirror and plant land exactly where they really stand.")
+        self.ov_cb.toggled.connect(self.ov_toggled)
+        r5.addWidget(self.ov_cb)
+        r5.addWidget(QLabel("  See-through"))
+        from PySide6.QtWidgets import QSlider
+        self.ov_op = QSlider(Qt.Orientation.Horizontal)
+        self.ov_op.setRange(5, 95)
+        self.ov_op.setValue(50)
+        self.ov_op.setFixedWidth(140)
+        self.ov_op.valueChanged.connect(lambda _=0: self.view.update())
+        r5.addWidget(self.ov_op)
+        self.lock_btn = QPushButton("Lock camera to the photo")
+        self.lock_btn.setToolTip("Remember this camera as the place the reference photo was taken from.")
+        self.lock_btn.clicked.connect(self.lock_ref)
+        r5.addWidget(self.lock_btn)
+        self.lock_clr = QPushButton("Clear")
+        self.lock_clr.clicked.connect(self.unlock_ref)
+        r5.addWidget(self.lock_clr)
+        self.lock_lbl = QLabel("")
+        self.lock_lbl.setStyleSheet("color:#d9c27a;")
+        r5.addWidget(self.lock_lbl)
+        r5.addStretch(1)
+        lay.addLayout(r5)
         r4 = QHBoxLayout()
         self.shot_btn = QPushButton("Take shot")
         self.shot_btn.setStyleSheet("font-weight:700;padding:6px 18px;")
@@ -842,7 +873,7 @@ class RoomViewer(QDialog):
         self.ref_box.clear()
         self.ref_box.addItem("(none: I connect it myself)", None)
         for n in self.c.nodes:
-            if n.out_type == "image" and not isinstance(n, (A.AngleNode, RA.RoomAngleNode)) and getattr(n, "path", "") and os.path.exists(n.path) and not getattr(n, "site", False) and not getattr(n, "room_shot", False):
+            if n.out_type == "image" and not isinstance(n, (A.AngleNode, RA.RoomAngleNode)) and getattr(n, "path", "") and os.path.exists(n.path) and not getattr(n, "site", False) and not getattr(n, "room_shot", False) and not getattr(n, "room_proj", False):
                 self.ref_box.addItem(str(n.title)[:40], n)
         self.to_box.clear()
         angs = [n for n in self.c.nodes if isinstance(n, (RA.RoomAngleNode, A.AngleNode))]
@@ -1210,6 +1241,75 @@ class RoomViewer(QDialog):
     def shot_size(self):
         return SIZES[self.size_box.currentText()]
 
+    # ---- matching the camera to the reference photo
+    ov_on = False
+    ov_img = None
+    ref_lock = None
+
+    def _ref_path(self):
+        n = self.ref_box.currentData()
+        p = getattr(n, "path", "") if n is not None else ""
+        return p if p and os.path.exists(p) else ""
+
+    def _lock_file(self, path):
+        import node_angle as A
+        return os.path.join(S.cache_dir("captures"), "refcam_%s.json" % A.memory_key([path]))
+
+    def ov_toggled(self, on):
+        if on:
+            p = self._ref_path()
+            if not p:
+                self.status.setText("Pick the Reference picture first (the finished render), then tick this.")
+                self.ov_cb.blockSignals(True)
+                self.ov_cb.setChecked(False)
+                self.ov_cb.blockSignals(False)
+                return
+            self.ov_img = QImage(p)
+            want = self.ov_img.width() / float(max(1, self.ov_img.height()))
+            best = min(SIZES, key=lambda k: abs(SIZES[k][0] / float(SIZES[k][1]) - want))
+            self.size_box.setCurrentText(best)                                # the frame takes the photo's shape, so the two can line up
+            try:
+                import json
+                with open(self._lock_file(p)) as f:
+                    d = json.load(f)
+                self.ref_lock = dict(state=tuple(d["state"]), path=p)
+                self.eye.put(self.ref_lock["state"])
+                self.changed()
+            except Exception:
+                pass
+            self.status.setText("Line the 3D room up with the photo: walk and turn the camera, set the lens. Then press Lock camera to the photo.")
+        self.ov_on = bool(on)
+        self.view.update()
+        self._lock_text()
+
+    def lock_ref(self):
+        p = self._ref_path()
+        if not p:
+            self.status.setText("Pick the Reference picture first.")
+            return
+        import json
+        self.ref_lock = dict(state=tuple(self.eye.state()), path=p)
+        try:
+            with open(self._lock_file(p), "w") as f:
+                json.dump({"state": list(self.eye.state())}, f)
+        except Exception:
+            pass
+        self._lock_text()
+        self.status.setText("Locked. Every shot now also carries the reference projected onto the room.")
+
+    def unlock_ref(self):
+        p = self._ref_path()
+        self.ref_lock = None
+        try:
+            if p and os.path.exists(self._lock_file(p)):
+                os.remove(self._lock_file(p))
+        except Exception:
+            pass
+        self._lock_text()
+
+    def _lock_text(self):
+        self.lock_lbl.setText("Camera locked to the photo: shots include the projection" if self.ref_lock else "")
+
     def _lens_changed(self, t):
         try:
             self.eye.mm = max(8.0, min(200.0, float(t)))
@@ -1373,6 +1473,7 @@ class RoomViewer(QDialog):
         cam = self.eye.camera()
         parts = self._parts()
         want_depth = self.depth_cb.isChecked()
+        lock = dict(self.ref_lock) if (self.ref_lock and self.ref_lock.get("path") == self._ref_path()) else None
         n = len([x for x in os.listdir(S.cache_dir("captures")) if x.startswith("room_shot_") and x.endswith(".png")]) + 1
         folder = S.cache_dir("captures")
         self.shot_btn.setEnabled(False)
@@ -1399,7 +1500,22 @@ class RoomViewer(QDialog):
                             json.dump({"near": float(Z.LAST_RANGE[0]), "far": float(Z.LAST_RANGE[1])}, jf)
                     except Exception:
                         pass
-            return fp, dp
+            pp = None
+            if lock:
+                try:
+                    prog("Projecting the reference onto the room...")
+                    e2 = Eye()
+                    e2.put(lock["state"])
+                    pw = min(W, 1280)
+                    ph = int(round(pw * H / float(W)))
+                    pi = Z.project(parts, cam, e2.camera(), QImage(lock["path"]), pw, ph)
+                    if pw != W:
+                        pi = pi.scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                    pp = os.path.join(folder, "room_proj_%03d.png" % n)
+                    pi.save(pp, "PNG")
+                except Exception as ex:
+                    prog("Projection failed (%s). Going on without it." % str(ex)[:80])
+            return fp, dp, pp
         th = _Work(work, c)
         th.progress.connect(self.status.setText)
 
@@ -1409,13 +1525,13 @@ class RoomViewer(QDialog):
             if err or not res:
                 self.status.setText("The shot failed: %s" % str(err or "no result")[:300])
                 return
-            self._place(res[0], res[1], n)
+            self._place(res[0], res[1], n, res[2] if len(res) > 2 else None)
         th.done.connect(fin)
         th.finished.connect(th.deleteLater)
         c._threads.append(th)
         th.start()
 
-    def _place(self, fp, dp, n):
+    def _place(self, fp, dp, n, pp=None):
         """Puts the shot (and depth map) on the canvas and wires: reference + shot (+ depth) into the Match Angle (Room) card."""
         import node_angle as A
         c = self.c
@@ -1437,6 +1553,15 @@ class RoomViewer(QDialog):
         c.connect_nodes(node, to)
         if dp:
             A.add_site_depth(c, to, dp, "Room depth %d" % n)
+        if pp:
+            for x in list(c.wires):                                 # an older projection on this card is replaced
+                if x.dst is to and getattr(x.src, "room_proj", False):
+                    c.wires.remove(x)
+                    c.scene().removeItem(x)
+            pn = c.add_image(pp, QPointF(base.x() - 380, base.y() + 560), None, "Room projection %d" % n)
+            if pn is not None:
+                pn.room_proj = True
+                c.connect_nodes(pn, to)
         c.touch()
         c.refresh_costs()
         self.refresh_targets()

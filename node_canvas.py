@@ -626,6 +626,10 @@ class ImageNode(Node):
         d = super().to_json()
         if self.mark_legend:
             d["mark_legend"] = list(self.mark_legend)
+        if getattr(self, "room_shot", False):
+            d["room_shot"] = True
+        if getattr(self, "room_proj", False):
+            d["room_proj"] = True
         return d
 
 
@@ -3853,6 +3857,9 @@ class NodeCanvas(QGraphicsView):
             if n is not None and d.get("orig_path"):
                 n.orig_path = d["orig_path"]
                 n.mark_legend = list(d.get("mark_legend") or [])
+            if n is not None:
+                n.room_shot = bool(d.get("room_shot"))
+                n.room_proj = bool(d.get("room_proj"))
             if n is not None and d.get("site"):
                 n.site = True
                 n.site_facts = d.get("site_facts", "")
