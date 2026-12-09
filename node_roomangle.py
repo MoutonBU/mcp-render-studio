@@ -18,7 +18,7 @@ ROOM_MEMORY_SYSTEM = ("You study ONE finished interior render and write an exact
                       "what it is, its position in the room anchored to that frame (which wall, which corner, beside what, how far in metres), its size, shape, colour, material and fabric, and its fine detail: "
                       "how the linen is folded and layered, cushions (count, size, colour, arrangement), throws, curtain type and how it hangs, rug pattern, lamp and shade type, objects on tables and shelves, "
                       "pictures on walls. Then describe the floor, walls, ceiling, window and door frames, the view outside, and the light: its direction, colour and time of day. "
-                      "Be exhaustive and factual. Do not invent anything that is not visible.")
+                      "The space can be any kind (bedroom, living room, kitchen, bathroom, office, basement, garage, workshop, shop): list whatever it holds, such as cabinets, appliances, worktops, shelving, vehicles, tools, storage and fittings, with the same detail. Be exhaustive and factual. Do not invent anything that is not visible.")
 
 ROOM_RULE = ("Make ONE photorealistic interior photograph.\n"
              "PICTURE 1 is the NEW SHOT: a plain 3D view of the room from the new camera position. It is a LOCKED LAYOUT: keep its camera position, lens, framing, perspective, walls, windows, ceiling, floor, stairs and every opening exactly. "
@@ -38,6 +38,7 @@ ROOM_RULE = ("Make ONE photorealistic interior photograph.\n"
              "the same materials, colours, style and light as the rest of the room, plain and consistent, nothing dramatic or new in character.\n"
              "The whole set of views of this room must read as ONE room photographed by one photographer on one day: the same light direction, colour temperature, exposure and finish in every view, "
              "and every object keeps the identical design in every view, whether the shot is wide, a close-up of one object, or turned round to the opposite side.\n"
+             "This applies to any kind of space (bedroom, kitchen, basement, garage, office, shop, bathroom): the objects on the object sheet and in the reference are the truth for what stands in the space, the 3D shot only gives the layout. "
              "No people, no text, no watermark. Photorealistic architectural photography.")
 
 PLAN_SYSTEM = ("You plan ONE new camera view of a room that already has a finished reference render. You get: the NEW SHOT (a plain 3D view from the new camera position, possibly with red labels), optionally its depth map, "
@@ -61,12 +62,16 @@ PROJ_PART = ("PICTURE %(n)d is the FINISHED REFERENCE PROJECTED onto the 3D room
 
 
 SHEET_PART = ("PICTURE %(n)d is an OBJECT SHEET: close crops of the exact objects of the finished reference, each captioned with its name. "
-              "The plain grey and beige blocks in picture 1 are only untextured placeholders for the furniture, so never copy their colour, material or plain shape. "
-              "Wherever picture 1 shows a label or a block with one of these names, draw THAT object from the sheet: the identical design, shape, headboard, mattress, linen and folds, fabric, colour and finish, "
-              "scaled and turned to the new viewpoint. The bed in picture 1 is a CAD (ArchiCAD/IFC) stand-in: keep only its position, footprint and orientation, REPLACE it completely with the real bed from the sheet (its true headboard shape and height, frame, legs or base, mattress thickness, bedding, pillows, throw, folds), never the CAD bed's shape. The sheet's own layout and captions must never appear in the result.\n")
+              "Every object that stands inside the new view (the sheet's objects: furniture, fittings, appliances, lamps, plants, rugs, curtains, art, whatever the room holds) must be drawn EXACTLY as on the sheet: identical design, proportions, shape, parts, material, colour, pattern, finish, folds and details, scaled and turned to the new viewpoint. "
+              "The plain grey and beige blocks and simple shapes in picture 1 (and in its depth map) are only CAD stand-ins (ArchiCAD/IFC): keep from them only the position, footprint, size and direction, and REPLACE their shape completely with the real object from the sheet; never copy the stand-in's shape. "
+              "A bed, for example, gets its true headboard shape and height, frame, base or legs, mattress thickness, bedding, pillows, throw and folds. "
+              "If the camera sees an object from another side than the sheet shows, redraw it as that same object seen from the new side. The sheet's own layout and captions must never appear in the result.\n")
 
-BOX_SYSTEM = ("You find named objects in an interior picture. For each name given, return the tight bounding box of that one object (the biggest or most complete one) as [x0, y0, x1, y1] in thousandths of the picture width and height "
-              "(0 to 1000, origin top left). For a bed, include the headboard, mattress, linen and pillows. If an object is not visible, leave it out. Answer with ONLY a JSON object, name to box, no other text.")
+BOX_SYSTEM = ("You find the objects of an interior (or any space: bedroom, living room, kitchen, bathroom, office, basement, garage, workshop, shop, hall, balcony) in a finished render. "
+              "List the distinct significant objects a person would notice: furniture (bed, sofa, chairs, tables, desks, wardrobes, shelves), appliances and fixtures (fridge, oven, sink, basin, bath, toilet, stove, workbench), lamps, rugs, curtains, plants, paintings, mirrors, TVs, vehicles, tools, storage, decor. "
+              "Skip walls, floor, ceiling, windows and doors. Biggest and most important first, at most 10, one entry per object (the most complete one). "
+              "The names you are given MUST be included if they are visible. For each give a tight bounding box [x0, y0, x1, y1] in thousandths of the picture width and height (0 to 1000, origin top left). "
+              "A bed's box includes headboard, mattress, linen and pillows. Answer with ONLY a JSON array like [{\"name\": \"bed\", \"box\": [100, 400, 600, 900]}], no other text.")
 
 SKIP = {"wall", "walls", "floor", "ceiling", "window", "windows", "door", "doors", "roof", "sky", "stairs", "stair"}
 
@@ -85,58 +90,67 @@ def label_names(node):
 
 
 def object_sheet(c, key, ref_path, names, prog):
-    """Crops of every labelled object, cut from the finished reference and laid out on one captioned sheet. Returns the file path or ''."""
+    """Crops of the objects of the finished reference (the labelled ones first, then every other significant piece: any kind of room), laid out on one captioned sheet. Returns (file path or '', the names on it)."""
     import hashlib
     import json
     import time
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFont, QImage, QPainter
-    if not names:
-        return ""
-    ck = "objs:" + A.memory_key([ref_path]) + hashlib.sha1("|".join(names).encode()).hexdigest()[:8]
+    ck = "objs3:" + A.memory_key([ref_path]) + hashlib.sha1("|".join(names).encode()).hexdigest()[:8]
     raw = A.load_memory(ck)
     if not raw:
-        prog("Finding the bed, lamps and other labelled objects in the reference...")
+        prog("Finding the furniture, fittings and objects in the reference...")
         try:
-            raw = A.ask(key, BOX_SYSTEM, "Names: " + ", ".join(names), 900, [c._png_of(ref_path)[0]], low=False).strip()
+            raw = A.ask(key, BOX_SYSTEM, "Names that must be included if visible: " + (", ".join(names) or "(none)"), 1800, [A.small(c._png_of(ref_path)[0], 1600)], low=False).strip()
         except RuntimeError:
             raw = ""
-        if raw:
-            A.save_memory(ck, raw)
+    items = []
     try:
-        a, b = raw.index("{"), raw.rindex("}") + 1
-        boxes = json.loads(raw[a:b])
+        a, b = raw.index("["), raw.rindex("]") + 1
+        data = json.loads(raw[a:b])
+        for d in data:
+            items.append((str(d.get("name", "")).strip(), d.get("box")))
     except Exception:
-        return ""
+        try:
+            a, b = raw.index("{"), raw.rindex("}") + 1
+            items = [(str(k), v) for k, v in json.loads(raw[a:b]).items()]
+        except Exception:
+            items = []
     ref = QImage(ref_path)
     if ref.isNull():
-        return ""
+        return "", []
     W, H = ref.width(), ref.height()
-    crops = []
-    for nm, bx in boxes.items():
+    crops, seen = [], set()
+    for nm, bx in items:
         try:
             x0, y0, x1, y1 = [float(v) for v in bx[:4]]
         except Exception:
             continue
-        x0, x1, y0, y1 = sorted((x0, x1))[0] / 1000.0, sorted((x0, x1))[1] / 1000.0, sorted((y0, y1))[0] / 1000.0, sorted((y0, y1))[1] / 1000.0
+        x0, x1 = sorted((x0, x1))
+        y0, y1 = sorted((y0, y1))
+        x0, x1, y0, y1 = x0 / 1000.0, x1 / 1000.0, y0 / 1000.0, y1 / 1000.0
         mw, mh = (x1 - x0) * 0.08, (y1 - y0) * 0.08
         r = QRectF(max(0, (x0 - mw) * W), max(0, (y0 - mh) * H), 0, 0)
         r.setRight(min(W, (x1 + mw) * W))
         r.setBottom(min(H, (y1 + mh) * H))
-        if r.width() < 40 or r.height() < 40:
+        k = nm.lower().replace(" ", "")
+        if not nm or k in seen or r.width() < 40 or r.height() < 40:
             continue
-        crops.append((str(nm), ref.copy(r.toRect())))
+        seen.add(k)
+        crops.append((nm, ref.copy(r.toRect())))
+    crops = crops[:10]
     if not crops:
-        return ""
-    cell = 760
-    cols = 2 if len(crops) > 1 else 1
+        return "", []
+    A.save_memory(ck, raw)                                                   # only a reading that gave usable boxes is remembered
+    cell = 700
+    cols = 1 if len(crops) == 1 else (2 if len(crops) <= 4 else 3)
     rows = (len(crops) + cols - 1) // cols
     sheet = QImage(cols * cell, rows * (cell + 60), QImage.Format.Format_RGB32)
     sheet.fill(QColor("#1c1c1c"))
     p = QPainter(sheet)
     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
     f = QFont("DejaVu Sans")
-    f.setPixelSize(34)
+    f.setPixelSize(32)
     f.setBold(True)
     p.setFont(f)
     for i, (nm, im) in enumerate(crops):
@@ -149,7 +163,73 @@ def object_sheet(c, key, ref_path, names, prog):
     out = os.path.join(c.win.outputs_dir(), "objects_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
     os.makedirs(os.path.dirname(out), exist_ok=True)
     sheet.save(out, "PNG")
-    return out
+    return out, [nm for nm, _ in crops]
+
+
+VERIFY_SYSTEM = ("You check a generated interior render against the approved reference render of the same space. Picture 1 is the NEW render, picture 2 is the REFERENCE, picture 3 (if present) is a sheet of crops of the reference's objects. "
+                 "The new render shows the room from another camera, so only compare things that are visible in BOTH. "
+                 "List every object that is in the new render's view and also in the reference but is wrong in the new render: missing, a different design or shape (for example a different bed, headboard, chair or lamp), wrong colour, material or pattern, linen folds or cushions that differ, or the wrong position relative to the room. "
+                 "Ignore anything that only exists in one of them because of the camera angle, and ignore tiny differences. "
+                 "Answer with ONLY JSON: {\"ok\": true} if nothing important is wrong, otherwise {\"ok\": false, \"issues\": [\"short, concrete fix for each, naming the object and what it must look like, from the reference\"]} with at most 6 issues.")
+
+FIX_RULE = ("Picture 1 is a generated render of a room. Picture 2 is the approved REFERENCE render of the same room. Picture 3 is a sheet of crops of the reference's real objects.\n"
+            "Edit picture 1: keep its camera, framing, perspective, walls, windows, lighting, and everything that is already right EXACTLY as it is. Change ONLY these objects so each one is identical to the real object in the reference / sheet (same design, shape, proportions, colour, material, pattern, folds and details, turned to this camera):\n%s\n"
+            "Do not move anything else. The sheet's layout and captions must never appear in the result.")
+
+
+def verify_and_fix(c, g, value):
+    """After a picture is made: compare it with the reference; if objects are wrong, one correcting pass redraws just those. Runs once per picture, in the background."""
+    ctx = getattr(g, "_fix_ctx", None)
+    if not ctx or getattr(g, "_fixing", False) or not getattr(g, "fix_cb", None) or not g.fix_cb.isChecked():
+        g._fixing = False
+        return
+    if not (isinstance(value, str) and os.path.exists(value)) or value.endswith("_dof.png"):
+        return
+    from PySide6.QtCore import QTimer
+    tries = {"n": 0}
+
+    def go():
+        if g.busy and tries["n"] < 120:
+            tries["n"] += 1
+            QTimer.singleShot(700, go)
+            return
+        if c._stopped or getattr(g, "_fixing", False):
+            return
+        g.set_busy(True, "Checking the picture against the reference...")
+        key = ctx["key"]
+
+        def work(prog):
+            pics = [A.small(c._png_of(value)[0], 1400), A.small(c._png_of(ctx["ref"])[0], 1400)]
+            if ctx.get("sheet") and os.path.exists(ctx["sheet"]):
+                pics.append(A.small(c._png_of(ctx["sheet"])[0], 1400))
+            return A.ask(key, VERIFY_SYSTEM, "Objects to check include: " + (", ".join(ctx.get("names") or []) or "all main furniture and fittings") + ".", 1200, pics, low=False)
+        th = _Work(work, c)
+
+        def done(res, err):
+            c._threads = [t for t in c._threads if t.isRunning()]
+            import json
+            issues = []
+            try:
+                raw = res or ""
+                d = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+                if not d.get("ok", True):
+                    issues = [str(x) for x in (d.get("issues") or []) if str(x).strip()][:6]
+            except Exception:
+                issues = []
+            if err or not issues or c._stopped:
+                g.set_busy(False, "Checked against the reference: nothing important to fix." if not err else "Check skipped.")
+                return
+            g.set_busy(False, "")
+            from node_media import _Pic
+            order = [_Pic(value), _Pic(ctx["ref"])] + ([_Pic(ctx["sheet"])] if ctx.get("sheet") and os.path.exists(ctx["sheet"]) else [])
+            g._fixing = True
+            if not c._start_batch(g, ctx["w"], order, FIX_RULE % "\n".join("- " + x for x in issues), [""]):
+                g._fixing = False
+        th.done.connect(done)
+        th.finished.connect(th.deleteLater)
+        c._threads.append(th)
+        th.start()
+    QTimer.singleShot(1200, go)
 
 
 def proj_pic(c, g):
@@ -237,6 +317,11 @@ class RoomAngleNode(GenNode):
         self.read_btn.setToolTip("On: the assistant first writes down every piece of furniture in the reference with its fine detail (linen folds, cushions, curtains), so it stays the same in the new view. It costs about 1 to 2 credits the first time; the same reference is remembered after that. Off: the pictures go straight to the image model.")
         self.read_btn.toggled.connect(lambda _=False: self.canvas.touch())
         self.row2.addWidget(self.read_btn)
+        self.fix_cb = QCheckBox("Check and fix")
+        self.fix_cb.setChecked(True)
+        self.fix_cb.setToolTip("On: after the picture is made, the assistant compares it with the reference. If a piece of furniture or a fitting is missing, a different design, or the wrong colour or folds, one extra correcting pass redraws just those, using the object sheet. It costs a second picture only when something is wrong. Off: you get the first picture as it is.")
+        self.fix_cb.toggled.connect(lambda _=False: self.canvas.touch())
+        self.row2.addWidget(self.fix_cb)
         self.row2.addStretch(1)
 
     def empty_text(self):
@@ -300,7 +385,7 @@ class RoomAngleNode(GenNode):
             self.status.setText("1 New shot: %s  ·  2 Depth: %s  ·  3 Reference: %s" % (new.title if hasattr(new, "title") else "picture", d.title if d else "none", os.path.basename(refs[0].path) if len(refs) == 1 else "%d pictures" % len(refs)))
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), auto=getattr(self, "_auto", ""), model=self.model.currentText(), swapped=self.swapped, ref_path=self.ref_path, read_first=self.read_btn.isChecked(), iopts=self.image_opts())
+        return dict(prompt=self.prompt.toPlainText(), auto=getattr(self, "_auto", ""), model=self.model.currentText(), swapped=self.swapped, ref_path=self.ref_path, read_first=self.read_btn.isChecked(), fix=self.fix_cb.isChecked(), iopts=self.image_opts())
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
@@ -311,6 +396,7 @@ class RoomAngleNode(GenNode):
         if self.ref_path:
             self.ref_btn.setText("Reference: " + os.path.basename(self.ref_path)[:18])
         self.read_btn.setChecked(bool(d.get("read_first", True)))
+        self.fix_cb.setChecked(bool(d.get("fix", True)))
         self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
         if d.get("iopts"):
             self.sync_image_opts(d["iopts"])
@@ -394,11 +480,13 @@ def run_roomangle(c, g):
                     plan = ""
                 if plan:
                     A.save_memory(pk, plan)
-        sheet = ""
+        sheet, sheet_names = "", []
         try:
-            sheet = object_sheet(c, key, refs[0].path, (label_names(new) + [x for x in ('bed',) if x not in label_names(new)]), prog)   # the CAD bed is always replaced by the real one
+            sheet, sheet_names = object_sheet(c, key, refs[0].path, label_names(new) + [x for x in ("bed",) if x not in label_names(new)], prog)
         except Exception:
-            sheet = ""
+            sheet, sheet_names = "", []
+        g._sheet_names = sheet_names
+        prog(("Object sheet: " + ", ".join(sheet_names[:8])) if sheet_names else "No object sheet could be made from the reference; going on without it.")
         return (mem, plan, sheet)
 
     th = _Work(work, c)
@@ -427,11 +515,15 @@ def run_roomangle(c, g):
             prompt += "\n" + A.USER_RULE + extra
         if custom and sheet:
             prompt += "\n" + SHEET_PART % {"n": 2 + (1 if dep else 0) + (1 if proj else 0)}
+        if sheet and getattr(g, "_sheet_names", None):
+            prompt += "\nThe object sheet shows: " + ", ".join(g._sheet_names) + ". Each of these that is visible from the new camera must look exactly like its crop."
         if not custom and g.kind == "roomangle":
             g._auto = prompt.split("\nINVENTORY OF THE REFERENCE ROOM")[0].split("\nDEPTH OF FIELD")[0].split("\nSHOT PLAN")[0]
             g.prompt.setPlainText(g._auto)
         g.last_prompt = prompt
         g.prompt.setToolTip("Prompt used for the last picture:\n\n" + prompt)
+        g._fix_ctx = dict(ref=refs[0].path, sheet=sheet, shot=new.path, w=w, key=key, names=list(getattr(g, "_sheet_names", []) or []))
+        g._fixing = False
         c._start_batch(g, w, order, prompt, [""])
     th.done.connect(fin)
     th.finished.connect(th.deleteLater)
@@ -476,6 +568,14 @@ def install():
     def add_result(self, value):
         """A picture made from a Room viewer shot remembers that shot's camera, so using it as the reference (first frame) and moving the camera gives the next frame its projection with nothing to line up by hand."""
         _ar(self, value)
+        try:
+            if self.kind == "roomangle":
+                if getattr(self, "_fixing", False):
+                    self._fixing = False                       # this was the correcting pass: done
+                else:
+                    verify_and_fix(self.canvas, self, value)
+        except Exception:
+            pass
         try:
             import json
             if self.kind in ("roomangle", "gen") and isinstance(value, str) and os.path.exists(value) and value.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):

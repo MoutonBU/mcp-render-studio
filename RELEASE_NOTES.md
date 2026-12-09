@@ -1,3 +1,7 @@
+## 1.0.385
+- Robust object transfer for ANY space (bedroom, kitchen, basement, garage, office, shop...). The assistant now finds every significant object in the reference (furniture, appliances, fixtures, lamps, rugs, plants, art, vehicles, tools), not only labelled ones, and sends them as an object sheet. The prompt says every object in the new view must be drawn exactly as on the sheet, and that the CAD stand-in shapes of the 3D shot keep only position, size and direction. The status line lists what was found.
+- New "Check and fix" tick on Match Angle (Room) (on by default): after the picture is made, the assistant compares it with the reference. If something is missing, a different design, or has the wrong colour or folds (for example the bed), one correcting pass redraws just those objects from the reference. A second picture is only made when something is wrong.
+
 ## 1.0.384
 - Depth of field no longer copies the outlines of the depth map. The depth map now only says where the focus is and how far things are in broad terms; it is smoothed and reshaped to follow the edges of the finished picture, so the blur has no box-shaped zones around the CAD furniture and goes soft gradually.
 
