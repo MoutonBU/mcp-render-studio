@@ -1,3 +1,6 @@
+## 1.0.423
+- The Room depth card is live too: when you move the camera in the Room viewer, the depth map on the Match Angle card follows together with the live shot (with glass layers and the same grey scale as the final map).
+
 ## 1.0.422
 - Room shot and depth map: glass behind glass now shows. A balustrade or handrail seen through a window used to be hidden by the window's glass; up to four glass layers are now drawn, far to near, in both the shot and the depth map (glass keeps its own grey by opacity).
 

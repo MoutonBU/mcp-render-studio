@@ -1464,7 +1464,7 @@ class RoomViewer(QDialog):
         t.start(250)
 
     def _live_render(self):
-        if getattr(self, "_live_busy", False):
+        if getattr(self, "_live_busy", False) or getattr(self, "_shot_busy", False):
             self._live_t.start(150)
             return
         n, g = self.live_node()
@@ -1477,7 +1477,19 @@ class RoomViewer(QDialog):
         cam = self.eye.camera()
         parts = self._parts()
         state = list(self.eye.state())
-        th = _Work(lambda prog: Z.render(parts, cam, pw, ph, lit=not self.unlit), self.c)
+        dnode = None
+        try:                                                               # the depth map card of the same Match Angle card follows the camera too
+            dn = [x.src for x in self.c.wires if x.dst is g and getattr(x.src, "depth", False)]
+            dnode = dn[0] if dn else None
+        except Exception:
+            dnode = None
+        want_d = dnode is not None and self.depth_cb.isChecked()
+
+        def work_live(prog):
+            col = Z.render(parts, cam, pw, ph, lit=not self.unlit)
+            dep = Z.render(parts, cam, pw, ph, mode="depth") if want_d else None
+            return col, dep
+        th = _Work(work_live, self.c)
 
         def fin(res, err):
             self._live_busy = False
@@ -1485,9 +1497,12 @@ class RoomViewer(QDialog):
             try:
                 if res is not None and not err and n in self.c.nodes:
                     from PySide6.QtGui import QPixmap
-                    n.pix = QPixmap.fromImage(res)
+                    n.pix = QPixmap.fromImage(res[0])
                     n.live_state = state
                     n.update()
+                    if res[1] is not None and dnode is not None and dnode in self.c.nodes:
+                        dnode.pix = QPixmap.fromImage(res[1])
+                        dnode.update()
             except Exception:
                 pass
             if getattr(self, "_live_again", False):
@@ -1549,6 +1564,7 @@ class RoomViewer(QDialog):
         cam_state = list(self.eye.state())
         n = len([x for x in os.listdir(S.cache_dir("captures")) if x.startswith("room_shot_") and x.endswith(".png")]) + 1
         folder = S.cache_dir("captures")
+        self._shot_busy = True
         if sync_card is None:
             self.shot_btn.setEnabled(False)
             self.status.setText("Drawing the shot at %d x %d (a big model takes a while)..." % (W, H))
@@ -1633,12 +1649,16 @@ class RoomViewer(QDialog):
                     prog("Projection failed (%s). Going on without it." % str(ex)[:80])
             return fp, dp, pp
         if sync_card is not None:                                          # Run was pressed on the card: draw the full size shot from the live camera right now and put it in the live card
-            res = work(lambda *_: None)
+            try:
+                res = work(lambda *_: None)
+            finally:
+                self._shot_busy = False
             return self._update_live(res, n, sync_card)
         th = _Work(work, c)
         th.progress.connect(self.status.setText)
 
         def fin(res, err):
+            self._shot_busy = False
             c._threads = [t for t in c._threads if t.isRunning()]
             self.shot_btn.setEnabled(True)
             if err or not res:
