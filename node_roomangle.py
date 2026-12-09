@@ -504,6 +504,9 @@ def run_roomangle(c, g):
         prompt = custom or rule_text(dep, proj, len(order) - 1 - (1 if dep else 0) - (1 if proj else 0) - (1 if sheet else 0), bool(sheet))
         if mem:
             prompt += "\nINVENTORY OF THE REFERENCE ROOM (fixed and authoritative; reproduce each item, in the new view, with these exact details):\n" + mem
+        mm_ = (getattr(g, "dof", None) or {}).get("mm") or node_dof.shot_mm(c, g)
+        if mm_:
+            prompt += "\n" + node_dof.lens_text(mm_)
         dofs = node_dof.sentence(getattr(g, "dof", None), post=bool(node_dof._depth_path(c, g)))
         if dofs:
             prompt += "\n" + dofs

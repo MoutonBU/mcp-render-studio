@@ -20,7 +20,7 @@ import zbuf as Z
 from node_canvas import _Work
 
 SIZES = {"1600 x 900 (16:9)": (1600, 900), "1920 x 1080 (16:9)": (1920, 1080), "1536 x 1024 (3:2)": (1536, 1024), "1200 x 1200 (square)": (1200, 1200), "1024 x 1536 (portrait)": (1024, 1536)}
-LENSES = ("14", "18", "24", "28", "35", "50")                    # mm on a full-frame sensor (horizontal): 14 is very wide, 24 is a normal interior lens, 50 is a close-up
+LENSES = ("12", "14", "16", "18", "24", "28", "35", "50", "85", "135")                    # mm on a full-frame sensor (horizontal): 14 is very wide, 24 is a normal interior lens, 50 is a close-up
 HELP = "Alt + drag = orbit (left), pan (middle), zoom (right).  Drag = look round.  H = whole model.  W A S D = walk (Shift = faster).  Q / E = down / up.  Mouse wheel = forward / back.  Right-drag = slide sideways and up."
 
 
@@ -722,7 +722,7 @@ class RoomViewer(QDialog):
         self.lens.setEditable(True)
         self.lens.addItems(LENSES)
         self.lens.setCurrentText("24")
-        self.lens.setToolTip("Focal length in mm (full frame). 14-18 = very wide, 24 = normal interior, 35-50 = close-up of a table or bed.")
+        self.lens.setToolTip("Focal length in mm (full frame). 12-14 = ultra-wide, stretched edges and exaggerated depth; 16-18 = very wide; 24 = normal interior; 28-35 = natural; 50 = normal, no distortion; 85-135 = telephoto, flattened depth and shallow focus for close-ups of a lamp or armchair. The picture model is told which lens you used and draws that look.")
         self.lens.currentTextChanged.connect(self._lens_changed)
         r1.addWidget(self.lens)
         r1.addWidget(QLabel("mm"))

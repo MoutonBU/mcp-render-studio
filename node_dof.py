@@ -16,6 +16,38 @@ LENSES = [("Everything sharp", "deep", "Deep focus: everything from the nearest 
           ("Macro / detail", "macro", "a macro-style lens at f/2: only a thin slice at the focus distance is sharp; everything else melts into soft blur")]
 
 MARK = "DEPTH OF FIELD:"
+
+# what a focal length (full frame) does to a picture: told to the model together with the Room viewer's own perspective
+LOOKS = [(13, "an ultra-wide, almost fisheye lens", "Extreme perspective: lines at the edges lean and stretch strongly, things near the camera look huge and things far away tiny, rooms look much deeper and bigger than they are, straight lines near the frame edges bow slightly outward (barrel distortion)."),
+         (19, "a very wide lens", "Strong wide-angle perspective: verticals and edges lean toward the corners, near objects are stretched and enlarged, the room looks spacious with exaggerated depth."),
+         (30, "a wide interior lens", "Natural wide-angle architectural look: generous view of the room, slight stretching at the corners, verticals kept upright."),
+         (42, "a moderate lens", "A calm, natural perspective with little distortion, close to what the eye sees."),
+         (70, "a normal 50 mm lens", "Natural, undistorted perspective; objects keep true proportions; moderate background softness."),
+         (110, "a short telephoto lens", "Compressed perspective: depth is flattened, the background looks closer and larger behind the subject, straight lines stay straight, shallow depth of field, flattering proportions."),
+         (999, "a telephoto lens", "Strongly compressed, flat perspective: the far wall and objects appear stacked close behind the subject, tight framing, very shallow depth of field, no wide-angle stretching at all.")]
+
+
+def lens_text(mm):
+    """The look of this focal length, for the prompt: the 3D shot already has the true perspective, so the picture must keep it and show the lens's character."""
+    if not mm:
+        return ""
+    name, look = next(((n, t) for lim, n, t in LOOKS if mm < lim), (LOOKS[-1][1], LOOKS[-1][2]))
+    return ("CAMERA LENS: the picture is photographed with %s (%g mm, full frame). %s The 3D shot (picture 1) was drawn with exactly this lens, so its perspective is the true perspective of this lens: keep it exactly, never straighten, widen or crop it, and let the lens's character show in how things are drawn." % (name, mm, look))
+
+
+def shot_mm(c, g):
+    """The focal length of the Room viewer shot connected to this card (from the camera saved with the shot), or None."""
+    import json
+    try:
+        for n in c.inputs_of(g):
+            cp = (getattr(n, "path", "") or "")[:-4] + ".cam.json"
+            if getattr(n, "room_shot", False) and os.path.exists(cp):
+                with open(cp) as f:
+                    st = json.load(f)["state"]
+                return float(st[5])
+    except Exception:
+        pass
+    return None
 K = {"deep": 0.0, "f8": 0.010, "f4": 0.026, "f28": 0.042, "f18": 0.065, "macro": 0.09}      # blur radius as a share of the picture width per 1/metre of distance from the focus plane
 
 
@@ -35,7 +67,8 @@ def grey_to_m(g, rng):
     return zn * math.exp((1.0 - g / 255.0) * math.log(zf / zn))
 
 
-SHARP = "DEPTH OF FIELD: keep EVERYTHING in sharp focus from the nearest to the farthest surface; no blur at all (a lens blur is added exactly afterwards, using the depth map)."
+SHARP = ("DEPTH OF FIELD: keep EVERYTHING in sharp focus from the nearest to the farthest surface; no blur at all (a lens blur is added exactly afterwards, using the depth map). "
+         "This changes nothing else: the camera angle, framing, perspective, layout and every object stay exactly as picture 1 shows them.")
 
 
 def sentence(dof, depth_path=None, post=False):
@@ -271,7 +304,7 @@ def _guided(p, guide, r, eps):
     return m(a) * guide + m(b)
 
 
-def apply_blur(img_path, depth_path, dof, out_path=None):
+def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
     """A copy of the picture with a lens blur that follows the depth map: sharp at the focus distance, softer the further a surface is in front of or behind it. Returns the new file path."""
     import numpy as np
     from PySide6.QtCore import Qt
@@ -314,8 +347,11 @@ def apply_blur(img_path, depth_path, dof, out_path=None):
         inv = np.frombuffer(full.constBits(), dtype=np.uint8).reshape(H, full.bytesPerLine())[:, :W].astype(np.float32) / 255.0 * (hi_ - lo) + lo
     except Exception:
         inv = 1.0 / z
+    if mm:
+        k *= float(np.clip((mm / 35.0) ** 2, 0.35, 3.0))                          # a longer lens makes a shallower field, a wide one a deeper field
     coc = k * W * np.abs(1.0 / zfoc - inv)                                        # blur radius in pixels
-    coc = np.clip(coc, 0.0, 0.035 * W)
+    cmax = 0.022 * W                                                              # soft ceiling: even with the focus far away the near part is softened, never wiped out
+    coc = cmax * np.tanh(coc / cmax)
     coc = _gauss(coc.astype(np.float32), max(1.0, W / 700.0))                        # no hard steps in the blur
     sc = W / 1536.0
     radii = [0.0, 1.5, 3.0, 5.0, 8.0, 12.0, 18.0, 26.0, 36.0, 52.0]
@@ -352,7 +388,7 @@ def install(GenNode):
                     and value.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) and not value.endswith("_dof.png")):
                 dp = _depth_path(self.canvas, self)
                 if dp:
-                    out = apply_blur(value, dp, dof)
+                    out = apply_blur(value, dp, dof, mm=dof.get("mm") or shot_mm(self.canvas, self))
                     if out:
                         orig(self, out)
                         self.status.setText("Depth of field applied from the depth map (%s). The sharp picture is the previous one in the history." % label(dof).replace("DoF ", ""))

@@ -1,3 +1,7 @@
+## 1.0.387
+- Depth of field no longer wrecks the shot when the focus is on the far end of the depth map: the blur now has a soft ceiling, so near objects are softened but keep their shape, and the prompt says the camera angle, framing and layout of the Room shot must stay exactly as drawn.
+- Camera lens: the Room viewer lens list now runs 12, 14, 16, 18, 24, 28, 35, 50, 85, 135 mm. The lens of the shot you took is saved with it and told to the picture model with its character: 12-14 mm stretched edges and exaggerated depth (almost fisheye), 16-18 very wide, 24 wide interior, 35 natural, 50 normal, 85-135 compressed telephoto look. It also scales the depth of field: a long lens blurs more, a wide lens keeps more in focus.
+
 ## 1.0.386
 - Picture cards now show two buttons when you hover them: Draw (the normal pens, text and stamps) and SAM 3 (select objects).
 - Selecting an object is now instant. When the SAM 3 window opens, a small selection model (about 45 MB, downloaded once, runs inside the program, no engine to start) reads the picture in about a second. Then, as you move over the picture, the object under the pointer lights up; click to select it. Mouse wheel switches between a small part, a bigger piece and the whole object; Shift+click adds to the last selection. If you type a word in the box, the slower SAM 3 engine is used instead, as before.
