@@ -239,7 +239,7 @@ def _rgb(img):
     im = img.convertToFormat(QImage.Format.Format_RGB888)
     w, h = im.width(), im.height()
     a = np.frombuffer(im.constBits(), dtype=np.uint8).reshape(h, im.bytesPerLine())[:, :w * 3]
-    return a.reshape(h, w, 3)
+    return a.reshape(h, w, 3).copy()                                       # a copy: the QImage that owns these bytes is freed when this function returns (reading them afterwards crashed the program)
 
 
 def project(soup, cam_new, cam_ref, ref_img, W, H, edge=1400):
@@ -318,7 +318,7 @@ def project_warp(soup, cam_new, cam_ref, ref_path, W, H, edge=1280):
     inv = np.maximum(a * disp.astype(np.float64) + b, 1.0 / 400.0)
     z = (1.0 / inv).astype(np.float32)
     z = np.where(fin & (np.abs(z - zr) < 0.12 * zr), z, z)                      # (the picture's own depth is kept: it is the one that knows the real furniture)
-    rgb = np.ascontiguousarray(_rgb(ref).copy())
+    rgb = _rgb(ref)
     # rays of the reference camera
     e1, r1, u1, f1v = basis(cam_ref)
     f1 = (RW / 2.0) / math.tan(math.radians(cam_ref.fov / 2.0))
