@@ -1,3 +1,6 @@
+## 1.0.402
+- FIXED: the model squeezed the whole bed into the frame. The prompt now says cropping is intended: whatever runs off the edge of the new shot (bed, end table, walls) must run off the edge of the result in the same way, never shrunk, moved or zoomed out to fit a whole object in. The object sheet text says the same.
+
 ## 1.0.401
 - Back to the version of Match Angle (Room) that held the camera angle: the original prompt ("locked layout", not "repaint"), the original object sheet text, and the sheet holds only the objects you labelled on the new shot (plus the bed), not every object in the room. The short depth-of-field line is back as it was. (If you label nothing, the sheet still lists every significant object.)
 

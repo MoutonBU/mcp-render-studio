@@ -23,6 +23,8 @@ ROOM_MEMORY_SYSTEM = ("You study ONE finished interior render and write an exact
 ROOM_RULE = ("Make ONE photorealistic interior photograph.\n"
              "PICTURE 1 is the NEW SHOT: a plain 3D view of the room from the new camera position. It is a LOCKED LAYOUT: keep its camera position, lens, framing, perspective, walls, windows, ceiling, floor, stairs and every opening exactly. "
              "Nothing may be moved, added to the architecture or reshaped.\n"
+             "CROPPING IS INTENDED: whatever runs off the edge of picture 1 (the bed, the end table, a wall, the floor) must run off the edge of the result in exactly the same way, cut by the frame at the same place. "
+             "Never shrink, move, re-frame or zoom out to fit a whole piece of furniture into the picture, and never show more of an object than picture 1 shows. The reference and the object sheet show objects whole only so that you can see their design; the result shows just the part that picture 1 shows, at picture 1's size.\n"
              "%(depth)s"
              "%(proj)s"
              "%(sheet)s"
@@ -43,8 +45,9 @@ ROOM_RULE = ("Make ONE photorealistic interior photograph.\n"
 
 PLAN_SYSTEM = ("You plan ONE new camera view of a room that already has a finished reference render. You get: the NEW SHOT (a plain 3D view from the new camera position, possibly with red labels), optionally its depth map, "
                "the finished reference render(s), and the written inventory of the reference room. First work out where the new camera stands and which way it looks, relative to the room frame of the reference "
-               "(for example 'standing at the foot of the bed, looking at the wardrobe wall, the window wall on the right'). Then write four short lists. "
+               "(for example 'standing at the foot of the bed, looking at the wardrobe wall, the window wall on the right'). Then write five short lists. "
                "IN FRAME: every furniture piece and fitting that really stands inside this view, and where. Only things the 3D shot's geometry or labels support, or that the inventory places in that part of the room. "
+               "CUT BY THE FRAME: every piece that picture 1 shows only in part (it runs off an edge), and which part is cut off (for example 'the bed: only its head end and left side are in frame, the foot is out of frame'); these must stay cut in the result, never shrunk to fit. "
                "LEFT OUT: furniture and decor from the reference that stands behind the camera or outside this frame, and so must NOT appear (be specific: for example 'fireplace, desk and armchairs are behind the camera'). "
                "UNSEEN SURFACES: the parts of the walls, floor, ceiling and view outside that this view shows but the reference does not, and how to finish them from the room's own materials and style (plain, no new furniture). "
                "CLOSE-UP / OPPOSITE SIDE: for a close-up, name the object and the exact material, weave, grain, stitching, folds and finish it must show at this size, taken from the reference; for a view of the opposite side, say which walls and pieces come from the inventory or the earlier views and which are completed in the room's own style. "
@@ -64,7 +67,7 @@ PROJ_PART = ("PICTURE %(n)d is the FINISHED REFERENCE PROJECTED onto the 3D room
 SHEET_PART = ("PICTURE %(n)d is an OBJECT SHEET: close crops of the exact objects of the finished reference, each captioned with its name. "
               "The plain grey and beige blocks in picture 1 are only untextured placeholders for the furniture, so never copy their colour, material or plain shape. "
               "Wherever picture 1 shows a label or a block with one of these names, draw THAT object from the sheet: the identical design, shape, headboard, mattress, linen and folds, fabric, colour and finish, "
-              "scaled and turned to the new viewpoint. The bed in picture 1 is a CAD (ArchiCAD/IFC) stand-in: keep only its position, footprint and orientation, REPLACE it completely with the real bed from the sheet (its true headboard shape and height, frame, legs or base, mattress thickness, bedding, pillows, throw, folds), never the CAD bed's shape. The sheet's own layout and captions must never appear in the result.\n")
+              "scaled and turned to the new viewpoint. The bed in picture 1 is a CAD (ArchiCAD/IFC) stand-in: keep only its position, footprint and orientation, REPLACE it completely with the real bed from the sheet (its true headboard shape and height, frame, legs or base, mattress thickness, bedding, pillows, throw, folds), never the CAD bed's shape. The sheet shows each object whole: in the result draw only the part that picture 1 shows, cut off by the frame exactly as picture 1 cuts it, and never shrink or move an object to fit it in. The sheet's own layout and captions must never appear in the result.\n")
 
 BOX_SYSTEM_LABELLED = ("You find named objects in an interior picture. For each name given, return the tight bounding box of that one object (the biggest or most complete one) as [x0, y0, x1, y1] in thousandths of the picture width and height "
                         "(0 to 1000, origin top left). For a bed, include the headboard, mattress, linen and pillows. If an object is not visible, leave it out. Answer with ONLY a JSON object, name to box, no other text.")
