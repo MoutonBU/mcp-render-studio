@@ -25,6 +25,8 @@ ROOM_RULE = ("Make ONE photorealistic interior photograph.\n"
              "Nothing may be moved, added to the architecture or reshaped.\n"
              "%(depth)s"
              "%(proj)s"
+             "%(sheet)s"
+             "The plain grey and beige blocks in picture 1 are only untextured placeholders for the furniture (a bed is a box, a lamp a cylinder): never copy their colour, material or plain shape, draw the real designed object from the reference instead.\n"
              "PICTURE %(ref)s is the FINISHED REFERENCE render of the same room (the approved look). Copy from it everything that stands in or fills the room: all materials, finishes and colours, the furniture design, "
              "fabrics, cushions, bed linen and its folds, curtains and how they hang, rugs, lamps, decor and objects, the view outside the windows, and the lighting direction, colour and time of day. "
              "A piece of furniture appears in the new view ONLY if it physically stands inside what picture 1 shows; then it keeps its design, size and details. "
@@ -58,16 +60,110 @@ PROJ_PART = ("PICTURE %(n)d is the FINISHED REFERENCE PROJECTED onto the 3D room
              "Its smeared look must never appear in the result.\n")
 
 
+SHEET_PART = ("PICTURE %(n)d is an OBJECT SHEET: close crops of the exact objects of the finished reference, each captioned with its name. "
+              "The plain grey and beige blocks in picture 1 are only untextured placeholders for the furniture, so never copy their colour, material or plain shape. "
+              "Wherever picture 1 shows a label or a block with one of these names, draw THAT object from the sheet: the identical design, shape, headboard, mattress, linen and folds, fabric, colour and finish, "
+              "scaled and turned to the new viewpoint. The sheet's own layout and captions must never appear in the result.\n")
+
+BOX_SYSTEM = ("You find named objects in an interior picture. For each name given, return the tight bounding box of that one object (the biggest or most complete one) as [x0, y0, x1, y1] in thousandths of the picture width and height "
+              "(0 to 1000, origin top left). For a bed, include the headboard, mattress, linen and pillows. If an object is not visible, leave it out. Answer with ONLY a JSON object, name to box, no other text.")
+
+SKIP = {"wall", "walls", "floor", "ceiling", "window", "windows", "door", "doors", "roof", "sky", "stairs", "stair"}
+
+
+def label_names(node):
+    """The distinct object names written on the new shot's labels ('Bed (lower left)' -> 'bed'), in order, without architecture words."""
+    out, seen = [], set()
+    for t in (getattr(node, "mark_legend", None) or []):
+        nm = str(t).split(" (")[0].strip().lower()
+        key = nm.replace(" ", "")
+        if not nm or nm in SKIP or key in seen:
+            continue
+        seen.add(key)
+        out.append(nm)
+    return out
+
+
+def object_sheet(c, key, ref_path, names, prog):
+    """Crops of every labelled object, cut from the finished reference and laid out on one captioned sheet. Returns the file path or ''."""
+    import hashlib
+    import json
+    import time
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QColor, QFont, QImage, QPainter
+    if not names:
+        return ""
+    ck = "objs:" + A.memory_key([ref_path]) + hashlib.sha1("|".join(names).encode()).hexdigest()[:8]
+    raw = A.load_memory(ck)
+    if not raw:
+        prog("Finding the bed, lamps and other labelled objects in the reference...")
+        try:
+            raw = A.ask(key, BOX_SYSTEM, "Names: " + ", ".join(names), 900, [c._png_of(ref_path)[0]], low=False).strip()
+        except RuntimeError:
+            raw = ""
+        if raw:
+            A.save_memory(ck, raw)
+    try:
+        a, b = raw.index("{"), raw.rindex("}") + 1
+        boxes = json.loads(raw[a:b])
+    except Exception:
+        return ""
+    ref = QImage(ref_path)
+    if ref.isNull():
+        return ""
+    W, H = ref.width(), ref.height()
+    crops = []
+    for nm, bx in boxes.items():
+        try:
+            x0, y0, x1, y1 = [float(v) for v in bx[:4]]
+        except Exception:
+            continue
+        x0, x1, y0, y1 = sorted((x0, x1))[0] / 1000.0, sorted((x0, x1))[1] / 1000.0, sorted((y0, y1))[0] / 1000.0, sorted((y0, y1))[1] / 1000.0
+        mw, mh = (x1 - x0) * 0.08, (y1 - y0) * 0.08
+        r = QRectF(max(0, (x0 - mw) * W), max(0, (y0 - mh) * H), 0, 0)
+        r.setRight(min(W, (x1 + mw) * W))
+        r.setBottom(min(H, (y1 + mh) * H))
+        if r.width() < 40 or r.height() < 40:
+            continue
+        crops.append((str(nm), ref.copy(r.toRect())))
+    if not crops:
+        return ""
+    cell = 760
+    cols = 2 if len(crops) > 1 else 1
+    rows = (len(crops) + cols - 1) // cols
+    sheet = QImage(cols * cell, rows * (cell + 60), QImage.Format.Format_RGB32)
+    sheet.fill(QColor("#1c1c1c"))
+    p = QPainter(sheet)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    f = QFont("DejaVu Sans")
+    f.setPixelSize(34)
+    f.setBold(True)
+    p.setFont(f)
+    for i, (nm, im) in enumerate(crops):
+        x, y = (i % cols) * cell, (i // cols) * (cell + 60)
+        p.setPen(QColor("#ffffff"))
+        p.drawText(QRectF(x + 12, y + 8, cell - 24, 46), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, nm.upper())
+        sc = im.scaled(cell - 20, cell - 20, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        p.drawImage(x + 10 + (cell - 20 - sc.width()) // 2, y + 56 + (cell - 20 - sc.height()) // 2, sc)
+    p.end()
+    out = os.path.join(c.win.outputs_dir(), "objects_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    sheet.save(out, "PNG")
+    return out
+
+
 def proj_pic(c, g):
     d = [n for n in c.inputs_of(g) if n.out_type == "image" and getattr(n, "room_proj", False) and getattr(n, "path", "") and os.path.exists(n.path)]
     return d[-1] if d else None
 
 
-def rule_text(dep, proj, nref):
+def rule_text(dep, proj, nref, sheet=False):
     pn = 2 + (1 if dep else 0)
-    first = pn + (1 if proj else 0)
+    sn = pn + (1 if proj else 0)
+    first = sn + (1 if sheet else 0)
     ref_no = first if nref <= 1 else "%d to %d" % (first, first + nref - 1)
-    return ROOM_RULE % {"depth": DEPTH_PART if dep else "", "proj": (PROJ_PART % {"n": pn}) if proj else "", "ref": ref_no}
+    return ROOM_RULE % {"depth": DEPTH_PART if dep else "", "proj": (PROJ_PART % {"n": pn}) if proj else "",
+                        "sheet": (SHEET_PART % {"n": sn}) if sheet else "", "ref": ref_no}
 
 
 def depth_pic(c, g):
@@ -298,7 +394,12 @@ def run_roomangle(c, g):
                     plan = ""
                 if plan:
                     A.save_memory(pk, plan)
-        return (mem, plan)
+        sheet = ""
+        try:
+            sheet = object_sheet(c, key, refs[0].path, label_names(new), prog)
+        except Exception:
+            sheet = ""
+        return (mem, plan, sheet)
 
     th = _Work(work, c)
     th.progress.connect(g.status.setText)
@@ -309,12 +410,13 @@ def run_roomangle(c, g):
         if c._stopped:
             c._finish(g, False, "Stopped.")
             return
-        mem, plan = res if (res and not err) else ("", "")
-        order = [new] + ([dep] if dep else []) + ([proj] if proj else []) + list(refs[:5])
-        prompt = custom or rule_text(dep, proj, len(order) - 1 - (1 if dep else 0) - (1 if proj else 0))
+        mem, plan, sheet = res if (res and not err) else ("", "", "")
+        from types import SimpleNamespace
+        order = [new] + ([dep] if dep else []) + ([proj] if proj else []) + ([SimpleNamespace(path=sheet)] if sheet else []) + list(refs[:5])
+        prompt = custom or rule_text(dep, proj, len(order) - 1 - (1 if dep else 0) - (1 if proj else 0) - (1 if sheet else 0), bool(sheet))
         if mem:
             prompt += "\nINVENTORY OF THE REFERENCE ROOM (fixed and authoritative; reproduce each item, in the new view, with these exact details):\n" + mem
-        dofs = node_dof.sentence(getattr(g, "dof", None))
+        dofs = node_dof.sentence(getattr(g, "dof", None), post=bool(node_dof._depth_path(c, g)))
         if dofs:
             prompt += "\n" + dofs
         if plan:
@@ -323,6 +425,11 @@ def run_roomangle(c, g):
             prompt += "\nThe last %d reference picture(s) are earlier approved views of OTHER parts of this same room. Where the new view overlaps them, copy their finishes and details so the whole room stays one consistent place." % nview
         if extra:
             prompt += "\n" + A.USER_RULE + extra
+        if custom and sheet:
+            prompt += "\n" + SHEET_PART % {"n": 2 + (1 if dep else 0) + (1 if proj else 0)}
+        if not custom and g.kind == "roomangle":
+            g._auto = prompt.split("\nINVENTORY OF THE REFERENCE ROOM")[0].split("\nDEPTH OF FIELD")[0].split("\nSHOT PLAN")[0]
+            g.prompt.setPlainText(g._auto)
         g.last_prompt = prompt
         g.prompt.setToolTip("Prompt used for the last picture:\n\n" + prompt)
         c._start_batch(g, w, order, prompt, [""])

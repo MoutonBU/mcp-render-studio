@@ -16,6 +16,7 @@ LENSES = [("Everything sharp", "deep", "Deep focus: everything from the nearest 
           ("Macro / detail", "macro", "a macro-style lens at f/2: only a thin slice at the focus distance is sharp; everything else melts into soft blur")]
 
 MARK = "DEPTH OF FIELD:"
+K = {"deep": 0.0, "f8": 0.010, "f4": 0.026, "f28": 0.042, "f18": 0.065, "macro": 0.09}      # blur radius as a share of the picture width per 1/metre of distance from the focus plane
 
 
 def depth_range(path):
@@ -34,10 +35,15 @@ def grey_to_m(g, rng):
     return zn * math.exp((1.0 - g / 255.0) * math.log(zf / zn))
 
 
-def sentence(dof, depth_path=None):
-    """The depth-of-field instruction for the prompt, or '' when it is off."""
+SHARP = "DEPTH OF FIELD: keep EVERYTHING in sharp focus from the nearest to the farthest surface; no blur at all (a lens blur is added exactly afterwards, using the depth map)."
+
+
+def sentence(dof, depth_path=None, post=False):
+    """The depth-of-field instruction for the prompt, or '' when it is off. post=True: the blur is made afterwards from the depth map, so the model is told to keep everything sharp."""
     if not dof or not dof.get("lens"):
         return ""
+    if post and dof["lens"] != "deep":
+        return SHARP
     lens = next((t for _l, k, t in LENSES if k == dof["lens"]), "")
     if dof["lens"] == "deep":
         return "%s %s" % (MARK, lens)
@@ -83,7 +89,7 @@ class DofDialog(QDialog):
         top.addWidget(self.lens)
         top.addStretch(1)
         v.addLayout(top)
-        self.hint = QLabel("Click the depth map on the thing that should be in perfect focus (the armchair, the lamp, the bed). Everything nearer or farther blurs, more the further away it is." if self.path else
+        self.hint = QLabel("Click the depth map on the thing that should be in perfect focus (the armchair, the lamp, the bed). After the picture is made, a real lens blur is added from this depth map: sharp at that distance, softer the further a surface is in front of it or behind it. The sharp picture stays in the card's history." if self.path else
                            "Connect the depth map from the Room viewer to pick the focus spot on it. Without it, the lens blur still works and focuses on the main subject.")
         self.hint.setWordWrap(True)
         self.hint.setStyleSheet("color:#9aa0a8;")
@@ -194,7 +200,7 @@ def open_dialog(g):
         t = g.prompt.toPlainText()
         if MARK in t:
             t = t[:t.index(MARK)].rstrip()
-        s = sentence(g.dof)
+        s = sentence(g.dof, post=bool(_depth_path(c, g)))
         g.prompt.setPlainText((t + ("\n" if t else "") + s) if s else t)
     c.touch()
 
@@ -223,3 +229,107 @@ def patch(cls, add_button=True):
         if getattr(self, "dof_btn", None) is not None:
             self.dof_btn.setText(label(self.dof))
     cls.extra_json, cls.load_extra = extra_json, load_extra
+
+
+# ------------------------------------------------------------------ the real blur, made from the depth map after the picture exists
+def _box(a, r, axis):
+    """Moving average of radius r along an axis (edges repeated), fast through a running sum."""
+    import numpy as np
+    r = int(r)
+    if r < 1:
+        return a
+    n = a.shape[axis]
+    pad = [(0, 0)] * a.ndim
+    pad[axis] = (r + 1, r)
+    c = np.cumsum(np.pad(a, pad, mode="edge"), axis=axis, dtype=np.float64)
+    hi = np.take(c, range(2 * r + 1, 2 * r + 1 + n), axis=axis)
+    lo = np.take(c, range(0, n), axis=axis)
+    return ((hi - lo) / (2 * r + 1)).astype(np.float32)
+
+
+def _gauss(a, sigma):
+    """Close to a Gaussian blur: three box passes along both axes."""
+    import numpy as np
+    if sigma < 0.5:
+        return a
+    w = max(1, int(round((math.sqrt(4.0 * sigma * sigma + 1.0) - 1.0) / 2.0)))
+    out = a
+    for _ in range(3):
+        out = _box(_box(out, w, 0), w, 1)
+    return out
+
+
+def apply_blur(img_path, depth_path, dof, out_path=None):
+    """A copy of the picture with a lens blur that follows the depth map: sharp at the focus distance, softer the further a surface is in front of or behind it. Returns the new file path."""
+    import numpy as np
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QImage
+    lens = dof.get("lens", "deep")
+    k = K.get(lens, 0.0)
+    if k <= 0:
+        return ""
+    im = QImage(img_path).convertToFormat(QImage.Format.Format_RGB888)
+    W, H = im.width(), im.height()
+    rgb = np.frombuffer(im.constBits(), dtype=np.uint8).reshape(H, im.bytesPerLine())[:, :W * 3].reshape(H, W, 3).astype(np.float32)
+    dm = QImage(depth_path).convertToFormat(QImage.Format.Format_Grayscale8).scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    g = np.frombuffer(dm.constBits(), dtype=np.uint8).reshape(H, dm.bytesPerLine())[:, :W].astype(np.float32)
+    rng = depth_range(depth_path) or (1.0, 12.0)
+    zn, zf = rng
+    z = zn * np.exp((1.0 - g / 255.0) * math.log(zf / zn))
+    z = np.where(g <= 2, zf * 1.6, z)                                             # black = sky or beyond the model: far away
+    if dof.get("metres"):
+        zfoc = float(dof["metres"])
+    elif dof.get("focus") is not None:
+        zfoc = zn * math.exp((1.0 - dof["focus"] / 255.0) * math.log(zf / zn))
+    else:
+        zfoc = float(np.median(z[H // 3: 2 * H // 3, W // 3: 2 * W // 3]))        # no spot chosen: the middle of the picture
+    coc = k * W * np.abs(1.0 / zfoc - 1.0 / z)                                    # blur radius in pixels
+    coc = np.clip(coc, 0.0, 0.035 * W)
+    coc = _gauss(coc.astype(np.float32), max(1.0, W / 700.0))                        # no hard steps in the blur
+    sc = W / 1536.0
+    radii = [0.0, 1.5, 3.0, 5.0, 8.0, 12.0, 18.0, 26.0, 36.0, 52.0]
+    radii = [r * sc for r in radii]
+    top = float(coc.max())
+    levels = [rgb]
+    used = [0.0]
+    for r in radii[1:]:
+        if used[-1] > top + 1e-3:
+            break
+        levels.append(_gauss(rgb, r / 2.0))
+        used.append(r)
+    out = np.zeros_like(rgb)
+    pos = np.interp(coc, used, np.arange(len(used)))
+    for i, lv in enumerate(levels):
+        wgt = np.clip(1.0 - np.abs(pos - i), 0.0, 1.0)[:, :, None]
+        out += lv * wgt
+    out = np.clip(out, 0, 255).astype(np.uint8)
+    res = QImage(np.ascontiguousarray(out).data, W, H, 3 * W, QImage.Format.Format_RGB888).copy()
+    out_path = out_path or (os.path.splitext(img_path)[0] + "_dof.png")
+    res.save(out_path, "PNG")
+    return out_path
+
+
+def install(GenNode):
+    """After a card makes a picture with DoF on and a depth map connected, the blurred copy is added to its history (the sharp one stays next to it)."""
+    orig = GenNode.add_result
+
+    def add_result(self, value):
+        orig(self, value)
+        try:
+            dof = getattr(self, "dof", None)
+            if (dof and dof.get("lens") not in (None, "deep") and isinstance(value, str) and os.path.exists(value)
+                    and value.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) and not value.endswith("_dof.png")):
+                dp = _depth_path(self.canvas, self)
+                if dp:
+                    out = apply_blur(value, dp, dof)
+                    if out:
+                        orig(self, out)
+                        self.status.setText("Depth of field applied from the depth map (%s). The sharp picture is the previous one in the history." % label(dof).replace("DoF ", ""))
+                else:
+                    self.status.setText("DoF is on, but no depth map is connected, so the blur was only asked of the model. Connect the Room viewer's depth map for an exact blur.")
+        except Exception as ex:
+            try:
+                self.status.setText("Depth of field could not be applied: %s" % str(ex)[:120])
+            except Exception:
+                pass
+    GenNode.add_result = add_result

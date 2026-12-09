@@ -972,6 +972,7 @@ def add_preset_button(g):
 
 import node_dof as _dof  # noqa: E402
 _dof.patch(GenNode)
+_dof.install(GenNode)
 
 
 # ------------------------------------------------------------------ register with the canvas

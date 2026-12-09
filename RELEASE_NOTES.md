@@ -1,3 +1,7 @@
+## 1.0.381
+- Bed (and every labelled object) now comes over from the reference. The assistant finds each object named on your Room shot labels (bed, lamp, end table, chair, vanity, mirror, painting, plant) in the reference, cuts it out and sends an OBJECT SHEET of captioned crops as an extra picture. The prompt says the plain blocks in the 3D shot are only placeholders, so the real bed (headboard, mattress, white linen, folds) is drawn at the labelled spot.
+- Depth of field now really works. With DoF on and a depth map connected, the picture is made sharp and a true lens blur is added afterwards from the depth map: sharp at the focus spot you clicked, softer the further a surface is in front of or behind it (f/8 gentle to f/1.8 strong). The blurred copy is added to the card's history next to the sharp one. Without a depth map it falls back to asking the model.
+
 ## 1.0.380
 - Room viewer: Match reference photo. Tick it to see your finished render faintly over the 3D view, walk the camera and set the lens until the room lines up with the photo, then press Lock camera to the photo (remembered per reference).
 - Every shot after that also makes a "Room projection": the reference photo painted onto the 3D room as seen from the new camera, so the bed and its linen, painting, mirror, vanity, plant and curtains land exactly where they really stand, with their true colours. It joins the Match Angle (Room) card as an extra picture; the prompt tells the model to redraw those objects properly at those places and fill the grey gaps in the room's style.
