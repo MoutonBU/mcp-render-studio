@@ -1,3 +1,7 @@
+## 1.0.368
+- Edit further: the Image Generator and the Video Generator have an "Edit" tick box. With it on, double-click the result to open the markup editor (pins, boxes, brushes): point at the couch, write "change the colour to #8a7f6a", and a Mark & Edit card is made next to it, connected, with your marks ready; press Apply edits. On a video it uses the last frame. The same is in the right-click menu of any picture card ("Edit this picture further (markup)..."), which also covers the pictures in Director's Cut.
+- Video Generator "Move" button: first and last frame in one click. Picture 1 = first view, picture 2 = the same room from the moved camera. It sets "start and end frame", writes the prompt that keeps furniture, curtains and bed folds identical and only moves the camera, and makes the clip.
+
 ## 1.0.367
 - New angle preset: the Image Generator and the Video Generator now have a "New angle" button next to the prompt builder. Connect picture 1 (the finished, approved look of the room) and picture 2 (the marked-up view from the new camera position, with beds, chairs, curtains labelled), press the button, and it fills in the full prompt (keep picture 2's camera, dress it with picture 1's materials, furniture, light and view, put every labelled object where its marker is, no markers or people in the result), sets the keep-out list and starts the run. In the Video Generator it also switches to "pictures as references" and describes a slow, steady move starting on the new view. Anything you already typed is kept as "Extra instructions".
 

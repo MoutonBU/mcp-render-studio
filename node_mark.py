@@ -814,6 +814,32 @@ def new_angle(g):
     c.run_node(g)
 
 
+ANGLE_MOVE = ("Picture 1 is the FIRST frame and picture 2 is the LAST frame of one continuous, smooth architectural camera move through the same room. "
+              "Both pictures show the same room with the same furniture, curtains, bed linen and folds, materials, colours, lighting and view outside. "
+              "The camera glides steadily and slowly from the position in picture 1 to the position in picture 2, like a real slider or gimbal move, in one unbroken shot with no cuts. "
+              "Nothing in the room moves or changes: every object keeps its exact shape, colour, fabric and place; only the point of view changes, so objects shift naturally with correct perspective and parallax. "
+              "No people, no added or vanishing furniture, no morphing, no flicker, no sudden changes of light. Photorealistic, natural daylight.")
+
+
+def move_between(g):
+    """Video card: picture 1 = first frame, picture 2 = last frame; one click sets 'start and end frame', writes the prompt and runs."""
+    c = g.canvas
+    if len(node_media.pics_in(c, g)) < 2:
+        g.status.setText("Connect the first view as picture 1 and the second view (the camera moved) as picture 2, then press Move.")
+        return
+    try:
+        g.use.setCurrentIndex(1)                              # start and end frame
+    except Exception:
+        pass
+    cur = g.prompt.toPlainText().strip()
+    if ANGLE_MOVE[:60] in cur:
+        cur = cur.replace(ANGLE_MOVE, "").strip()
+    g.prompt.setPlainText(ANGLE_MOVE + ("\nExtra instructions: " + cur if cur else ""))
+    if getattr(g, "neg", None) is not None and not g.neg.toPlainText().strip():
+        g.neg.setPlainText("people, morphing, flicker, cuts, extra furniture, changing colours, warped lines, text, watermark")
+    c.run_node(g)
+
+
 def add_preset_button(g):
     g.pre_btn = QPushButton("✦")
     g.pre_btn.setFixedWidth(34)
@@ -821,10 +847,19 @@ def add_preset_button(g):
     g.pre_btn.clicked.connect(lambda: open_prompt_builder(g))
     g.row.addWidget(g.pre_btn)
     if g.kind in ("gen", "video"):
+        from PySide6.QtWidgets import QCheckBox as _CB
+        g.edit_cb = _CB("Edit")
+        g.edit_cb.setToolTip("Edit this image further: with this ticked, double-click the result to open the markup editor (brushes, pins, boxes). Point at the couch, write 'change the colour to #8a7f6a', and a Mark & Edit card is made next to this one, ready to apply. On a video it uses the last frame.")
+        g.row.addWidget(g.edit_cb)
         g.angle_btn = QPushButton("New angle")
         g.angle_btn.setToolTip("Preset for a new camera view. Connect picture 1 = the finished look of the room, picture 2 = the marked-up view from the new angle (beds, chairs, curtains labelled). One click fills in the full prompt and makes it.")
         g.angle_btn.clicked.connect(lambda: new_angle(g))
         g.row.addWidget(g.angle_btn)
+        if g.kind == "video":
+            g.move_btn = QPushButton("Move")
+            g.move_btn.setToolTip("First and last frame: picture 1 = first view, picture 2 = the same room from the moved camera. One click sets 'start and end frame', writes the prompt that keeps every cushion, curtain and bed fold identical, and makes the clip.")
+            g.move_btn.clicked.connect(lambda: move_between(g))
+            g.row.addWidget(g.move_btn)
     import ai_ui
     ai_ui.add_voice_button(g, {"gen": "image", "mark": "edit", "video": "video"}.get(g.kind, "image"))
 

@@ -513,7 +513,53 @@ class Node(QGraphicsItem):
             return
         super().mousePressEvent(e)
 
+    def _edit_on(self):
+        cb = getattr(self, "edit_cb", None)
+        return bool(cb is not None and cb.isChecked())
+
+    def edit_further(self):
+        """Opens the markup editor on this picture (on a video: its last frame). Point at the couch, say 'change the colour to #8a7f6a' ... and a Mark & Edit card is made next to this one, connected, with those marks ready to apply."""
+        import time as _t
+        sp = self.path
+        if not sp or not os.path.exists(sp):
+            return
+        try:
+            if sp.lower().endswith((".mp4", ".mov", ".webm", ".m4v")):
+                from node_media import run_ffmpeg
+                out = os.path.join(self.canvas.win.outputs_dir(), "frame_last_%s.png" % _t.strftime("%Y%m%d_%H%M%S"))
+                os.makedirs(os.path.dirname(out), exist_ok=True)
+                try:
+                    run_ffmpeg(["-sseof", "-0.2", "-i", sp, "-frames:v", "1", "-update", "1", out], 180)
+                except Exception:
+                    run_ffmpeg(["-i", sp, "-frames:v", "1", "-update", "1", out], 180)
+                if not os.path.exists(out):
+                    return
+                sp = out
+            import node_mark
+            d = node_mark.MarkDialog(self.canvas.window(), QImage(sp), [])
+            if not d.exec() or not d.marks:
+                return
+            m = self.canvas.add_tool("mark", self.pos() + QPointF(self.w + 140, 0))
+            if sp != self.path:
+                src = self.canvas.add_image(sp, self.pos() + QPointF(self.w + 40, self.h + 40))
+                self.canvas.connect_nodes(src, m)
+            else:
+                self.canvas.connect_nodes(self, m)
+            m.marks = list(d.marks)
+            m.status.setText("%d mark%s ready. Press Apply edits." % (len(m.marks), "" if len(m.marks) == 1 else "s"))
+            m.update()
+            self.canvas.touch()
+        except Exception as ex:
+            try:
+                self.canvas.win.toast("Could not open the editor: %s" % str(ex)[:100])
+            except Exception:
+                pass
+
     def mouseDoubleClickEvent(self, e):
+        if self.path and self._edit_on():
+            self.edit_further()
+            e.accept()
+            return
         if self.path:
             self.canvas.preview_node(self)
             return
@@ -525,6 +571,8 @@ class Node(QGraphicsItem):
             d["tag"] = self.tag
         if getattr(self, "orig_path", ""):
             d["orig_path"] = self.orig_path
+        if self._edit_on():
+            d["ef"] = True
         return d
 
 
@@ -2203,6 +2251,8 @@ class NodeCanvas(QGraphicsView):
                     m.addAction("B-roll shots from the connected picture...", _broll)
                 if len(getattr(it, "history", []) or []) > 1 and getattr(it, "hi", 0) > 0 and not it.is_video:
                     m.addAction("Show what the last edit changed (pink)", lambda n=it: self.show_changes(n))
+            if it.path and getattr(it, "out_type", "") in ("image", "video"):
+                m.addAction("Edit this picture further (markup)..." if not getattr(it, "is_video", False) else "Edit the last frame further (markup)...", lambda n=it: n.edit_further())
             if it.path:
                 if it.is_video:
                     import inline_player
@@ -3771,6 +3821,8 @@ class NodeCanvas(QGraphicsView):
             n.apply_size(d["sz"][0], d["sz"][1])
         if n is not None and d.get("tag") in TAGS:
             n.tag = d["tag"]
+        if n is not None and d.get("ef") and getattr(n, "edit_cb", None) is not None:
+            n.edit_cb.setChecked(True)
         return n
 
     def _make_(self, d, pos, nid=None):

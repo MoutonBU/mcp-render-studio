@@ -352,11 +352,19 @@ class VideoNode(SoundMixin, GenNode):
         GenNode.mousePressEvent(self, e)
 
     def mouseDoubleClickEvent(self, e):
+        if self.path and self._edit_on() and os.path.exists(self.path):
+            self.edit_further()                          # the "Edit" tick is on: double-click opens the markup editor on the last frame
+            e.accept()
+            return
         if self.path and self.path.lower().endswith((".mp4", ".mov", ".webm", ".m4v")) and os.path.exists(self.path):
             import inline_player
             import video_viewer
             inline_player.stop_node(self)
             self.canvas.open_video_full(self)                              # double-click: the clip in a large window
+            e.accept()
+            return
+        if self.path and self._edit_on():
+            self.edit_further()                          # the "Edit" tick is on: double-click opens the markup editor on the last frame
             e.accept()
             return
         if self.path:
