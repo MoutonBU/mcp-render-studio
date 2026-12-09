@@ -1,3 +1,6 @@
+## 1.0.403
+- Camera angle: your own history shows the first runs (v39 to v43) kept the close, cropped view of Room shot 7 and the drift started with the update that made the object sheet and prompt work for any kind of room. Everything that update added to the prompt is now removed: the "any kind of space ... the 3D shot only gives the layout" paragraph, the extra "object sheet shows ..." line, and the any-space wording of the room inventory. The prompt is the one of the run that held the angle, plus the cropping rule.
+
 ## 1.0.402
 - FIXED: the model squeezed the whole bed into the frame. The prompt now says cropping is intended: whatever runs off the edge of the new shot (bed, end table, walls) must run off the edge of the result in the same way, never shrunk, moved or zoomed out to fit a whole object in. The object sheet text says the same.
 

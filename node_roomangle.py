@@ -18,7 +18,7 @@ ROOM_MEMORY_SYSTEM = ("You study ONE finished interior render and write an exact
                       "what it is, its position in the room anchored to that frame (which wall, which corner, beside what, how far in metres), its size, shape, colour, material and fabric, and its fine detail: "
                       "how the linen is folded and layered, cushions (count, size, colour, arrangement), throws, curtain type and how it hangs, rug pattern, lamp and shade type, objects on tables and shelves, "
                       "pictures on walls. Then describe the floor, walls, ceiling, window and door frames, the view outside, and the light: its direction, colour and time of day. "
-                      "The space can be any kind (bedroom, living room, kitchen, bathroom, office, basement, garage, workshop, shop): list whatever it holds, such as cabinets, appliances, worktops, shelving, vehicles, tools, storage and fittings, with the same detail. Be exhaustive and factual. Do not invent anything that is not visible.")
+                      "Be exhaustive and factual. Do not invent anything that is not visible.")
 
 ROOM_RULE = ("Make ONE photorealistic interior photograph.\n"
              "PICTURE 1 is the NEW SHOT: a plain 3D view of the room from the new camera position. It is a LOCKED LAYOUT: keep its camera position, lens, framing, perspective, walls, windows, ceiling, floor, stairs and every opening exactly. "
@@ -40,8 +40,7 @@ ROOM_RULE = ("Make ONE photorealistic interior photograph.\n"
              "the same materials, colours, style and light as the rest of the room, plain and consistent, nothing dramatic or new in character.\n"
              "The whole set of views of this room must read as ONE room photographed by one photographer on one day: the same light direction, colour temperature, exposure and finish in every view, "
              "and every object keeps the identical design in every view, whether the shot is wide, a close-up of one object, or turned round to the opposite side.\n"
-             "This applies to any kind of space (bedroom, kitchen, basement, garage, office, shop, bathroom): the objects on the object sheet and in the reference are the truth for what stands in the space, the 3D shot only gives the layout. "
-             "No people, no text, no watermark. Photorealistic architectural photography.")
+                          "No people, no text, no watermark. Photorealistic architectural photography.")
 
 PLAN_SYSTEM = ("You plan ONE new camera view of a room that already has a finished reference render. You get: the NEW SHOT (a plain 3D view from the new camera position, possibly with red labels), optionally its depth map, "
                "the finished reference render(s), and the written inventory of the reference room. First work out where the new camera stands and which way it looks, relative to the room frame of the reference "
@@ -659,8 +658,6 @@ def run_roomangle(c, g):
             prompt += "\n" + A.USER_RULE + extra
         if custom and sheet:
             prompt += "\n" + SHEET_PART % {"n": 2 + (1 if dep else 0) + (1 if proj else 0)}
-        if sheet and getattr(g, "_sheet_names", None):
-            prompt += "\nThe object sheet shows: " + ", ".join(g._sheet_names) + ". Each of these that is visible from the new camera must look exactly like its crop."
         if not custom and g.kind == "roomangle":
             g._auto = prompt.split("\nINVENTORY OF THE REFERENCE ROOM")[0].split("\nDEPTH OF FIELD")[0].split("\nSHOT PLAN")[0]
             g.prompt.setPlainText(g._auto)
