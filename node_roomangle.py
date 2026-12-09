@@ -626,7 +626,12 @@ def run_roomangle(c, g):
             if sb is not None and not sb.isChecked():
                 raise RuntimeError("sheet off")
             nm_ = [] if proj else label_names(new) + [x for x in ("bed",) if x not in label_names(new)]      # with a projection every object of the reference counts (vanity, chair, plant), not only the labelled ones
-            sheet, sheet_names = object_sheet(c, key, refs[0].path, nm_, prog)
+            sp_ = refs[0].path
+            for _ in range(3):                                      # crop the objects from the sharp picture, not the copy with depth of field / lens effects baked in
+                for suf in ("_fx.png", "_dof.png"):
+                    if sp_.endswith(suf) and os.path.exists(sp_[:-len(suf)] + ".png"):
+                        sp_ = sp_[:-len(suf)] + ".png"
+            sheet, sheet_names = object_sheet(c, key, sp_, nm_, prog)
         except Exception:
             sheet, sheet_names = "", []
         g._sheet_names = sheet_names

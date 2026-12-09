@@ -1,3 +1,6 @@
+## 1.0.428
+- Match Angle (Room): the object sheet is cut from the sharp picture, not the copy with depth of field or lens effects baked in, so small objects and ornaments keep their detail.
+
 ## 1.0.427
 - Presets for Depth of field and Lens FX. Both dialogs have a Preset list on top: built-in looks (interior gentle/shallow, portrait wide open, cat's eye vintage, cinema anamorphic, macro; soft bloom, window glare, starburst, lens flare, dusty vintage) plus your own. "Save as..." stores the current settings under a name (marked with a star), "Delete" removes one of yours. A preset holds the look only, never the focus spot or a picture file.
 
