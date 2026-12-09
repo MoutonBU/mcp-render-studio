@@ -40,15 +40,22 @@ def _clip_near(tri):
 
 
 LAST_RANGE = None
+LAST_GLASS_RANGE = None
 LAST_Z = None
 
 
-def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True):
+def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True, glass=False, rng=None):
     """The picture as a QImage. mode "color": flat-shaded surfaces in their colours on a pale sky. mode "depth": near is white, far is black, sky black. ss = supersampling (2 = smoother edges, 4x the work)."""
     Vt, F, C = soup
     if C.ndim == 2 and C.shape[1] == 4:                                   # glass and other see-through triangles are left out of the plain shot, so windows show what is outside
         solid = C[:, 3] >= 128
+        if glass:                                                         # the glass pass: ONLY the see-through triangles (their depth and where they are)
+            solid = ~solid & (C[:, 3] > 0)
+            if not solid.any():
+                return None
         F, C = F[solid], C[solid][:, :3]
+    elif glass:
+        return None
     w, h = int(W * ss), int(H * ss)
     eye, r, u, fw = basis(cam)
     f = (w / 2.0) / math.tan(math.radians(cam.fov / 2.0))
@@ -116,6 +123,24 @@ def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True):
             for a in range(0, len(sel), per):
                 q = sel[a:a + per]
                 _raster(wt[q], wx0[q], wy0[q], wx1[q], wy1[q], sx, sy, zz, cw, ch, w, h, zbuf, tid)
+    if mode == "depth" and glass:
+        z2 = zbuf.reshape(h, w)
+        fin = z2[np.isfinite(z2)]
+        if not len(fin):
+            return None
+        zn = float(fin.min()) * 0.95                                      # the glass has its own near and far (it can be nearer than anything solid)
+        zf = max(zn * 1.3, float(fin.max()) * 1.05)
+        global LAST_GLASS_RANGE
+        LAST_GLASS_RANGE = (zn, zf)
+        g = 255.0 * np.clip(1.0 - np.log(np.maximum(z2, zn) / zn) / math.log(zf / zn), 0.0, 1.0)
+        gr = np.where(np.isfinite(z2), g, 0.0).astype(np.uint8)
+        al = np.where(np.isfinite(z2), 255, 0).astype(np.uint8)
+        rgba = np.stack([gr, gr, gr, al], axis=2)
+        img = QImage(np.ascontiguousarray(rgba).data, w, h, 4 * w, QImage.Format.Format_RGBA8888).copy()
+        if ss != 1:
+            from PySide6.QtCore import Qt
+            img = img.scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        return img
     if mode == "depth":
         global LAST_Z
         LAST_Z = (zbuf.reshape(h, w).copy(), w, h)

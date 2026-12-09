@@ -1507,6 +1507,21 @@ class RoomViewer(QDialog):
                     di = di.scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
                 dp = os.path.join(folder, "room_depth_%03d.png" % n)
                 di.save(dp, "PNG")
+                if Z.LAST_RANGE:                                  # the glass pass: depth and presence of the see-through surfaces (windows, glass), so the depth of field can treat glass like V-Ray's refraction alpha
+                    try:
+                        gi = Z.render(parts, cam, dw, dh, mode="depth", glass=True)
+                        gp = os.path.join(folder, "room_glass_%03d.png" % n)
+                        if gi is not None:
+                            if dw != W:
+                                gi = gi.scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                            gi.save(gp, "PNG")
+                            import json as _j
+                            with open(gp[:-4] + ".json", "w") as jf:
+                                _j.dump({"near": float(Z.LAST_GLASS_RANGE[0]), "far": float(Z.LAST_GLASS_RANGE[1])}, jf)
+                        elif os.path.exists(gp):
+                            os.remove(gp)
+                    except Exception:
+                        pass
                 if Z.LAST_RANGE:                                  # near and far distance of the grey scale, so a focus point can be turned into metres
                     try:
                         import json

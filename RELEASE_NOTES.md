@@ -1,3 +1,6 @@
+## 1.0.411
+- NEW Glass in the depth of field. The Room viewer now also saves a glass pass with each shot (room_glass_NNN.png: where the see-through surfaces are and their own depth). Two new DoF sliders use it: Glass (0 = look straight through windows, what is behind decides the blur, as before; 100 = glass counts as a solid surface, like a plain Z-depth; default 35, so glass slightly obscures) and Frost (frosted or dirty glass: everything seen through it is softened by a fixed amount). Focusing on a window itself now works too. Shots taken before this build have no glass pass: take the shot again.
+
 ## 1.0.410
 - NEW LIVE preview: while the Depth of field or Lens FX window is open, every change you make (lens, blades, focus spot, bloom, glare, scratches...) is worked out in the background and shown on the card itself, about a second after you stop moving the control. Nothing is added to the history until Apply; Cancel puts the card back as it was.
 - CHANGED Depth of field and Lens FX are always made AFTER the picture exists, never asked of the model (the prompt only asks for everything sharp). Depth of field also works with no depth map connected (the picture's own depth is used). Apply now runs the new settings on your latest picture straight away, with no new generation and no credits.

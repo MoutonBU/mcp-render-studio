@@ -144,6 +144,8 @@ class DofDialog(QDialog):
         self.hl = sl("Highlights:", "hl", 0, 300, 1.5, "How strongly bright lights (window glare, lamps, reflections) bloom into bright bokeh discs. 0 = none.")
         v.addLayout(ap)
         ap = QHBoxLayout()
+        self.glass = sl("Glass:", "glass", 0, 100, 0.35, "How much a window or glass surface itself counts in the depth map. 0 = look straight through it, what is behind decides the blur (the Room viewer's plain depth map). 100 = glass is treated as solid, like a normal Z-depth. Needs glass in the Room shot.")
+        self.frost = sl("Frost:", "frost", 0, 100, 0.0, "Frosted or dirty glass: everything seen through glass is softened by this much, however far it is. 0 = clear glass.")
         self.edge = sl("Centre bias:", "edge", -100, 100, 0.15, "Like V-Ray's Center Bias. Above 0: brighter rim on each disc (a ring, like a lens with spherical aberration). Below 0: brighter middle. 0 = flat discs.")
         self.aniso = sl("Anisotropy:", "aniso", -100, 100, 0.0, "Like V-Ray's Anisotropy: stretches every out-of-focus highlight sideways (above 0) or up and down (below 0), like an anamorphic lens.")
         self.bk = QPushButton(os.path.basename(self.dof.get("bokeh", "")) or "Bokeh image...")
@@ -157,7 +159,7 @@ class DofDialog(QDialog):
         v.addLayout(ap)
         for w_ in (self.blades,):
             w_.valueChanged.connect(self._shape)
-        for q in (self.rnd, self.rot, self.hl, self.edge, self.aniso):
+        for q in (self.rnd, self.rot, self.hl, self.edge, self.aniso, self.glass, self.frost):
             q.valueChanged.connect(self._shape)
         self._shape()
         self.hint = QLabel("Click the depth map on the thing that should be in perfect focus (the armchair, the lamp, the bed). After the picture is made, a real lens blur is added from this depth map: sharp at that distance, softer the further a surface is in front of it or behind it. The sharp picture stays in the card's history." if self.path else
@@ -187,13 +189,13 @@ class DofDialog(QDialog):
         self.on_change = None
         self.lens.currentIndexChanged.connect(self._emit)
         self.blades.valueChanged.connect(self._emit)
-        for q in (self.rnd, self.rot, self.hl, self.edge, self.aniso):
+        for q in (self.rnd, self.rot, self.hl, self.edge, self.aniso, self.glass, self.frost):
             q.valueChanged.connect(self._emit)
         self.resize(900, 640 if self.path else 260)
         self.show_pic()
 
     def _vals(self):
-        return dict(blades=int(self.blades.value()), round=self.rnd.value() / 100.0, rot=float(self.rot.value()), hl=self.hl.value() / 100.0, edge=self.edge.value() / 100.0, aniso=self.aniso.value() / 100.0)
+        return dict(blades=int(self.blades.value()), round=self.rnd.value() / 100.0, rot=float(self.rot.value()), hl=self.hl.value() / 100.0, edge=self.edge.value() / 100.0, aniso=self.aniso.value() / 100.0, glass=self.glass.value() / 100.0, frost=self.frost.value() / 100.0)
 
     def _shape(self, *_a):
         """A small picture of the aperture the settings give."""
@@ -443,6 +445,18 @@ def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
     zn, zf = rng
     z = zn * np.exp((1.0 - g / 255.0) * math.log(zf / zn))
     z = np.where(g <= 2, zf * 1.6, z)                                             # black = sky or beyond the model: far away
+    gz = gm = None                                                                # the glass pass of the Room shot (if there is glass in it): depth of the glass surface and where it is
+    try:
+        gpath = os.path.join(os.path.dirname(depth_path), os.path.basename(depth_path).replace("room_depth_", "room_glass_"))
+        if have and gpath != depth_path and os.path.exists(gpath) and os.path.exists(gpath[:-4] + ".json"):
+            with open(gpath[:-4] + ".json") as jf:
+                _gj = json.load(jf)
+            gi_ = QImage(gpath).convertToFormat(QImage.Format.Format_RGBA8888).scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            ga = np.frombuffer(gi_.constBits(), dtype=np.uint8).reshape(H, gi_.bytesPerLine())[:, :W * 4].reshape(H, W, 4)
+            gm = ga[:, :, 3].astype(np.float32) / 255.0
+            gz = float(_gj["near"]) * np.exp((1.0 - ga[:, :, 0].astype(np.float32) / 255.0) * math.log(float(_gj["far"]) / float(_gj["near"])))
+    except Exception:
+        gz = gm = None
     own = False
     try:                                                                          # does the depth map belong to this picture? the model sometimes draws a wider view than the shot
         import img3d
@@ -460,6 +474,9 @@ def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
             own = True
     except Exception:
         pass
+    if gm is not None and not own:
+        wgl = float(dof.get("glass", 0.35)) * gm                                   # how much the glass surface itself counts in the depth: 0 = looked straight through (what is behind decides the blur), 1 = glass treated as solid
+        z = np.exp((1.0 - wgl) * np.log(z) + wgl * np.log(np.maximum(gz, 0.05)))
     if own and dof.get("fx") is not None:
         cx, cy = int(dof["fx"] * W), int(dof["fy"] * H)
         zfoc = float(np.median(z[max(0, cy - 12):cy + 12, max(0, cx - 12):cx + 12]))
@@ -489,6 +506,8 @@ def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
     if mm:
         k *= float(np.clip((mm / 35.0) ** 2, 0.35, 3.0))                          # a longer lens makes a shallower field, a wide one a deeper field
     coc = k * W * np.abs(1.0 / zfoc - inv)                                        # blur radius in pixels
+    if gm is not None and not own and float(dof.get("frost", 0.0)) > 0:             # frosted glass: what is seen through it is softened by a fixed amount, however far it is
+        coc = coc + float(dof["frost"]) * 0.012 * W * _gauss(gm.astype(np.float32), max(2.0, W / 300.0))
     cmax = 0.022 * W                                                              # soft ceiling: even with the focus far away the near part is softened, never wiped out
     coc = cmax * np.tanh(coc / cmax)
     coc = _gauss(coc.astype(np.float32), max(2.0, W / 160.0))                        # no hard steps in the blur
