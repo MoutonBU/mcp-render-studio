@@ -1025,6 +1025,48 @@ def run_video(c, g):
         return False
     items = [it for it in (lists[0] if lists else [""]) for _ in range(g.count.value())]
     model, ratio, res, dur = g.model.currentText(), g.ratio.currentText(), g.res.currentText(), int(g.dur.currentText().split()[0])
+    import happywan_prompt as HWP
+    hw_key = None
+    if HWP.is_target(sp):                                      # HappyWan: your plain words are always turned into the HappyWan prompt (the engine), behind the scenes
+        import ai_ui
+        import local_ai
+        hw_key = ai_ui.llm_key()
+        if not local_ai.llm_ready(hw_key) and not ai_ui.ensure_llm(c.window(), c.win):
+            hw_key = None
+            g.status.setText("Writing assistant not installed: your words are sent as they are.")
+    hw_pics = [n.path for n in ordered[:4]]
+    hw_mode = "ref" if refs else ("start" if first is not None else "text")
+
+    def hw_write(text, prog):
+        """One HappyWan prompt from plain words; any trouble sends the words as typed."""
+        if not hw_key or not text.strip() or HWP.already_formatted(text):
+            return text
+        try:
+            import local_ai
+            prog("Writing the HappyWan prompt...")
+            imgs = []
+            for pth in hw_pics:                                    # the writer looks at the connected pictures (small JPEGs)
+                try:
+                    im = QImage.fromData(c._png_of(pth)[0])
+                    if im.width() > 768 or im.height() > 768:
+                        im = im.scaled(768, 768, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                    ba, bf = QByteArray(), QBuffer()
+                    bf.setBuffer(ba)
+                    bf.open(QIODevice.OpenModeFlag.WriteOnly)
+                    im.save(bf, "JPEG", 88)
+                    bf.close()
+                    imgs.append(bytes(ba))
+                except Exception:
+                    pass
+            out = HWP.write(local_ai.Llm.chat, hw_key, text, dur, hw_mode, len(refs), prog, imgs)
+            if not str(hw_key).startswith("cloud:"):
+                local_ai.Llm.stop()                                # gives the graphics card back
+            g.last_prompt = out
+            g.prompt.setToolTip("HappyWan prompt sent for the last clip:\n\n" + out)
+            return out
+        except Exception as ex:
+            prog("Could not write the HappyWan prompt (%s): your words are sent as typed." % str(ex)[:80])
+            return text
 
     def work(prog):
         done, err = [], ""
@@ -1033,7 +1075,7 @@ def run_video(c, g):
                 break
             tag = "" if len(items) == 1 else "Clip %d of %d: " % (i + 1, len(items))
             try:
-                vid, lastb = cloud_client.video(key, model, (base + ("\n" if base and it else "") + it).strip(), first, last, refs, dur, ratio, res,
+                vid, lastb = cloud_client.video(key, model, hw_write((base + ("\n" if base and it else "") + it).strip(), lambda s, tag=tag: prog(tag + s)), first, last, refs, dur, ratio, res,
                                                 lambda s, tag=tag: prog(tag + s), lambda: c._stopped, vids, auds, sound)
             except Exception as ex:
                 err = str(ex)
