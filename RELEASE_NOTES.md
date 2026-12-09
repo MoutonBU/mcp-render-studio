@@ -1,3 +1,6 @@
+## 1.0.398
+- NEW Camera button on Match Angle (Room) and the Image Generator, next to DoF, outside the prompt. Choose the lens (12 to 135 mm); the Room viewer takes the shot again from the same spot and direction with that lens, with a new depth map, and sends it to the card. The lens is never written into the prompt: the AI model is given a picture that already has that perspective. The 3D model must be open in the Room viewer.
+
 ## 1.0.397
 - Back to the way Match Angle (Room) worked well before depth of field: the shot, its depth map, the object sheet and your reference photo are sent, with the full brief. Seedream gets the full brief again.
 - Removed the "camera lens look" paragraph that depth of field added to the prompt (it described wide lenses and made the model redraw the framing). With depth of field on, the model is only told to keep everything sharp and unchanged; the blur is added afterwards from the depth map.

@@ -297,6 +297,11 @@ def attach(g):
     g.dof_btn.setToolTip("Depth of field: pick the lens (f/8 to f/1.8) and click the depth map where the focus should be. The AI model then blurs everything nearer and farther, following the depth map, like a real camera.")
     g.dof_btn.clicked.connect(lambda: open_dialog(g))
     g.row.addWidget(g.dof_btn)
+    try:
+        import node_camera
+        node_camera.attach(g)
+    except Exception:
+        pass
 
 
 def patch(cls, add_button=True):
