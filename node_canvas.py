@@ -556,6 +556,18 @@ class Node(QGraphicsItem):
                 pass
 
     def mouseDoubleClickEvent(self, e):
+        if getattr(self, "room_live", False):                       # the live Room shot: double click opens the Room viewer at this camera, move it and the card follows
+            try:
+                import node_angle as A
+                d = A.open_room_viewer(self.canvas)
+                st = getattr(self, "live_state", None)
+                if d is not None and st and getattr(d, "mesh", None) is not None:
+                    d.eye.put(tuple(st))
+                    d.changed()
+                e.accept()
+                return
+            except Exception:
+                pass
         if self.path and self._edit_on():
             self.edit_further()
             e.accept()
@@ -639,6 +651,8 @@ class ImageNode(Node):
             d["pic_marks"] = list(self.pic_marks)
         if getattr(self, "room_shot", False):
             d["room_shot"] = True
+        if getattr(self, "room_live", False):
+            d["room_live"] = True
         if getattr(self, "room_proj", False):
             d["room_proj"] = True
         return d
@@ -3953,6 +3967,7 @@ class NodeCanvas(QGraphicsView):
                 n.pic_marks = list(d.get("pic_marks") or [])
             if n is not None:
                 n.room_shot = bool(d.get("room_shot"))
+                n.room_live = bool(d.get("room_live"))
                 n.room_proj = bool(d.get("room_proj"))
             if n is not None and d.get("site"):
                 n.site = True

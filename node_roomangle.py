@@ -514,7 +514,35 @@ class RoomAngleNode(GenNode):
         GenNode.fill_models(self, usable or names, pick)
 
 
+def live_sync(c, g):
+    """The card's shot follows the Room viewer live: when Run is pressed the full size shot and depth map are drawn from the viewer's camera right now. False = stop (the live shot is out of date and the viewer is not open)."""
+    live = [n for n in c.inputs_of(g) if getattr(n, "room_live", False)]
+    if not live:
+        return True
+    d = getattr(c, "_room_viewer", None)
+    try:
+        ok_view = d is not None and getattr(d, "mesh", None) is not None
+    except Exception:
+        ok_view = False
+    if not ok_view:
+        if getattr(live[0], "live_dirty", False):
+            g.status.setText("The live shot has changed but the Room viewer is not open. Double click the live shot to open it, then press Run again.")
+            return False
+        return True
+    to = d.to_box.currentData()
+    if to is not None and to in c.nodes and to is not g:
+        return True                                                   # the viewer is aimed at another card
+    g.status.setText("Taking the live shot from the Room viewer's camera...")
+    try:
+        return bool(d.take_shot(sync_card=g)) or True
+    except Exception as ex:
+        g.status.setText("The live shot could not be taken: %s" % str(ex)[:120])
+        return False
+
+
 def run_roomangle(c, g):
+    if not live_sync(c, g):
+        return False
     w = c.win.workflow_by_name(g.model.currentText())
     if not w or not w.get("router"):
         g.status.setText("Pick a cloud model that takes several pictures (Nano Banana Pro is the default).")
