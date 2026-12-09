@@ -489,8 +489,11 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentWidget(p)
         if prev is not p:
             self._fade_in(p)
-        self._compact = p is not self.home_page
-        self._style_header()
+        compact = p is not self.home_page
+        if compact != getattr(self, "_compact", None) or not getattr(self, "_hdr_done", False):
+            self._compact = compact
+            self._style_header()
+            self._hdr_done = True
         if getattr(self, "_nav", None):
             self._style_sidebar()
             self.sb_page.setText(next((n for n, _i, a in self.NAV if getattr(self, a, None) is p), ""))
@@ -550,10 +553,16 @@ class MainWindow(QMainWindow):
         return f
 
     def _style_sidebar(self):
+        cur = self.stack.currentWidget()
+        light = look.light()
         for b, icon, attr in self._nav:
-            b.setIcon(look.make_icon(icon, "#b8bec6" if not look.light() else "#4a525c", 24))
-            b.setIconSize(QSize(24, 24))
-            b.setChecked(self.stack.currentWidget() is getattr(self, attr, None))
+            if getattr(b, "_icon_light", None) != light:             # the icons are drawn once per look, not on every page change
+                b.setIcon(look.make_icon(icon, "#b8bec6" if not light else "#4a525c", 24))
+                b.setIconSize(QSize(24, 24))
+                b._icon_light = light
+            on = cur is getattr(self, attr, None)
+            if b.isChecked() != on:
+                b.setChecked(on)
 
     def _build_statusbar(self):
         sb = self.statusBar()
@@ -578,7 +587,8 @@ class MainWindow(QMainWindow):
         self._style_sidebar()
 
     def _fade_in(self, w):
-        """A short fade when the page changes; the effect is taken off again afterwards so the workspace keeps drawing at full speed."""
+        """No fade between pages any more: a fade makes the whole page (the workspace with all its pictures) render into a picture on every frame, which was a big part of the slow page switching."""
+        return
         try:
             from PySide6.QtWidgets import QGraphicsOpacityEffect
             from PySide6.QtCore import QPropertyAnimation

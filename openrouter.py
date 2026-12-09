@@ -410,8 +410,10 @@ def video_models(force=False, net=True):
         fp = ""
     try:
         if fp and os.path.isfile(fp) and not force and (not net or time.time() - os.path.getmtime(fp) < 24 * 3600):
-            _VID["d"], _VID["t"] = json.load(open(fp, encoding="utf-8")), time.time()
-            return _VID["d"]
+            dd = json.load(open(fp, encoding="utf-8"))
+            if dd and "pricing_skus" in next(iter(dd.values())):        # a list saved before prices were kept is fetched again
+                _VID["d"], _VID["t"] = dd, time.time()
+                return _VID["d"]
     except Exception:
         pass
     if net or force:
@@ -421,7 +423,7 @@ def video_models(force=False, net=True):
                 data = json.loads(r.read().decode("utf-8"))
             data = data.get("data", data)
             d = {m["id"]: {k: m.get(k) for k in ("name", "supported_resolutions", "supported_aspect_ratios", "supported_durations", "supported_frame_images", "generate_audio", "seed",
-                                                  "required_input_modalities", "input_modalities", "supported_tasks")} for m in data if isinstance(m, dict) and m.get("id")}
+                                                  "required_input_modalities", "input_modalities", "supported_tasks", "pricing_skus")} for m in data if isinstance(m, dict) and m.get("id")}
             if d:
                 _VID["d"], _VID["t"] = d, time.time()
                 if fp:
@@ -669,3 +671,71 @@ def assistant(instruction, text, images_png, progress=None):
     """Text out through OpenRouter's Gemini (the same job the Comfy assistant does)."""
     import cloud_llm
     return cloud_llm.chat(cloud_llm.PREFIX + "comfy", instruction or "You are a helpful assistant for an architect.", text or "Describe the picture.", 1500, 0.7, progress, list(images_png or []))
+
+
+# ---------- what a run costs on OpenRouter (their own price lists, so the figure follows their latest prices)
+_PRICE = {}
+
+
+def _img_price(or_id):
+    """(billable unit, USD) of the cheapest provider for a picture model, read from OpenRouter's endpoint list; kept for a day."""
+    now = time.time()
+    c = _PRICE.get(or_id)
+    if c and now - c[0] < 24 * 3600:
+        return c[1]
+    got = None
+    try:
+        req = urllib.request.Request(BASE + "/images/models/" + or_id + "/endpoints", headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=12) as r:
+            eps = json.loads(r.read().decode("utf-8")).get("endpoints") or []
+        best = None
+        for e in eps:
+            for p in e.get("pricing") or []:
+                if p.get("billable") == "output_image" and p.get("cost_usd") is not None:
+                    v = (p.get("unit"), float(p["cost_usd"]))
+                    if best is None or v[1] < best[1]:
+                        best = v
+        got = best
+    except Exception:
+        got = None
+    _PRICE[or_id] = (now, got)
+    return got
+
+
+def quote_image(or_id, tier=None):
+    """USD for one picture, or None. Token-priced models (Nano Banana) use the usual picture size in tokens, so it is a close figure, not exact."""
+    p = _img_price(or_id)
+    if not p:
+        return None
+    unit, usd = p
+    if unit == "token":
+        k = str(tier or "").upper()
+        usd *= 2000 if "4K" in k else 1120
+    return usd
+
+
+def quote_video(or_id, res, seconds):
+    """USD for one clip from the model's price per second at that resolution, or None."""
+    sk = (video_models(net=False).get(or_id) or {}).get("pricing_skus") or {}
+    best = None
+    for k, v in sk.items():
+        if k.startswith("duration_seconds"):
+            try:
+                v = float(v)
+            except Exception:
+                continue
+            if res and k.lower().endswith(str(res).lower()):
+                best = v
+                break
+            if best is None and k == "duration_seconds":
+                best = v
+    if best is None:
+        vals = []
+        for k, v in sk.items():
+            if k.startswith("duration_seconds"):
+                try:
+                    vals.append(float(v))
+                except Exception:
+                    pass
+        best = min(vals) if vals else None
+    return None if best is None else best * max(1, int(seconds or 1))

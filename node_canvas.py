@@ -10,7 +10,7 @@ import math
 import time
 
 from PySide6.QtCore import QObject, QRegularExpression, QEvent, QBuffer, QByteArray, QIODevice, QPointF, QRectF, QLineF, QVariantAnimation, QEasingCurve, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QRegularExpressionValidator, QDesktopServices, QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QRadialGradient, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap, QPolygonF, QTransform
+from PySide6.QtGui import QImageReader, QRegularExpressionValidator, QDesktopServices, QBrush, QColor, QFont, QIcon, QImage, QKeySequence, QLinearGradient, QRadialGradient, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap, QPolygonF, QTransform
 from PySide6.QtWidgets import (QStyledItemDelegate, QStyle, QCheckBox, QApplication, QComboBox, QDialog, QFileDialog, QLineEdit, QListWidget, QListWidgetItem, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsProxyWidget, QGraphicsScene,
                                QGraphicsView, QLabel, QMenu, QPlainTextEdit, QPushButton, QSpinBox, QDoubleSpinBox, QToolButton, QVBoxLayout, QWidget, QHBoxLayout)
 
@@ -366,11 +366,12 @@ class Node(QGraphicsItem):
 
     def set_picture(self, path):
         """Show a picture file. Only a small copy is kept for painting, so big screenshots stay fast."""
-        img = QImage(path)
-        if img.isNull():
+        img, full = _thumb_load(path, getattr(self.canvas, "store", ""))
+        if img is None or img.isNull():
             return False
         self.path = path
-        self.pix = QPixmap.fromImage(img.scaled(1280, 1280, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation) if max(img.width(), img.height()) > 1280 else img)
+        self.pix = QPixmap.fromImage(img)
+        img = full or img
         self.after_picture(img)
         if not getattr(self.canvas, "_loading", False) and self.scene() is not None:
             polish.reveal(self)
@@ -390,6 +391,8 @@ class Node(QGraphicsItem):
             for w in self.wires:
                 w.refresh()
             self.canvas.touch()
+            if not self.canvas._loading:
+                self.canvas.boost()
         return super().itemChange(change, value)
 
     tag = ""
@@ -400,19 +403,13 @@ class Node(QGraphicsItem):
     def paint(self, p, opt, widget=None):
         c = pal()
         R = look.card_radius()
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        fast = getattr(self.canvas, "_fast", False)                   # while zooming or dragging: no smoothing, so every frame is quick
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, not fast)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, not fast)
         sel = self.isSelected()
         r = QRectF(0, 0, self.w, self.h)
         if not look.light():
-            p.setPen(Qt.PenStyle.NoPen)
-            for k, a in ((14, 14), (9, 20), (5, 28), (2, 38)):         # soft shadow: stacked, growing, see-through outlines
-                p.setBrush(QColor(0, 0, 0, a))
-                p.drawRoundedRect(r.adjusted(-k, -k + 6, k, k + 8), R + k, R + k)
-            if sel:
-                for k, a in ((10, 14), (6, 22), (3, 34)):                  # gold halo around the selected card
-                    p.setBrush(QColor(179, 154, 85, a))
-                    p.drawRoundedRect(r.adjusted(-k, -k, k, k), R + k, R + k)
+            p.drawPixmap(-_SHADOW_M, -_SHADOW_M, _shadow_pm(self.w, self.h, R, sel))        # the soft shadow (and the gold halo) is drawn once and kept
         p.setPen(QPen(QColor(accent() if sel else c["edge"]), 2 if sel else 1))
         p.setBrush(QColor(self.card_color()))
         p.drawRoundedRect(r, R, R)
@@ -1883,12 +1880,121 @@ class Wire(QGraphicsPathItem):
                 n.wires.remove(self)
 
 
+_THUMB_MEM = {}
+
+
+def _thumb_load(path, store):
+    r = _thumb_load_(path, store)
+    try:
+        if r[0] is not None and not r[0].isNull():
+            st = os.stat(path)
+            if len(_THUMB_MEM) > 80:
+                _THUMB_MEM.pop(next(iter(_THUMB_MEM)))
+            _THUMB_MEM[(path, st.st_mtime_ns, st.st_size)] = r
+    except Exception:
+        pass
+    return r
+
+
+def _thumb_load_(path, store):
+    """Returns (small picture for painting, real size picture or None). Big pictures are shrunk once and the small copy is kept on disk, so the next time the workspace opens they load in a blink instead of decoding every big file again."""
+    import hashlib
+    try:
+        st = os.stat(path)
+        mk = (path, st.st_mtime_ns, st.st_size)
+        hit = _THUMB_MEM.get(mk)
+        if hit is not None:
+            return hit                                            # opened before in this session: no disk work at all
+        rd = QImageReader(path)
+        rd.setAutoTransform(True)
+        sz = rd.size()
+        if not (sz.isValid() and max(sz.width(), sz.height()) > 1280):
+            img = rd.read()
+            return img, None
+        d = os.path.join(os.path.dirname(store) or ".", "thumbs")
+        key = hashlib.md5(f"{path}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()
+        tp = os.path.join(d, key + ".jpg")
+        real = QImage(sz.width(), 1, QImage.Format.Format_Grayscale8)        # only the proportions are needed from the real picture
+        if os.path.exists(tp):
+            img = QImage(tp)
+            if not img.isNull():
+                return img, QImage(sz.width(), sz.height(), QImage.Format.Format_Mono) if False else _Dim(sz.width(), sz.height())
+        sz2 = sz
+        sz2.scale(1280, 1280, Qt.AspectRatioMode.KeepAspectRatio)
+        rd = QImageReader(path)
+        rd.setAutoTransform(True)
+        rd.setScaledSize(sz2)
+        img = rd.read()
+        if img.isNull():
+            return None, None
+        try:
+            os.makedirs(d, exist_ok=True)
+            img.save(tp, "JPG", 90)
+        except Exception:
+            pass
+        return img, _Dim(sz.width(), sz.height())
+    except Exception:
+        img = QImage(path)
+        return (None if img.isNull() else img), None
+
+
+class _Dim:
+    """Stands in for a big picture where only its width and height are asked."""
+    def __init__(self, w, h):
+        self._w, self._h = w, h
+
+    def width(self):
+        return self._w
+
+    def height(self):
+        return self._h
+
+
+_SHADOW = {}
+_SHADOW_M = 28
+
+
+def _shadow_pm(w, h, R, sel):
+    """The soft shadow of a card (and the gold halo when it is selected) as one picture, made once per size: it used to be seven big see-through shapes painted on every frame."""
+    key = (int(w), int(h), int(R), bool(sel))
+    pm = _SHADOW.get(key)
+    if pm is None:
+        m = _SHADOW_M
+        pm = QPixmap(int(w) + 2 * m, int(h) + 2 * m)
+        pm.fill(Qt.GlobalColor.transparent)
+        q = QPainter(pm)
+        q.setRenderHint(QPainter.RenderHint.Antialiasing)
+        q.translate(m, m)
+        q.setPen(Qt.PenStyle.NoPen)
+        r = QRectF(0, 0, w, h)
+        for k, a in ((14, 14), (9, 20), (5, 28), (2, 38)):
+            q.setBrush(QColor(0, 0, 0, a))
+            q.drawRoundedRect(r.adjusted(-k, -k + 6, k, k + 8), R + k, R + k)
+        if sel:
+            for k, a in ((10, 14), (6, 22), (3, 34)):
+                q.setBrush(QColor(179, 154, 85, a))
+                q.drawRoundedRect(r.adjusted(-k, -k, k, k), R + k, R + k)
+        q.end()
+        if len(_SHADOW) > 300:
+            _SHADOW.clear()
+        _SHADOW[key] = pm
+    return pm
+
+
 class NodeCanvas(QGraphicsView):
+    _fast = False
+    _fast_t = None
+
     def __init__(self, win, store, parent=None):
         super().__init__(parent)
         self.win, self.store = win, store          # store: file the workspace is saved in
         self.setScene(QGraphicsScene(self))
         self.scene().setSceneRect(-20000, -20000, 40000, 40000)
+        self._fast = False
+        self._fast_t = QTimer(self)
+        self._fast_t.setSingleShot(True)
+        self._fast_t.timeout.connect(self._slow_down)
+        self.gpu = self._use_gpu_viewport()
         self.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
@@ -1971,6 +2077,42 @@ class NodeCanvas(QGraphicsView):
         self._flow.timeout.connect(self._flow_tick)
         self._flow.start(60)
         self.restyle()
+
+    def _use_gpu_viewport(self):
+        """Draws the workspace on the graphics card (an OpenGL viewport with 4x smoothing). Falls back to the normal drawing if the card or driver will not do it. Switch off with the Go menu if it ever misbehaves."""
+        try:
+            import mot_studio_render as M
+            if not M.SETTINGS.get("gpu_canvas", True):
+                return False
+            from PySide6.QtGui import QGuiApplication, QSurfaceFormat
+            if QGuiApplication.platformName() in ("offscreen", "minimal"):
+                return False
+            from PySide6.QtOpenGLWidgets import QOpenGLWidget
+            fmt = QSurfaceFormat()
+            fmt.setSamples(4)
+            fmt.setSwapInterval(1)
+            vp = QOpenGLWidget()
+            vp.setFormat(fmt)
+            self.setViewport(vp)
+            return True
+        except Exception:
+            return False
+
+    def boost(self):
+        """Called while the view moves (zoom, pan, dragging a card): drawing drops the smoothing until the movement stops."""
+        if self._fast_t is None:
+            return
+        if not self._fast:
+            self._fast = True
+        self._fast_t.start(160)
+
+    def _slow_down(self):
+        self._fast = False
+        self.viewport().update()
+
+    def scrollContentsBy(self, dx, dy):
+        self.boost()
+        super().scrollContentsBy(dx, dy)
 
     def _flow_tick(self):
         if any(getattr(w.dst, "busy", False) for w in self.wires):
@@ -2514,6 +2656,7 @@ class NodeCanvas(QGraphicsView):
         s0 = self.transform().m11()
         k = 1.15 if dy > 0 else 1 / 1.15
         s1 = max(0.05, min(3.0, s0 * k))                 # always allowed to move back toward the middle range, never stuck at a limit
+        self.boost()
         if abs(s1 - s0) > 1e-6:
             self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
             self.scale(s1 / s0, s1 / s0)
@@ -2559,7 +2702,7 @@ class NodeCanvas(QGraphicsView):
             p.drawPixmap(0, 0, self._glow_pm)
             p.restore()
         gs = look.grid_style()
-        if gs == "plain" or self.transform().m11() < 0.35:
+        if gs == "plain" or self.transform().m11() < 0.35 or self._fast:
             return
         g = 28
         x0, y0 = int(rect.left() // g) * g, int(rect.top() // g) * g
@@ -3292,6 +3435,13 @@ class NodeCanvas(QGraphicsView):
         usd = credits / cloud_client.CREDITS_PER_USD
         return "%.2f cr  \u00b7  $%.*f" % (credits, 3 if usd < 0.1 else 2, usd)
 
+    @staticmethod
+    def _tier_of(n):
+        try:
+            return str((n.image_opts() or {}).get("tier") or "")
+        except Exception:
+            return ""
+
     def cost_sig(self, n):
         try:
             return json.dumps([n.extra_json(), [(x.nid, x.path, x.title) for x in self.inputs_of(n)]], sort_keys=True, default=str)
@@ -3325,7 +3475,7 @@ class NodeCanvas(QGraphicsView):
             unit, variant = (req[3], req[4]) if len(req) >= 5 else (1, "")
             n._cost_req = (mid + "|" + variant, mult * unit)
             self._cost_busy.add(n)
-            th = _Work(lambda prog, key=key, mid=mid, body=body: cloud_client.estimate(key, mid, body), self)
+            th = _Work(lambda prog, key=key, mid=mid, body=body, variant=variant, unit=unit, tier=self._tier_of(n): cloud_client.estimate(key, mid, body, variant, unit if len(req) >= 5 else 0, tier), self)
 
             def fin(res, err, n=n, mult=mult, sig=sig, mid=mid, body=body):
                 self._cost_busy.discard(n)
@@ -3365,8 +3515,10 @@ class NodeCanvas(QGraphicsView):
                         n.est = "price not available"
                     else:
                         n.est = "no quote from Comfy, shown after the first run"
+                elif res.get("provider") == "openrouter":
+                    n.est = "%s$%.*f  on OpenRouter" % ("x%d  " % mult if mult > 1 else "", 3 if res["usd"] * mult < 0.1 else 2, res["usd"] * mult)
                 elif res["source"] in ("exact", "free"):
-                    n.est = ("Free" if res["source"] == "free" else ("x%d  " % mult if mult > 1 else "") + self.money(res["credits"] * mult))
+                    n.est = ("Free" if res["source"] == "free" else ("x%d  " % mult if mult > 1 else "") + self.money(res["credits"] * mult) + "  on ComfyUI")
                 elif res["source"] == "estimated":
                     lo_, hi_ = res["lo"] * cloud_client.CREDITS_PER_USD * mult, res["hi"] * cloud_client.CREDITS_PER_USD * mult
                     n.est = ("about %.1f-%.1f cr" % (lo_, hi_)) if hi_ <= 6 * max(lo_, 0.01) else ("between %s and %s (the Router cannot see the input clip length; exact after the run, then remembered)" % (self.money(lo_), self.money(hi_)))
@@ -3561,6 +3713,14 @@ class NodeCanvas(QGraphicsView):
         """Switches to another workspace file (another project): saves this one, clears the canvas, loads the other."""
         self.save()
         self._save_t.stop()
+        self.setUpdatesEnabled(False)                              # one repaint at the end, not one for every card taken away and put in
+        try:
+            self._open_store(path)
+        finally:
+            self.setUpdatesEnabled(True)
+            self.viewport().update()
+
+    def _open_store(self, path):
         self._loading = True
         for w in list(self.wires):
             w.detach()

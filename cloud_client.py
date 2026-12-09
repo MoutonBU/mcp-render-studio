@@ -236,13 +236,27 @@ def generate(key, model_id, prompt, images_png, seed, size, progress=None, opts=
     return fit_tier(out, opts, model_id)
 
 
-def estimate(key, model_id, body):
-    """What a run would cost, without running it (the Router's /estimate). Returns {'source', 'credits', 'usd', 'lo', 'hi', 'reason'} or raises CloudError."""
+def estimate(key, model_id, body, variant="", seconds=0, tier=""):
+    """What a run would cost, without running it (the Router's /estimate; OpenRouter's own price list when the run goes through OpenRouter).
+    Returns {'source', 'credits', 'usd', 'lo', 'hi', 'reason', 'provider'} or raises CloudError."""
     import openrouter
     if model_id in (UPSCALER, ASSISTANT, REMOVE_BG) and openrouter.has_key() and openrouter.prefer():
         return {"source": "unknown", "reason": "Billed by OpenRouter at its own price (see your OpenRouter activity page)."}
     vname = next((n for n, s in VIDEO_MODELS.items() if s.get("id") == model_id or s.get("id_t2v") == model_id), None)
-    if openrouter.is_sentinel(key) or str(model_id).startswith("openrouter/") or openrouter.route(model_id, None, key)[0] == "or" or (vname and openrouter.video_route(vname, model_id)):
+    on_or = openrouter.is_sentinel(key) or str(model_id).startswith("openrouter/") or openrouter.route(model_id, None, key)[0] == "or" or bool(vname and openrouter.video_route(vname, model_id))
+    if on_or:
+        usd = None
+        try:
+            if vname or str(model_id).startswith("openrouter/") and openrouter.video_models(net=False).get(str(model_id)[len("openrouter/"):]):
+                oid = openrouter.video_route(vname, model_id) if vname else str(model_id)[len("openrouter/"):]
+                usd = openrouter.quote_video(oid, str(variant).split("|")[0], seconds)
+            else:
+                oid = str(model_id)[len("openrouter/"):] if str(model_id).startswith("openrouter/") else openrouter.or_id_for(model_id)
+                usd = openrouter.quote_image(oid, tier) if oid else None
+        except Exception:
+            usd = None
+        if usd is not None:
+            return {"source": "exact", "usd": usd, "credits": usd * CREDITS_PER_USD, "provider": "openrouter", "reason": ""}
         return {"source": "unknown", "reason": "Billed by OpenRouter at its own price (see your OpenRouter activity page)."}
     _c, d, _h = _call(key, BASE + model_id + "/estimate", "POST", body)
     src = str(d.get("source", "unknown"))
@@ -554,3 +568,37 @@ def switchx_video(key, video_bytes, prompt, alpha_mode, res=720, alpha_png=None,
     if progress:
         progress("Downloading the video...")
     return _download(url)
+
+
+def route_note(name):
+    """One plain line saying where a model in the drop-down runs: OpenRouter, ComfyUI, or OpenRouter first with ComfyUI as the backup."""
+    try:
+        import openrouter
+        have_or = openrouter.has_key()
+        have_cf = bool(_comfy_key_hint())
+        first = have_or and openrouter.prefer()
+        if name in VIDEO_MODELS:
+            sp = VIDEO_MODELS[name]
+            if sp.get("fam") == "or" or str(sp.get("id", "")).startswith("openrouter/"):
+                return "Runs on OpenRouter only."
+            if first and openrouter.video_route(name, sp.get("id", "")):
+                return "Runs on OpenRouter first" + (", ComfyUI if that fails." if have_cf else ".")
+            return "Runs on ComfyUI only."
+        mid = MODELS.get(name)
+        if mid:
+            if str(mid).startswith("openrouter/"):
+                return "Runs on OpenRouter only."
+            if first and openrouter.or_id_for(mid):
+                return "Runs on OpenRouter first" + (", ComfyUI if that fails." if have_cf else ".")
+            return "Runs on ComfyUI only."
+    except Exception:
+        pass
+    return ""
+
+
+def _comfy_key_hint():
+    try:
+        import mot_studio_render as M
+        return M.secrets_store.unprotect(M.SETTINGS.get("key_enc", ""))
+    except Exception:
+        return ""

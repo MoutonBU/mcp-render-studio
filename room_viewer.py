@@ -7,7 +7,9 @@ import os
 import time
 
 from PySide6.QtCore import QPointF, QRectF, QTimer, Qt
-from PySide6.QtGui import QColor, QImage, QPainter, QPen
+from PySide6.QtGui import QColor, QImage, QMatrix4x4, QOpenGLFunctions, QPainter, QPen, QSurfaceFormat, QVector3D
+from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram, QOpenGLVertexArrayObject
+from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget)
 
 import site_guide as S
@@ -19,7 +21,7 @@ from node_canvas import _Work
 
 SIZES = {"1600 x 900 (16:9)": (1600, 900), "1920 x 1080 (16:9)": (1920, 1080), "1536 x 1024 (3:2)": (1536, 1024), "1200 x 1200 (square)": (1200, 1200), "1024 x 1536 (portrait)": (1024, 1536)}
 LENSES = ("14", "18", "24", "28", "35", "50")                    # mm on a full-frame sensor (horizontal): 14 is very wide, 24 is a normal interior lens, 50 is a close-up
-HELP = "Drag = look round.  W A S D = walk (Shift = faster).  Q / E = down / up.  Mouse wheel = forward / back.  Right-drag = slide sideways and up."
+HELP = "Alt + drag = orbit (left), pan (middle), zoom (right).  Drag = look round.  H = whole model.  W A S D = walk (Shift = faster).  Q / E = down / up.  Mouse wheel = forward / back.  Right-drag = slide sideways and up."
 
 
 def hfov(mm):
@@ -141,27 +143,26 @@ class Eye:
         self.x, self.y, self.z, self.heading, self.pitch, self.mm = st
 
 
-class RoomView(QWidget):
-    """The picture of the room; takes the mouse and keys."""
+class _Nav:
+    """Mouse and keys for the room view (shared by the graphics-card view and the plain one).
+    Houdini style: hold Alt, then left drag = orbit, middle drag = pan, right drag = dolly (zoom). Without Alt: drag = look round, right/middle drag = slide.
+    Wheel = forward / back, WASD = walk, H = whole model, Q / E = down / up."""
 
-    def __init__(self, owner):
-        super().__init__()
-        self.o = owner
-        self.img = None
+    def _nav_init(self):
         self.keys = set()
         self.last = None
         self.btn = None
+        self.mode = None
+        self.dist = 5.0
+        self.ctr = None
         self.setMinimumSize(640, 380)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setMouseTracking(False)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.tick = QTimer(self)
         self.tick.timeout.connect(self._walk)
-        self.tick.start(30)
+        self.tick.start(16)
         self.t0 = time.time()
-
-    def set_image(self, im):
-        self.img = im
-        self.update()
 
     def frame_rect(self):
         W, H = self.o.shot_size()
@@ -207,52 +208,78 @@ class RoomView(QWidget):
             p.drawLine(QPointF(cx + f * A[0] / A[2], cy - f * A[1] / A[2]), QPointF(cx + f * B[0] / B[2], cy - f * B[1] / B[2]))
         p.restore()
 
-    def paintEvent(self, e):
-        p = QPainter(self)
-        p.fillRect(self.rect(), QColor(24, 26, 30))
-        r = self.frame_rect()
-        if self.img is not None:
-            p.drawImage(r, self.img)
-        else:
-            p.setPen(QColor("#9aa3ad"))
-            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Open a 3D model of the room or house to start.")
+    def _overlay(self, p, r):
         self._draw_box(p, r)
         p.setPen(QPen(QColor(255, 255, 255, 70), 1))
         p.drawRect(r)
         cx, cy = r.center().x(), r.center().y()
         p.drawLine(QPointF(cx - 8, cy), QPointF(cx + 8, cy))
         p.drawLine(QPointF(cx, cy - 8), QPointF(cx, cy + 8))
-        p.end()
+
+    def _pivot_dist(self):
+        """How far in front of the eye the orbit turns: the distance to the middle of the model (kept between 1 and 200 m)."""
+        e = self.o.eye
+        if self.ctr is not None:
+            d = math.sqrt((self.ctr[0] - e.x) ** 2 + (self.ctr[1] - e.y) ** 2 + (self.ctr[2] - e.z) ** 2)
+            return max(1.0, min(200.0, d))
+        return self.dist
 
     def mousePressEvent(self, e):
         self.setFocus()
         self.last = e.position()
         self.btn = e.button()
-        self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        alt = bool(e.modifiers() & Qt.KeyboardModifier.AltModifier)
+        if alt:
+            self.mode = {Qt.MouseButton.LeftButton: "orbit", Qt.MouseButton.MiddleButton: "pan", Qt.MouseButton.RightButton: "dolly"}.get(e.button())
+            self.dist = self._pivot_dist()
+        else:
+            self.mode = "look" if e.button() == Qt.MouseButton.LeftButton else "slide"
+        self.setCursor(Qt.CursorShape.SizeAllCursor if alt else Qt.CursorShape.ClosedHandCursor)
 
     def mouseMoveEvent(self, e):
-        if self.last is None or self.o.mesh is None:
+        if self.last is None or self.o.mesh is None or self.mode is None:
             return
         dx, dy = e.position().x() - self.last.x(), e.position().y() - self.last.y()
         self.last = e.position()
         eye = self.o.eye
-        if self.btn == Qt.MouseButton.LeftButton:
+        if self.mode == "look":
             eye.heading = (eye.heading + dx * 0.22 * (eye.mm / 24.0 if eye.mm > 24 else 1.0)) % 360.0
             eye.pitch = max(-85.0, min(85.0, eye.pitch - dy * 0.2))
-        else:
+        elif self.mode == "slide":
             eye.move(right=dx * 0.01, up=-dy * 0.01)
+        elif self.mode == "orbit":
+            h, a = math.radians(eye.heading), math.radians(eye.pitch)
+            fw = (math.sin(h) * math.cos(a), math.cos(h) * math.cos(a), math.sin(a))
+            px, py, pz = eye.x + fw[0] * self.dist, eye.y + fw[1] * self.dist, eye.z + fw[2] * self.dist      # the point that stays still
+            eye.heading = (eye.heading + dx * 0.4) % 360.0
+            eye.pitch = max(-85.0, min(85.0, eye.pitch - dy * 0.4))
+            h, a = math.radians(eye.heading), math.radians(eye.pitch)
+            fw = (math.sin(h) * math.cos(a), math.cos(h) * math.cos(a), math.sin(a))
+            eye.x, eye.y, eye.z = px - fw[0] * self.dist, py - fw[1] * self.dist, pz - fw[2] * self.dist
+        elif self.mode == "pan":
+            k = self.dist * 0.0016
+            eye.move(right=-dx * k, up=dy * k)
+        elif self.mode == "dolly":
+            step = (dx - dy) * self.dist * 0.004
+            step = min(step, self.dist - 0.2)
+            eye.move(fwd=step)
+            self.dist = max(0.2, self.dist - step)
         self.o.changed()
 
     def mouseReleaseEvent(self, e):
         self.last = None
+        self.mode = None
         self.setCursor(Qt.CursorShape.OpenHandCursor)
 
     def wheelEvent(self, e):
         if self.o.mesh is not None:
-            self.o.eye.move(fwd=(e.angleDelta().y() / 120.0) * 0.4)
+            d = self._pivot_dist()
+            self.o.eye.move(fwd=(e.angleDelta().y() / 120.0) * max(0.4, d * 0.1))
             self.o.changed()
 
     def keyPressEvent(self, e):
+        if e.key() == Qt.Key.Key_H and not e.isAutoRepeat() and self.o.mesh is not None:
+            self.o.overview()
         if not e.isAutoRepeat():
             self.keys.add(e.key())
         e.accept()
@@ -282,6 +309,217 @@ class RoomView(QWidget):
             self.o.eye.move(fwd=f * sp, right=r * sp, up=u * sp)
             self.o.eye.heading = (self.o.eye.heading + t * 60.0 * dt) % 360.0
             self.o.changed()
+
+
+
+
+class RoomView(_Nav, QWidget):
+    """The picture of the room (drawn by the processor); takes the mouse and keys."""
+    gl = False
+
+    def __init__(self, owner):
+        super().__init__()
+        self.o = owner
+        self.img = None
+        self._nav_init()
+
+    def set_image(self, im):
+        self.img = im
+        self.update()
+
+    def set_soup(self, soup):
+        pass
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(24, 26, 30))
+        r = self.frame_rect()
+        if self.img is not None:
+            p.drawImage(r, self.img)
+        else:
+            p.setPen(QColor("#9aa3ad"))
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Open a 3D model of the room or house to start.")
+        self._overlay(p, r)
+        p.end()
+
+
+_VS = """#version 330 core
+layout(location=0) in vec3 pos;
+layout(location=1) in vec3 col;
+uniform mat4 mvp;
+out vec3 wp;
+out vec3 vc;
+void main(){ wp = pos; vc = col / 255.0; gl_Position = mvp * vec4(pos, 1.0); }
+"""
+_FS = """#version 330 core
+in vec3 wp;
+in vec3 vc;
+uniform vec3 sun;
+uniform float lit;
+out vec4 o;
+void main(){
+    vec3 n = normalize(cross(dFdx(wp), dFdy(wp)));
+    float lam = abs(dot(n, sun));
+    float sh = mix(1.0, 0.45 + 0.55 * lam, lit);
+    o = vec4(clamp(vc * sh, 0.0, 1.0), 1.0);
+}
+"""
+
+
+class GLRoomView(_Nav, QOpenGLWidget):
+    """The same view drawn on the graphics card: flat-shaded triangles with a depth buffer, so a big IFC moves smoothly. If the card or driver cannot do it,
+    the owner falls back to the processor-drawn view."""
+    gl = True
+
+    def __init__(self, owner):
+        fmt = QSurfaceFormat()
+        fmt.setVersion(3, 3)
+        fmt.setProfile(QSurfaceFormat.OpenGLContextProfile.CoreProfile)
+        fmt.setDepthBufferSize(24)
+        fmt.setSamples(4)
+        fmt.setSwapInterval(1)
+        super().__init__()
+        self.setFormat(fmt)
+        self.o = owner
+        self.img = None
+        self.failed = False
+        self.prog = None
+        self.vao = None
+        self.vbo = None
+        self.cbo = None
+        self.count = 0
+        self._soup = None
+        self._pending = None
+        self._nav_init()
+
+    def set_image(self, im):
+        self.img = im
+        self.update()
+
+    # ---- the mesh goes to the card once; moving the camera only changes one matrix
+    def set_soup(self, soup):
+        if soup is self._soup:
+            return
+        self._soup = soup
+        self._pending = soup
+        try:
+            V_ = np.asarray(soup[0])
+            if len(V_):
+                lo, hi = V_.min(axis=0), V_.max(axis=0)
+                self.ctr = tuple(float(x) for x in (lo + hi) / 2.0)
+                self.far = float(np.linalg.norm(hi - lo)) * 2.5 + 50.0
+        except Exception:
+            self.ctr = None
+        self.update()
+
+    def initializeGL(self):
+        try:
+            self.f = QOpenGLFunctions(self.context())
+            self.f.initializeOpenGLFunctions()
+            self.prog = QOpenGLShaderProgram(self)
+            ok = self.prog.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Vertex, _VS) and self.prog.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Fragment, _FS) \
+                and self.prog.link()
+            if not ok:
+                raise RuntimeError(self.prog.log())
+            self.vao = QOpenGLVertexArrayObject(self)
+            self.vao.create()
+            self.vbo = QOpenGLBuffer(QOpenGLBuffer.Type.VertexBuffer)
+            self.vbo.create()
+            self.cbo = QOpenGLBuffer(QOpenGLBuffer.Type.VertexBuffer)
+            self.cbo.create()
+        except Exception as ex:
+            self._fail(str(ex))
+
+    def _fail(self, why):
+        self.failed = True
+        self.why = why
+        QTimer.singleShot(0, self.o.gl_failed)
+
+    def _upload(self):
+        soup, self._pending = self._pending, None
+        V_, F_, C_ = np.asarray(soup[0]), np.asarray(soup[1]), np.asarray(soup[2])
+        self.count = 0
+        if not len(F_):
+            return
+        pos = np.ascontiguousarray(V_[F_].reshape(-1, 3), dtype=np.float32)               # three corners per triangle
+        col = np.ascontiguousarray(np.repeat(np.clip(C_, 0, 255).astype(np.uint8), 3, axis=0))
+        self.vao.bind()
+        self.vbo.bind()
+        self.vbo.allocate(pos.tobytes(), pos.nbytes)
+        self.prog.bind()
+        self.prog.enableAttributeArray(0)
+        self.prog.setAttributeBuffer(0, 0x1406, 0, 3, 12)                                     # GL_FLOAT
+        self.cbo.bind()
+        self.cbo.allocate(col.tobytes(), col.nbytes)
+        self.prog.enableAttributeArray(1)
+        self.prog.setAttributeBuffer(1, 0x1401, 0, 3, 3)                                      # GL_UNSIGNED_BYTE
+        self.cbo.release()
+        self.vao.release()
+        self.prog.release()
+        self.count = int(len(pos))
+
+    def _matrix(self, aspect):
+        e = self.o.eye
+        h, a = math.radians(e.heading), math.radians(e.pitch)
+        fw = (math.sin(h) * math.cos(a), math.cos(h) * math.cos(a), math.sin(a))
+        rt = (math.cos(h), -math.sin(h), 0.0)
+        up = (-math.sin(h) * math.sin(a), -math.cos(h) * math.sin(a), math.cos(a))
+        near, far = 0.05, getattr(self, "far", 3000.0)
+        fx = 1.0 / math.tan(math.radians(hfov(e.mm)) / 2.0)
+        fy = fx * aspect
+        eye = (e.x, e.y, e.z)
+        d = lambda v: -(v[0] * eye[0] + v[1] * eye[1] + v[2] * eye[2])
+        A, B = (far + near) / (near - far), 2.0 * far * near / (near - far)
+        rows = [[fx * rt[0], fx * rt[1], fx * rt[2], fx * d(rt)],
+                [fy * up[0], fy * up[1], fy * up[2], fy * d(up)],
+                [-A * fw[0], -A * fw[1], -A * fw[2], -A * d(fw) + B],
+                [fw[0], fw[1], fw[2], d(fw)]]
+        return QMatrix4x4(*[float(x) for r in rows for x in r])
+
+    def paintGL(self):
+        dpr = self.devicePixelRatioF()
+        r = self.frame_rect()
+        if not self.failed and self.prog is not None:
+            try:
+                if self._pending is not None:
+                    self._upload()
+                f = self.f
+                f.glViewport(0, 0, int(self.width() * dpr), int(self.height() * dpr))
+                f.glClearColor(24 / 255.0, 26 / 255.0, 30 / 255.0, 1.0)
+                f.glClear(0x4000 | 0x100)                                                         # colour | depth
+                if self.count and r.width() > 1:
+                    x, y, w, h = int(r.x() * dpr), int((self.height() - r.bottom()) * dpr), int(r.width() * dpr), int(r.height() * dpr)
+                    f.glViewport(x, y, w, h)
+                    f.glEnable(0xC11)                                                             # scissor
+                    f.glScissor(x, y, w, h)
+                    f.glClearColor(Z.SKY[0] / 255.0, Z.SKY[1] / 255.0, Z.SKY[2] / 255.0, 1.0)
+                    f.glClear(0x4000 | 0x100)
+                    f.glEnable(0xB71)                                                             # depth test
+                    f.glDepthFunc(0x201)                                                          # less
+                    self.prog.bind()
+                    self.prog.setUniformValue("mvp", self._matrix(r.width() / max(1.0, r.height())))
+                    self.prog.setUniformValue("sun", QVector3D(*[float(x_) for x_ in Z.SUN]))
+                    self.prog.setUniformValue("lit", 0.0 if self.o.unlit else 1.0)
+                    self.vao.bind()
+                    f.glDrawArrays(0x4, 0, self.count)                                            # triangles
+                    self.vao.release()
+                    self.prog.release()
+                    f.glDisable(0xB71)
+                    f.glDisable(0xC11)
+                elif self.img is not None:
+                    pass
+            except Exception as ex:
+                self._fail(str(ex))
+        p = QPainter(self)
+        if self.failed or self.prog is None:
+            p.fillRect(self.rect(), QColor(24, 26, 30))
+            if self.img is not None:
+                p.drawImage(r, self.img)
+        elif not self.count:
+            p.setPen(QColor("#9aa3ad"))
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Open a 3D model of the room or house to start.")
+        self._overlay(p, r)
+        p.end()
 
 
 class RoomViewer(QDialog):
@@ -327,7 +565,7 @@ class RoomViewer(QDialog):
         top.addWidget(self.up_box)
         top.addWidget(self.name_lab, 1)
         lay.addLayout(top)
-        self.view = RoomView(self)
+        self.view = self._make_view()
         lay.addWidget(self.view, 1)
         r1 = QHBoxLayout()
         r1.addWidget(QLabel("Lens"))
@@ -355,6 +593,11 @@ class RoomViewer(QDialog):
         self.over_btn.setToolTip("Lifts the camera high above the model looking down at it, so you can see where you are and walk from there. Tick 'Hide roof and ceilings' to see into the rooms.")
         self.over_btn.clicked.connect(self.overview)
         r1.addWidget(self.over_btn)
+        self.gpu_cb = QCheckBox("Graphics card")
+        self.gpu_cb.setToolTip("Draws the live view on the graphics card, so big models (IFC) move smoothly. Untick if the view stays black or looks wrong: it then uses the processor.")
+        self.gpu_cb.setChecked(bool(getattr(self.view, "gl", False)))
+        self.gpu_cb.toggled.connect(self._set_gpu)
+        r1.addWidget(self.gpu_cb)
         r1.addStretch(1)
         lay.addLayout(r1)
         r2 = QHBoxLayout()
@@ -890,8 +1133,59 @@ class RoomViewer(QDialog):
             self._cut_key = key
         return self._parts_cache
 
+    def _make_view(self):
+        """The graphics-card view when this computer can run it (switch off with settings gpu_room = false), else the processor view."""
+        try:
+            import mot_studio_render as M
+            from PySide6.QtGui import QGuiApplication
+            if M.SETTINGS.get("gpu_room", True) and QGuiApplication.platformName() not in ("offscreen", "minimal"):
+                return GLRoomView(self)
+        except Exception:
+            pass
+        return RoomView(self)
+
+    def _set_gpu(self, on):
+        try:
+            import mot_studio_render as M
+            M.SETTINGS["gpu_room"] = bool(on)
+            M.save_settings()
+        except Exception:
+            pass
+        if bool(on) == bool(getattr(self.view, "gl", False)):
+            return
+        old = self.view
+        self.view = GLRoomView(self) if on else RoomView(self)
+        self.layout().replaceWidget(old, self.view)
+        old.hide()
+        old.deleteLater()
+        self.view.setFocus()
+        self.changed()
+
+    def gl_failed(self):
+        """The card or driver would not draw: swap in the processor view and carry on."""
+        if not getattr(self.view, "gl", False):
+            return
+        old = self.view
+        new = RoomView(self)
+        self.layout().replaceWidget(old, new)
+        old.hide()
+        old.deleteLater()
+        self.view = new
+        try:
+            self.gpu_cb.blockSignals(True)
+            self.gpu_cb.setChecked(False)
+            self.gpu_cb.blockSignals(False)
+            self.status.setText("Graphics card drawing was not available, using the processor view instead.")
+        except Exception:
+            pass
+        self.changed()
+
     def changed(self, *_):
         if self.mesh is None:
+            return
+        if getattr(self.view, "gl", False) and not self.view.failed:
+            self.view.set_soup(self._parts())
+            self.view.update()
             return
         self._dirty = True
         if not self._busy:

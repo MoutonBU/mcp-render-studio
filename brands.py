@@ -119,4 +119,8 @@ def mark_combo(combo):
         nm = combo.itemText(i)
         letters, name = brand_of(nm, ids.get(nm, ""), vids.get(nm, ""))
         combo.setItemIcon(i, badge(letters, 36, name))
-        combo.setItemData(i, name, Qt.ItemDataRole.ToolTipRole)
+        try:
+            note = CC.route_note(nm)
+        except Exception:
+            note = ""
+        combo.setItemData(i, (name + ("\n" + note if note else "")), Qt.ItemDataRole.ToolTipRole)
