@@ -799,7 +799,7 @@ def install():
 
     def _make_(self, d, pos, nid=None):
         n = _mk(self, d, pos, nid)
-        if n is not None and d.get("marks"):
+        if n is not None and isinstance(d.get("marks"), dict) and d.get("marks"):
             n.marks = dict(d["marks"])
         return n
     NodeCanvas._make_ = _make_

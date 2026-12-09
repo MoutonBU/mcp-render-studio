@@ -635,8 +635,8 @@ class ImageNode(Node):
         d = super().to_json()
         if self.mark_legend:
             d["mark_legend"] = list(self.mark_legend)
-        if getattr(self, "marks", None):
-            d["marks"] = list(self.marks)
+        if getattr(self, "pic_marks", None):
+            d["pic_marks"] = list(self.pic_marks)
         if getattr(self, "room_shot", False):
             d["room_shot"] = True
         if getattr(self, "room_proj", False):
@@ -2420,7 +2420,7 @@ class NodeCanvas(QGraphicsView):
         import node_mark
         src = getattr(n, "orig_path", "") or n.path
         try:
-            d = node_mark.MarkDialog(self.win, QImage(src), list(getattr(n, "marks", None) or []), canvas=self, img_path=src, gen_models=self.win.model_names())
+            d = node_mark.MarkDialog(self.win, QImage(src), list(getattr(n, "pic_marks", None) or []), canvas=self, img_path=src, gen_models=self.win.model_names())
         except Exception:
             return self.draw_pens(n)
         if not d.exec():
@@ -2433,7 +2433,7 @@ class NodeCanvas(QGraphicsView):
         out = os.path.join(self.win.outputs_dir(), "%s_marked_%d.png" % (os.path.splitext(os.path.basename(src))[0][:40], int(time.time())))
         node_mark.marked_image(QImage(src), d.marks).save(out, "PNG")
         n.orig_path = src
-        n.marks = list(d.marks)
+        n.pic_marks = list(d.marks)
         n.mark_legend = node_mark.mark_legend_lines(d.marks)
         n.set_picture(out)
         n.update()
@@ -2466,7 +2466,7 @@ class NodeCanvas(QGraphicsView):
         out = os.path.join(self.win.outputs_dir(), "%s_marked_%d.png" % (os.path.splitext(os.path.basename(src))[0][:40], int(time.time())))
         dlg.result_image.save(out, "PNG")
         n.orig_path = src
-        n.marks = []
+        n.pic_marks = []
         n.mark_legend = list(getattr(n, "mark_legend", ()) or ()) + list(dlg.legend)
         n.set_picture(out)
         n.update()
@@ -2479,7 +2479,7 @@ class NodeCanvas(QGraphicsView):
             n.set_picture(n.orig_path)
             n.orig_path = ""
             n.mark_legend = ()
-            n.marks = []
+            n.pic_marks = []
             n.update()
             self.touch()
 
@@ -3402,20 +3402,20 @@ class NodeCanvas(QGraphicsView):
         if ordered and any(getattr(o, "orig_path", "") for o in ordered):
             leg = [t for o in ordered if getattr(o, "orig_path", "") for t in (getattr(o, "mark_legend", None) or [])]
             o0 = ordered[0]
-            if getattr(o0, "marks", None) and os.path.exists(getattr(o0, "orig_path", "") or ""):
+            if getattr(o0, "pic_marks", None) and os.path.exists(getattr(o0, "orig_path", "") or ""):
                 import node_mark
                 from types import SimpleNamespace as _NS
                 refs = {}
                 extra = [_NS(path=o0.orig_path), o0]                  # picture 1: the clean original (it is the one edited), picture 2: the marked copy
-                for i, mk in enumerate(o0.marks):
+                for i, mk in enumerate(o0.pic_marks):
                     rp = mk.get("ref") or ""
                     if rp and os.path.exists(rp) and len(extra) < 10:
                         extra.append(_NS(path=rp))
                         refs[i] = len(extra)
                 ordered = extra + list(ordered[1:])
-                base = node_mark.mark_prompt(o0.marks, base, [], refs)
+                base = node_mark.mark_prompt(o0.pic_marks, base, [], refs)
                 leg = []
-        if ordered and any(getattr(o, "orig_path", "") for o in ordered) and not getattr(ordered[0], "marks", None):
+        if ordered and any(getattr(o, "orig_path", "") for o in ordered) and not getattr(ordered[0], "pic_marks", None):
             base = (base + "\n" if base else "") + ("The first picture has hand-drawn annotations (coloured lines, highlights, arrows, boxes, circles, labelled pointers, written notes). "
                                                     "Treat them as instructions for what to add or change and where, and keep everything else exactly as it is; "
                                                     "do not draw the annotations, labels or pointers themselves in the result." +
@@ -3781,6 +3781,7 @@ class NodeCanvas(QGraphicsView):
     def _restore(self, data):
         keep = {n.nid: (list(getattr(n, "history", []) or []), getattr(n, "hi", -1)) for n in self.nodes}
         self._loading = True
+        self._unloaded, self._lost_wires = [], []
         for w in list(self.wires):
             w.detach()
             self.wires.remove(w)
@@ -3833,7 +3834,7 @@ class NodeCanvas(QGraphicsView):
     def save(self):
         try:
             os.makedirs(os.path.dirname(self.store), exist_ok=True)
-            data = {"next": self._next, "nodes": [dict(n.to_json(), kind=n.kind, **({"sz": [n.w, n.h]} if n.user_size else {})) for n in self.nodes], "wires": [[w.src.nid, w.dst.nid] for w in self.wires], "slots": [getattr(w, "slot", 0) for w in self.wires],
+            data = {"next": self._next, "nodes": [dict(n.to_json(), kind=n.kind, **({"sz": [n.w, n.h]} if n.user_size else {})) for n in self.nodes] + list(getattr(self, "_unloaded", [])), "wires": [[w.src.nid, w.dst.nid] for w in self.wires] + list(getattr(self, "_lost_wires", [])), "slots": [getattr(w, "slot", 0) for w in self.wires] + [0] * len(getattr(self, "_lost_wires", [])),
                     "view": [self.horizontalScrollBar().value(), self.verticalScrollBar().value(), self.transform().m11()]}
             with open(self.store, "w", encoding="utf-8") as f:
                 json.dump(data, f)
@@ -3877,6 +3878,7 @@ class NodeCanvas(QGraphicsView):
         except Exception:
             return
         self._loading = True
+        self._unloaded = []
         by = {}
         self._next = int(data.get("next", 1))
         for d in data.get("nodes", []):
@@ -3884,9 +3886,15 @@ class NodeCanvas(QGraphicsView):
             if n:
                 by[d["id"]] = n
         sl = data.get("slots") or []
+        self._lost_wires = []
         for k, (a, b) in enumerate(data.get("wires", [])):
             if a in by and b in by:
-                self.connect_nodes(by[a], by[b], sl[k] if k < len(sl) else None)
+                try:
+                    self.connect_nodes(by[a], by[b], sl[k] if k < len(sl) else None)
+                except Exception:
+                    self._lost_wires.append([a, b])
+            else:
+                self._lost_wires.append([a, b])
         self._loading = False
         self._cost_t.start(1500)
         self.hint.setVisible(not self.nodes)
@@ -3897,7 +3905,15 @@ class NodeCanvas(QGraphicsView):
         QTimer.singleShot(0, self.fit_all)
 
     def _make(self, d, pos, nid=None):
-        n = self._make_(d, pos, nid)
+        try:
+            n = self._make_(d, pos, nid)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            if not hasattr(self, "_unloaded"):
+                self._unloaded = []
+            self._unloaded.append(dict(d))                      # kept exactly as saved, written back with the workspace, so nothing is lost
+            return None
         if n is not None and d.get("sz"):
             n.apply_size(d["sz"][0], d["sz"][1])
         if n is not None and d.get("tag") in TAGS:
@@ -3934,7 +3950,7 @@ class NodeCanvas(QGraphicsView):
             if n is not None and d.get("orig_path"):
                 n.orig_path = d["orig_path"]
                 n.mark_legend = list(d.get("mark_legend") or [])
-                n.marks = list(d.get("marks") or [])
+                n.pic_marks = list(d.get("pic_marks") or [])
             if n is not None:
                 n.room_shot = bool(d.get("room_shot"))
                 n.room_proj = bool(d.get("room_proj"))

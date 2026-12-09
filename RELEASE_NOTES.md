@@ -1,3 +1,7 @@
+## 1.0.392
+- FIXED: after the 1.0.391 update the workspace opened with every card disconnected and some cards missing. Cause: a name clash between the new picture marks and an older feature that also stores marks on picture cards made the workspace stop loading halfway. Fixed, and the workspace now loads defensively: one card that cannot be rebuilt can never take the wires and the other cards with it; it is kept exactly as it was saved and written back with the workspace.
+- The angle check (Check and fix) now also runs on an Image Generator that made its picture with the room method (Room shot connected, prompt empty), not only on Match Angle (Room).
+
 ## 1.0.391
 - Generate straight from the markup windows. Both the SAM 3 window (select objects) and the Draw window now have an AI model list and a Generate button. Press it and the marked picture is sent to an Image Generator (the one the picture is already connected to, or a new one made next to it, already connected) with that model, and it starts generating. No wiring or setup needed.
 

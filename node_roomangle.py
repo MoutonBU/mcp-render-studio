@@ -189,7 +189,8 @@ FIX_LAYOUT_RULE = ("Picture 1 is a 3D LAYOUT shot: the exact camera position, fi
 def verify_and_fix(c, g, value):
     """After a picture is made: compare it with the reference; if objects are wrong, one correcting pass redraws just those. Runs once per picture, in the background."""
     ctx = getattr(g, "_fix_ctx", None)
-    if not ctx or getattr(g, "_fixing", False) or not getattr(g, "fix_cb", None) or not g.fix_cb.isChecked():
+    fb = getattr(g, "fix_cb", None)
+    if not ctx or getattr(g, "_fixing", False) or (fb is not None and not fb.isChecked()):      # an Image Generator has no tick: it checks whenever it made the picture with the room method
         g._fixing = False
         return
     if not (isinstance(value, str) and os.path.exists(value)) or value.endswith("_dof.png"):
@@ -579,6 +580,8 @@ def install():
                 return run_roomangle(self, g)
         except Exception:
             pass
+        if g.kind == "gen":
+            g._fix_ctx = None                                   # an ordinary generation is never checked against a room shot
         return _rg(self, g)
     NodeCanvas._run_gen = _run_gen
     from node_canvas import GenNode
@@ -588,7 +591,7 @@ def install():
         """A picture made from a Room viewer shot remembers that shot's camera, so using it as the reference (first frame) and moving the camera gives the next frame its projection with nothing to line up by hand."""
         _ar(self, value)
         try:
-            if self.kind == "roomangle":
+            if self.kind in ("roomangle", "gen") and (self.kind == "roomangle" or getattr(self, "_fix_ctx", None)):
                 if getattr(self, "_fixing", False):
                     self._fixing = False                       # this was the correcting pass: done
                 else:
