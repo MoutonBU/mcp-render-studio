@@ -34,7 +34,7 @@ def ensure_models(prog=lambda t: None):
             continue
         tmp = p + ".part"
         try:
-            with urllib.request.urlopen(BASE + f, timeout=60) as r, open(tmp, "wb") as o:
+            with urllib.request.urlopen(urllib.request.Request(BASE + f, headers={"User-Agent": "MOT-Studio-Render"}), timeout=90) as r, open(tmp, "wb") as o:
                 total = int(r.headers.get("Content-Length") or 0)
                 got = 0
                 while True:
@@ -50,7 +50,7 @@ def ensure_models(prog=lambda t: None):
                 os.remove(tmp)
             except OSError:
                 pass
-            raise RuntimeError("Could not download the selection model (%s)." % str(ex)[:120])
+            raise RuntimeError("Could not download the selection model (%s). Download %s%s and the other file listed in %s into %s" % (str(ex)[:90], BASE, f, BASE, d))
 
 
 def _session(name):

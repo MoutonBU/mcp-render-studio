@@ -250,7 +250,9 @@ class MarkDialog(QDialog):
         self._prep = None
         if obj is None:
             self._fast = None
-            self.sam_msg.setText("Instant select is not available (%s). Select will use the slower SAM 3 engine." % err[:120])
+            self.sam_msg.setText("Instant select is not available: %s  -- Select will use the slower SAM 3 engine instead." % err[:300])
+            self.sam_msg.setWordWrap(True)
+            self.sam_msg.setToolTip(err)
             return
         self._fast = obj
         self.sam_msg.setText("Ready: move over an object and click it. Mouse wheel = smaller or bigger piece. Shift+click adds to the last selection.")

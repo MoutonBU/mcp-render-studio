@@ -1,3 +1,6 @@
+## 1.0.390
+- Selection model download identifies itself to the server (some networks refuse an unnamed download) and, if it still fails, the message in the markup window now says exactly why and which two files to place where. A failure of instant select is shown in full above the picture instead of cut off.
+
 ## 1.0.389
 - The new angle now stays on the Room shot's camera. The room prompt starts by telling the model to repaint picture 1 like tracing paper: every wall corner, floor line, opening and piece of furniture at the same place, size and framing, with the reference only supplying looks (it is a different camera position; never copy its framing).
 - Check and fix now also checks the angle. If the made picture's camera, framing or object placement differs from the Room shot (camera too far back, bed in the wrong place), the correcting pass repaints the Room shot again with the exact camera, taking only the looks from the first result, the reference and the object sheet.
