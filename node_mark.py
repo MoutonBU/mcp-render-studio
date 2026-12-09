@@ -358,8 +358,6 @@ class MarkDialog(QDialog):
             self._rows[-1].edit.setFocus()
 
     def start_select(self, a):
-        if self._sam_busy:
-            return
         if self.canvas is None or not self.img_path:
             self.sam_msg.setText("Select needs the card's picture file.")
             return
@@ -371,6 +369,9 @@ class MarkDialog(QDialog):
                 self.sam_msg.setText("One moment, getting ready... your click is kept.")
                 return
             return self.select_fast(a)
+        if self._sam_busy:
+            self.sam_msg.setText("SAM 3 is still working on the last click...")
+            return
         self._sam_busy = True
         folder = os.path.join(self.canvas.win.outputs_dir(), "selections")
         self._worker = node_marksam.SamWorker(self.canvas, self.img_path, self.img, a.x(), a.y(), self.word.text() if hasattr(self, "word") else "", folder, self._sam_cache)
@@ -381,35 +382,62 @@ class MarkDialog(QDialog):
 
     def select_fast(self, a):
         """The piece under the pointer (the one on show, or worked out now), saved as the selection."""
+        try:
+            self._select_fast(a)
+        except Exception as ex:
+            import traceback
+            traceback.print_exc()
+            self.sam_msg.setText("Select failed: %s" % str(ex)[:160])
+
+    def _select_fast(self, a):
         import numpy as np
         import fastsam
         if self._cands and self._hov_pt is not None and math.hypot(a.x() - self._hov_pt.x(), a.y() - self._hov_pt.y()) < 0.02:
-            m = self._cands[self._ci]
-        else:
-            try:
-                ms, b = self._fast.masks([(a.x(), a.y())])
-                m = ms[b]
-            except Exception as ex:
-                self.sam_msg.setText("Select failed: %s" % str(ex)[:120])
-                return
+            return self._commit(a, self._cands[self._ci])
+        import node_marksam                                                    # not on show yet: worked out in the background, the window never waits
+        th = node_marksam.PointThread(self._fast, a)
+
+        def got(pt, cands, best, err, a=a):
+            if cands:
+                self.finish_fast(a, cands[best])
+            else:
+                self.sam_msg.setText("Select failed: %s" % (err or "nothing found")[:160])
+        th.done.connect(got)
+        th.finished.connect(th.deleteLater)
+        self._click_th = th
+        self.sam_msg.setText("Selecting...")
+        th.start()
+
+    def finish_fast(self, a, m):
+        try:
+            self._commit(a, m)
+        except Exception as ex:
+            import traceback
+            traceback.print_exc()
+            self.sam_msg.setText("Select failed: %s" % str(ex)[:160])
+
+    def _commit(self, a, m):
+        import numpy as np
+        import fastsam
+        if not m.any():
+            self.sam_msg.setText("Nothing found under the click. Click on the object itself.")
+            return
         from PySide6.QtWidgets import QApplication
         mods = QApplication.keyboardModifiers()
+        W, H = self.img.width(), self.img.height()
         last = next((i for i in range(len(self.marks) - 1, -1, -1) if self.marks[i].get("kind") == "region"), -1)
         folder = os.path.join(self.canvas.win.outputs_dir(), "selections")
         os.makedirs(folder, exist_ok=True)
+        out = os.path.join(folder, "piece_%s.png" % time.strftime("%Y%m%d_%H%M%S_%f"))
         if (mods & Qt.KeyboardModifier.ShiftModifier) and last >= 0 and os.path.exists(self.marks[last].get("mask", "")):
-            old = fastsam._rgb_array(QImage(self.marks[last]["mask"]))[:, :, 0] > 127
-            if old.shape == m.shape:
-                m = np.logical_or(old, m)
-            out = os.path.join(folder, "piece_%s.png" % time.strftime("%Y%m%d_%H%M%S_%f"))
-            fastsam.mask_to_gray(m).save(out, "PNG")
+            old = fastsam._rgb_array(QImage(self.marks[last]["mask"]).scaled(m.shape[1], m.shape[0], Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation))[:, :, 0] > 127
+            fastsam.mask_to_gray(np.logical_or(old, m), (W, H)).save(out, "PNG")
             self.marks[last]["mask"] = out
             self.sam_msg.setText("Added to the selection.")
             self.sel = last
             self.redraw()
             return
-        out = os.path.join(folder, "piece_%s.png" % time.strftime("%Y%m%d_%H%M%S_%f"))
-        fastsam.mask_to_gray(m).save(out, "PNG")
+        fastsam.mask_to_gray(m, (W, H)).save(out, "PNG")
         self.marks.append(dict(kind="region", x=a.x(), y=a.y(), mask=out, label="selected object", text="", ref=""))
         self.sel = len(self.marks) - 1
         self._cands = []

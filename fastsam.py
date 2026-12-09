@@ -78,13 +78,14 @@ class Prepared:
         self.W, self.H = qimg.width(), qimg.height()
         self.scale = 1024.0 / max(self.W, self.H)
         nw, nh = max(1, int(round(self.W * self.scale))), max(1, int(round(self.H * self.scale)))
+        self.nw, self.nh = nw, nh                                           # masks are made at this size (fast), and enlarged when saved
         small = qimg.scaled(nw, nh, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
         arr = _rgb_array(small).astype(np.float32)
         with _LOCK:
             self.emb = _session(FILES[0]).run(None, {"input_image": arr})[0]
 
     def masks(self, points, labels=None):
-        """points: [(x, y)] in 0..1 of the picture. Returns (list of 3 boolean masks H x W from small part to whole object, index of the best one)."""
+        """points: [(x, y)] in 0..1 of the picture. Returns (list of 3 boolean masks (about 1024 px on the long side) from small part to whole object, index of the best one)."""
         pts = [(x * self.W * self.scale, y * self.H * self.scale) for x, y in points]
         lab = list(labels or [1] * len(pts))
         pts.append((0.0, 0.0))
@@ -94,15 +95,20 @@ class Prepared:
         with _LOCK:
             out = _session(FILES[1]).run(None, {"image_embeddings": self.emb, "point_coords": pc, "point_labels": pl,
                                                 "mask_input": np.zeros((1, 1, 256, 256), np.float32), "has_mask_input": np.zeros(1, np.float32),
-                                                "orig_im_size": np.array([self.H, self.W], dtype=np.float32)})
+                                                "orig_im_size": np.array([self.nh, self.nw], dtype=np.float32)})
         m, iou = out[0][0], out[1][0]
         ms = [(m[i] > 0.0) for i in range(1, min(4, m.shape[0]))]          # 0 is the single-output token; 1..3 are small, medium and whole
         sc = [float(iou[i]) for i in range(1, min(4, m.shape[0]))]
         return ms, int(np.argmax(sc)) if sc else 0
 
 
-def mask_to_gray(mask):
+def mask_to_gray(mask, size=None):
+    """A grey picture of the mask; size=(W, H) enlarges it smoothly to the picture's own size."""
+    from PySide6.QtCore import Qt
     from PySide6.QtGui import QImage
     h, w = mask.shape
     data = (mask.astype(np.uint8) * 255).tobytes()
-    return QImage(data, w, h, w, QImage.Format.Format_Grayscale8).copy()
+    im = QImage(data, w, h, w, QImage.Format.Format_Grayscale8).copy()
+    if size and (size[0], size[1]) != (w, h):
+        im = im.scaled(size[0], size[1], Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).convertToFormat(QImage.Format.Format_Grayscale8)
+    return im

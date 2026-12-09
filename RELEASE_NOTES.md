@@ -1,3 +1,6 @@
+## 1.0.388
+- Select in the markup window made reliable and quick: the selection is worked out at screen size in the background (large pictures no longer freeze the window while hovering or clicking), clicks are never ignored while another selection is still working, a failed click now says why in the line above the picture, and the pin and region marks are saved the moment you click.
+
 ## 1.0.387
 - Depth of field no longer wrecks the shot when the focus is on the far end of the depth map: the blur now has a soft ceiling, so near objects are softened but keep their shape, and the prompt says the camera angle, framing and layout of the Room shot must stay exactly as drawn.
 - Camera lens: the Room viewer lens list now runs 12, 14, 16, 18, 24, 28, 35, 50, 85, 135 mm. The lens of the shot you took is saved with it and told to the picture model with its character: 12-14 mm stretched edges and exaggerated depth (almost fisheye), 16-18 very wide, 24 wide interior, 35 natural, 50 normal, 85-135 compressed telephoto look. It also scales the depth of field: a long lens blurs more, a wide lens keeps more in focus.
