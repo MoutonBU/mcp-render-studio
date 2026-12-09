@@ -775,12 +775,56 @@ def open_prompt_builder(g):
         g.prompt.setPlainText(d.text())
 
 
+ANGLE_IMAGE = ("Picture 1 is the REFERENCE: the finished, approved render of this room. It defines the look and feel: materials, finishes, colours, furniture design, styling, curtains, lighting, time of day, mood and photographic style. "
+               "Picture 2 is the architect's NEW ANGLE brief: the same room seen from a new camera position, with red labelled markers (for example bed, armchair, side table, curtain) that show which object from picture 1 stands where in the new view.\n"
+               "Make one new photorealistic photograph of the SAME room from the camera position of picture 2. Keep picture 2's exact camera position, lens, perspective, framing, walls, windows, ceiling, floor and layout. "
+               "Dress the view with picture 1's materials, finishes and furniture: every marker names an object that must appear exactly where the marker points, at the right scale and in the same design, colour and fabric as in picture 1. "
+               "Show the view through the windows and glass doors as in picture 1 (same sea, sky, horizon height and light), correct for this new direction. Same lighting direction, white balance, shadows and reflections as picture 1.\n"
+               "Do not copy the composition of picture 1, only its look. Do not add furniture or objects that are neither in picture 1 nor labelled in picture 2. No people. "
+               "The red markers, labels, numbers and outlines must not appear in the result. Photorealistic architectural photography, natural daylight.")
+ANGLE_VIDEO = ("Picture 1 is the REFERENCE: the finished, approved render of this room (look, materials, furniture, styling, light and mood). "
+               "Picture 2 is the NEW ANGLE brief: the same room from a new camera position, with red labelled markers showing where each object from picture 1 stands in that view. "
+               "Make a smooth, cinematic architectural video that starts on the camera position and framing of picture 2 and moves slowly and steadily (a gentle push-in or slide). "
+               "Every labelled object appears exactly where its marker is, in the design, colour and fabric of picture 1; the view outside is as in picture 1. "
+               "Keep the geometry, walls, windows and layout of picture 2. Add no furniture that is not in picture 1, no people, and no red markers, labels or numbers. Natural daylight, realistic, no sudden changes.")
+ANGLE_NEG = "people, red labels, red markers, numbers, text, handwriting, watermark, extra furniture, warped lines"
+
+
+def new_angle(g):
+    """One click: the in-depth new-angle prompt goes in and the run starts. Picture 1 = the finished look, picture 2 = the marked-up new view."""
+    c = g.canvas
+    pics = node_media.pics_in(c, g)
+    if len(pics) < 2:
+        g.status.setText("Connect picture 1 (the finished look) and picture 2 (the marked-up new angle), in that order, then press New angle.")
+        return
+    vid = g.kind == "video"
+    base = ANGLE_VIDEO if vid else ANGLE_IMAGE
+    cur = g.prompt.toPlainText().strip()
+    if base[:60] in cur:
+        cur = cur.replace(base, "").strip()
+    g.prompt.setPlainText(base + ("\nExtra instructions: " + cur if cur else ""))
+    if getattr(g, "neg", None) is not None and not g.neg.toPlainText().strip():
+        g.neg.setPlainText(ANGLE_NEG)
+    if vid:
+        try:
+            if g.use.count() > 2:
+                g.use.setCurrentIndex(2)                       # pictures as references, so picture 1 and 2 both steer the clip
+        except Exception:
+            pass
+    c.run_node(g)
+
+
 def add_preset_button(g):
     g.pre_btn = QPushButton("✦")
     g.pre_btn.setFixedWidth(34)
     g.pre_btn.setToolTip("Prompt builder: presets, style options, RAL colours")
     g.pre_btn.clicked.connect(lambda: open_prompt_builder(g))
     g.row.addWidget(g.pre_btn)
+    if g.kind in ("gen", "video"):
+        g.angle_btn = QPushButton("New angle")
+        g.angle_btn.setToolTip("Preset for a new camera view. Connect picture 1 = the finished look of the room, picture 2 = the marked-up view from the new angle (beds, chairs, curtains labelled). One click fills in the full prompt and makes it.")
+        g.angle_btn.clicked.connect(lambda: new_angle(g))
+        g.row.addWidget(g.angle_btn)
     import ai_ui
     ai_ui.add_voice_button(g, {"gen": "image", "mark": "edit", "video": "video"}.get(g.kind, "image"))
 

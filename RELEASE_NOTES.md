@@ -1,3 +1,9 @@
+## 1.0.367
+- New angle preset: the Image Generator and the Video Generator now have a "New angle" button next to the prompt builder. Connect picture 1 (the finished, approved look of the room) and picture 2 (the marked-up view from the new camera position, with beds, chairs, curtains labelled), press the button, and it fills in the full prompt (keep picture 2's camera, dress it with picture 1's materials, furniture, light and view, put every labelled object where its marker is, no markers or people in the result), sets the keep-out list and starts the run. In the Video Generator it also switches to "pictures as references" and describes a slow, steady move starting on the new view. Anything you already typed is kept as "Extra instructions".
+
+## 1.0.366
+- Cheapest route, automatically: with both an OpenRouter key and a Comfy key saved, every picture and video run compares OpenRouter's price with Comfy's quote at that moment and goes to the lower one. The cost on the card is the price of the route that will be used ("on OpenRouter" or "on ComfyUI"). If either price is unknown, OpenRouter is used first as before, and Comfy is still the fallback if OpenRouter fails. Switch it off with the new tick box under Cloud account.
+
 ## 1.0.365
 - Room viewer on the graphics card: the live view is now drawn by the GPU (OpenGL), so a big IFC turns and walks smoothly. If the card or driver cannot do it, it switches itself back to the processor view; there is also a "Graphics card" tick box under the view to switch it by hand.
 - Houdini-style navigation: hold Alt, then left-drag = orbit round the model, middle-drag = pan, right-drag = zoom (dolly). Without Alt: drag = look, wheel = forward/back (faster when far away), WASD = walk, H = whole model.
