@@ -1,3 +1,6 @@
+## 1.0.432
+- NEW "Auto-mark" button on a Room shot card (next to Draw and SAM 3, shown when you hover the card). One press reads the moved reference that was made with the shot and puts a named pin (Mirror, Vanity, Chair, Plant, Lamp, Painting...) on the grey shot where each object lands in the new view, so you no longer place them by hand. Your own marks are kept; pressing it again replaces only the automatic pins. It uses one small picture-reading request, remembered for that projection (a second press costs nothing). Move or delete any pin in the Draw / SAM 3 window. It needs a shot with a moved reference (a locked reference photo and a camera that has moved).
+
 ## 1.0.431
 - Match Angle (Room) goes back to the request of 1.0.425, the one that produced your good result (v83: vanity, mirror, plant, chair, painting, pillows and lamps all kept). The later changes to the request (object sheet from the sharp reference, skipped planning call, projection as the picture to edit) are removed. Soft highlights and the DoF / Lens FX presets stay.
 

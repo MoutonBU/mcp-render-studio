@@ -599,6 +599,9 @@ class ImageNode(Node):
     def _pen_rect(self):
         return QRectF(self.w - 104 - 90, 8, 82, 26)       # normal drawing
 
+    def _auto_rect(self):
+        return QRectF(self.w - 104 - 90 - 112, 8, 104, 26)  # Room shot: name every object from the moved reference
+
     def paint_body(self, p, ir, c):
         super().paint_body(p, ir, c)
         if self.pix is not None and (self.isSelected() or getattr(self, "_hov", False)):          # two ways into the markup tools, side by side
@@ -608,7 +611,10 @@ class ImageNode(Node):
             f.setPixelSize(12)
             f.setBold(True)
             p.setFont(f)
-            for r, label, gold in ((self._pen_rect(), "\u270E  Draw", False), (self._mark_rect(), "\u2726  SAM 3", True)):
+            btns = [(self._pen_rect(), "\u270E  Draw", False), (self._mark_rect(), "\u2726  SAM 3", True)]
+            if getattr(self, "room_shot", False):
+                btns.insert(0, (self._auto_rect(), "\u25CE  Auto-mark", False))
+            for r, label, gold in btns:
                 p.setPen(QPen(QColor(255, 255, 255, 90), 1))
                 p.setBrush(QColor(179, 154, 85, 235) if gold else QColor(20, 18, 14, 215))
                 p.drawRoundedRect(r, 13, 13)
@@ -625,6 +631,11 @@ class ImageNode(Node):
             if self._pen_rect().contains(e.pos()):
                 e.accept()
                 QTimer.singleShot(0, lambda: self.canvas.draw_pens(self))
+                return
+            if getattr(self, "room_shot", False) and self._auto_rect().contains(e.pos()):
+                e.accept()
+                import node_roomangle
+                QTimer.singleShot(0, lambda: node_roomangle.auto_mark(self.canvas, self))
                 return
         super().mousePressEvent(e)
 

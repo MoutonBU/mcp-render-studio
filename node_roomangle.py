@@ -7,6 +7,7 @@ The reference can be chosen inside the card ("Reference...") or connected as a p
 piece of furniture and its details (linen folds, cushions, curtain drape) so they stay the same in the new view."""
 import os
 
+from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QCheckBox, QFileDialog, QHBoxLayout, QPushButton
 
 import cloud_client
@@ -797,3 +798,95 @@ def install():
 
 node_dof.patch(RoomAngleNode)
 install()
+
+
+# ---------------------------------------------------------------- Auto-mark objects on a Room shot
+def _proj_for_shot(n):
+    """The moved-reference projection that was made together with this Room shot (room_shot_NNN.png -> room_proj_NNN.png)."""
+    import re
+    for src in (getattr(n, "orig_path", ""), getattr(n, "path", "")):
+        m = re.search(r"room_shot_(\d+)", os.path.basename(src or ""))
+        if m:
+            d = os.path.dirname(src)
+            for cand in (os.path.join(d, "room_proj_%s.png" % m.group(1)), ):
+                if os.path.exists(cand):
+                    return cand
+    return ""
+
+
+def auto_mark(c, n):
+    """Puts a named pin on the Room shot for every object the projection shows (vanity, mirror, plant, chair, lamp, painting...), where it lands in the new view. Your own marks stay; an earlier auto-mark is replaced. One small vision request, remembered for this projection."""
+    import json
+    import threading
+    from PySide6.QtCore import QObject, Signal
+    import node_mark
+    proj = _proj_for_shot(n)
+    if not proj:
+        c.win.toast("No moved reference for this shot (the camera has not moved from the locked photo, or no photo is locked), so there is nothing to read the objects from.")
+        return
+    key = c.win.cloud_key()
+    ck = "automark1:" + A.memory_key([proj])
+    raw = A.load_memory(ck)
+    c.win.toast("Reading the objects in the moved reference..." if not raw else "Placing the marks...")
+
+    class Done(QObject):
+        got = Signal(str, str)
+    done = Done()
+    c._auto_done = done                                                   # keep alive until it fires
+
+    def finish(raw_, err):
+        if err and not raw_:
+            c.win.toast("Auto-mark failed: " + err[:160])
+            return
+        try:
+            a, b = raw_.index("["), raw_.rindex("]") + 1
+            data = json.loads(raw_[a:b])
+        except Exception:
+            c.win.toast("Auto-mark could not read the objects. Try again.")
+            return
+        if not A.load_memory(ck):
+            A.save_memory(ck, raw_)
+        new = []
+        seen = set()
+        for d in data:
+            nm = str(d.get("name", "")).strip()
+            bx = d.get("box")
+            if not nm or nm.lower() in SKIP or nm.lower() in seen or not isinstance(bx, (list, tuple)) or len(bx) != 4:
+                continue
+            try:
+                x0, y0, x1, y1 = [max(0.0, min(1000.0, float(v))) / 1000.0 for v in bx]
+            except (TypeError, ValueError):
+                continue
+            if x1 <= x0 or y1 <= y0:
+                continue
+            seen.add(nm.lower())
+            new.append(dict(kind="pin", x=(x0 + x1) / 2, y=(y0 + y1) / 2, text=nm[:1].upper() + nm[1:], ref="", auto=True))
+        if not new:
+            c.win.toast("Auto-mark found no objects.")
+            return
+        mine = [m for m in (getattr(n, "pic_marks", None) or []) if not m.get("auto")]
+        marks = mine + new
+        src = getattr(n, "orig_path", "") or n.path
+        import time
+        out = os.path.join(c.win.outputs_dir(), "%s_marked_%d.png" % (os.path.splitext(os.path.basename(src))[0][:40], int(time.time())))
+        node_mark.marked_image(QImage(src), marks).save(out, "PNG")
+        n.orig_path = src
+        n.pic_marks = marks
+        n.mark_legend = node_mark.mark_legend_lines(marks)
+        n.set_picture(out)
+        n.update()
+        c.touch()
+        c.win.toast("%d object%s marked. Move or delete any pin with the Draw / SAM 3 window." % (len(new), "" if len(new) == 1 else "s"))
+
+    done.got.connect(lambda r, e: finish(r, e))
+    if raw:
+        done.got.emit(raw, "")
+        return
+
+    def work():
+        try:
+            r = A.ask(key, BOX_SYSTEM, "Names that must be included if visible: (none)", 1800, [A.small(c._png_of(proj)[0], 1600)], low=False).strip()
+            done.got.emit(r, "")
+        except Exception as ex:
+            done.got.emit("", str(ex))
+    threading.Thread(target=work, daemon=True).start()
