@@ -148,6 +148,8 @@ def image_body(model_id, prompt, pngs, seed, size, opts=None):
     w, h = _wh(size)
     ratio = w / float(h)
     pngs = list(pngs or [])[:MAX_IMAGES]
+    if fam == "or":
+        return {"prompt": prompt}                             # an OpenRouter-only model: its real request is made by openrouter.py
     if fam == "auto":
         return auto_image_body(IMAGE_AUTO[model_id], prompt, pngs, seed, w, h, opts)
     if fam == "seedream":

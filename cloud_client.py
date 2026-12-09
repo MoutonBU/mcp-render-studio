@@ -78,7 +78,15 @@ def _explain(code, body, err_type):
     return "The cloud refused the job (%s%s): %s" % (code, " " + err_type if err_type else "", body[:500])
 
 
+def _need_comfy(key):
+    """Only an OpenRouter key is saved (win.cloud_key() gave the OpenRouter marker): anything that reaches the Comfy cloud stops here with a plain message."""
+    import openrouter
+    if openrouter.is_sentinel(key):
+        raise CloudError(openrouter.NEED_COMFY)
+
+
 def _post(key, model_id, body, progress=None, msg=""):
+    _need_comfy(key)
     if progress and msg:
         progress(msg)
     body = {k: v for k, v in body.items() if k not in DROPPED.get(model_id, ())}
@@ -192,6 +200,22 @@ def generate(key, model_id, prompt, images_png, seed, size, progress=None, opts=
     """Returns a list of PNG/JPEG bytes. Raises CloudError with a plain message."""
     if not (prompt or "").strip():
         raise CloudError("Write a prompt first: this model needs a description of what to make.")
+    import openrouter
+    where, oid = openrouter.route(model_id, opts, key)
+    if where == "or":
+        try:
+            out = openrouter.generate(openrouter.key(), oid, prompt, images_png, seed, size, progress, opts)
+            return fit_tier(out, opts, model_id)
+        except openrouter.ORError as ex:
+            if key and not openrouter.is_sentinel(key) and getattr(ex, "code", 0) in (400, 404, 422):
+                if progress:
+                    progress("OpenRouter could not do this one (%s): using Comfy instead..." % str(ex)[:80])       # not billed by OpenRouter; Comfy has it
+            else:
+                raise CloudError(str(ex))
+    elif model_id.startswith("openrouter/"):
+        raise CloudError("This model runs through OpenRouter: add your OpenRouter key under Cloud account (and keep 'Use OpenRouter first' ticked).")
+    elif openrouter.is_sentinel(key):
+        raise CloudError(openrouter.NEED_COMFY)
     body = image_body(model_id, prompt, images_png, seed, size, opts)
     try:
         data = _post(key, model_id, body, progress, "Sending to the cloud... this takes about a minute.")
@@ -212,6 +236,9 @@ def generate(key, model_id, prompt, images_png, seed, size, progress=None, opts=
 
 def estimate(key, model_id, body):
     """What a run would cost, without running it (the Router's /estimate). Returns {'source', 'credits', 'usd', 'lo', 'hi', 'reason'} or raises CloudError."""
+    import openrouter
+    if openrouter.route(model_id, None, key)[0] == "or":
+        return {"source": "unknown", "reason": "Billed by OpenRouter at its own price (see your OpenRouter activity page)."}
     _c, d, _h = _call(key, BASE + model_id + "/estimate", "POST", body)
     src = str(d.get("source", "unknown"))
     out = {"source": src, "reason": d.get("reason", "")}
@@ -293,6 +320,7 @@ def _find(d, names):
 
 
 def _call(key, url, method="GET", body=None):
+    _need_comfy(key)
     req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode("utf-8"), method=method,
                                  headers={"X-API-Key": key, "Content-Type": "application/json", "Idempotency-Key": uuid.uuid4().hex, "User-Agent": "MOT-Studio-Render"})
     try:

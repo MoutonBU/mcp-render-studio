@@ -366,3 +366,8 @@ def apply(data):
     M.MODELS.update({n: v[0] for n, v in M.IMAGE_MODELS.items()})
     M.FAMILY.clear()
     M.FAMILY.update({v[0]: v[1] for v in M.IMAGE_MODELS.values()})
+    try:
+        import openrouter
+        openrouter.add_models()                               # picture models only OpenRouter has (when an OpenRouter key is saved)
+    except Exception:
+        pass

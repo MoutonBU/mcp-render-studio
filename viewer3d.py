@@ -437,58 +437,154 @@ def _load_gltf(path):
     return [(x, -z, y) for x, y, z in verts], faces, cols, None                    # glTF is y-up: make it z-up
 
 
-def _load_ifc(path):
-    """An IFC model (ArchiCAD: File > Save as > IFC) read with ifcopenshell: every building element in world coordinates, metres, each triangle in its material colour. Spaces and openings are left out."""
+def _ifc_cache_file(path):
+    """Where the finished triangles of this IFC are kept (named by the file's path, size and date), so opening the same model again is instant."""
+    import hashlib
+    try:
+        import mot_studio_render as M
+        st = os.stat(path)
+        key = hashlib.sha1(("%s|%d|%d|v2" % (os.path.abspath(path), st.st_size, int(st.st_mtime))).encode("utf-8")).hexdigest()[:20]
+        return os.path.join(M.DATA_DIR, "ifc_cache", key + ".npz")
+    except Exception:
+        return ""
+
+
+def _ifc_colour(m):
+    try:
+        d = m.diffuse
+        try:
+            return (int(d.r() * 255), int(d.g() * 255), int(d.b() * 255))
+        except Exception:
+            return (int(d[0] * 255), int(d[1] * 255), int(d[2] * 255))
+    except Exception:
+        return DEFAULT
+
+
+def _load_ifc(path, progress=None):
+    v, fa, col = _ifc_arrays(path, progress)
+    return v.tolist(), fa.tolist(), [tuple(c) for c in col.tolist()], None
+
+
+def load_ifc_soup(path, y_up=False, progress=None):
+    """(soup, info) of an IFC straight from numpy arrays (no slow list conversion): soup = (vertices, faces, one colour per face), metres, z up."""
+    import numpy as np
+    v, f, c = _ifc_arrays(path, progress)
+    v = v.astype(np.float32)
+    if y_up:
+        v = np.stack([v[:, 0], -v[:, 2], v[:, 1]], axis=1)
+    size = v.max(axis=0) - v.min(axis=0)
+    scale, note = 1.0, ""
+    if float(size.max()) > 400:
+        scale, note = 0.001, " (looked like millimetres, scaled to metres)"
+    elif float(size.max()) < 0.5:
+        scale, note = 1000.0, " (looked like kilometres, scaled to metres)"
+    if scale != 1.0:
+        v = v * np.float32(scale)
+        size = size * scale
+    info = "%d triangles, %.1f x %.1f m on the ground, %.1f m tall%s" % (len(f), size[0], size[1], size[2], note)
+    return (v, f.astype(np.int64), c.astype(np.uint8)), info
+
+
+def _ifc_arrays(path, progress=None):
+    """An IFC model (ArchiCAD: File > Save as > IFC) read with ifcopenshell: every building element in world coordinates, metres, each triangle in its material colour. Spaces and openings are left out.
+    All processor cores read the elements at once (the geometry kernel is the slow part and cannot use the graphics card), and the result is kept on disk, so the same model opens instantly the next time."""
+    import numpy as np
+    cf = _ifc_cache_file(path)
+    try:
+        if cf and os.path.isfile(cf):
+            z = np.load(cf)
+            return z["v"], z["f"], z["c"]
+    except Exception:
+        pass
     try:
         import ifcopenshell
         import ifcopenshell.geom as geom
     except Exception:
         raise RuntimeError("IFC files need the ifcopenshell part, which is missing in this install. In ArchiCAD use File > Save as > Wavefront (.obj) or glTF instead.")
+    if progress:
+        progress("Reading the IFC file...")
     f = ifcopenshell.open(path)
     st = geom.settings()
     st.set("use-world-coords", True)
     skip = ("IfcSpace", "IfcOpeningElement", "IfcAnnotation", "IfcGrid", "IfcVirtualElement")
-    v, fa, col = [], [], []
-    for el in f.by_type("IfcProduct"):
-        if el.is_a() in skip or not getattr(el, "Representation", None):
-            continue
+    V, F, C = [], [], []
+    base = [0]
+    palette = {}
+
+    def add(g):
+        vs = np.asarray(g.verts, dtype=np.float32).reshape(-1, 3)
+        fs = np.asarray(g.faces, dtype=np.int64).reshape(-1, 3)
+        if not len(vs) or not len(fs):
+            return
+        cols = np.array([_ifc_colour(m) for m in g.materials] or [DEFAULT], dtype=np.uint8)
+        mids = np.asarray(g.material_ids, dtype=np.int64)
+        if len(mids) < len(fs):
+            mids = np.concatenate([mids, np.full(len(fs) - len(mids), -1)])
+        mids = mids[:len(fs)]
+        cc = np.where(((mids >= 0) & (mids < len(cols)))[:, None], cols[np.clip(mids, 0, len(cols) - 1)], np.array(DEFAULT, dtype=np.uint8)[None, :])
+        V.append(vs)
+        F.append(fs + base[0])
+        C.append(cc.astype(np.uint8))
+        base[0] += len(vs)
+    done = False
+    try:
+        nthreads = max(1, min(16, (os.cpu_count() or 2)))
         try:
-            sh = geom.create_shape(st, el)
+            ex = [e for t in skip for e in f.by_type(t)]
         except Exception:
-            continue
-        g = sh.geometry
-        vs, fs = list(g.verts), list(g.faces)
-        if not vs or not fs:
-            continue
-        base = len(v)
-        v.extend((vs[i], vs[i + 1], vs[i + 2]) for i in range(0, len(vs), 3))
-        cols = []
-        for m in g.materials:
-            try:
-                d = m.diffuse
+            ex = []
+        it = geom.iterator(st, f, nthreads, exclude=ex) if ex else geom.iterator(st, f, nthreads)
+        n = 0
+        if it.initialize():
+            while True:
                 try:
-                    cols.append((int(d.r() * 255), int(d.g() * 255), int(d.b() * 255)))
+                    sh = it.get()
+                    add(sh.geometry)
                 except Exception:
-                    cols.append((int(d[0] * 255), int(d[1] * 255), int(d[2] * 255)))
+                    pass
+                n += 1
+                if progress and n % 200 == 0:
+                    progress("Reading the IFC file... %d elements" % n)
+                if not it.next():
+                    break
+        done = bool(V)
+    except Exception:
+        done = False
+    if not done:                                              # the multi-core reader was refused: the slower one element at a time
+        V.clear()
+        F.clear()
+        C.clear()
+        base[0] = 0
+        n = 0
+        for el in f.by_type("IfcProduct"):
+            if el.is_a() in skip or not getattr(el, "Representation", None):
+                continue
+            try:
+                add(geom.create_shape(st, el).geometry)
             except Exception:
-                cols.append(DEFAULT)
-        mids = list(g.material_ids)
-        for k in range(0, len(fs), 3):
-            fa.append((base + fs[k], base + fs[k + 1], base + fs[k + 2]))
-            mi = mids[k // 3] if k // 3 < len(mids) else -1
-            col.append(cols[mi] if 0 <= mi < len(cols) else DEFAULT)
-    if not v or not fa:
+                continue
+            n += 1
+            if progress and n % 100 == 0:
+                progress("Reading the IFC file... %d elements" % n)
+    if not V:
         raise RuntimeError("That IFC file has no 3D elements in it.")
-    return v, fa, col, None
+    v, fa, col = np.concatenate(V), np.concatenate(F), np.concatenate(C)
+    try:
+        if cf:
+            os.makedirs(os.path.dirname(cf), exist_ok=True)
+            np.savez(cf, v=v, f=fa.astype(np.int32), c=col)
+    except Exception:
+        pass
+    return v, fa, col
 
 
-def load_mesh(path, y_up=False):
+def load_mesh(path, y_up=False, progress=None):
     """(Mesh, info text), in metres, z up, as read (not yet centred)."""
     ext = os.path.splitext(path)[1].lower()
     loaders = {".obj": _load_obj, ".stl": _load_stl, ".ply": _load_ply, ".3ds": _load_3ds, ".glb": _load_gltf, ".gltf": _load_gltf, ".ifc": _load_ifc}
     if ext not in loaders:
         raise RuntimeError("That file type is not supported. Use IFC, OBJ, 3DS, STL, PLY or glTF (GLB). For FBX, export glTF or OBJ from your program.")
-    v, f, c, extra = loaders[ext](path)
+    v, f, c, extra = loaders[ext](path, progress) if ext == ".ifc" else loaders[ext](path)
     keep = [i for i, t in enumerate(f) if min(t) >= 0 and max(t) < len(v)]
     if len(keep) != len(f):
         f, c = [f[i] for i in keep], [c[i] for i in keep]

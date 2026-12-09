@@ -61,14 +61,32 @@ def _files(node):
     return out
 
 
+def builtin_missing(folder):
+    """The TRELLIS.2 model files not yet in the engine's models folder (names), or [] when all are there."""
+    out = []
+    for sub, fn, _u in __import__("trellis2_wf").FILES:
+        if not os.path.isfile(os.path.join(folder, "ComfyUI", "models", sub, fn)) and not os.path.isfile(os.path.join(folder, "models", sub, fn)):
+            out.append(fn)
+    return out
+
+
+def builtin_workflow():
+    """TRELLIS.2 as built into ComfyUI itself: a fresh copy of the ready workflow with random seeds."""
+    import copy
+    import trellis2_wf
+    wf = copy.deepcopy(trellis2_wf.WORKFLOW)
+    for n in wf.values():
+        if n.get("class_type") == "KSampler":
+            n["inputs"]["seed"] = random.randint(1, 2 ** 31 - 1)
+    return wf
+
+
 def run(picture, progress=None, timeout=1800):
-    """Sends the picture through the saved workflow in the local engine; returns the path of the .glb it made."""
+    """Sends the picture through the chosen workflow (or, when none is chosen, the built-in TRELLIS.2 one) in the local engine; returns the path of the .glb it made."""
     import comfy_client as CC
     import mot_studio_render as M
     wf_path = saved_workflow()
-    if not wf_path:
-        raise RuntimeError("No generator workflow is chosen yet.\n\n" + HOW)
-    wf = json.loads(open(wf_path, encoding="utf-8").read())
+    wf = json.loads(open(wf_path, encoding="utf-8").read()) if wf_path else builtin_workflow()
     url, folder = M.comfy_target()
     if progress:
         progress("Starting the engine...")
@@ -84,7 +102,7 @@ def run(picture, progress=None, timeout=1800):
     buf = io.BytesIO()
     im.save(buf, "PNG")
     name = c.upload("room_to_3d.png", buf.getvalue())
-    wf = CC.fill_workflow(wf, {"seed": random.randint(1, 2 ** 31 - 1), "width": im.width, "height": im.height, "prompt": "", "image": name})
+    wf = CC.fill_workflow(wf, {"seed": random.randint(1, 2 ** 31 - 1), "width": im.width, "height": im.height, "prompt": "", "image": name}) if wf_path else json.loads(json.dumps(wf).replace("{{image}}", name))
     if progress:
         progress("Generating the 3D object (a minute or two)...")
     pid = c.queue(wf)

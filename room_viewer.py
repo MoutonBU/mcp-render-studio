@@ -34,6 +34,61 @@ def below(soup, zc):
     return (Vt, F[keep], C[keep]) if not keep.all() else soup
 
 
+def box_cut(soup, box):
+    """The soup cut to a box (x0, x1, y0, y1, z0, z1): everything outside is gone and the triangles that cross a side are cut exactly at it, so a wall running through the house stops at the box."""
+    Vt, F, C = soup
+    x0, x1, y0, y1, z0, z1 = box
+    lo = np.array([x0, y0, z0], dtype=np.float64)
+    hi = np.array([x1, y1, z1], dtype=np.float64)
+    P = Vt[F].astype(np.float64)
+    mn, mx = P.min(axis=1), P.max(axis=1)
+    out = ((mx < lo) | (mn > hi)).any(axis=1)
+    inside = ((mn >= lo) & (mx <= hi)).all(axis=1)
+    cross = ~out & ~inside
+    parts_P, parts_C = [P[inside]], [C[inside]]
+    T, TC = P[cross], C[cross]
+    for ax in range(3):
+        for bound, sgn in ((lo[ax], 1.0), (hi[ax], -1.0)):
+            if not len(T):
+                break
+            d = sgn * (T[:, :, ax] - bound)
+            ins = d >= 0
+            cnt = ins.sum(axis=1)
+            keep3 = cnt == 3
+            new_T, new_C = [T[keep3]], [TC[keep3]]
+            for c in (1, 2):
+                m = cnt == c
+                if not m.any():
+                    continue
+                A, dd, ii, cc = T[m], d[m], ins[m], TC[m]
+                # rotate each triangle so the odd vertex (the only inside one, or the only outside one) is first
+                odd = np.argmax(ii if c == 1 else ~ii, axis=1)
+                idx = (odd[:, None] + np.arange(3)[None, :]) % 3
+                r = np.arange(len(A))[:, None]
+                A, dd = A[r, idx], dd[r, idx]
+                t1 = (dd[:, 0] / (dd[:, 0] - dd[:, 1]))[:, None]
+                t2 = (dd[:, 0] / (dd[:, 0] - dd[:, 2]))[:, None]
+                p01 = A[:, 0] + (A[:, 1] - A[:, 0]) * t1
+                p02 = A[:, 0] + (A[:, 2] - A[:, 0]) * t2
+                if c == 1:                               # one corner inside: a smaller triangle
+                    new_T.append(np.stack([A[:, 0], p01, p02], axis=1))
+                    new_C.append(cc)
+                else:                                    # two inside: a four-sided piece, cut into two triangles
+                    new_T.append(np.stack([p01, A[:, 1], A[:, 2]], axis=1))
+                    new_T.append(np.stack([p01, A[:, 2], p02], axis=1))
+                    new_C.extend([cc, cc])
+            T, TC = np.concatenate(new_T), np.concatenate(new_C)
+    parts_P.append(T)
+    parts_C.append(TC)
+    P2 = np.concatenate(parts_P)
+    C2 = np.concatenate(parts_C)
+    if not len(P2):
+        return (np.zeros((3, 3), dtype=np.float32), np.zeros((0, 3), dtype=np.int64), C2)
+    V2 = P2.reshape(-1, 3).astype(np.float32)
+    F2 = np.arange(len(V2), dtype=np.int64).reshape(-1, 3)
+    return (V2, F2, C2)
+
+
 def clay(soup):
     """The same shape with every surface one plain grey."""
     Vt, F, C = soup
@@ -114,6 +169,44 @@ class RoomView(QWidget):
         w, h = W * s, H * s
         return QRectF((self.width() - w) / 2.0, (self.height() - h) / 2.0, w, h)
 
+    def _draw_box(self, p, r):
+        """The section box as yellow edges (also the parts that are cut away, so you can see where it is from the overview)."""
+        o = self.o
+        if o.mesh is None or not o.box_cb.isChecked():
+            return
+        b = o.box()
+        if not b:
+            return
+        e = o.eye
+        h, a = math.radians(e.heading), math.radians(e.pitch)
+        fw = (math.sin(h) * math.cos(a), math.cos(h) * math.cos(a), math.sin(a))
+        rt = (math.cos(h), -math.sin(h), 0.0)
+        up = (-math.sin(h) * math.sin(a), -math.cos(h) * math.sin(a), math.cos(a))
+        f = (r.width() / 2.0) / math.tan(math.radians(hfov(e.mm)) / 2.0)
+        cx, cy = r.center().x(), r.center().y()
+
+        def cam(q):
+            d = (q[0] - e.x, q[1] - e.y, q[2] - e.z)
+            return (sum(d[i] * rt[i] for i in range(3)), sum(d[i] * up[i] for i in range(3)), sum(d[i] * fw[i] for i in range(3)))
+        pts = [(x, y, z) for x in (b[0], b[1]) for y in (b[2], b[3]) for z in (b[4], b[5])]
+        cs = [cam(q) for q in pts]
+        edges = [(0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4), (1, 5), (2, 6), (3, 7)]
+        p.save()
+        p.setClipRect(r)
+        p.setPen(QPen(QColor(255, 210, 60, 230), 2))
+        for i, j in edges:
+            A, B = cs[i], cs[j]
+            if A[2] < 0.05 and B[2] < 0.05:
+                continue
+            if A[2] < 0.05:
+                t = (0.05 - A[2]) / (B[2] - A[2])
+                A = tuple(A[k] + (B[k] - A[k]) * t for k in range(3))
+            elif B[2] < 0.05:
+                t = (0.05 - B[2]) / (A[2] - B[2])
+                B = tuple(B[k] + (A[k] - B[k]) * t for k in range(3))
+            p.drawLine(QPointF(cx + f * A[0] / A[2], cy - f * A[1] / A[2]), QPointF(cx + f * B[0] / B[2], cy - f * B[1] / B[2]))
+        p.restore()
+
     def paintEvent(self, e):
         p = QPainter(self)
         p.fillRect(self.rect(), QColor(24, 26, 30))
@@ -123,6 +216,7 @@ class RoomView(QWidget):
         else:
             p.setPen(QColor("#9aa3ad"))
             p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Open a 3D model of the room or house to start.")
+        self._draw_box(p, r)
         p.setPen(QPen(QColor(255, 255, 255, 70), 1))
         p.drawRect(r)
         cx, cy = r.center().x(), r.center().y()
@@ -286,6 +380,34 @@ class RoomViewer(QDialog):
         r2.addWidget(self.size_box)
         r2.addStretch(1)
         lay.addLayout(r2)
+        r2b = QHBoxLayout()
+        self.box_cb = QCheckBox("Cut to a box")
+        self.box_cb.setToolTip("Hides everything outside a box, so with a whole house loaded you only see (and draw) the room you want: faster and easier to move and aim. The box outline is drawn in yellow. Walls that run through the box are cut exactly at it.")
+        self.box_cb.toggled.connect(self._box_toggled)
+        r2b.addWidget(self.box_cb)
+        self.bx = []
+        for nm in ("x from", "x to", "y from", "y to", "up from", "up to"):
+            r2b.addWidget(QLabel(nm))
+            sp = QDoubleSpinBox()
+            sp.setRange(-5000, 5000)
+            sp.setDecimals(2)
+            sp.setSingleStep(0.25)
+            sp.setSuffix(" m")
+            sp.valueChanged.connect(self.changed)
+            self.bx.append(sp)
+            r2b.addWidget(sp)
+        self.box_size = QDoubleSpinBox()
+        self.box_size.setRange(1.0, 200.0)
+        self.box_size.setValue(5.0)
+        self.box_size.setSuffix(" m wide")
+        self.box_size.setToolTip("Width and depth of the box that 'Box round me' makes.")
+        self.box_me = QPushButton("Box round me")
+        self.box_me.setToolTip("Makes the box this wide, centred on where the camera stands, from the floor under it up to the ceiling height (3 m). Stand in the middle of the room first, then adjust the six numbers.")
+        self.box_me.clicked.connect(self.box_round_me)
+        r2b.addWidget(self.box_size)
+        r2b.addWidget(self.box_me)
+        r2b.addStretch(1)
+        lay.addLayout(r2b)
         r3 = QHBoxLayout()
         r3.addWidget(QLabel("Saved views"))
         self.marks_box = QComboBox()
@@ -376,9 +498,13 @@ class RoomViewer(QDialog):
                     return soup, info, True
                 except Exception:
                     pass                                                  # trimesh could not read it: the program's own reader
+            if os.path.splitext(fp)[1].lower() == ".ifc":
+                soup, info = V.load_ifc_soup(fp, yup, prog)
+                return soup, info, False
             m, info = V.load_mesh(fp, yup)
             return m, info, False
         th = _Work(read, self.c)
+        th.progress.connect(self.status.setText)
 
         def fin(res, err):
             self.c._threads = [t for t in self.c._threads if t.isRunning()]
@@ -496,11 +622,11 @@ class RoomViewer(QDialog):
 
         def show_wf():
             p = G.saved_workflow()
-            wl.setText("Generator workflow: " + (p if p else "none chosen yet"))
+            wl.setText("Generator: " + (p if p else "TRELLIS.2 (built into ComfyUI, runs offline on this computer's graphics card)"))
         show_wf()
-        pick = QPushButton("Choose the generator workflow (ComfyUI, Save API Format)...")
+        pick = QPushButton("Use a different generator workflow instead (optional, ComfyUI Save API Format)...")
         v.addWidget(pick)
-        how = QLabel(G.HOW)
+        how = QLabel("TRELLIS.2 makes a textured 3D object with PBR materials from one picture, best for a single piece of furniture or decor. A run takes a few minutes on the RTX 4090 and needs the engine's TRELLIS.2 model files (about 9 GB, downloaded once into the engine's models folder).")
         how.setWordWrap(True)
         how.setStyleSheet("color:#9aa3ad;")
         v.addWidget(how)
@@ -530,8 +656,13 @@ class RoomViewer(QDialog):
 
         def do():
             if not G.saved_workflow():
-                st.setText("Choose the generator workflow first.")
-                return
+                try:
+                    import mot_studio_render as M
+                    miss = G.builtin_missing(M.comfy_target()[1])
+                except Exception:
+                    miss = []
+                if miss:
+                    st.setText("Not found in the engine's models folder: %s (fine if they are in one of your own model folders). Trying anyway; if the engine says a file is missing, download them from huggingface.co/Comfy-Org/TRELLIS.2 (dino_v3 from Comfy-Org/Pixal3D, birefnet from Comfy-Org/BiRefNet)." % ", ".join(miss))
             go.setEnabled(False)
             th = _Work(lambda prog: G.run(path, prog), self.c)
             th.progress.connect(st.setText)
@@ -637,12 +768,43 @@ class RoomViewer(QDialog):
         go.clicked.connect(do)
         dlg.exec()
 
+    # ---- section box
+    def box(self):
+        v = [round(b.value(), 2) for b in self.bx]
+        if v[1] <= v[0] or v[3] <= v[2] or v[5] <= v[4]:
+            return None
+        return tuple(v)
+
+    def box_round_me(self):
+        if self.mesh is None:
+            return
+        e = self.eye
+        h = self.box_size.value() / 2.0
+        fl = floor_under(self.mesh, e.x, e.y, e.z)
+        if fl is None:
+            fl = e.z - self.eh.value()
+        for b, v in zip(self.bx, (e.x - h, e.x + h, e.y - h, e.y + h, fl - 0.1, fl + 3.0)):
+            b.blockSignals(True)
+            b.setValue(round(v, 2))
+            b.blockSignals(False)
+        self.box_cb.setChecked(True)
+        self.changed()
+
+    def _box_toggled(self, on):
+        if on and self.box() is None and self.mesh is not None:
+            self.box_round_me()
+            return
+        self.changed()
+
     def set_model(self, mesh, name, info="", unlit=False):
         self.unlit = unlit
         m = mesh if isinstance(mesh, tuple) else Z.soup_from_mesh(mesh)
         self.mesh = m
         self.name = name
         self._cut_key = None
+        self.box_cb.blockSignals(True)
+        self.box_cb.setChecked(False)
+        self.box_cb.blockSignals(False)
         used = m[0][np.unique(m[1])]
         mn, mx = used.min(axis=0), used.max(axis=0)
         self.bbox = (float(mn[0]), float(mx[0]), float(mn[1]), float(mx[1]), float(mn[2]), float(mx[2]))
@@ -714,9 +876,12 @@ class RoomViewer(QDialog):
     def _parts(self):
         """The mesh to draw: grey or in colour, with or without roof and ceilings."""
         clay_on, cut_on, cz = self.clay_cb.isChecked(), self.cut_cb.isChecked(), round(self.cut.value(), 1)
-        key = (clay_on, cut_on, cz if cut_on else None)
+        box = self.box() if self.box_cb.isChecked() else None
+        key = (clay_on, cut_on, cz if cut_on else None, box)
         if key != self._cut_key or self._parts_cache is None:
             m = self.mesh
+            if box:
+                m = box_cut(m, box)
             if cut_on:
                 m = below(m, cz)
             if clay_on:

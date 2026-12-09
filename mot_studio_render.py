@@ -272,6 +272,14 @@ def ensure_comfy(url, folder):
     return "ComfyUI did not start within two minutes. Check the ComfyUI folder."
 
 
+def _or_check(k):
+    import openrouter
+    try:
+        return openrouter.check_key(k)
+    except Exception as ex:
+        return str(ex)
+
+
 class _Bg(QThread):
     """Runs a slow call (network, nvidia-smi) off the window thread so clicks never wait."""
     got = Signal(object)
@@ -733,6 +741,12 @@ class MainWindow(QMainWindow):
                     s_.o._place_logo()
                 return False
         self._hdr.installEventFilter(_Centre(self))
+        self.or_bal = QPushButton("")
+        self.or_bal.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.or_bal.setToolTip("Credit left on your OpenRouter account. Click to refresh.")
+        self.or_bal.clicked.connect(lambda: self.refresh_balance())
+        self.or_bal.hide()
+        lay.addWidget(self.or_bal, 0, Qt.AlignmentFlag.AlignTop)
         self.bal = QPushButton("")
         self.bal.setCursor(Qt.CursorShape.PointingHandCursor)
         self.bal.setToolTip("Credits left on your Comfy account. Click to refresh.")
@@ -1236,8 +1250,17 @@ class MainWindow(QMainWindow):
         d.scale(k, k)
         d.centerOn(n.x() + n.w / 2, n.y() + vp.height() / 2 / k - 30)
 
-    def cloud_key(self):
+    def comfy_key(self):
+        """The Comfy API key itself ('' when there is none)."""
         return secrets_store.unprotect(SETTINGS.get("key_enc", ""))
+
+    def cloud_key(self):
+        """What the cards use to run cloud models: the Comfy key, or, with only an OpenRouter key saved, a marker that opens the cards. Models that exist on OpenRouter run there; anything only Comfy has stops with a plain message."""
+        k = self.comfy_key()
+        if k:
+            return k
+        import openrouter
+        return openrouter.SENTINEL if openrouter.has_key() else ""
 
     def outputs_dir(self):
         os.makedirs(OUT_DIR, exist_ok=True)
@@ -1245,7 +1268,7 @@ class MainWindow(QMainWindow):
 
     def catalog_refresh(self, manual=False):
         """Asks the Comfy Router which picture and video models this key can use and adds them everywhere (in the background)."""
-        key = self.cloud_key()
+        key = self.comfy_key()
         if not key:
             if manual:
                 self.toast("Add your Comfy API key under Cloud account first.")
@@ -1558,7 +1581,43 @@ class MainWindow(QMainWindow):
     # ---------- cloud and ComfyUI page
     def _build_account(self):
         w, v = self.page("Cloud account")
-        g2, l2 = self.group("Comfy API key (for cloud models such as Seedream 5.5)")
+        go, lo = self.group("OpenRouter API key (main key: most picture models and the writing assistant)")
+        lo.addWidget(self._note("Paste your <b>OpenRouter API key</b> (from openrouter.ai/settings/keys). The program uses OpenRouter first for everything it has: Nano Banana, Seedream, FLUX, GPT Image, Grok Imagine, Recraft, plus Claude, ChatGPT and Gemini for writing. Anything only Comfy can do (video, upscalers, remove background, layered SVG, 3D) automatically uses your Comfy key below. The key is kept encrypted for your Windows user."))
+        rowo = QHBoxLayout()
+        self.or_ed = QLineEdit()
+        self.or_ed.setEchoMode(QLineEdit.EchoMode.Password)
+        self.or_ed.setPlaceholderText("Paste the OpenRouter key here (sk-or-...)")
+        rowo.addWidget(self.or_ed, 1)
+        self.or_show = QPushButton("Show")
+        self.or_show.setCheckable(True)
+        self.or_show.toggled.connect(lambda on: self.or_ed.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password))
+        rowo.addWidget(self.or_show)
+        for txt, fn in (("Save key", self.save_or_key), ("Test key", self.test_or_key), ("Remove key", self.remove_or_key)):
+            b = QPushButton(txt)
+            b.clicked.connect(lambda _=False, f=fn: f())
+            rowo.addWidget(b)
+        lo.addLayout(rowo)
+        self.or_pref = QCheckBox("Use OpenRouter first (untick to spend Comfy credits for everything)")
+        self.or_pref.setChecked(True)
+        try:
+            import openrouter
+            self.or_pref.setChecked(openrouter.prefer())
+        except Exception:
+            pass
+        self.or_pref.toggled.connect(self._or_pref)
+        lo.addWidget(self.or_pref)
+        self.or_msg = QLabel("")
+        self.or_msg.setObjectName("xaSub")
+        self.or_msg.setWordWrap(True)
+        lo.addWidget(self.or_msg)
+        rowl = QHBoxLayout()
+        b = QPushButton("Get or manage OpenRouter keys and credit")
+        b.clicked.connect(lambda _=False: QDesktopServices.openUrl(QUrl("https://openrouter.ai/settings/keys")))
+        rowl.addWidget(b)
+        rowl.addStretch(1)
+        lo.addLayout(rowl)
+        v.addWidget(go)
+        g2, l2 = self.group("Comfy API key (video, upscaling, remove background, 3D and anything OpenRouter does not have)")
         l2.addWidget(self._note("Paste your <b>Comfy API key</b> (from platform.comfy.org). That is all the cloud models need: the program talks straight to the Comfy cloud, nothing has to be installed. The key is kept encrypted for your Windows user and is only sent when you run a cloud model. Runs use credits on your Comfy account."))
         row3 = QHBoxLayout()
         self.key_ed = QLineEdit()
@@ -1595,6 +1654,7 @@ class MainWindow(QMainWindow):
         v.addWidget(g3)
         v.addStretch(1)
         self._refresh_key_msg()
+        self._refresh_or_msg()
         return w
 
     def _comfy_group(self, iv):
@@ -1823,6 +1883,59 @@ class MainWindow(QMainWindow):
         self.key_ed.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password)
         self.key_show.setText("Hide" if on else "Show")
 
+    def save_or_key(self):
+        import cloud_llm
+        k = self.or_ed.text().strip()
+        if not k:
+            return
+        try:
+            cloud_llm.set_api_key("openrouter", k)
+        except Exception as ex:
+            QMessageBox.warning(self, APP_NAME, "The key could not be saved safely:\n%s" % ex)
+            return
+        self._refresh_or_msg()
+        self.refresh_status()
+        try:
+            import openrouter
+            self._or_models_th = _Bg(lambda: openrouter.image_models(force=True), self)
+            self._or_models_th.start()      # fetch OpenRouter's picture model list once, so new models appear
+            QTimer.singleShot(4000, lambda: cloud_catalog.apply(cloud_catalog.load(CATALOG_FILE)))
+        except Exception:
+            pass
+
+    def remove_or_key(self):
+        import cloud_llm
+        cloud_llm.set_api_key("openrouter", "")
+        self.or_ed.clear()
+        self._refresh_or_msg()
+        self.refresh_status()
+
+    def test_or_key(self):
+        import openrouter
+        k = self.or_ed.text().strip() or openrouter.key()
+        if not k:
+            self.or_msg.setText("Paste a key first.")
+            return
+        self.or_msg.setText("Asking OpenRouter...")
+        th = _Bg(lambda: _or_check(k), self)
+        th.got.connect(lambda r: self.or_msg.setText(r or "Could not test the key."))
+        th.finished.connect(th.deleteLater)
+        th.start()
+        self._or_th = th
+
+    def _or_pref(self, on):
+        import openrouter
+        openrouter.set_prefer(on)
+
+    def _refresh_or_msg(self):
+        try:
+            import openrouter
+            if openrouter.has_key() and not self.or_ed.text():
+                self.or_ed.setText(openrouter.key())
+            self.or_msg.setText("An OpenRouter key is saved. Picture models and the writing assistant use it first." if openrouter.has_key() else "No OpenRouter key saved yet.")
+        except Exception:
+            pass
+
     def save_key(self):
         k = self.key_ed.text().strip()
         if not k:
@@ -1866,8 +1979,43 @@ class MainWindow(QMainWindow):
         """Live balance: now, a moment after every run, and once a minute."""
         self._bal_t.start(delay)
 
+    def _or_balance_now(self):
+        import openrouter
+        k = openrouter.key()
+        if not k:
+            self.or_bal.hide()
+            return
+        if getattr(self, "_orb_busy", False):
+            return
+        self._orb_busy = True
+        th = _Bg(lambda: openrouter.balance(k), self)
+
+        def done(b):
+            self._orb_busy = False
+            if not b:
+                if not getattr(self, "_orb_last", None):
+                    self.or_bal.hide()
+                return
+            self._orb_last = b
+            if b.get("usd") is None:
+                txt, tip, low = "OpenRouter  \u00b7  $%.2f used" % b.get("used", 0.0), "Spent so far with this OpenRouter key (the key has no spending limit, so no credit figure is available). Click to refresh.", False
+            else:
+                txt = "OpenRouter  \u00b7  $%.2f left" % b["usd"]
+                tip = "Credit left on your OpenRouter %s. Add credit at openrouter.ai/credits. Click to refresh." % b["what"]
+                low = b["usd"] < 1.0
+            col = "#d9822b" if low else "#cdb675"
+            self.or_bal.setText(txt)
+            self.or_bal.setToolTip(tip)
+            self.or_bal.setStyleSheet("QPushButton{background:transparent;border:1px solid #2a2721;border-radius:14px;color:%s;font-weight:600;padding:5px 14px;}QPushButton:hover{border-color:%s;}" % (col, col))
+            self.or_bal.show()
+        th.got.connect(done)
+        th.finished.connect(th.deleteLater)
+        self._orb_th = th
+        th.start()
+
     def _balance_now(self):
-        key = self.cloud_key()
+        self._or_balance_now()
+        key = self.comfy_key()
         if not key:
             self.bal.hide()
             return
@@ -1896,14 +2044,17 @@ class MainWindow(QMainWindow):
 
     def refresh_status(self):
         """The header pill shows whether a Comfy API key is saved (what cloud models need). Local ComfyUI is only checked on the Models page."""
-        ok = bool(SETTINGS.get("key_enc"))
+        import openrouter
+        ok = bool(SETTINGS.get("key_enc")) or openrouter.has_key()
         self.pill.setText("Cloud  \u00b7  " + ("ready" if ok else "add your key"))
         if getattr(self, "sb_cloud", None) is not None:
             self.sb_cloud.setText("Cloud: " + ("ready" if ok else "add your key"))
-        if ok:
+        if SETTINGS.get("key_enc") or openrouter.has_key():
             self.refresh_balance(1500)
-        else:
+        if not SETTINGS.get("key_enc"):
             self.bal.hide()
+        if not openrouter.has_key():
+            self.or_bal.hide()
         col, tx = ("#b39a55", "#1a1608") if ok else ("#8a4b3a", "#ffffff")
         self.pill.setStyleSheet("QPushButton{background:%s;border:1px solid %s;border-radius:14px;color:%s;font-weight:600;padding:5px 16px;}" % (col, col, tx))
 

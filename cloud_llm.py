@@ -13,6 +13,9 @@ PROVIDERS = {
                "url": "https://platform.openai.com/api-keys", "short": "OpenAI"},
     "gemini": {"label": "Gemini (Google)", "model": "gemini-2.5-flash", "models": ("gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.5-flash"),
                "url": "https://aistudio.google.com/apikey", "short": "Gemini"},
+    "openrouter": {"label": "OpenRouter (one key: Claude, ChatGPT, Gemini and more)", "model": "anthropic/claude-sonnet-5.5", "short": "OpenRouter",
+                   "models": ("anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-5.5", "anthropic/claude-opus-5.5", "openai/gpt-6.2-sol", "google/gemini-3.8-flash", "google/gemini-4-neon"),
+                   "url": "https://openrouter.ai/settings/keys"},
     "comfy": {"label": "Comfy credits (one key: Claude, ChatGPT, Gemini)", "model": "anthropic/claude-sonnet-5-5", "short": "Comfy",
               "models": ("anthropic/claude-sonnet-5-5", "anthropic/claude-sonnet-5", "openai/gpt-6-sol", "openai/gpt-6-luna", "vertexai/gemini-3.5-flash", "vertexai/gemini-3.1-pro-preview"),
               "url": "https://platform.comfy.org/profile/api-keys"},
@@ -140,6 +143,15 @@ def chat(key, system, user, max_tokens=500, temperature=0.7, progress=None, imag
     """One question, one answer. images: JPEG bytes the model should look at. The thinking level (low, medium, high) is sent when the provider takes it;
     if it refuses it, the same question is asked once more without it."""
     prov = provider_of(key)
+    if prov == "comfy" and not api_key("comfy") and api_key("openrouter"):
+        prov = "openrouter"                           # only an OpenRouter key is saved: it does the writing
+    elif prov == "comfy" and api_key("openrouter"):
+        try:
+            import openrouter
+            if openrouter.prefer():
+                prov = "openrouter"                   # both keys: OpenRouter first
+        except Exception:
+            pass
     who = PROVIDERS[prov]["short"]
     k = api_key(prov)
     if not k:
@@ -161,6 +173,16 @@ def _ask(prov, k, system, user, max_tokens, temperature, images, eff, who):
     model = model_of(prov)
     if prov == "comfy":
         return _ask_comfy(k, model, system, user, max_tokens, temperature, images, eff)
+    if prov == "openrouter":
+        content = user if not images else [{"type": "image_url", "image_url": {"url": "data:" + _mime(b) + ";base64," + _b64(b)}} for b in images] + [{"type": "text", "text": user}]
+        body = {"model": model, "max_tokens": max(1500, max_tokens * 4), "temperature": temperature, "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}]}
+        if eff:
+            body["reasoning"] = {"effort": eff}
+        d = _post("https://openrouter.ai/api/v1/chat/completions", {"Authorization": "Bearer " + k, "X-Title": "MOT Studio Render"}, body, who)
+        try:
+            return _clean(d["choices"][0]["message"].get("content"))
+        except (KeyError, IndexError, TypeError):
+            raise RuntimeError("OpenRouter sent no answer. %s" % str((d.get("error") or {}).get("message", ""))[:200])
     if prov == "anthropic":
         content = [{"type": "image", "source": {"type": "base64", "media_type": _mime(b), "data": _b64(b)}} for b in images] + [{"type": "text", "text": user}]
         body = {"model": model, "max_tokens": max_tokens + (2000 if eff else 0), "system": system, "messages": [{"role": "user", "content": content}]}
