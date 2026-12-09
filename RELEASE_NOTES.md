@@ -1,3 +1,6 @@
+## 1.0.422
+- Room shot and depth map: glass behind glass now shows. A balustrade or handrail seen through a window used to be hidden by the window's glass; up to four glass layers are now drawn, far to near, in both the shot and the depth map (glass keeps its own grey by opacity).
+
 ## 1.0.421
 - Fix: the Take shot button made the files but put no cards on the canvas (since 1.0.412): the button's click was read as a request to update a live card. Take shot works again: new Match Angle card, shot, depth map and projection.
 

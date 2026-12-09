@@ -68,7 +68,7 @@ def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True, glass=F
     d = Vt.astype(np.float64) - eye
     cv = np.stack([d @ r, d @ u, d @ fw], axis=1)                       # camera space: x right, y up, z forward
 
-    def draw(F, C, zbuf, tid):
+    def draw(F, C, zbuf, tid, zlo=None):
         """Draws the triangles F (colours C, 3 or 4 columns) into zbuf/tid, nearest wins; returns the per-piece colours."""
         P = cv[F]                                                           # (m,3,3)
         # flat shading from the face normal (both sides lit the same: a wall seen from either side)
@@ -131,7 +131,7 @@ def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True, glass=F
                 per = max(1, chunk // (cw * ch))
                 for a in range(0, len(sel), per):
                     q = sel[a:a + per]
-                    _raster(wt[q], wx0[q], wy0[q], wx1[q], wy1[q], sx, sy, zz, cw, ch, w, h, zbuf, tid)
+                    _raster(wt[q], wx0[q], wy0[q], wx1[q], wy1[q], sx, sy, zz, cw, ch, w, h, zbuf, tid, zlo)
         return TC
 
     zbuf = np.full(w * h, np.inf, dtype=np.float32)
@@ -142,6 +142,17 @@ def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True, glass=F
         zg = zbuf.copy()                                                 # glass only counts where it is nearer than the solid surface in that pixel
         tg = np.full(w * h, -1, dtype=np.int64)
         TCg = draw(GF, GC, zg, tg)
+        layers = [(zg, tg, TCg)]                                         # nearest glass first; behind it more panes (a balustrade seen through a window): up to 4 layers
+        if not glass:
+            for _k in range(3):
+                zp, tp, _t = layers[-1]
+                zlo = np.where(tp >= 0, zp, np.inf).astype(np.float32)
+                z2_ = zbuf.copy()
+                t2_ = np.full(w * h, -1, dtype=np.int64)
+                TC2 = draw(GF, GC, z2_, t2_, zlo)
+                if not (t2_ >= 0).any():
+                    break
+                layers.append((z2_, t2_, TC2))
     if mode == "depth" and glass:
         z2 = zg.reshape(h, w)
         pres = (tg >= 0).reshape(h, w)
@@ -168,7 +179,7 @@ def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True, glass=F
         if len(vis_z):
             zn = max(0.3, float(vis_z.min()))
             if zg is not None and (tg >= 0).any():
-                zn = max(0.3, min(zn, float(zg[tg >= 0].min())))               # glass nearer than every solid surface still gets a grey of its own
+                zn = max(0.3, min(zn, min(float(zl[tl >= 0].min()) for zl, tl, _c in layers if (tl >= 0).any())))               # glass nearer than every solid surface still gets a grey of its own
             zf = max(zn * 3.0, float(np.percentile(vis_z, 93)))
             lg = math.log(zf / zn)
             global LAST_RANGE
@@ -179,22 +190,27 @@ def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True, glass=F
         rgb = np.repeat(out[:, :, None], 3, axis=2)
         LAST_SOLID = rgb.copy() if zg is not None else None               # the depth without the glass, for the depth of field (which has its own glass pass)
         if zg is not None and len(vis_z):
-            pres = (tg >= 0)
-            al = np.clip(TCg[tg[pres], 3] / 255.0, 0.0, 1.0)
-            al = np.clip(al, 0.3, 0.9)                                         # a clear pane still shows: it is never fully invisible in the map
-            gg = 255.0 * np.clip(1.0 - np.log(np.maximum(zg[pres], zn) / zn) / lg, 0.0, 1.0)
             flat = rgb.reshape(-1, 3).astype(np.float32)
-            flat[pres] = flat[pres] * (1 - al[:, None]) + gg[:, None] * al[:, None]    # glass = its own grey, mixed in by its opacity; the solid behind still shows through
+            for zl, tl, TCl in reversed(layers):                          # far glass first, the nearest last
+                pres = (tl >= 0)
+                if not pres.any():
+                    continue
+                al = np.clip(TCl[tl[pres], 3] / 255.0, 0.3, 0.9)
+                gg = 255.0 * np.clip(1.0 - np.log(np.maximum(zl[pres], zn) / zn) / lg, 0.0, 1.0)
+                flat[pres] = flat[pres] * (1 - al[:, None]) + gg[:, None] * al[:, None]    # glass = its own grey, mixed in by its opacity; what is behind it still shows through
             rgb = flat.reshape(h, w, 3).astype(np.uint8)
     else:
         rgb = np.empty((h * w, 3), dtype=np.uint8)
         rgb[:] = SKY
         hit = tid >= 0
         rgb[hit] = TC[tid[hit]].astype(np.uint8)
-        if zg is not None:                                                # glass laid over whatever is behind it, tinted by its colour and opacity
-            pres = tg >= 0
-            al = np.clip(TCg[tg[pres], 3] / 255.0, 0.25, 0.85)[:, None]
-            rgb[pres] = (rgb[pres].astype(np.float32) * (1 - al) + TCg[tg[pres], :3] * al).astype(np.uint8)
+        if zg is not None:                                                # glass laid over whatever is behind it, tinted by its colour and opacity (far panes first)
+            for zl, tl, TCl in reversed(layers):
+                pres = tl >= 0
+                if not pres.any():
+                    continue
+                al = np.clip(TCl[tl[pres], 3] / 255.0, 0.25, 0.85)[:, None]
+                rgb[pres] = (rgb[pres].astype(np.float32) * (1 - al) + TCl[tl[pres], :3] * al).astype(np.uint8)
         rgb = rgb.reshape(h, w, 3)
     img = QImage(np.ascontiguousarray(rgb).data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
     if ss != 1:
@@ -203,7 +219,7 @@ def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True, glass=F
     return img
 
 
-def _raster(s, bx0, by0, bx1, by1, sx, sy, zz, cw, ch, w, h, zbuf, tid):
+def _raster(s, bx0, by0, bx1, by1, sx, sy, zz, cw, ch, w, h, zbuf, tid, zlo=None):
     """Draws the pieces (triangle s[i] inside the pixel box bx0..bx1 x by0..by1, which fits cw x ch) into the buffers; the nearest surface wins."""
     gx = bx0[:, None, None] + np.arange(cw)[None, None, :]
     gy = by0[:, None, None] + np.arange(ch)[None, :, None]
@@ -226,6 +242,8 @@ def _raster(s, bx0, by0, bx1, by1, sx, sy, zz, cw, ch, w, h, zbuf, tid):
     if not len(fi):
         return
     near = fz < zbuf[fi]
+    if zlo is not None:                                    # glass layers: only what lies behind the layer already drawn
+        near &= fz > zlo[fi] * 1.0008 + 0.003
     fi, fz, ft = fi[near], fz[near], ft[near]
     if not len(fi):
         return
