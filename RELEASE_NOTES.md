@@ -1,3 +1,7 @@
+## 1.0.407
+- NEW Lens FX button (next to Camera and Fit), made after V-Ray's LensFX: BLOOM (soft glow round bright light), GLARE (rays from the aperture blades, one per blade edge, with Streak blur, Lens scratches and Lens dust) and LENS FLARE (ghost images of the lights across the frame). Controls: Opacity, Intensity, Threshold, Size (% of the diagonal), Bloom/Glare mix, Rotation, Tint (cold or warm), Blades, Pattern. Live preview on your latest picture. It is added after the depth of field to every new picture, as its own picture in the history (the sharp and the blurred ones stay). Nothing in the picture moves.
+- NEW Depth of field gets V-Ray's two bokeh controls: Centre bias (above 0 a brighter rim, below 0 a brighter middle) and Anisotropy (stretches the highlights sideways or up and down, like an anamorphic lens). The old Rim slider is now Centre bias.
+
 ## 1.0.406
 - FIX Depth of field no longer blows out the whites or leaves a pattern: the highlight boost now only touches small bright points (lamps, glints), not walls and bedding; the blur is blended smoothly between circle sizes, so the bands and grid on the near bedding are gone; the depth map is kept in full precision. The blade shape of the bokeh is unchanged.
 

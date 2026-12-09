@@ -132,3 +132,8 @@ def attach(g):
     g.fit_btn.setToolTip("Fit to shot: line the finished picture up with the Room viewer shot by eye (zoom and slide, shot shown over it in red). Only size and position change.")
     g.fit_btn.clicked.connect(lambda: open_dialog(g))
     g.row.addWidget(g.fit_btn)
+    try:
+        import node_lensfx
+        node_lensfx.attach(g)
+    except Exception:
+        pass

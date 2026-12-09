@@ -142,7 +142,10 @@ class DofDialog(QDialog):
         self.rnd = sl("Roundness:", "round", 0, 100, 0.25, "0 = straight blade edges (sharp polygons), 100 = rounded like a circle.")
         self.rot = sl("Turn:", "rot", 0, 90, 0, "Rotates the blade shape, in degrees.")
         self.hl = sl("Highlights:", "hl", 0, 300, 1.5, "How strongly bright lights (window glare, lamps, reflections) bloom into bright bokeh discs. 0 = none.")
-        self.edge = sl("Rim:", "edge", 0, 100, 0.15, "Brighter rim on each disc, like a lens with spherical aberration. 0 = flat discs.")
+        v.addLayout(ap)
+        ap = QHBoxLayout()
+        self.edge = sl("Centre bias:", "edge", -100, 100, 0.15, "Like V-Ray's Center Bias. Above 0: brighter rim on each disc (a ring, like a lens with spherical aberration). Below 0: brighter middle. 0 = flat discs.")
+        self.aniso = sl("Anisotropy:", "aniso", -100, 100, 0.0, "Like V-Ray's Anisotropy: stretches every out-of-focus highlight sideways (above 0) or up and down (below 0), like an anamorphic lens.")
         self.shape = QLabel()
         self.shape.setFixedSize(54, 54)
         ap.addWidget(self.shape)
@@ -150,7 +153,7 @@ class DofDialog(QDialog):
         v.addLayout(ap)
         for w_ in (self.blades,):
             w_.valueChanged.connect(self._shape)
-        for q in (self.rnd, self.rot, self.hl, self.edge):
+        for q in (self.rnd, self.rot, self.hl, self.edge, self.aniso):
             q.valueChanged.connect(self._shape)
         self._shape()
         self.hint = QLabel("Click the depth map on the thing that should be in perfect focus (the armchair, the lamp, the bed). After the picture is made, a real lens blur is added from this depth map: sharp at that distance, softer the further a surface is in front of it or behind it. The sharp picture stays in the card's history." if self.path else
@@ -181,7 +184,7 @@ class DofDialog(QDialog):
         self.show_pic()
 
     def _vals(self):
-        return dict(blades=int(self.blades.value()), round=self.rnd.value() / 100.0, rot=float(self.rot.value()), hl=self.hl.value() / 100.0, edge=self.edge.value() / 100.0)
+        return dict(blades=int(self.blades.value()), round=self.rnd.value() / 100.0, rot=float(self.rot.value()), hl=self.hl.value() / 100.0, edge=self.edge.value() / 100.0, aniso=self.aniso.value() / 100.0)
 
     def _shape(self, *_a):
         """A small picture of the aperture the settings give."""
@@ -189,7 +192,7 @@ class DofDialog(QDialog):
             import numpy as np
             import lensblur
             v = self._vals()
-            k = lensblur.kernel(22, v["blades"], v["round"], v["rot"], v["edge"])
+            k = lensblur.kernel(22, v["blades"], v["round"], v["rot"], v["edge"], v["aniso"])
             a = (k / max(1e-9, float(k.max())) * 255).astype(np.uint8)
             n = a.shape[0]
             full = np.zeros((54, 54), np.uint8)
@@ -253,7 +256,7 @@ class DofDialog(QDialog):
 
     def result(self):
         if self.off:
-            return {}
+            return {"lfx": self.dof["lfx"]} if self.dof.get("lfx") else {}
         d = dict(self.dof)
         d["lens"] = self.lens.currentData()
         d.update(self._vals())
@@ -417,7 +420,7 @@ def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
     coc_s = (cv2.resize(coc.astype(np.float32), (sw, sh), interpolation=cv2.INTER_AREA) * ws) if ws < 1 else coc.astype(np.float32)
     near_s = cv2.resize(near.astype(np.uint8), (sw, sh), interpolation=cv2.INTER_NEAREST).astype(bool) if ws < 1 else near
     bl = lensblur.lens_blur(small, coc_s, near_s, blades=int(dof.get("blades", 7)), roundness=float(dof.get("round", 0.25)), rot=float(dof.get("rot", 0.0)),
-                            highlight=float(dof.get("hl", 1.5)), edge=float(dof.get("edge", 0.15)))
+                            highlight=float(dof.get("hl", 1.5)), edge=float(dof.get("edge", 0.15)), aniso=float(dof.get("aniso", 0.0)))
     if ws < 1:
         bl = cv2.resize(bl, (W, H), interpolation=cv2.INTER_CUBIC)
     m = np.clip(coc / 1.2, 0.0, 1.0)
@@ -440,19 +443,30 @@ def install(GenNode):
             dof = getattr(self, "dof", None)
             if step1:
                 return
-            if (dof and dof.get("lens") not in (None, "deep") and isinstance(value, str) and os.path.exists(value)
-                    and value.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) and not value.endswith("_dof.png")):
+            if not (isinstance(value, str) and os.path.exists(value) and value.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) and not value.endswith(("_dof.png", "_fx.png", "_fit.png"))):
+                return
+            cur, notes = value, []
+            if dof and dof.get("lens") not in (None, "deep"):
                 dp = _depth_path(self.canvas, self)
                 if dp:
                     out = apply_blur(value, dp, dof, mm=dof.get("mm") or shot_mm(self.canvas, self))
                     if out:
                         orig(self, out)
-                        self.status.setText("Depth of field applied from the depth map (%s). The sharp picture is the previous one in the history." % label(dof).replace("DoF ", ""))
+                        cur = out
+                        notes.append("Depth of field applied from the depth map (%s)." % label(dof).replace("DoF ", ""))
                 else:
-                    self.status.setText("DoF is on, but no depth map is connected, so the blur was only asked of the model. Connect the Room viewer's depth map for an exact blur.")
+                    notes.append("DoF is on, but no depth map is connected, so the blur was only asked of the model. Connect the Room viewer's depth map for an exact blur.")
+            lfx = (dof or {}).get("lfx")
+            if lfx and lfx.get("on"):
+                import lensfx
+                out = lensfx.apply_file(cur, lfx, os.path.splitext(value)[0] + "_fx.png")
+                orig(self, out)
+                notes.append("Lens FX (bloom, glare, flare) added.")
+            if notes:
+                self.status.setText(" ".join(notes) + " The sharp picture is earlier in the history.")
         except Exception as ex:
             try:
-                self.status.setText("Depth of field could not be applied: %s" % str(ex)[:120])
+                self.status.setText("Depth of field / Lens FX could not be applied: %s" % str(ex)[:120])
             except Exception:
                 pass
     GenNode.add_result = add_result

@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 
 
-def kernel(radius, blades=0, roundness=0.0, rot=0.0, edge=0.0):
+def kernel(radius, blades=0, roundness=0.0, rot=0.0, edge=0.0, aniso=0.0):
     """The aperture as a blur kernel (sums to 1). blades < 3: a perfect circle. roundness 0..1: 0 = straight blade edges, 1 = circle. edge 0..1: brighter rim (like a lens with spherical aberration)."""
     r = max(0.0, float(radius))
     if r < 0.6:
@@ -18,6 +18,9 @@ def kernel(radius, blades=0, roundness=0.0, rot=0.0, edge=0.0):
     n = int(math.ceil(r)) + 2
     ax = (np.arange(-n * ss, n * ss + 1, dtype=np.float32) + 0.0) / ss
     xx, yy = np.meshgrid(ax, ax)
+    if aniso:                                                 # anamorphic: the opening is stretched sideways (+) or up and down (-), area kept
+        sx = math.exp(float(aniso) * 0.7)
+        xx, yy = xx / sx, yy * sx
     rr = np.sqrt(xx * xx + yy * yy)
     if blades >= 3:
         th = np.arctan2(yy, xx) - math.radians(rot)
@@ -32,7 +35,9 @@ def kernel(radius, blades=0, roundness=0.0, rot=0.0, edge=0.0):
         lim = np.full_like(rr, r)
     inside = (rr <= lim).astype(np.float32)
     if edge > 0:
-        inside = inside * (1.0 + edge * 2.0 * np.clip(rr / np.maximum(lim, 1e-3), 0, 1) ** 4)
+        inside = inside * (1.0 + edge * 2.0 * np.clip(rr / np.maximum(lim, 1e-3), 0, 1) ** 4)          # centre bias +: brighter rim (ring)
+    elif edge < 0:
+        inside = inside * (1.0 + (-edge) * 3.0 * (1.0 - np.clip(rr / np.maximum(lim, 1e-3), 0, 1)) ** 2)   # centre bias -: brighter middle
     k = cv2.resize(inside, (2 * n + 1, 2 * n + 1), interpolation=cv2.INTER_AREA)
     s = float(k.sum())
     return (k / s).astype(np.float32) if s > 0 else np.ones((1, 1), np.float32)
@@ -44,7 +49,7 @@ def _conv(a, k):
     return cv2.filter2D(a, -1, k, borderType=cv2.BORDER_REFLECT)
 
 
-def lens_blur(rgb, coc, near, blades=7, roundness=0.25, rot=0.0, highlight=1.5, thr=0.82, edge=0.15, max_layers=14):
+def lens_blur(rgb, coc, near, blades=7, roundness=0.25, rot=0.0, highlight=1.5, thr=0.82, edge=0.15, max_layers=14, aniso=0.0):
     """rgb: HxWx3 float32 0..255. coc: HxW blur radius in pixels (>= 0). near: HxW bool, True where the surface is NEARER than the focus plane.
     Returns the blurred picture, float32 0..255."""
     H, W = coc.shape
@@ -79,7 +84,7 @@ def lens_blur(rgb, coc, near, blades=7, roundness=0.25, rot=0.0, highlight=1.5, 
         if i == 0:
             r = lin
         else:
-            k = kernel(float(radii[i]), blades, roundness, rot, edge)
+            k = kernel(float(radii[i]), blades, roundness, rot, edge, aniso)
             s_q = np.clip(coc / max(float(radii[i]), 1e-3), 0.0, 1.0) ** 1.5 + 1e-3
             num = _conv(lin * s_q[:, :, None], k)
             den = _conv(s_q, k)
