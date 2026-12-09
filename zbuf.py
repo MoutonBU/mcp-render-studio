@@ -280,3 +280,96 @@ def project(soup, cam_new, cam_ref, ref_img, W, H, edge=1400):
     out[ys[good], xs[good]] = rgb[iyc[good], ixc[good]]
     img = QImage(np.ascontiguousarray(out).data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
     return img
+
+
+def project_warp(soup, cam_new, cam_ref, ref_path, W, H, edge=1280):
+    """First frame -> last frame: the finished reference picture moved to the NEW camera using the depth of the picture itself (real chairs, plants and sofas, not the CAD boxes).
+    The picture's depth is the local depth model's, fitted to the Room model's depth where both see the same surface (so metres are right). Every pixel is lifted into the room, seen from the new
+    camera and drawn with the nearest one winning. What the first frame could not see stays flat grey (the model fills it in). Returns (QImage W x H, share of pixels that came from the picture)."""
+    from PySide6.QtCore import Qt
+    import cv2
+    import img3d
+    ref = QImage(ref_path)
+    if max(ref.width(), ref.height()) > edge:
+        ref = ref.scaled(edge, edge, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    RW, RH = ref.width(), ref.height()
+    tmp = ref_path
+    disp, _ = img3d.disparity(tmp)
+    disp = cv2.resize(disp, (RW, RH), interpolation=cv2.INTER_AREA)
+    render(soup, cam_ref, RW, RH, mode="depth")
+    zr = LAST_Z[0]
+    fin = np.isfinite(zr)
+    if fin.sum() < 500:
+        raise RuntimeError("the model does not show in the reference view")
+    # fit 1/z = a * disparity + b on the surfaces the model and the picture both show (robust: two passes, outliers such as furniture the model lacks are thrown out)
+    yy, xx = np.nonzero(fin)
+    sel = np.random.RandomState(1).choice(len(yy), min(40000, len(yy)), replace=False)
+    yy, xx = yy[sel], xx[sel]
+    dd, iz = disp[yy, xx].astype(np.float64), 1.0 / zr[yy, xx].astype(np.float64)
+    ok = np.ones(len(dd), bool)
+    for _ in range(3):
+        A = np.stack([dd[ok], np.ones(ok.sum())], axis=1)
+        a, b = np.linalg.lstsq(A, iz[ok], rcond=None)[0]
+        res = np.abs(a * dd + b - iz)
+        ok = res < max(1e-3, np.percentile(res[ok], 70) * 2.0)
+    corr = float(np.corrcoef(dd[ok], iz[ok])[0, 1]) if ok.sum() > 50 else 0.0
+    if corr < 0.5 or a <= 0:
+        raise RuntimeError("the picture's depth does not agree with the model")
+    inv = np.maximum(a * disp.astype(np.float64) + b, 1.0 / 400.0)
+    z = (1.0 / inv).astype(np.float32)
+    z = np.where(fin & (np.abs(z - zr) < 0.12 * zr), z, z)                      # (the picture's own depth is kept: it is the one that knows the real furniture)
+    rgb = np.ascontiguousarray(_rgb(ref).copy())
+    # rays of the reference camera
+    e1, r1, u1, f1v = basis(cam_ref)
+    f1 = (RW / 2.0) / math.tan(math.radians(cam_ref.fov / 2.0))
+    gy, gx = np.mgrid[0:RH, 0:RW].astype(np.float64)
+    xc = (gx + 0.5 - RW / 2.0) / f1 * z
+    yc = -(gy + 0.5 - RH / 2.0) / f1 * z
+    Pw = e1 + xc[..., None] * r1 + yc[..., None] * u1 + z[..., None].astype(np.float64) * f1v
+    # pixels on a steep depth edge are smeared by the depth model: they would fly across the new view as streaks, so they are not moved
+    lg = np.log(z)
+    ed = np.maximum(np.abs(cv2.Sobel(lg, cv2.CV_32F, 1, 0, ksize=3)), np.abs(cv2.Sobel(lg, cv2.CV_32F, 0, 1, ksize=3)))
+    keep = (ed < 0.35).ravel()
+    e2, r2, u2, f2v = basis(cam_new)
+    f2 = (W / 2.0) / math.tan(math.radians(cam_new.fov / 2.0))
+    d = Pw.reshape(-1, 3) - e2
+    cx, cy, cz = d @ r2, d @ u2, d @ f2v
+    keep &= cz > 0.05
+    cz_s = np.where(keep, cz, 1.0)
+    px = W / 2.0 + f2 * cx / cz_s
+    py = H / 2.0 - f2 * cy / cz_s
+    cols = rgb.reshape(-1, 3)
+    out = np.full((H * W, 3), 128, np.uint8)
+    zb = np.full(H * W, np.inf, np.float32)
+    foot = int(max(1, math.ceil(W / float(RW) * 1.3)))                      # a reference pixel covers several pixels when the new picture is bigger
+    order = np.argsort(-cz)                                                  # far first: the nearest is written last
+    order = order[keep[order]]
+    got = np.zeros(H * W, bool)
+    for oy in range(foot):
+        for ox in range(foot):
+            ix = np.floor(px[order] - (foot - 1) / 2.0 + ox).astype(np.int64)
+            iy = np.floor(py[order] - (foot - 1) / 2.0 + oy).astype(np.int64)
+            m = (ix >= 0) & (ix < W) & (iy >= 0) & (iy < H)
+            idx = (iy * W + ix)[m]
+            src = order[m]
+            zc = cz[src].astype(np.float32)
+            nearer = zc < zb[idx] + 1e-4
+            # the order is far->near, so a plain write keeps the nearest of this batch; across batches compare depths
+            idx, src, zc = idx[nearer], src[nearer], zc[nearer]
+            o2 = np.argsort(-zc, kind="stable")
+            idx, src, zc = idx[o2], src[o2], zc[o2]
+            zb[idx] = zc
+            out[idx] = cols[src]
+            got[idx] = True
+    # tiny gaps inside the picture (a pixel too far apart to touch its neighbour) are closed from the pixels round them
+    gm = (~got).reshape(H, W).astype(np.uint8)
+    img = out.reshape(H, W, 3)
+    if gm.any():
+        k = cv2.morphologyEx(gm, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))          # gaps larger than a speck stay (they are real unseen areas)
+        speck = (gm > 0) & (k == 0)
+        if speck.any():
+            fixed = cv2.inpaint(np.ascontiguousarray(img), speck.astype(np.uint8) * 255, 2, cv2.INPAINT_TELEA)
+            img = np.where(speck[:, :, None], fixed, img)
+            got = got.reshape(H, W) | speck
+    share = float(np.mean(got))
+    return QImage(np.ascontiguousarray(img).data, W, H, 3 * W, QImage.Format.Format_RGB888).copy(), share

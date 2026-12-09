@@ -4,6 +4,7 @@ numpy + OpenCV only."""
 import math
 
 import cv2
+import gpu
 import numpy as np
 
 GLARE_GAIN = 12.0
@@ -211,7 +212,7 @@ def bloom_layer(src, R):
     wsum = 0.0
     for f, w in ((0.05, 1.0), (0.12, 0.55), (0.26, 0.3), (0.5, 0.16)):
         sg = max(1.0, R * f)
-        acc += cv2.GaussianBlur(src, (0, 0), sg) * w
+        acc += gpu.gauss(src, sg) * w
         wsum += w
     return acc / wsum
 
@@ -227,7 +228,7 @@ def flare_layer(src, diag, sides, rot, amount):
         g = cv2.warpAffine(src, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
         rad = max(2.0, diag * (0.012 + 0.01 * i))
         k = _disc(rad, sides, rot)
-        g = cv2.filter2D(g, -1, k, borderType=cv2.BORDER_CONSTANT)
+        g = gpu.filter2d(g, k, cv2.BORDER_CONSTANT)
         t = np.array(tints[i], np.float32)
         out += g * t[None, None, :] * (1.6 / (1.0 + i * 0.6))
     # ghosts fade towards the edge of the frame
@@ -301,9 +302,9 @@ def apply(rgb, p, work=960, sharp=None, coc=None, dof=None):
     if mix < 1:
         ks = glare_kernels(R, p)
         if len(ks) == 1:
-            gl = cv2.filter2D(srcg, -1, ks[0], borderType=cv2.BORDER_CONSTANT)
+            gl = gpu.filter2d(srcg, ks[0], cv2.BORDER_CONSTANT)
         else:
-            gl = np.stack([cv2.filter2D(srcg[:, :, c], -1, ks[c], borderType=cv2.BORDER_CONSTANT) for c in range(3)], axis=2)
+            gl = np.stack([gpu.filter2d(np.ascontiguousarray(srcg[:, :, c]), ks[c], cv2.BORDER_CONSTANT) for c in range(3)], axis=2)
         layer += gl * (1 - mix) * GLARE_GAIN
     if p["flare"] > 0:
         layer += flare_layer(src, diag, int(p["sides"]), float(p["rot"]), float(p["flare"]))

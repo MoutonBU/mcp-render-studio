@@ -96,9 +96,12 @@ class Live(QObject):
     def _show(self, path, gen):
         self.busy = False
         if path and gen == self.gen and os.path.exists(path):
-            try:
-                self.g.show_value(path)
-                self.g.update()
+            try:                                              # only the painted picture is swapped: no fade-in, no reload of the card (that was the flashing)
+                from PySide6.QtGui import QImage, QPixmap
+                im = QImage(path)
+                if not im.isNull():
+                    self.g.pix = QPixmap.fromImage(im)
+                    self.g.update()
             except Exception:
                 pass
         if self.pending is not None:

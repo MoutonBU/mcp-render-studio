@@ -55,7 +55,8 @@ def kernel(radius, blades=0, roundness=0.0, rot=0.0, edge=0.0, aniso=0.0, shape=
 def _conv(a, k):
     if k.shape[0] == 1:
         return a
-    return cv2.filter2D(a, -1, k, borderType=cv2.BORDER_REFLECT)
+    import gpu
+    return gpu.filter2d(a, k)
 
 
 def lens_blur(rgb, coc, near, blades=7, roundness=0.25, rot=0.0, highlight=1.5, thr=0.82, edge=0.15, max_layers=14, aniso=0.0, shape=None, cat=0.0):

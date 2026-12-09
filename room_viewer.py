@@ -1613,7 +1613,11 @@ class RoomViewer(QDialog):
                     e2.put(lock["state"])
                     pw = min(W, 1280)
                     ph = int(round(pw * H / float(W)))
-                    pi = Z.project(parts, cam, e2.camera(), QImage(lock["path"]), pw, ph)
+                    try:                                          # first: the picture's own depth moves the finished picture to the new camera (furniture stays where it is)
+                        pi, share = Z.project_warp(parts, cam, e2.camera(), lock["path"], pw, ph)
+                        prog("Moved the reference to the new camera (%d%% of the view comes straight from it)..." % round(100 * share))
+                    except Exception:
+                        pi = Z.project(parts, cam, e2.camera(), QImage(lock["path"]), pw, ph)   # fallback: through the model's own depth
                     if pw != W:
                         pi = pi.scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
                     pp = os.path.join(folder, "room_proj_%03d.png" % n)

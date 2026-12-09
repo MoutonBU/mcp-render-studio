@@ -1,3 +1,8 @@
+## 1.0.416
+- First frame to last frame: when a Room shot is locked to a finished picture (Lock camera to the photo), that picture is now moved to the new camera using the picture's OWN depth, so chairs, plants and sofas land where they really stand (before, it went through the CAD boxes and furniture was stretched). What the first frame could not see stays flat grey for the model to fill in. If the picture's depth does not agree with the model it falls back to the old way.
+- Graphics card: the blur and Lens FX work use the graphics card (OpenCL) when it is faster than the processor. A quick race at first use decides; otherwise the processor is used.
+- Fixed the flashing on the card while moving Depth of field or Lens FX settings: only the picture is swapped now, with no reload or fade-in.
+
 ## 1.0.415
 - Depth of field: 12 f-stops now (f/1.2, 1.4, 1.8, 2, 2.8, 3.5, 4, 5.6, 8, 11, 16, 22) plus Macro. The blur size follows the f-number smoothly; the old f/8, f/4, f/2.8 and f/1.8 look the same as before.
 - New "Cat's eye" slider in the DoF window (optical vignetting like V-Ray): towards the corners the lens barrel cuts the opening, so out-of-focus highlights become lemon shapes pointing at the centre. Works live and after generation.
