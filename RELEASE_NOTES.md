@@ -1,3 +1,6 @@
+## 1.0.405
+- NEW Fit button (next to Camera) on Match Angle (Room) and the Image Generator: lines the finished picture up with the Room viewer shot by eye. The shot shows faintly over the picture with its outlines in red; zoom and slide until the furniture sits where the shot has it, then Apply. Only size and position change, nothing is redrawn. The fitted copy is added to the history (depth of field is applied to it when on).
+
 ## 1.0.404
 - FIXED the camera drift feedback: the card used to add its own earlier results as extra reference pictures for the next run. A wide result then pulled the next shot wider, and so on. Earlier results are no longer sent automatically (use "Use result as reference" when you want a first-frame / last-frame match).
 

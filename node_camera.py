@@ -126,3 +126,8 @@ def attach(g):
     g.cam_btn.setToolTip("Camera lens (outside the prompt): choose 12 to 135 mm and the Room viewer takes the same shot again from the same spot with that lens.")
     g.cam_btn.clicked.connect(lambda: open_dialog(g))
     g.row.addWidget(g.cam_btn)
+    try:
+        import node_fit
+        node_fit.attach(g)
+    except Exception:
+        pass
