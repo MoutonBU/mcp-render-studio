@@ -1,3 +1,6 @@
+## 1.0.369
+- Room viewer graphics card drawing fixed. The first version stopped on a drawing error on the first frame and quietly fell back to the jagged processor view; it is now tested on a real OpenGL context. It is on by default, smoothed (4x anti-aliasing) and no more jagged lines. The "Graphics card" tick box stays only as an escape hatch (and tells you why if it ever has to fall back).
+
 ## 1.0.368
 - Edit further: the Image Generator and the Video Generator have an "Edit" tick box. With it on, double-click the result to open the markup editor (pins, boxes, brushes): point at the couch, write "change the colour to #8a7f6a", and a Mark & Edit card is made next to it, connected, with your marks ready; press Apply edits. On a video it uses the last frame. The same is in the right-click menu of any picture card ("Edit this picture further (markup)..."), which also covers the pictures in Director's Cut.
 - Video Generator "Move" button: first and last frame in one click. Picture 1 = first view, picture 2 = the same room from the moved camera. It sets "start and end frame", writes the prompt that keeps furniture, curtains and bed folds identical and only moves the camera, and makes the clip.

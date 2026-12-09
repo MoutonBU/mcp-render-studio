@@ -349,7 +349,7 @@ layout(location=1) in vec3 col;
 uniform mat4 mvp;
 out vec3 wp;
 out vec3 vc;
-void main(){ wp = pos; vc = col / 255.0; gl_Position = mvp * vec4(pos, 1.0); }
+void main(){ wp = pos; vc = col; gl_Position = mvp * vec4(pos, 1.0); }
 """
 _FS = """#version 330 core
 in vec3 wp;
@@ -452,7 +452,7 @@ class GLRoomView(_Nav, QOpenGLWidget):
         self.cbo.bind()
         self.cbo.allocate(col.tobytes(), col.nbytes)
         self.prog.enableAttributeArray(1)
-        self.prog.setAttributeBuffer(1, 0x1401, 0, 3, 3)                                      # GL_UNSIGNED_BYTE
+        self.prog.setAttributeBuffer(1, 0x1401, 0, 3, 3)                                      # GL_UNSIGNED_BYTE (Qt normalises it to 0..1)
         self.cbo.release()
         self.vao.release()
         self.prog.release()
@@ -497,9 +497,10 @@ class GLRoomView(_Nav, QOpenGLWidget):
                     f.glEnable(0xB71)                                                             # depth test
                     f.glDepthFunc(0x201)                                                          # less
                     self.prog.bind()
-                    self.prog.setUniformValue("mvp", self._matrix(r.width() / max(1.0, r.height())))
-                    self.prog.setUniformValue("sun", QVector3D(*[float(x_) for x_ in Z.SUN]))
-                    self.prog.setUniformValue("lit", 0.0 if self.o.unlit else 1.0)
+                    P_ = self.prog
+                    P_.setUniformValue(P_.uniformLocation("mvp"), self._matrix(r.width() / max(1.0, r.height())))
+                    P_.setUniformValue(P_.uniformLocation("sun"), QVector3D(*[float(x_) for x_ in Z.SUN]))
+                    P_.setUniformValue(P_.uniformLocation("lit"), 0.0 if self.o.unlit else 1.0)
                     self.vao.bind()
                     f.glDrawArrays(0x4, 0, self.count)                                            # triangles
                     self.vao.release()
@@ -1175,7 +1176,7 @@ class RoomViewer(QDialog):
             self.gpu_cb.blockSignals(True)
             self.gpu_cb.setChecked(False)
             self.gpu_cb.blockSignals(False)
-            self.status.setText("Graphics card drawing was not available, using the processor view instead.")
+            self.status.setText("Graphics card drawing was not available (%s), using the processor view instead." % str(getattr(old, "why", ""))[:160])
         except Exception:
             pass
         self.changed()
