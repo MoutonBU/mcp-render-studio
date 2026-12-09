@@ -67,8 +67,7 @@ def grey_to_m(g, rng):
     return zn * math.exp((1.0 - g / 255.0) * math.log(zf / zn))
 
 
-SHARP = ("DEPTH OF FIELD: keep EVERYTHING in sharp focus from the nearest to the farthest surface; no blur at all (a lens blur is added exactly afterwards, using the depth map). "
-         "This changes nothing else: the camera angle, framing, perspective, layout and every object stay exactly as picture 1 shows them.")
+SHARP = "DEPTH OF FIELD: keep EVERYTHING in sharp focus from the nearest to the farthest surface; no blur at all (a lens blur is added exactly afterwards, using the depth map)."
 
 
 def sentence(dof, depth_path=None, post=False):

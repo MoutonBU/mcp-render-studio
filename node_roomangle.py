@@ -20,11 +20,10 @@ ROOM_MEMORY_SYSTEM = ("You study ONE finished interior render and write an exact
                       "pictures on walls. Then describe the floor, walls, ceiling, window and door frames, the view outside, and the light: its direction, colour and time of day. "
                       "The space can be any kind (bedroom, living room, kitchen, bathroom, office, basement, garage, workshop, shop): list whatever it holds, such as cabinets, appliances, worktops, shelving, vehicles, tools, storage and fittings, with the same detail. Be exhaustive and factual. Do not invent anything that is not visible.")
 
-ROOM_RULE = ("Make ONE photorealistic interior photograph by REPAINTING picture 1.\n"
-             "PICTURE 1 is the NEW SHOT: a plain 3D render of the room from the exact camera position wanted. Treat it as the underlying image to repaint, like tracing paper: the result must lie exactly on top of picture 1. "
-             "Every wall corner, floor line, ceiling edge, window and opening, and the outline, position and size of every piece of furniture must be at the SAME place in the frame as in picture 1; same camera position, same lens and field of view, same framing and perspective, same horizon. "
-             "Nothing may be moved, rescaled, re-framed, zoomed out or reshaped, and no part of picture 1 may be cropped away or shifted. The camera of picture 1 is final: do not widen the view, do not step back, do not add anything that picture 1 does not show. The finished reference is a DIFFERENT camera position: never copy its framing or composition.\n"
-"%(depth)s"
+ROOM_RULE = ("Make ONE photorealistic interior photograph.\n"
+             "PICTURE 1 is the NEW SHOT: a plain 3D view of the room from the new camera position. It is a LOCKED LAYOUT: keep its camera position, lens, framing, perspective, walls, windows, ceiling, floor, stairs and every opening exactly. "
+             "Nothing may be moved, added to the architecture or reshaped.\n"
+             "%(depth)s"
              "%(proj)s"
              "%(sheet)s"
              "The plain grey and beige blocks in picture 1 are only untextured placeholders for the furniture (a bed is a box, a lamp a cylinder): never copy their colour, material or plain shape, draw the real designed object from the reference instead.\n"
@@ -63,10 +62,12 @@ PROJ_PART = ("PICTURE %(n)d is the FINISHED REFERENCE PROJECTED onto the 3D room
 
 
 SHEET_PART = ("PICTURE %(n)d is an OBJECT SHEET: close crops of the exact objects of the finished reference, each captioned with its name. "
-              "Every object that stands inside the new view (the sheet's objects: furniture, fittings, appliances, lamps, plants, rugs, curtains, art, whatever the room holds) must be drawn EXACTLY as on the sheet: identical design, proportions, shape, parts, material, colour, pattern, finish, folds and details, scaled and turned to the new viewpoint. "
-              "The plain grey and beige blocks and simple shapes in picture 1 (and in its depth map) are only CAD stand-ins (ArchiCAD/IFC): keep from them only the position, footprint, size and direction, and REPLACE their shape completely with the real object from the sheet; never copy the stand-in's shape. "
-              "A bed, for example, gets its true headboard shape and height, frame, base or legs, mattress thickness, bedding, pillows, throw and folds. "
-              "If the camera sees an object from another side than the sheet shows, redraw it as that same object seen from the new side. The sheet's own layout and captions must never appear in the result.\n")
+              "The plain grey and beige blocks in picture 1 are only untextured placeholders for the furniture, so never copy their colour, material or plain shape. "
+              "Wherever picture 1 shows a label or a block with one of these names, draw THAT object from the sheet: the identical design, shape, headboard, mattress, linen and folds, fabric, colour and finish, "
+              "scaled and turned to the new viewpoint. The bed in picture 1 is a CAD (ArchiCAD/IFC) stand-in: keep only its position, footprint and orientation, REPLACE it completely with the real bed from the sheet (its true headboard shape and height, frame, legs or base, mattress thickness, bedding, pillows, throw, folds), never the CAD bed's shape. The sheet's own layout and captions must never appear in the result.\n")
+
+BOX_SYSTEM_LABELLED = ("You find named objects in an interior picture. For each name given, return the tight bounding box of that one object (the biggest or most complete one) as [x0, y0, x1, y1] in thousandths of the picture width and height "
+                        "(0 to 1000, origin top left). For a bed, include the headboard, mattress, linen and pillows. If an object is not visible, leave it out. Answer with ONLY a JSON object, name to box, no other text.")
 
 BOX_SYSTEM = ("You find the objects of an interior (or any space: bedroom, living room, kitchen, bathroom, office, basement, garage, workshop, shop, hall, balcony) in a finished render. "
               "List the distinct significant objects a person would notice: furniture (bed, sofa, chairs, tables, desks, wardrobes, shelves), appliances and fixtures (fridge, oven, sink, basin, bath, toilet, stove, workbench), lamps, rugs, curtains, plants, paintings, mirrors, TVs, vehicles, tools, storage, decor. "
@@ -97,16 +98,22 @@ def object_sheet(c, key, ref_path, names, prog):
     import time
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFont, QImage, QPainter
-    ck = "objs3:" + A.memory_key([ref_path]) + hashlib.sha1("|".join(names).encode()).hexdigest()[:8]
+    only = bool(names)                                                    # you labelled objects: the sheet holds just those (and the bed), as before. No labels at all: every significant object
+    ck = ("objs4:" if only else "objs3:") + A.memory_key([ref_path]) + hashlib.sha1("|".join(names).encode()).hexdigest()[:8]
     raw = A.load_memory(ck)
     if not raw:
         prog("Finding the furniture, fittings and objects in the reference...")
         try:
-            raw = A.ask(key, BOX_SYSTEM, "Names that must be included if visible: " + (", ".join(names) or "(none)"), 1800, [A.small(c._png_of(ref_path)[0], 1600)], low=False).strip()
+            if only:
+                raw = A.ask(key, BOX_SYSTEM_LABELLED, "Names: " + ", ".join(names), 900, [c._png_of(ref_path)[0]], low=False).strip()
+            else:
+                raw = A.ask(key, BOX_SYSTEM, "Names that must be included if visible: (none)", 1800, [A.small(c._png_of(ref_path)[0], 1600)], low=False).strip()
         except RuntimeError:
             raw = ""
     items = []
     try:
+        if only:
+            raise ValueError("dict first")
         a, b = raw.index("["), raw.rindex("]") + 1
         data = json.loads(raw[a:b])
         for d in data:
@@ -528,7 +535,7 @@ def run_roomangle(c, g):
     custom = ""
     extra = box
     if box.startswith(("Make ONE photorealistic interior photograph", "Edit picture 1 into a photorealistic")):                                  # the preset text is in the box
-        if box == getattr(g, "_auto", None) or box.startswith("Edit picture 1 into a photorealistic"):
+        if box == getattr(g, "_auto", None) or box.startswith("Edit picture 1 into a photorealistic") or "REPAINTING picture 1" in box[:160]:
             extra = ""                                                  # untouched (or the short Seedream preset left from an older version): rebuilt fresh for the pictures that are connected now
         else:
             custom, extra = box, ""                                     # the person edited it: their wording is used as it stands
