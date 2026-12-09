@@ -1,3 +1,12 @@
+## 1.0.374
+- Room views of every kind: wide, turned round to the opposite side, or a close-up of one object (lamp, armchair, table, linen). The shot plan names the kind, and for close-ups pulls the exact material, weave and folds from the reference; the opposite side uses the inventory and earlier views.
+- One room, one photographer: every view keeps the same light, colour temperature, exposure and object designs.
+
+## 1.0.373
+- Room consistency: before painting, the assistant now plans each new view from the 3D shot: where the camera stands, what is really in frame, what must be left out (furniture of the reference that is behind the camera is no longer drawn), and how to finish surfaces the reference never showed. The plan is remembered per shot.
+- Earlier views of the same room are kept as a library (up to the last two are sent along), so details invented for the other sides carry into later views and the whole room stays one place.
+- The "New angle" button on the Image Generator now uses this room-aware method automatically when a Room viewer shot is connected.
+
 ## 1.0.372
 - Match Angle (Room): the run button is now "New angle" - one click, no prompt needed. Parts of the room the reference never showed are completed sensibly in the same style.
 - New "Use result as reference" button for first and last frames: make a shot, press it, move the camera in the Room viewer, run again. The second frame copies folds, cushions and curtains from the first, so a video model between them has nothing to drift.

@@ -798,6 +798,10 @@ def new_angle(g):
         g.status.setText("Connect picture 1 (the finished look) and picture 2 (the marked-up new angle), in that order, then press New angle.")
         return
     vid = g.kind == "video"
+    if not vid and any(getattr(p, "room_shot", False) for p in c.inputs_of(g)):
+        import node_roomangle                                  # a Room viewer shot is connected: use the room-aware method (shot plan, depth, earlier views)
+        node_roomangle.run_roomangle(c, g)
+        return
     base = ANGLE_VIDEO if vid else ANGLE_IMAGE
     cur = g.prompt.toPlainText().strip()
     if base[:60] in cur:

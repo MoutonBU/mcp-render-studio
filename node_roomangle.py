@@ -26,12 +26,24 @@ ROOM_RULE = ("Make ONE photorealistic interior photograph.\n"
              "%(depth)s"
              "PICTURE %(ref)s is the FINISHED REFERENCE render of the same room (the approved look). Copy from it everything that stands in or fills the room: all materials, finishes and colours, the furniture design, "
              "fabrics, cushions, bed linen and its folds, curtains and how they hang, rugs, lamps, decor and objects, the view outside the windows, and the lighting direction, colour and time of day. "
-             "Every piece of furniture in the reference must appear in the new view where it physically stands in the room, from this new direction, with the same design, size and details. "
-             "Pieces that fall outside this frame are left out; if something is only partly in frame, show the part that is. Soft details (folds of linen, cushion arrangement, curtain drape) keep their exact look, "
+             "A piece of furniture appears in the new view ONLY if it physically stands inside what picture 1 shows; then it keeps its design, size and details. "
+             "Anything that stands behind the camera or outside the frame is left out entirely, even if it is a main feature of the reference (a fireplace, desk, chairs or bed that the new camera cannot see must not be drawn). "
+             "If something is only partly in frame, show only that part. Soft details (folds of linen, cushion arrangement, curtain drape) keep their exact look, "
              "only turned to the new viewing direction. Do not add extra furniture that is not in the reference or in the inventory. Do not copy the composition of the reference, only what stands in the room.\n"
              "Where the new view shows a part of the room the reference never showed (the far side, behind furniture, another wall, the corridor beyond a door), complete it with what would sensibly be there: "
              "the same materials, colours, style and light as the rest of the room, plain and consistent, nothing dramatic or new in character.\n"
+             "The whole set of views of this room must read as ONE room photographed by one photographer on one day: the same light direction, colour temperature, exposure and finish in every view, "
+             "and every object keeps the identical design in every view, whether the shot is wide, a close-up of one object, or turned round to the opposite side.\n"
              "No people, no text, no watermark. Photorealistic architectural photography.")
+
+PLAN_SYSTEM = ("You plan ONE new camera view of a room that already has a finished reference render. You get: the NEW SHOT (a plain 3D view from the new camera position, possibly with red labels), optionally its depth map, "
+               "the finished reference render(s), and the written inventory of the reference room. First work out where the new camera stands and which way it looks, relative to the room frame of the reference "
+               "(for example 'standing at the foot of the bed, looking at the wardrobe wall, the window wall on the right'). Then write four short lists. "
+               "IN FRAME: every furniture piece and fitting that really stands inside this view, and where. Only things the 3D shot's geometry or labels support, or that the inventory places in that part of the room. "
+               "LEFT OUT: furniture and decor from the reference that stands behind the camera or outside this frame, and so must NOT appear (be specific: for example 'fireplace, desk and armchairs are behind the camera'). "
+               "UNSEEN SURFACES: the parts of the walls, floor, ceiling and view outside that this view shows but the reference does not, and how to finish them from the room's own materials and style (plain, no new furniture). "
+               "CLOSE-UP / OPPOSITE SIDE: for a close-up, name the object and the exact material, weave, grain, stitching, folds and finish it must show at this size, taken from the reference; for a view of the opposite side, say which walls and pieces come from the inventory or the earlier views and which are completed in the room's own style. "
+               "VIEW OUTSIDE: what shows through the windows in this direction. Be brief, concrete and factual.")
 
 DEPTH_PART = ("PICTURE 2 is the DEPTH MAP of picture 1, made from the same 3D model and camera: white is NEAR, black is FAR. It is not a reference and its grey look must never appear. "
               "Use it to get the depth order, scale and overlap exactly right: a nearer surface or object hides what is behind it, objects get smaller with distance, "
@@ -181,11 +193,27 @@ def run_roomangle(c, g):
         g.status.setText("Add your Comfy or OpenRouter key under Cloud account first.")
         return False
     dep = depth_pic(c, g)
-    extra = g.prompt.toPlainText().strip()
-    read_first = g.read_btn.isChecked()
+    extra = g.prompt.toPlainText().strip() if g.kind == "roomangle" else ""
+    rb = getattr(g, "read_btn", None)
+    read_first = rb.isChecked() if rb is not None else True
     ref_png = c._png_of(refs[0].path)[0]
     mkey = "room:" + A.memory_key([r.path for r in refs])
     memory = A.load_memory(mkey)
+    # the room's library of earlier approved views: they carry the details that were invented for the other sides, so the whole room stays one place
+    vkey = mkey + ":views"
+    views = [p for p in (A.load_memory(vkey) or "").splitlines() if p and os.path.exists(p)]
+    prev = getattr(g, "_lib_key", None) == mkey and getattr(g, "path", "")
+    if prev and os.path.exists(prev) and prev not in views:
+        views.append(prev)
+        A.save_memory(vkey, "\n".join(views[-8:]))
+    g._lib_key = mkey
+    newp = getattr(new, "path", "")
+    views = [p for p in views if p != newp and p not in [r.path for r in refs]][-2:]
+    from node_media import _Pic
+    refs = list(refs) + [_Pic(p) for p in views]
+    nview = len(views)
+    shot_png = c._png_of(new.path)[0]
+    dep_png = c._png_of(dep.path)[0] if dep else None
     g.set_busy(True, "Reading the reference..." if (read_first and not memory) else "Preparing...")
     g.used = None
 
@@ -199,7 +227,20 @@ def run_roomangle(c, g):
                 mem = ""
             if mem:
                 A.save_memory(mkey, mem)
-        return mem
+        plan = ""
+        if read_first:
+            pk = "roomplan:" + A.memory_key([new.path, mkey]) + str(len(shot_png))
+            plan = A.load_memory(pk)
+            if not plan:
+                prog("Planning what the new view shows and what stays out of it...")
+                try:
+                    pics = [A.small(shot_png, 1200)] + ([A.small(dep_png, 800)] if dep_png else []) + [A.small(c._png_of(r.path)[0], 1200) for r in refs[:3]]
+                    plan = A.ask(key, PLAN_SYSTEM, "Pictures in order: the new shot" + (", its depth map" if dep_png else "") + ", then the reference render(s).\nROOM INVENTORY:\n" + (mem or "(none)"), 2000, pics, low=False).strip()
+                except RuntimeError:
+                    plan = ""
+                if plan:
+                    A.save_memory(pk, plan)
+        return (mem, plan)
 
     th = _Work(work, c)
     th.progress.connect(g.status.setText)
@@ -210,12 +251,17 @@ def run_roomangle(c, g):
         if c._stopped:
             c._finish(g, False, "Stopped.")
             return
-        mem = res if (res and not err) else ""
+        mem, plan = res if (res and not err) else ("", "")
         order = [new] + ([dep] if dep else []) + list(refs[:5])
-        ref_no = (3 if dep else 2) if len(refs) == 1 else ("%d to %d" % ((3 if dep else 2), len(order)))
+        first = 3 if dep else 2
+        ref_no = first if len(order) == first else "%d to %d" % (first, len(order))
         prompt = ROOM_RULE % {"depth": DEPTH_PART if dep else "", "ref": ref_no}
         if mem:
             prompt += "\nINVENTORY OF THE REFERENCE ROOM (fixed and authoritative; reproduce each item, in the new view, with these exact details):\n" + mem
+        if plan:
+            prompt += "\nSHOT PLAN FOR THIS VIEW (authoritative; follow it exactly):\n" + plan
+        if nview:
+            prompt += "\nThe last %d reference picture(s) are earlier approved views of OTHER parts of this same room. Where the new view overlaps them, copy their finishes and details so the whole room stays one consistent place." % nview
         if extra:
             prompt += "\n" + A.USER_RULE + extra
         g.last_prompt = prompt
