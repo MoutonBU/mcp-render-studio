@@ -694,18 +694,19 @@ class RoomViewer(QDialog):
     def refresh_targets(self):
         """Fills 'Reference picture' and 'Send to' from what is on the canvas now."""
         import node_angle as A
+        import node_roomangle as RA
         from node_canvas import ImageNode
         keep_ref, keep_to = self.ref_box.currentData(), self.to_box.currentData()
         self.ref_box.clear()
         self.ref_box.addItem("(none: I connect it myself)", None)
         for n in self.c.nodes:
-            if n.out_type == "image" and not isinstance(n, A.AngleNode) and getattr(n, "path", "") and os.path.exists(n.path) and not getattr(n, "site", False) and not getattr(n, "room_shot", False):
+            if n.out_type == "image" and not isinstance(n, (A.AngleNode, RA.RoomAngleNode)) and getattr(n, "path", "") and os.path.exists(n.path) and not getattr(n, "site", False) and not getattr(n, "room_shot", False):
                 self.ref_box.addItem(str(n.title)[:40], n)
         self.to_box.clear()
-        angs = [n for n in self.c.nodes if isinstance(n, A.AngleNode)]
+        angs = [n for n in self.c.nodes if isinstance(n, (RA.RoomAngleNode, A.AngleNode))]
         for n in angs:
-            self.to_box.addItem("Match Angle: " + str(n.title)[:30], n)
-        self.to_box.addItem("A new Match Angle card", "new")
+            self.to_box.addItem(str(n.title)[:34], n)
+        self.to_box.addItem("A new Match Angle (Room) card", "new")
         sel = [n for n in angs if n.isSelected()]
         pick = sel[0] if sel else (angs[-1] if angs else "new")
         for i in range(self.to_box.count()):
@@ -1266,13 +1267,13 @@ class RoomViewer(QDialog):
         th.start()
 
     def _place(self, fp, dp, n):
-        """Puts the shot (and depth map) on the canvas and wires: reference + shot (+ depth) into the Match Angle card."""
+        """Puts the shot (and depth map) on the canvas and wires: reference + shot (+ depth) into the Match Angle (Room) card."""
         import node_angle as A
         c = self.c
         to = self.to_box.currentData()
         ref = self.ref_box.currentData()
         if to == "new" or to is None or to not in c.nodes:
-            to = c.add_tool("angle", c._view_center() + QPointF(520, 0), None, "Match Angle (room)")
+            to = c.add_tool("roomangle", c._view_center() + QPointF(520, 0), None, "Match Angle (Room)")
         if to is None:
             self.status.setText("The canvas could not make the Match Angle card.")
             return

@@ -90,7 +90,7 @@ class _Work(QThread):
             self.done.emit(None, str(ex))
 
 
-KIND_EDGE = {"gen": "#ffc15a", "angle": "#ffc15a", "upscale": "#ffc15a", "camera": "#ffc15a", "variations": "#ffc15a", "assistant": "#b79bff",
+KIND_EDGE = {"gen": "#ffc15a", "angle": "#ffc15a", "roomangle": "#ffc15a", "upscale": "#ffc15a", "camera": "#ffc15a", "variations": "#ffc15a", "assistant": "#b79bff",
              "video": "#55e6b8", "vedit": "#55e6b8", "timeline": "#55e6b8"}          # the thin line above a card: picture work gold-orange, text violet, video green
 TYPE_COL = {"image": "#d4a373", "text": "#a99fc4", "video": "#8fb3a6", "audio": "#8aa5c4"}          # port colours by data type, as in Magnific (image purple, text blue)
 
@@ -727,7 +727,7 @@ class GenNode(Node):
     def __init__(self, canvas, nid, title):
         super().__init__(canvas, nid, title)
         self.w = 420
-        if self.kind in ("gen", "angle"):
+        if self.kind in ("gen", "angle", "roomangle"):
             self.PANEL_H = 222 if self.kind == "gen" else 248                              # room for the size / shape / seed row, the prompt handle and the write-prompt tick
         if self.kind in ("gen", "video", "timeline"):
             import prompt_tools
@@ -796,7 +796,7 @@ class GenNode(Node):
         v.addLayout(self.row)
         if getattr(self, "row2", None) is not None:
             v.addLayout(self.row2)
-        if self.kind in ("gen", "angle"):
+        if self.kind in ("gen", "angle", "roomangle"):
             self.build_image_opts()
         self.status = polish.StatusLine("")
         self.status.stage_cb = lambda name, i, s=self: s._stage(name, i)
@@ -1042,7 +1042,7 @@ class GenNode(Node):
         i = self.ratio_cb.findText(keep.get("ratio") or "Auto")
         self.ratio_cb.setCurrentIndex(max(0, i))
         j = self.tier.findText(keep.get("tier") or "")
-        pref = "1K" if (self._local or self.kind == "angle") else "2K"          # Match Angle starts at 1K: on some models 2K costs double
+        pref = "1K" if (self._local or self.kind in ("angle", "roomangle")) else "2K"          # Match Angle starts at 1K: on some models 2K costs double
         self.tier.setCurrentIndex(j if j >= 0 else max(0, self.tier.findText(pref) if pref in caps["tiers"] else 0))
         self.ratio_cb.blockSignals(False)
         self.tier.blockSignals(False)
@@ -3891,6 +3891,7 @@ import ai_ui  # noqa: E402,F401  (Prompt Agent, voice)
 import node_extras  # noqa: E402,F401  (backups, chains, batch, compare, check, client sheet, health light)
 import node_looklock  # noqa: E402,F401  (time-of-day set and the project style lock)
 import node_angle  # noqa: E402,F401  (Match Angle: same plants and surroundings from a new camera position)
+import node_roomangle  # noqa: E402,F401  (Match Angle (Room): interior shots with reference, new shot and depth map)
 import node_context  # noqa: E402,F401  (Fill the surroundings: neighbours, empty plot and street, redrawn by name)
 import node_upscale_plus  # noqa: E402,F401  (Upscale presets, source matching, skin smoothing)
 import node_timeline_plus  # noqa: E402,F401  (Video Timeline: fades)

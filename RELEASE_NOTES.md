@@ -1,3 +1,8 @@
+## 1.0.370
+- New card: Match Angle (Room), made for interiors. Match Angle (the garden / exterior one) is unchanged; this one has none of the plant tools (no Plan first, planting boxes, SAM 3, site guide, planner). Three pictures go to the image model in a fixed order, and the card shows which is which: 1 = the new shot (layout locked to it), 2 = its depth map, 3 = your finished reference render. Pick the reference inside the card ("Reference...") or connect it; a Room viewer shot is always read as the new shot and its depth map is picked up automatically. "Read the reference first" (on by default) writes down every piece of furniture and its fine detail (linen folds, cushions, curtain drape) so it stays identical in the new view; it is remembered per reference. The prompt tells the model to copy all furniture, fabrics, folds, materials, light and the view outside from the reference, only turned to the new camera. Several references can be connected.
+- The Room viewer now sends its shots to a Match Angle (Room) card (a new one is made when you pick "A new Match Angle (Room) card"). Older Match Angle cards still work and can still be picked.
+- To prepare a video first and last frame with identical details: make view A and view B each with Match Angle (Room) from the same reference render, then connect both to the Video Generator and press Move.
+
 ## 1.0.369
 - Room viewer graphics card drawing fixed. The first version stopped on a drawing error on the first frame and quietly fell back to the jagged processor view; it is now tested on a real OpenGL context. It is on by default, smoothed (4x anti-aliasing) and no more jagged lines. The "Graphics card" tick box stays only as an escape hatch (and tells you why if it ever has to fall back).
 
