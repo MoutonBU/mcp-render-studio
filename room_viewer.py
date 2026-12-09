@@ -1642,7 +1642,17 @@ class RoomViewer(QDialog):
             if err or not res:
                 self.status.setText("The shot failed: %s" % str(err or "no result")[:300])
                 return
-            self._place(res[0], res[1], n, res[2] if len(res) > 2 else None)
+            try:
+                self._place(res[0], res[1], n, res[2] if len(res) > 2 else None)
+            except Exception as ex:                                        # an error in a slot is otherwise invisible: say it, and keep the traceback
+                import traceback
+                tb = traceback.format_exc()
+                try:
+                    with open(os.path.join(S.cache_dir("captures"), "place_error.log"), "a") as ef:
+                        ef.write(time.strftime("%H:%M:%S ") + tb + "\n")
+                except Exception:
+                    pass
+                self.status.setText("The shot was made but could not be put on the canvas: %s: %s" % (type(ex).__name__, str(ex)[:200]))
         th.done.connect(fin)
         th.finished.connect(th.deleteLater)
         c._threads.append(th)

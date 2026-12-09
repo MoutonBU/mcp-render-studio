@@ -1,3 +1,6 @@
+## 1.0.420
+- Take shot: if putting the shot on the canvas fails, the Room viewer now says what went wrong on its bottom line (and keeps the details in place_error.log next to the shots), instead of failing silently.
+
 ## 1.0.419
 - Fix: Take shot failed ("The shot failed", no cards on the canvas) in 1.0.418 because of a slip in the new sharp-reference lookup. Take shot, the depth map and the moved reference all work again.
 
