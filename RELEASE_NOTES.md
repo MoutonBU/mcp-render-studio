@@ -1,3 +1,6 @@
+## 1.0.413
+- Lens FX now reads the depth map too. The lights are found in the sharp picture and spread by the same blur circle as the depth of field, so out-of-focus lights keep their glow (soft and weak rays) while lights in focus give crisp rays. New tick box "Follow the depth map" on the Lens FX Main tab.
+
 ## 1.0.412
 - NEW Live Room shot. The "Room shot" card on the canvas now follows the Room viewer's camera: move, turn or change the lens in the viewer and the card's picture updates a moment later (a small live preview). Double click the card to open the Room viewer at that camera, move it again, and when you like the view just press Run on the Match Angle (Room) card: the full size shot and its depth map (and glass pass) are drawn from the viewer's camera right then, in the same two cards, so nothing new piles up on the canvas. If the live view has changed but the viewer is closed, Run stops and tells you to open it first (so no credits go on an old view). Cards from shots taken before this build are not live: take one new shot with Take shot and that card is live from then on.
 

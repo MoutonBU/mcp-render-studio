@@ -410,6 +410,7 @@ def _guided(p, guide, r, eps):
 
 
 _DISP = {}
+_COC = {}
 
 
 def _bokeh_shape(path):
@@ -529,6 +530,9 @@ def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
     res = QImage(np.ascontiguousarray(out).data, W, H, 3 * W, QImage.Format.Format_RGB888).copy()
     out_path = out_path or (os.path.splitext(img_path)[0] + "_dof.png")
     res.save(out_path, "PNG")
+    _COC[out_path] = (img_path, coc.astype(np.float32))                           # Lens FX reads the same depth (blur circle) afterwards
+    if len(_COC) > 4:
+        _COC.pop(next(iter(_COC)))
     return out_path
 
 
@@ -557,7 +561,8 @@ def install(GenNode):
             lfx = (dof or {}).get("lfx")
             if lfx and lfx.get("on"):
                 import lensfx
-                out = lensfx.apply_file(cur, lfx, os.path.splitext(value)[0] + "_fx.png")
+                ent = _COC.get(cur)
+                out = lensfx.apply_file(cur, lfx, os.path.splitext(value)[0] + "_fx.png", sharp_path=(ent[0] if ent else None), coc=(ent[1] if ent else None), dof=dof)
                 orig(self, out)
                 notes.append("Lens FX (bloom, glare, flare) added.")
             if notes:

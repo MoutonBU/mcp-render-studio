@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 
 GLARE_GAIN = 12.0
-DEFAULTS = dict(on=False, weight=0.4, intensity=1.0, threshold=0.8, size=12.0, bloom=0.5, sides=6, rot=0.0, streak=0.3,
+DEFAULTS = dict(on=False, depth=1, weight=0.4, intensity=1.0, threshold=0.8, size=12.0, bloom=0.5, sides=6, rot=0.0, streak=0.3,
                 sat=0.0, warm=True, flare=0.0, seed=1, disp=0.25,
                 grate=False, g_dens=0.5, g_len=0.5, g_zoom=0.5, g_slope=0.0, g_str=0.6,
                 occl=False, o_pct=0.3, o_sym=True, o_rot=0.0, o_arc=0.0,
@@ -248,7 +248,7 @@ def _disc(r, sides, rot):
         return k / k.sum()
 
 
-def apply(rgb, p, work=960):
+def apply(rgb, p, work=960, sharp=None, coc=None, dof=None):
     """rgb: HxWx3 float32 0..255 -> same with the lens effects added. The effects are made at about `work` px wide and laid over the full-size picture."""
     p = merged(p)
     H, W = rgb.shape[:2]
@@ -259,6 +259,30 @@ def apply(rgb, p, work=960):
     h, w = small.shape[:2]
     diag = math.hypot(w, h)
     lin = _lin(small)
+    focus_w = None
+    if sharp is not None and coc is not None and p.get("depth", 1):                  # depth aware: the lights are found in the SHARP picture and spread by the same blur circle the depth map gave the lens blur
+        try:
+            sm = cv2.resize(sharp, (w, h), interpolation=cv2.INTER_AREA) if sharp.shape[:2] != (h, w) else sharp
+            cw = cv2.resize(coc.astype(np.float32), (w, h), interpolation=cv2.INTER_AREA) * (w / float(coc.shape[1]))
+            focus_w = 1.0 / (1.0 + (cw / max(1.5, 0.008 * w)) ** 2)               # 1 = in focus, 0 = far out of focus
+            ls = _lin(sm)
+            lm = ls[:, :, 0] * 0.2126 + ls[:, :, 1] * 0.7152 + ls[:, :, 2] * 0.0722
+            sp = np.clip((lm - cv2.GaussianBlur(lm, (0, 0), max(3.0, 0.03 * math.hypot(*lm.shape))) * 1.2) / 0.25, 0, 1)
+            t_ = float(p["threshold"]) ** 2.2
+            gt = np.clip((lm - t_) / max(1e-3, 1.0 - t_), 0, 1)
+            gt = gt * gt * (3 - 2 * gt)
+            s8 = np.clip(ls * (gt * (0.5 + 0.5 * sp))[:, :, None], 0, 1) ** (1 / 2.2) * 255.0
+            import lensblur
+            d_ = dof or {}
+            bl = lensblur.lens_blur(s8.astype(np.float32), cw, np.zeros(cw.shape, bool), blades=int(d_.get("blades", 7)), roundness=float(d_.get("round", 0.25)),
+                                    rot=float(d_.get("rot", 0.0)), highlight=0.0, edge=float(d_.get("edge", 0.15)), aniso=float(d_.get("aniso", 0.0)))
+            spread = _lin(bl)
+            extra = spread
+        except Exception:
+            focus_w = None
+            extra = None
+    else:
+        extra = None
     thr = float(p["threshold"]) ** 2.2
     lum = lin[:, :, 0] * 0.2126 + lin[:, :, 1] * 0.7152 + lin[:, :, 2] * 0.0722
     gate = np.clip((lum - thr) / max(1e-3, 1.0 - thr), 0, 1)
@@ -266,6 +290,9 @@ def apply(rgb, p, work=960):
     spot = np.clip((lum - cv2.GaussianBlur(lum, (0, 0), max(3.0, 0.03 * math.hypot(*lum.shape))) * 1.2) / 0.25, 0, 1)    # lights stand out from what is round them: a big lit wall is not a light
     src = lin * (gate * (0.7 + 0.3 * spot))[:, :, None] * float(p["intensity"])
     srcg = lin * (gate * (0.15 + 0.85 * spot))[:, :, None] * float(p["intensity"])        # rays come from compact lights, not from big lit surfaces
+    if extra is not None:
+        src = np.maximum(src, extra * float(p["intensity"]))
+        srcg = np.maximum(srcg, extra * float(p["intensity"])) * (0.25 + 0.75 * focus_w)[:, :, None]      # rays are sharpest from lights in focus; defocused lights give soft, weak rays
     R = max(6.0, float(p["size"]) / 100.0 * diag)
     mix = float(np.clip(p["bloom"], 0, 1))
     layer = np.zeros_like(lin)
@@ -293,12 +320,17 @@ def apply(rgb, p, work=960):
     return (np.power(np.clip(out, 0, 1), 1 / 2.2) * 255.0).astype(np.float32)
 
 
-def apply_file(path, p, out_path=None):
+def apply_file(path, p, out_path=None, sharp_path=None, coc=None, dof=None):
     from PySide6.QtGui import QImage
     im = QImage(path).convertToFormat(QImage.Format.Format_RGB888)
     W, H = im.width(), im.height()
     a = np.frombuffer(im.constBits(), dtype=np.uint8).reshape(H, im.bytesPerLine())[:, :W * 3].reshape(H, W, 3).astype(np.float32)
-    out = apply(a, p).astype(np.uint8)
+    sh = None
+    if sharp_path and coc is not None:
+        si = QImage(sharp_path).convertToFormat(QImage.Format.Format_RGB888)
+        if si.width() == W and si.height() == H:
+            sh = np.frombuffer(si.constBits(), dtype=np.uint8).reshape(H, si.bytesPerLine())[:, :W * 3].reshape(H, W, 3).astype(np.float32)
+    out = apply(a, p, sharp=sh, coc=coc, dof=dof).astype(np.uint8)
     res = QImage(np.ascontiguousarray(out).data, W, H, 3 * W, QImage.Format.Format_RGB888).copy()
     import os
     out_path = out_path or (os.path.splitext(path)[0] + "_fx.png")

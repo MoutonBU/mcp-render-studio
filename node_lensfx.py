@@ -21,6 +21,7 @@ TABS = [
         ("s", "flare", "Lens flare", 0, 100, 100.0, "Ghost images of the bright lights across the frame, softened by the blade shape."),
         ("s", "sat", "Saturation", 0, 100, 100.0, "0 keeps the colour of the light the effect comes from; more tints it cold or warm."),
         ("k", "warm", "Warm (off = cold)"),
+        ("k", "depth", "Follow the depth map (out-of-focus lights give soft, weak rays)"),
     ]),
     ("Aperture", [
         ("i", "sides", "Blades", 3, 12, "Number of aperture blades. The glare is the diffraction pattern of this opening: an even number gives that many rays, an odd number twice as many. Also the shape of the flare ghosts."),

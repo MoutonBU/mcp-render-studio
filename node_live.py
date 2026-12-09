@@ -81,7 +81,8 @@ class Live(QObject):
                     o = node_dof.apply_blur(cur, dp, dof, out_path=os.path.splitext(src)[0] + "_live_dof.png", mm=mm)
                     cur = o or cur
                 if lfx and lfx.get("on"):
-                    cur = lensfx.apply_file(cur, lfx, os.path.splitext(src)[0] + "_live.png")
+                    ent = node_dof._COC.get(cur)
+                    cur = lensfx.apply_file(cur, lfx, os.path.splitext(src)[0] + "_live.png", sharp_path=(ent[0] if ent else None), coc=(ent[1] if ent else None), dof=dof)
                 out = cur
             except Exception as ex:
                 out = ""
