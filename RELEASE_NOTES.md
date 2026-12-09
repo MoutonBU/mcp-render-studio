@@ -1,3 +1,6 @@
+## 1.0.406
+- FIX Depth of field no longer blows out the whites or leaves a pattern: the highlight boost now only touches small bright points (lamps, glints), not walls and bedding; the blur is blended smoothly between circle sizes, so the bands and grid on the near bedding are gone; the depth map is kept in full precision. The blade shape of the bokeh is unchanged.
+
 ## 1.0.405
 - NEW Fit button (next to Camera) on Match Angle (Room) and the Image Generator: lines the finished picture up with the Room viewer shot by eye. The shot shows faintly over the picture with its outlines in red; zoom and slide until the furniture sits where the shot has it, then Apply. Only size and position change, nothing is redrawn. The fitted copy is added to the history (depth of field is applied to it when on).
 

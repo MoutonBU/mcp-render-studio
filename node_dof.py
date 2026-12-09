@@ -392,16 +392,14 @@ def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
         from PySide6.QtGui import QImage as _QI
         sw, sh = int(W / small), int(H / small)
 
-        def down(a):
-            return np.array(_QI(np.ascontiguousarray(((a - a.min()) / max(1e-9, a.max() - a.min()) * 255).astype(np.uint8)).data, W, H, W, _QI.Format.Format_Grayscale8).scaled(sw, sh, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).constBits(), dtype=np.uint8).reshape(sh, -1)[:, :sw].astype(np.float32) / 255.0
-        gs = down(guide)
+        import cv2 as _cv
+        gs = _cv.resize(guide.astype(np.float32), (sw, sh), interpolation=_cv.INTER_AREA)
         lo, hi_ = float(inv.min()), float(inv.max())
-        ps = down(inv) * (hi_ - lo) + lo
+        ps = _cv.resize(inv.astype(np.float32), (sw, sh), interpolation=_cv.INTER_AREA)       # kept in float: 8-bit steps here showed up as bands in the blur
         ps = _gauss(ps, max(3.0, sw * 0.022))                                    # the CAD outlines are not the picture's outlines: only the broad near-to-far gradation is trusted
         fs = _guided(ps, gs, max(3, int(sw * 0.035)), 0.02)
         ps2 = np.clip(fs, lo, hi_).astype(np.float32)
-        full = _QI(np.ascontiguousarray(((ps2 - lo) / max(1e-9, hi_ - lo) * 255).astype(np.uint8)).data, sw, sh, sw, _QI.Format.Format_Grayscale8).scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
-        inv = np.frombuffer(full.constBits(), dtype=np.uint8).reshape(H, full.bytesPerLine())[:, :W].astype(np.float32) / 255.0 * (hi_ - lo) + lo
+        inv = _cv.resize(ps2, (W, H), interpolation=_cv.INTER_CUBIC)
     except Exception:
         inv = 1.0 / z
     if mm:
@@ -409,7 +407,7 @@ def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
     coc = k * W * np.abs(1.0 / zfoc - inv)                                        # blur radius in pixels
     cmax = 0.022 * W                                                              # soft ceiling: even with the focus far away the near part is softened, never wiped out
     coc = cmax * np.tanh(coc / cmax)
-    coc = _gauss(coc.astype(np.float32), max(1.0, W / 700.0))                        # no hard steps in the blur
+    coc = _gauss(coc.astype(np.float32), max(2.0, W / 160.0))                        # no hard steps in the blur
     import cv2
     import lensblur
     ws = min(1.0, 1280.0 / W)                                                     # the blur is worked out at up to 1280 px wide, then laid over the full-size sharp picture

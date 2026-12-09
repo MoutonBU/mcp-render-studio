@@ -44,7 +44,7 @@ def _conv(a, k):
     return cv2.filter2D(a, -1, k, borderType=cv2.BORDER_REFLECT)
 
 
-def lens_blur(rgb, coc, near, blades=7, roundness=0.25, rot=0.0, highlight=1.5, thr=0.82, edge=0.15, max_layers=9):
+def lens_blur(rgb, coc, near, blades=7, roundness=0.25, rot=0.0, highlight=1.5, thr=0.82, edge=0.15, max_layers=14):
     """rgb: HxWx3 float32 0..255. coc: HxW blur radius in pixels (>= 0). near: HxW bool, True where the surface is NEARER than the focus plane.
     Returns the blurred picture, float32 0..255."""
     H, W = coc.shape
@@ -53,51 +53,52 @@ def lens_blur(rgb, coc, near, blades=7, roundness=0.25, rot=0.0, highlight=1.5, 
     # bright points inside the blurred part get brighter, so they come out as real discs instead of grey smudges
     ramp = np.clip((lum - thr ** 2.2) / max(1e-3, 1.0 - thr ** 2.2), 0, 1)
     ramp = ramp * ramp * (3 - 2 * ramp)
+    surround = cv2.GaussianBlur(lum, (0, 0), max(2.0, 0.012 * W))
+    spot = np.clip((lum - surround * 1.35 - 0.05) / 0.25, 0, 1)                      # only a small point much brighter than what is round it counts: a lit wall or a white duvet is not a highlight
+    ramp = ramp * spot
     blurred = np.clip((coc - 0.6) / 2.4, 0, 1)
-    gain = 1.0 + float(highlight) * 4.0 * ramp * blurred
+    gain = 1.0 + float(highlight) * 3.0 * ramp * blurred
     lin = lin * gain[:, :, None]
 
     top = float(coc.max())
     if top < 0.6:
         return np.clip(rgb, 0, 255)
-    # the circle sizes used: spread over what the picture needs
-    nb = int(max(2, min(max_layers, round(top / 1.2))))
-    radii = [0.0] + [top * (i / float(nb)) ** 1.35 for i in range(1, nb + 1)]
-    radii = sorted(set(max(0.0, r) for r in radii))
-    radii_a = np.array(radii, np.float32)
-    pos = np.interp(coc, radii_a, np.arange(len(radii_a), dtype=np.float32)).astype(np.float32)
+    # GATHER blur: the whole picture is blurred at a ladder of circle sizes, every pixel then blends between the two sizes that bracket its own circle (smooth, no seams, no bands).
+    # A neighbour only lends its colour if it is itself blurred about as much as the pixel being worked out, so a sharp object does not smear into the soft area round it.
+    nb = int(max(2, min(max_layers, round(top / 1.5))))
+    radii = np.array([0.0] + [top * (i / float(nb)) for i in range(1, nb + 1)], np.float32)
+    pos = np.interp(coc, radii, np.arange(len(radii), dtype=np.float32)).astype(np.float32)
+    lo = np.floor(pos).astype(np.int32)
+    fr = (pos - lo).astype(np.float32)
+    out = np.zeros_like(lin)
+    cache = {}
 
-    def layer_weight(i, side):
-        w = np.clip(1.0 - np.abs(pos - i), 0, 1)
-        return w * (near if side == "near" else ~near) if i > 0 else w                # the in-focus layer belongs to both sides
-
-    # order: farthest first. Far side: biggest circle first; then the sharp layer; then the near side: smallest circle first
-    far_ids = list(range(len(radii) - 1, 0, -1))
-    out = None
-    farw = np.zeros((H, W), np.float32)                        # share of every pixel that belongs to the far layers handled so far
-    steps = [(i, "far") for i in far_ids] + [(0, "mid")] + [(i, "near") for i in range(1, len(radii))]
-    for i, side in steps:
-        if side == "mid":
-            wgt = np.clip(1.0 - np.abs(pos - 0), 0, 1)
+    def blurred(i):
+        if i in cache:
+            return cache[i]
+        if i == 0:
+            r = lin
         else:
-            wgt = layer_weight(i, side)
-        if float(wgt.max()) < 0.01:
-            continue
-        wgt = wgt.astype(np.float32)
-        k = kernel(radii[i], blades, roundness, rot, edge)
-        c = _conv(lin * wgt[:, :, None], k)
-        a = _conv(wgt, k)
-        if side == "far":
-            # what stands in front of this layer hides part of it: fill those holes with the layer's own average colour, so no dark ring appears round a sharp object in front
-            farw = farw + wgt
-            hole = np.clip(1.0 - farw, 0, 1).astype(np.float32)
-            col = c / np.maximum(a, 1e-4)[:, :, None]
-            ah = _conv(hole, k)
-            c = c + col * ah[:, :, None]
-            a = a + ah
-        al = np.clip(a, 0, 1)
-        out = c if out is None else out * (1.0 - al[:, :, None]) + c
-    if out is None:
-        return np.clip(rgb, 0, 255)
+            k = kernel(float(radii[i]), blades, roundness, rot, edge)
+            s_q = np.clip(coc / max(float(radii[i]), 1e-3), 0.0, 1.0) ** 1.5 + 1e-3
+            num = _conv(lin * s_q[:, :, None], k)
+            den = _conv(s_q, k)
+            r = num / np.maximum(den, 1e-4)[:, :, None]
+        cache[i] = r
+        return r
+
+    for i in range(len(radii) - 1):
+        m = (lo == i)
+        m2 = (lo >= len(radii) - 1) if i == len(radii) - 2 else None
+        w0 = np.where(m, 1.0 - fr, 0.0)
+        w1 = np.where(m, fr, 0.0)
+        if m2 is not None:
+            w1 = w1 + m2.astype(np.float32)
+        if float(w0.max()) > 0:
+            out += blurred(i) * w0[:, :, None]
+        if float(w1.max()) > 0:
+            out += blurred(i + 1) * w1[:, :, None]
+        if i > 0:
+            cache.pop(i - 1, None)
     res = np.power(np.clip(out, 0, 1), 1 / 2.2) * 255.0
     return res.astype(np.float32)
