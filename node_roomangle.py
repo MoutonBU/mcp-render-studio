@@ -23,7 +23,7 @@ ROOM_MEMORY_SYSTEM = ("You study ONE finished interior render and write an exact
 ROOM_RULE = ("Make ONE photorealistic interior photograph by REPAINTING picture 1.\n"
              "PICTURE 1 is the NEW SHOT: a plain 3D render of the room from the exact camera position wanted. Treat it as the underlying image to repaint, like tracing paper: the result must lie exactly on top of picture 1. "
              "Every wall corner, floor line, ceiling edge, window and opening, and the outline, position and size of every piece of furniture must be at the SAME place in the frame as in picture 1; same camera position, same lens and field of view, same framing and perspective, same horizon. "
-             "Nothing may be moved, rescaled, re-framed, zoomed out or reshaped, and no part of picture 1 may be cropped away or shifted. The finished reference is a DIFFERENT camera position: never copy its framing or composition.\n"
+             "Nothing may be moved, rescaled, re-framed, zoomed out or reshaped, and no part of picture 1 may be cropped away or shifted. The camera of picture 1 is final: do not widen the view, do not step back, do not add anything that picture 1 does not show. The finished reference is a DIFFERENT camera position: never copy its framing or composition.\n"
 "%(depth)s"
              "%(proj)s"
              "%(sheet)s"
@@ -190,7 +190,7 @@ def verify_and_fix(c, g, value):
     """After a picture is made: compare it with the reference; if objects are wrong, one correcting pass redraws just those. Runs once per picture, in the background."""
     ctx = getattr(g, "_fix_ctx", None)
     fb = getattr(g, "fix_cb", None)
-    if not ctx or getattr(g, "_fixing", False) or (fb is not None and not fb.isChecked()):      # an Image Generator has no tick: it checks whenever it made the picture with the room method
+    if not ctx or getattr(g, "_fixing", False) or (fb is None or not fb.isChecked()):      # the check costs extra credits, so it only runs when ticked on a Match Angle (Room) card
         g._fixing = False
         return
     if not (isinstance(value, str) and os.path.exists(value)) or value.endswith("_dof.png"):
@@ -335,7 +335,7 @@ class RoomAngleNode(GenNode):
         self.read_btn.toggled.connect(lambda _=False: self.canvas.touch())
         self.row2.addWidget(self.read_btn)
         self.fix_cb = QCheckBox("Check and fix")
-        self.fix_cb.setChecked(True)
+        self.fix_cb.setChecked(False)
         self.fix_cb.setToolTip("On: after the picture is made, the assistant compares it with the reference. If a piece of furniture or a fitting is missing, a different design, or the wrong colour or folds, one extra correcting pass redraws just those, using the object sheet. It costs a second picture only when something is wrong. Off: you get the first picture as it is.")
         self.fix_cb.toggled.connect(lambda _=False: self.canvas.touch())
         self.row2.addWidget(self.fix_cb)
@@ -413,7 +413,7 @@ class RoomAngleNode(GenNode):
         if self.ref_path:
             self.ref_btn.setText("Reference: " + os.path.basename(self.ref_path)[:18])
         self.read_btn.setChecked(bool(d.get("read_first", True)))
-        self.fix_cb.setChecked(bool(d.get("fix", True)))
+        self.fix_cb.setChecked(bool(d.get("fix", False)))
         self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
         if d.get("iopts"):
             self.sync_image_opts(d["iopts"])
