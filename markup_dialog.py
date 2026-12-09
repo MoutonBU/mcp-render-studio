@@ -18,8 +18,9 @@ _KEEP = {"tool": "pen", "color": "#ff3b30", "radius": 8, "opacity": 100, "text_p
 
 
 class MarkupDialog(QDialog):
-    def __init__(self, parent, path):
+    def __init__(self, parent, path, gen_models=None):
         super().__init__(parent)
+        self.gen_model = ""
         self.setWindowTitle("Mark up the picture")
         self.resize(1200, 820)
         self.result_image = None
@@ -145,6 +146,18 @@ class MarkupDialog(QDialog):
         no = QPushButton("Cancel")
         no.clicked.connect(self.reject)
         foot.addWidget(no)
+        if gen_models:
+            from PySide6.QtWidgets import QComboBox
+            self.gen_combo = QComboBox()
+            self.gen_combo.addItems(gen_models)
+            self.gen_combo.setMinimumWidth(220)
+            self.gen_combo.setToolTip("The AI model that makes the new picture from this one")
+            foot.addWidget(self.gen_combo)
+            gb = QPushButton("Generate")
+            gb.setObjectName("run")
+            gb.setToolTip("Use this picture and send it straight to an Image Generator with this model, and generate")
+            gb.clicked.connect(self._generate)
+            foot.addWidget(gb)
         foot.addWidget(ok)
         v.addLayout(foot)
         QShortcut(QKeySequence("Ctrl+Z"), self, activated=self.canvas.undo)
@@ -219,6 +232,10 @@ class MarkupDialog(QDialog):
             self.canvas.color = c
             _KEEP["color"] = c.name()
             self.canvas.restyle_selected()
+
+    def _generate(self):
+        self.gen_model = self.gen_combo.currentText()
+        self._done()
 
     def _done(self):
         self.result_image = self.canvas.export_markup() if self.canvas.markup_items else None

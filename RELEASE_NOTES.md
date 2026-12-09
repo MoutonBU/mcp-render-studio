@@ -1,3 +1,6 @@
+## 1.0.391
+- Generate straight from the markup windows. Both the SAM 3 window (select objects) and the Draw window now have an AI model list and a Generate button. Press it and the marked picture is sent to an Image Generator (the one the picture is already connected to, or a new one made next to it, already connected) with that model, and it starts generating. No wiring or setup needed.
+
 ## 1.0.390
 - Selection model download identifies itself to the server (some networks refuse an unnamed download) and, if it still fails, the message in the markup window now says exactly why and which two files to place where. A failure of instant select is shown in full above the picture instead of cut off.
 

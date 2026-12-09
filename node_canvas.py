@@ -2420,13 +2420,15 @@ class NodeCanvas(QGraphicsView):
         import node_mark
         src = getattr(n, "orig_path", "") or n.path
         try:
-            d = node_mark.MarkDialog(self.win, QImage(src), list(getattr(n, "marks", None) or []), canvas=self, img_path=src)
+            d = node_mark.MarkDialog(self.win, QImage(src), list(getattr(n, "marks", None) or []), canvas=self, img_path=src, gen_models=self.win.model_names())
         except Exception:
             return self.draw_pens(n)
         if not d.exec():
             return
         if not d.marks:
             self.undraw(n)
+            if getattr(d, "gen_model", ""):
+                self.generate_from(n, d.gen_model)
             return
         out = os.path.join(self.win.outputs_dir(), "%s_marked_%d.png" % (os.path.splitext(os.path.basename(src))[0][:40], int(time.time())))
         node_mark.marked_image(QImage(src), d.marks).save(out, "PNG")
@@ -2436,16 +2438,29 @@ class NodeCanvas(QGraphicsView):
         n.set_picture(out)
         n.update()
         self.touch()
+        if getattr(d, "gen_model", ""):
+            self.generate_from(n, d.gen_model)
+            return
         try:
             self.win.toast("%d mark%s on the picture. Connect it to a generator and press Generate." % (len(d.marks), "" if len(d.marks) == 1 else "s"))
         except Exception:
             pass
 
+    def generate_from(self, n, model):
+        """Sends a picture card to an Image Generator (the one it is already connected to, or a new one next to it) with this model, and generates."""
+        g = next((w.dst for w in self.wires if w.src is n and getattr(w.dst, "kind", "") == "gen"), None)
+        if g is None:
+            g = self.add_tool("gen", n.pos() + QPointF(n.w + 160, 0))
+            self.connect_nodes(n, g)
+        g.fill_models(self.win.model_names(), model)
+        self.touch()
+        QTimer.singleShot(250, lambda: self.run_node(g))
+
     def draw_pens(self, n):
         """The older drawing window (pens, text, stamps)."""
         import markup_dialog
         src = getattr(n, "orig_path", "") or n.path
-        dlg = markup_dialog.MarkupDialog(self.win, n.path)
+        dlg = markup_dialog.MarkupDialog(self.win, n.path, gen_models=self.win.model_names())
         if not dlg.exec() or dlg.result_image is None:
             return
         out = os.path.join(self.win.outputs_dir(), "%s_marked_%d.png" % (os.path.splitext(os.path.basename(src))[0][:40], int(time.time())))
@@ -2456,6 +2471,8 @@ class NodeCanvas(QGraphicsView):
         n.set_picture(out)
         n.update()
         self.touch()
+        if getattr(dlg, "gen_model", ""):
+            self.generate_from(n, dlg.gen_model)
 
     def undraw(self, n):
         if getattr(n, "orig_path", "") and os.path.exists(n.orig_path):

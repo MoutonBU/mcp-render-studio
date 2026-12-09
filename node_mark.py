@@ -148,8 +148,10 @@ class MarkView(QGraphicsView):
 class MarkDialog(QDialog):
     """Pins, arrows and boxes on a picture, each with its own instruction and an optional reference picture. region=True: one box only (for Area Upscale)."""
 
-    def __init__(self, parent, img, marks, region=False, canvas=None, img_path=""):
+    def __init__(self, parent, img, marks, region=False, canvas=None, img_path="", gen_models=None):
         super().__init__(parent)
+        self.gen_model = ""
+        self._gen_models = gen_models
         self.canvas, self.img_path = canvas, img_path
         self._sam_cache, self._sam_busy, self._pts, self._worker = {}, False, [], None
         self.setWindowTitle("Select the area" if region else "Mark the picture")
@@ -227,6 +229,18 @@ class MarkDialog(QDialog):
         btns.addStretch(1)
         btns.addWidget(cancel)
         btns.addWidget(ok)
+        if gen_models and not region:
+            gl = QHBoxLayout()
+            self.gen_combo = QComboBox()
+            self.gen_combo.addItems(gen_models)
+            self.gen_combo.setToolTip("The AI model that makes the new picture from your marks")
+            gl.addWidget(self.gen_combo, 1)
+            gb = QPushButton("Generate")
+            gb.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
+            gb.setToolTip("Done, and send the marked picture straight to an Image Generator with this model and generate")
+            gb.clicked.connect(self._generate)
+            gl.addWidget(gb)
+            right.addLayout(gl)
         right.addLayout(btns)
         lay.addLayout(right, 1)
         self._rows = []
@@ -294,6 +308,10 @@ class MarkDialog(QDialog):
         self._ci = (self._ci + d) % len(self._cands)
         self.redraw()
         return True
+
+    def _generate(self):
+        self.gen_model = self.gen_combo.currentText()
+        self.accept()
 
     def set_tool(self, k):
         self.tool = k
