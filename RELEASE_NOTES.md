@@ -1,3 +1,6 @@
+## 1.0.425
+- Match Angle (Room) with Seedream: the vanity, chair, mirror and plant no longer disappear. The short Seedream request used to send only the Room shot and an object sheet that held just the labelled objects (the bed), so anything else in the reference was dropped. It now also sends the Room projection and the object sheet lists every significant object of the reference.
+
 ## 1.0.424
 - Room viewer: Z-depth range. New "Fixed Z-depth" tick box with Near and Far (metres) next to Depth map: white = near distance, black = far distance, like V-Ray's Z-depth min/max. Off = automatic (the boxes show what was chosen). The live depth card uses the same range. The range is saved with the depth map, so the depth of field reads the right metres.
 

@@ -306,6 +306,10 @@ STRICT_RULE = ("Edit picture 1 into a photorealistic photograph. Keep the compos
                "Give the walls, floor, ceiling and the view outside the windows the materials, colours and light described below. Anything picture 1 does not show is not drawn. No people, no text. Photorealistic architectural photography.\n")
 
 
+STRICT_PROJ = ("Picture 2 is the finished reference projected onto the room, seen from this same camera: every object in it (vanity table, mirror, chair, plant, lamps, bed linen) stands exactly where picture 2 shows it and MUST appear in the result at that place, "
+               "with its design and colours from picture 2 and picture 3, redrawn sharp and correctly shaped. Flat grey in picture 2 means the reference never saw that spot: complete it in the room's own style. Never remove, move or add an object. Picture 2's smeared look must not appear.\n")
+
+
 def is_strict(g):
     """Seedream follows a short edit instruction far better than a long brief: for it the request is kept short and sends only the new shot and the object sheet."""
     try:
@@ -621,7 +625,8 @@ def run_roomangle(c, g):
             sb = getattr(g, "sheet_cb", None)
             if sb is not None and not sb.isChecked():
                 raise RuntimeError("sheet off")
-            sheet, sheet_names = object_sheet(c, key, refs[0].path, label_names(new) + [x for x in ("bed",) if x not in label_names(new)], prog)
+            nm_ = [] if proj else label_names(new) + [x for x in ("bed",) if x not in label_names(new)]      # with a projection every object of the reference counts (vanity, chair, plant), not only the labelled ones
+            sheet, sheet_names = object_sheet(c, key, refs[0].path, nm_, prog)
         except Exception:
             sheet, sheet_names = "", []
         g._sheet_names = sheet_names
@@ -651,9 +656,16 @@ def run_roomangle(c, g):
             order = [new] + ([dep] if dep else []) + ([proj] if proj else []) + list(refs[:5])
         strict = bool(not custom and lock and is_strict(g) and sheet)
         if strict:
-            order = [new, SimpleNamespace(path=sheet)]
-            nview_ = 0
-            prompt = STRICT_RULE % {"sheet": " shown on picture 2, the object sheet whose captions name each object (design, shape, material, colour and details exactly as shown)"}
+            if proj:
+                order = [new, proj, SimpleNamespace(path=sheet)]
+                nview_ = 0
+                prompt = STRICT_RULE % {"sheet": " shown on picture 3, the object sheet whose captions name each object (design, shape, material, colour and details exactly as shown)"}
+                prompt = prompt.replace("Anything picture 1 does not show is not drawn.", "Anything outside the frame of picture 1 is not drawn.").replace("Red labels in picture 1 name", "Red labels in picture 1 (if any) name")
+                prompt += STRICT_PROJ
+            else:
+                order = [new, SimpleNamespace(path=sheet)]
+                nview_ = 0
+                prompt = STRICT_RULE % {"sheet": " shown on picture 2, the object sheet whose captions name each object (design, shape, material, colour and details exactly as shown)"}
             if mem:
                 prompt += "ROOM DESCRIPTION (materials, colours, light, view outside):\n" + mem[:1800] + "\n"
             if g._sheet_names:
