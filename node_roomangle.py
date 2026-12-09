@@ -186,6 +186,37 @@ FIX_LAYOUT_RULE = ("Picture 1 is a 3D LAYOUT shot: the exact camera position, fi
                    "Take the appearance from pictures 2-4: the materials, colours, furniture designs, bed linen and folds, lamps, plant, mirror, painting, light and time of day. Never copy picture 2's framing or composition.%s")
 
 
+TWO_RULE = ("Picture 1 is a render of a room. Picture 2 is a sheet of crops of the real objects of this room, each captioned with its name.\n"
+            "Edit picture 1: keep its camera position, distance, angle, framing, field of view, walls, windows, floor, light and every position and size EXACTLY as they are; do not zoom, move, rotate, crop or re-draw anything. "
+            "Change ONLY these objects so that each one is identical to the real object on the sheet (the same design, shape, proportions, material, colour, pattern, folds and details), at the same place and size it has in picture 1: %s.\n"
+            "The sheet's layout and captions must never appear in the result.")
+
+
+def second_step(c, g, value):
+    """Step 2 of 2: the first picture has the right camera angle; this edit swaps in the real objects and changes nothing else."""
+    two = getattr(g, "_two", None)
+    g._two = None
+    if not two or not (isinstance(value, str) and os.path.exists(value)) or value.endswith("_dof.png") or not (two.get("sheet") and os.path.exists(two["sheet"])):
+        return
+    from PySide6.QtCore import QTimer
+    from node_media import _Pic
+    tries = {"n": 0}
+
+    def go():
+        if g.busy and tries["n"] < 120:
+            tries["n"] += 1
+            QTimer.singleShot(700, go)
+            return
+        if c._stopped:
+            return
+        names = ", ".join(two.get("names") or []) or "the furniture and fittings that appear on the sheet"
+        g.status.setText("Step 2 of 2: swapping in the real objects...")
+        g._two_done = True
+        if not c._start_batch(g, two["w"], [_Pic(value), _Pic(two["sheet"])], TWO_RULE % names, [""]):
+            g._two_done = False
+    QTimer.singleShot(1200, go)
+
+
 def verify_and_fix(c, g, value):
     """After a picture is made: compare it with the reference; if objects are wrong, one correcting pass redraws just those. Runs once per picture, in the background."""
     ctx = getattr(g, "_fix_ctx", None)
@@ -371,6 +402,16 @@ class RoomAngleNode(GenNode):
         self.lock_cb.setToolTip("Off (normal): the finished reference photo is sent with the shot, its depth map and the object sheet. On: the finished reference photo is NOT sent to the image model (its wide framing is what pulls the new shot back). The new shot keeps its exact camera; the look comes from the object sheet and the written room inventory. Off: the whole reference photo is sent as well.")
         self.lock_cb.toggled.connect(lambda _=False: self.canvas.touch())
         self.row2.addWidget(self.lock_cb)
+        self.sheet_cb = QCheckBox("Object sheet")
+        self.sheet_cb.setChecked(True)
+        self.sheet_cb.setToolTip("On: close-ups of your real furniture (cut from the reference) are sent with the shot so the bed, lamps and so on are drawn exactly. Off: no sheet is made or sent (one assistant request fewer, and the camera angle is held more firmly, but the furniture is copied less exactly).")
+        self.sheet_cb.toggled.connect(lambda _=False: self.canvas.touch())
+        self.row2.addWidget(self.sheet_cb)
+        self.two_cb = QCheckBox("Two steps")
+        self.two_cb.setChecked(False)
+        self.two_cb.setToolTip("On (uses 2 requests, off by default): step 1 makes the picture from the new shot, only to get the camera angle right. Step 2 edits that picture and swaps in the real furniture from the object sheet, keeping the framing exactly as step 1 made it. Off: one request does both, and the object sheet can pull the camera back.")
+        self.two_cb.toggled.connect(lambda _=False: self.canvas.touch())
+        self.row2.addWidget(self.two_cb)
         self.fix_cb = QCheckBox("Check and fix")
         self.fix_cb.setChecked(False)
         self.fix_cb.setToolTip("On: after the picture is made, the assistant compares it with the reference. If a piece of furniture or a fitting is missing, a different design, or the wrong colour or folds, one extra correcting pass redraws just those, using the object sheet. It costs a second picture only when something is wrong. Off: you get the first picture as it is.")
@@ -439,7 +480,7 @@ class RoomAngleNode(GenNode):
             self.status.setText("1 New shot: %s  ·  2 Depth: %s  ·  3 Reference: %s" % (new.title if hasattr(new, "title") else "picture", d.title if d else "none", os.path.basename(refs[0].path) if len(refs) == 1 else "%d pictures" % len(refs)))
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), auto=getattr(self, "_auto", ""), model=self.model.currentText(), swapped=self.swapped, ref_path=self.ref_path, read_first=self.read_btn.isChecked(), fix=self.fix_cb.isChecked(), lock2=self.lock_cb.isChecked(), iopts=self.image_opts())
+        return dict(prompt=self.prompt.toPlainText(), auto=getattr(self, "_auto", ""), model=self.model.currentText(), swapped=self.swapped, ref_path=self.ref_path, read_first=self.read_btn.isChecked(), fix=self.fix_cb.isChecked(), lock2=self.lock_cb.isChecked(), two2=self.two_cb.isChecked(), sheet2=self.sheet_cb.isChecked(), iopts=self.image_opts())
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
@@ -452,6 +493,8 @@ class RoomAngleNode(GenNode):
         self.read_btn.setChecked(bool(d.get("read_first", True)))
         self.fix_cb.setChecked(bool(d.get("fix", False)))
         self.lock_cb.setChecked(bool(d.get("lock2", False)))
+        self.two_cb.setChecked(bool(d.get("two2", False)))
+        self.sheet_cb.setChecked(bool(d.get("sheet2", True)))
         self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
         if d.get("iopts"):
             self.sync_image_opts(d["iopts"])
@@ -537,11 +580,14 @@ def run_roomangle(c, g):
                     A.save_memory(pk, plan)
         sheet, sheet_names = "", []
         try:
+            sb = getattr(g, "sheet_cb", None)
+            if sb is not None and not sb.isChecked():
+                raise RuntimeError("sheet off")
             sheet, sheet_names = object_sheet(c, key, refs[0].path, label_names(new) + [x for x in ("bed",) if x not in label_names(new)], prog)
         except Exception:
             sheet, sheet_names = "", []
         g._sheet_names = sheet_names
-        prog(("Object sheet: " + ", ".join(sheet_names[:8])) if sheet_names else "No object sheet could be made from the reference; going on without it.")
+        prog(("Object sheet: " + ", ".join(sheet_names[:8])) if sheet_names else ("Going on without an object sheet." if (getattr(g, "sheet_cb", None) is not None and not g.sheet_cb.isChecked()) else "No object sheet could be made from the reference; going on without it."))
         return (mem, plan, sheet)
 
     th = _Work(work, c)
@@ -559,6 +605,12 @@ def run_roomangle(c, g):
         lock = bool((lk.isChecked() if lk is not None else False) and (sheet or mem))        # no look to describe = the reference must go along
         order = [new] + ([dep] if dep else []) + ([proj] if proj else []) + ([SimpleNamespace(path=sheet)] if sheet else []) + ([] if lock else list(refs[:5]))
         nview_ = 0 if lock else nview
+        tw = getattr(g, "two_cb", None)
+        two = bool(tw is not None and tw.isChecked() and sheet and not custom and not lock)
+        sheet_all = sheet
+        if two:
+            sheet = ""                                                 # step 1 does not get the object sheet: it only has to get the camera angle right
+            order = [new] + ([dep] if dep else []) + ([proj] if proj else []) + list(refs[:5])
         strict = bool(not custom and lock and is_strict(g) and sheet)
         if strict:
             order = [new, SimpleNamespace(path=sheet)]
@@ -604,8 +656,11 @@ def run_roomangle(c, g):
             g.prompt.setPlainText(g._auto)
         g.last_prompt = prompt
         g.prompt.setToolTip("Prompt used for the last picture:\n\n" + prompt)
-        g._fix_ctx = dict(ref=refs[0].path, sheet=sheet, shot=new.path, w=w, key=key, names=list(getattr(g, "_sheet_names", []) or []))
+        g._fix_ctx = dict(ref=refs[0].path, sheet=sheet_all, shot=new.path, w=w, key=key, names=list(getattr(g, "_sheet_names", []) or []))
         g._fixing = False
+        g._two = dict(sheet=sheet_all, w=w, names=list(getattr(g, "_sheet_names", []) or [])) if two else None
+        if two:
+            g.status.setText("Step 1 of 2: getting the camera angle...")
         c._start_batch(g, w, order, prompt, [""])
     th.done.connect(fin)
     th.finished.connect(th.deleteLater)
@@ -653,6 +708,12 @@ def install():
     def add_result(self, value):
         """A picture made from a Room viewer shot remembers that shot's camera, so using it as the reference (first frame) and moving the camera gives the next frame its projection with nothing to line up by hand."""
         _ar(self, value)
+        try:
+            if self.kind in ("roomangle", "gen") and getattr(self, "_two", None):
+                second_step(self.canvas, self, value)
+                return
+        except Exception:
+            pass
         try:
             if self.kind in ("roomangle", "gen") and (self.kind == "roomangle" or getattr(self, "_fix_ctx", None)):
                 if getattr(self, "_fixing", False):

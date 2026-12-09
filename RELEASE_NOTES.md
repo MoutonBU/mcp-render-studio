@@ -1,3 +1,7 @@
+## 1.0.400
+- NEW "Object sheet" tick on Match Angle (Room): untick it to send no object sheet (one assistant request fewer, firmer camera angle).
+- NEW "Two steps" tick on Match Angle (Room), OFF by default (one request is the normal way). Step 1 makes the picture from the new shot, its depth map and your reference WITHOUT the object sheet, only to get the camera angle right (this is how it held the angle before the object sheet was added). Step 2 edits that picture: it swaps in the real objects from the sheet and changes nothing else, so the framing stays as step 1 made it. Uses 2 requests; depth-of-field blur is added to the final picture only. Untick for one request.
+
 ## 1.0.399
 - A card that still showed the short Seedream preset text from 1.0.396 in its prompt box is rebuilt with the normal brief, instead of sending the old short text with all the pictures.
 

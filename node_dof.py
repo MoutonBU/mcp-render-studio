@@ -437,9 +437,12 @@ def install(GenNode):
     orig = GenNode.add_result
 
     def add_result(self, value):
+        step1 = bool(getattr(self, "_two", None))                      # the first of two steps only fixes the camera angle: the blur is added to the final picture
         orig(self, value)
         try:
             dof = getattr(self, "dof", None)
+            if step1:
+                return
             if (dof and dof.get("lens") not in (None, "deep") and isinstance(value, str) and os.path.exists(value)
                     and value.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) and not value.endswith("_dof.png")):
                 dp = _depth_path(self.canvas, self)
