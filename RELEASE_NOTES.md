@@ -1,3 +1,6 @@
+## 1.0.396
+- Seedream now gets a SHORT edit instruction instead of the long brief, and only two pictures: the new shot and the object sheet (no depth map, no reference photo). Seedream follows a short "edit picture 1, keep the composition exactly" far better than a long description, which it treated as a new picture and zoomed out. Other models keep the full brief. If you type or edit the prompt yourself, your wording is used as it stands.
+
 ## 1.0.395
 - NEW real lens blur for depth of field, replacing the simple blur. Every out-of-focus point is spread into the shape of the aperture, so bright lights, window glare and reflections turn into proper blade-shaped bokeh discs. Nearer things cover what is behind them and sharp objects get no dark halo.
 - Depth of field window has aperture settings: number of blades (or round), roundness, turn, highlight bloom, and rim brightness, with a small picture of the shape.

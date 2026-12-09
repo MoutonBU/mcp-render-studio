@@ -259,6 +259,21 @@ LOCK_LOOK = ("There is NO reference photograph in this request, on purpose, so t
              "Anything that stands outside what picture 1 shows is left out; if something is only partly in frame, show only that part.\n")
 
 
+STRICT_RULE = ("Edit picture 1 into a photorealistic photograph. Keep the composition of picture 1 EXACTLY: the same camera position, the same distance to every object, the same angle, framing and field of view. "
+               "Every wall, window, edge and piece of furniture stays at the same position and the same size in the frame. Do not zoom out, step back, move, rotate, crop or add anything.\n"
+               "Only change the surfaces: the plain grey and beige blocks are CAD stand-ins; keep only their position, footprint and size, and replace each with the real object%(sheet)s. "
+               "Red labels in picture 1 name the object that stands exactly there; draw that object there and never draw the labels. "
+               "Give the walls, floor, ceiling and the view outside the windows the materials, colours and light described below. Anything picture 1 does not show is not drawn. No people, no text. Photorealistic architectural photography.\n")
+
+
+def is_strict(g):
+    """Seedream follows a short edit instruction far better than a long brief: for it the request is kept short and sends only the new shot and the object sheet."""
+    try:
+        return "seedream" in g.model.currentText().lower()
+    except Exception:
+        return False
+
+
 def rule_text(dep, proj, nref, sheet=False, lock=False):
     t = _rule_text(dep, proj, nref, sheet)
     if lock:
@@ -469,7 +484,7 @@ def run_roomangle(c, g):
         g.prompt.setPlainText(box)
     custom = ""
     extra = box
-    if box.startswith("Make ONE photorealistic interior photograph"):                                  # the preset text is in the box
+    if box.startswith(("Make ONE photorealistic interior photograph", "Edit picture 1 into a photorealistic")):                                  # the preset text is in the box
         if box == getattr(g, "_auto", None):
             extra = ""                                                  # untouched: rebuilt fresh for the pictures that are connected now
         else:
@@ -544,6 +559,29 @@ def run_roomangle(c, g):
         lock = bool((lk.isChecked() if lk is not None else True) and (sheet or mem))        # no look to describe = the reference must go along
         order = [new] + ([dep] if dep else []) + ([proj] if proj else []) + ([SimpleNamespace(path=sheet)] if sheet else []) + ([] if lock else list(refs[:5]))
         nview_ = 0 if lock else nview
+        strict = bool(not custom and lock and is_strict(g) and sheet)
+        if strict:
+            order = [new, SimpleNamespace(path=sheet)]
+            nview_ = 0
+            prompt = STRICT_RULE % {"sheet": " shown on picture 2, the object sheet whose captions name each object (design, shape, material, colour and details exactly as shown)"}
+            if mem:
+                prompt += "ROOM DESCRIPTION (materials, colours, light, view outside):\n" + mem[:1800] + "\n"
+            if g._sheet_names:
+                prompt += "Objects on the sheet: " + ", ".join(g._sheet_names) + ".\n"
+            dofs = node_dof.sentence(getattr(g, "dof", None), post=bool(node_dof._depth_path(c, g)))
+            if dofs:
+                prompt += dofs + "\n"
+            if extra:
+                prompt += A.USER_RULE + extra + "\n"
+            if g.kind == "roomangle":
+                g._auto = STRICT_RULE % {"sheet": " shown on picture 2"}
+                g.prompt.setPlainText(g._auto)
+            g.last_prompt = prompt
+            g.prompt.setToolTip("Prompt used for the last picture:\n\n" + prompt)
+            g._fix_ctx = dict(ref=refs[0].path, sheet=sheet, shot=new.path, w=w, key=key, names=list(getattr(g, "_sheet_names", []) or []))
+            g._fixing = False
+            c._start_batch(g, w, order, prompt, [""])
+            return
         prompt = custom or rule_text(dep, proj, len(order) - 1 - (1 if dep else 0) - (1 if proj else 0) - (1 if sheet else 0), bool(sheet), lock)
         if mem:
             prompt += "\nINVENTORY OF THE REFERENCE ROOM (fixed and authoritative; reproduce each item, in the new view, with these exact details):\n" + mem
