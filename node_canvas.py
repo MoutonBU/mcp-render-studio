@@ -536,7 +536,7 @@ class Node(QGraphicsItem):
                     return
                 sp = out
             import node_mark
-            d = node_mark.MarkDialog(self.canvas.window(), QImage(sp), [])
+            d = node_mark.MarkDialog(self.canvas.window(), QImage(sp), [], canvas=self.canvas, img_path=sp)
             if not d.exec() or not d.marks:
                 return
             m = self.canvas.add_tool("mark", self.pos() + QPointF(self.w + 140, 0))

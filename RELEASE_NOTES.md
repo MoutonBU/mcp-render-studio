@@ -1,3 +1,9 @@
+## 1.0.375
+- Mark the picture: new Select tool. Click the floor, a chair, the duvet, a lamp or a curtain and SAM 3 outlines the whole object (shown as a red tint with a number). Leave the box empty and the assistant names what you clicked; type a word (for example "duvet") when you want a specific thing. Picks only the piece you clicked, so clicking one armchair does not grab the other.
+- New Circle and freehand Draw tools next to Pin, Arrow and Box.
+- Every mark has quick actions: change colour (colour picker, gives the hex), change material, replace with the reference picture (a different lamp, chair or photo), replace with a described one, remove, lighter, darker, cleaner and newer, or keep and fix the light.
+- The Edit tick is now on the Match Angle (Room) card too.
+
 ## 1.0.374
 - Room views of every kind: wide, turned round to the opposite side, or a close-up of one object (lamp, armchair, table, linen). The shot plan names the kind, and for close-ups pulls the exact material, weave and folds from the reference; the opposite side uses the inventory and earlier views.
 - One room, one photographer: every view keeps the same light, colour temperature, exposure and object designs.

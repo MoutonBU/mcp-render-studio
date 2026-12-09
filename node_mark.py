@@ -19,7 +19,7 @@ MARK_COL = "#ff4d4d"
 
 # ------------------------------------------------------------------ drawing marks (the same code paints the node, the dialog and the picture sent to the model)
 def draw_marks(p, W, H, marks, sel=-1, numbers=True):
-    """marks: dicts with kind pin|arrow|box and coordinates 0..1 of the picture. W, H: size of the area they are painted on."""
+    """marks: dicts with kind pin|arrow|box|circle|draw|region and coordinates 0..1 of the picture. W, H: size of the area they are painted on."""
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     u = max(W, H) / 1000.0
     lw = max(2.0, 3.2 * u)
@@ -31,6 +31,9 @@ def draw_marks(p, W, H, marks, sel=-1, numbers=True):
     for i, m in enumerate(marks):
         col = QColor("#ffd84d" if i == sel else MARK_COL)
         x1, y1 = m["x"] * W, m["y"] * H
+        if m.get("kind") == "region":
+            import node_marksam
+            node_marksam.paint_region(p, W, H, m, col)
         pen = QPen(col, lw)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(pen)
@@ -44,6 +47,14 @@ def draw_marks(p, W, H, marks, sel=-1, numbers=True):
             pts = [QPointF(x2, y2), QPointF(x2 - hl * math.cos(ang - 0.45), y2 - hl * math.sin(ang - 0.45)), QPointF(x2 - hl * math.cos(ang + 0.45), y2 - hl * math.sin(ang + 0.45))]
             p.setBrush(col)
             p.drawPolygon(QPolygonF(pts))
+        elif k == "circle":
+            x2, y2 = m.get("x2", m["x"]) * W, m.get("y2", m["y"]) * H
+            p.drawEllipse(QRectF(QPointF(min(x1, x2), min(y1, y2)), QPointF(max(x1, x2), max(y1, y2))))
+            x1, y1 = min(x1, x2), min(y1, y2)
+        elif k == "draw":
+            pts = m.get("pts") or []
+            if len(pts) > 1:
+                p.drawPolyline(QPolygonF([QPointF(a * W, b * H) for a, b in pts]))
         elif k == "box":
             x2, y2 = m.get("x2", m["x"]) * W, m.get("y2", m["y"]) * H
             p.drawRoundedRect(QRectF(QPointF(min(x1, x2), min(y1, y2)), QPointF(max(x1, x2), max(y1, y2))), 4 * u, 4 * u)
@@ -123,13 +134,15 @@ class MarkView(QGraphicsView):
 class MarkDialog(QDialog):
     """Pins, arrows and boxes on a picture, each with its own instruction and an optional reference picture. region=True: one box only (for Area Upscale)."""
 
-    def __init__(self, parent, img, marks, region=False):
+    def __init__(self, parent, img, marks, region=False, canvas=None, img_path=""):
         super().__init__(parent)
+        self.canvas, self.img_path = canvas, img_path
+        self._sam_cache, self._sam_busy, self._pts, self._worker = {}, False, [], None
         self.setWindowTitle("Select the area" if region else "Mark the picture")
         self.resize(1180, 760)
         self.img, self.region = img, region
         self.marks = [dict(m) for m in marks]
-        self.tool = "box" if region else "pin"
+        self.tool = "box" if region else ("select" if canvas is not None else "pin")
         self.setStyleSheet("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QLineEdit,QPlainTextEdit{background:#0a0a09;color:#eceef0;border:1px solid #2a2721;border-radius:8px;padding:4px;}"
                            "QPushButton,QToolButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;}"
                            "QPushButton:hover,QToolButton:hover{border-color:#b39a55;} QToolButton:checked{background:#b39a55;color:#1a1608;border-color:#b39a55;}")
@@ -137,7 +150,9 @@ class MarkDialog(QDialog):
         left = QVBoxLayout()
         bar = QHBoxLayout()
         self.tools = {}
-        for key, lab, tip in (("pin", "Pin", "Click on an object"), ("arrow", "Arrow", "Drag from the object to where it points"), ("box", "Box", "Drag a box around the object or area")):
+        for key, lab, tip in (("select", "Select", "Click an object or surface (floor, chair, duvet, lamp, curtain...) and SAM 3 outlines the whole of it"), ("pin", "Pin", "Click on an object"),
+                              ("arrow", "Arrow", "Drag from the object to where it points"), ("box", "Box", "Drag a box around the object or area"),
+                              ("circle", "Circle", "Drag a circle or oval around the object"), ("draw", "Draw", "Draw round or over an area freehand")):
             if region and key != "box":
                 continue
             b = QToolButton()
@@ -148,6 +163,15 @@ class MarkDialog(QDialog):
             b.clicked.connect(lambda _=False, k=key: self.set_tool(k))
             self.tools[key] = b
             bar.addWidget(b)
+        if not region:
+            self.word = QLineEdit()
+            self.word.setPlaceholderText("Select: what is it? (optional, e.g. wood floor)")
+            self.word.setFixedWidth(230)
+            self.word.setToolTip("Optional. Leave empty and the assistant names what you click. Type a word when you want a specific thing, for example 'duvet' or 'table lamp'.")
+            bar.addWidget(self.word)
+        self.sam_msg = QLabel("")
+        self.sam_msg.setStyleSheet("color:#d9c27a;")
+        bar.addWidget(self.sam_msg)
         bar.addStretch(1)
         hint = QLabel("Drag on the picture to select the area you want to upscale." if region else "Pick a tool, mark an object, then type what should happen to it on the right.")
         hint.setStyleSheet("color:#9aa0a8;")
@@ -212,13 +236,24 @@ class MarkDialog(QDialog):
         self.view.show_image(out)
 
     def preview_drag(self, a, b):
-        if self.tool == "pin":
+        if self.tool in ("pin", "select"):
+            return
+        if self.tool == "draw":
+            if not self._pts:
+                self._pts = [(a.x(), a.y())]
+            self._pts.append((b.x(), b.y()))
+            self.redraw(dict(kind="draw", x=a.x(), y=a.y(), pts=self._pts))
             return
         self.redraw(dict(kind=self.tool, x=a.x(), y=a.y(), x2=b.x(), y2=b.y()))
 
     def finish_drag(self, a, b):
         far = math.hypot(b.x() - a.x(), b.y() - a.y()) > 0.01
-        if self.tool == "pin" or not far:
+        if self.tool == "select" and not self.region:
+            self.start_select(a)
+            return
+        if self.tool == "draw" and far and len(self._pts) > 2:
+            m = dict(kind="draw", x=self._pts[0][0], y=self._pts[0][1], pts=list(self._pts))
+        elif self.tool == "pin" or not far or self.tool == "draw":
             m = dict(kind="pin", x=a.x(), y=a.y())
         else:
             m = dict(kind=self.tool, x=a.x(), y=a.y(), x2=b.x(), y2=b.y())
@@ -228,8 +263,37 @@ class MarkDialog(QDialog):
             self.redraw()
             self.rebuild_rows()
             return
+        self._pts = []
         m.update(text="", ref="")
         self.marks.append(m)
+        self.sel = len(self.marks) - 1
+        self.rebuild_rows()
+        self.redraw()
+        if self._rows:
+            self._rows[-1].edit.setFocus()
+
+    def start_select(self, a):
+        if self._sam_busy:
+            return
+        if self.canvas is None or not self.img_path:
+            self.sam_msg.setText("Select needs the card's picture file.")
+            return
+        import node_marksam
+        self._sam_busy = True
+        folder = os.path.join(self.canvas.win.outputs_dir(), "selections")
+        self._worker = node_marksam.SamWorker(self.canvas, self.img_path, self.img, a.x(), a.y(), self.word.text() if hasattr(self, "word") else "", folder, self._sam_cache)
+        self._worker.progress.connect(self.sam_msg.setText)
+        self._worker.done.connect(lambda res, err, a=a: self.finish_select(a, res, err))
+        self._worker.start()
+        self.sam_msg.setText("Selecting...")
+
+    def finish_select(self, a, res, err):
+        self._sam_busy = False
+        if not res:
+            self.sam_msg.setText(err[:200])
+            return
+        self.sam_msg.setText("Selected: %s" % res["label"])
+        self.marks.append(dict(kind="region", x=a.x(), y=a.y(), mask=res["mask"], label=res["label"], text="", ref=""))
         self.sel = len(self.marks) - 1
         self.rebuild_rows()
         self.redraw()
@@ -282,7 +346,7 @@ class MarkRow(QWidget):
         v.setContentsMargins(8, 6, 8, 6)
         v.setSpacing(4)
         top = QHBoxLayout()
-        num = QLabel("<b>%d</b>  %s" % (i + 1, {"pin": "Pin", "arrow": "Arrow", "box": "Box"}[m["kind"]]))
+        num = QLabel("<b>%d</b>  %s" % (i + 1, ("Selected: " + m.get("label", "area")) if m["kind"] == "region" else {"pin": "Pin", "arrow": "Arrow", "box": "Box", "circle": "Circle", "draw": "Drawing"}[m["kind"]]))
         top.addWidget(num)
         top.addStretch(1)
         x = QPushButton("×")
@@ -290,6 +354,10 @@ class MarkRow(QWidget):
         x.clicked.connect(lambda: dlg.remove(i))
         top.addWidget(x)
         v.addLayout(top)
+        self.preset = QComboBox()
+        self.preset.addItems(["What should happen?", "Change the colour...", "Change the material...", "Replace with the reference picture", "Replace with a different one (describe)", "Remove it", "Make it lighter", "Make it darker", "Make it cleaner and newer", "Keep exactly, only fix the light"])
+        self.preset.activated.connect(self.apply_preset)
+        v.addWidget(self.preset)
         self.edit = QLineEdit(m.get("text", ""))
         self.edit.setPlaceholderText("e.g. replace with oak cladding / remove / make it darker")
         self.edit.textChanged.connect(lambda t: m.__setitem__("text", t))
@@ -305,6 +373,37 @@ class MarkRow(QWidget):
         clr.clicked.connect(self.clear_ref)
         rr.addWidget(clr)
         v.addLayout(rr)
+
+    def apply_preset(self, i):
+        what = m_what = (self.m.get("label") or "this")
+        if i == 1:
+            from PySide6.QtWidgets import QColorDialog
+            c = QColorDialog.getColor(QColor("#8a7f6a"), self, "The new colour")
+            if not c.isValid():
+                return
+            t = "change the colour of %s to %s, keep its material, texture, shape and the light on it" % (what if self.m.get("kind") == "region" else "it", c.name())
+        elif i == 2:
+            t = "change the material to "
+        elif i == 3:
+            t = "replace it with the object shown in the reference picture, same position, scale, perspective and lighting"
+            if not self.m.get("ref"):
+                self.pick()
+        elif i == 4:
+            t = "replace it with "
+        elif i == 5:
+            t = "remove it completely and fill the space naturally with what would be behind it"
+        elif i == 6:
+            t = "make it lighter, same material and shape"
+        elif i == 7:
+            t = "make it darker, same material and shape"
+        elif i == 8:
+            t = "make it look cleaner and newer, same design"
+        elif i == 9:
+            t = "keep it exactly as it is, only correct the light and shadows on it so it fits the rest of the picture"
+        else:
+            return
+        self.edit.setText(t)
+        self.edit.setFocus()
 
     def _focus_wrap(self, fn):
         def w(e):
@@ -386,7 +485,7 @@ class MarkNode(SourceOverlay, GenNode):
         if not sp:
             self.status.setText("Connect a picture first.")
             return
-        d = MarkDialog(self.canvas.window(), QImage(sp), self.marks)
+        d = MarkDialog(self.canvas.window(), QImage(sp), self.marks, canvas=self.canvas, img_path=sp)
         if d.exec():
             self.marks = d.marks
             self.status.setText("%d mark%s." % (len(self.marks), "" if len(self.marks) == 1 else "s"))
@@ -414,7 +513,7 @@ def mark_prompt(marks, own, texts, ref_numbers):
         t = (m.get("text") or "").strip() or "improve this object"
         r = ref_numbers.get(i)
         lines.append("%d. %s%s" % (i + 1, t, " (use picture %d as the reference for this change)" % r if r else ""))
-    head = ("Picture 1 is the original architectural image. Picture 2 is the same image with red numbered markers (pins, arrows, boxes) that show which object each instruction below is about. "
+    head = ("Picture 1 is the original architectural image. Picture 2 is the same image with red numbered markers (pins, arrows, boxes, circles, outlines) and red-tinted selected areas that show which object or surface each instruction below is about; a tinted area is the exact extent of the object, so change all of it and nothing outside it. "
             "Edit picture 1 and carry out each numbered instruction on the marked object only:\n" + "\n".join(lines) +
             "\nKeep everything else exactly as in picture 1: same camera, composition, perspective, lighting and geometry. The result must not contain any red markers or numbers.")
     extra = "\n".join(texts + ([own] if own else []))
@@ -850,7 +949,7 @@ def add_preset_button(g):
     g.pre_btn.setToolTip("Prompt builder: presets, style options, RAL colours")
     g.pre_btn.clicked.connect(lambda: open_prompt_builder(g))
     g.row.addWidget(g.pre_btn)
-    if g.kind in ("gen", "video"):
+    if g.kind in ("gen", "video", "roomangle"):
         from PySide6.QtWidgets import QCheckBox as _CB
         g.edit_cb = _CB("Edit")
         g.edit_cb.setToolTip("Edit this image further: with this ticked, double-click the result to open the markup editor (brushes, pins, boxes). Point at the couch, write 'change the colour to #8a7f6a', and a Mark & Edit card is made next to this one, ready to apply. On a video it uses the last frame.")
