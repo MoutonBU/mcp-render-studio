@@ -207,11 +207,13 @@ def generate(key, model_id, prompt, images_png, seed, size, progress=None, opts=
             out = openrouter.generate(openrouter.key(), oid, prompt, images_png, seed, size, progress, opts)
             return fit_tier(out, opts, model_id)
         except openrouter.ORError as ex:
-            if key and not openrouter.is_sentinel(key) and getattr(ex, "code", 0) in (400, 404, 422):
+            if openrouter.can_fall_back(key, ex):
                 if progress:
-                    progress("OpenRouter could not do this one (%s): using Comfy instead..." % str(ex)[:80])       # not billed by OpenRouter; Comfy has it
+                    progress("OpenRouter could not do this one (%s): using Comfy instead..." % str(ex)[:80])       # Comfy has it
             else:
                 raise CloudError(str(ex))
+    elif where == "none":
+        raise CloudError("Editable layers (SVG) and search grounding only run on Comfy. Add your Comfy API key under Cloud account, or untick them.")
     elif model_id.startswith("openrouter/"):
         raise CloudError("This model runs through OpenRouter: add your OpenRouter key under Cloud account (and keep 'Use OpenRouter first' ticked).")
     elif openrouter.is_sentinel(key):
@@ -237,7 +239,10 @@ def generate(key, model_id, prompt, images_png, seed, size, progress=None, opts=
 def estimate(key, model_id, body):
     """What a run would cost, without running it (the Router's /estimate). Returns {'source', 'credits', 'usd', 'lo', 'hi', 'reason'} or raises CloudError."""
     import openrouter
-    if openrouter.route(model_id, None, key)[0] == "or":
+    if model_id in (UPSCALER, ASSISTANT, REMOVE_BG) and openrouter.has_key() and openrouter.prefer():
+        return {"source": "unknown", "reason": "Billed by OpenRouter at its own price (see your OpenRouter activity page)."}
+    vname = next((n for n, s in VIDEO_MODELS.items() if s.get("id") == model_id or s.get("id_t2v") == model_id), None)
+    if openrouter.is_sentinel(key) or str(model_id).startswith("openrouter/") or openrouter.route(model_id, None, key)[0] == "or" or (vname and openrouter.video_route(vname, model_id)):
         return {"source": "unknown", "reason": "Billed by OpenRouter at its own price (see your OpenRouter activity page)."}
     _c, d, _h = _call(key, BASE + model_id + "/estimate", "POST", body)
     src = str(d.get("source", "unknown"))
@@ -264,7 +269,18 @@ def upscale_body(png, scale=2, flavor="photo"):
 
 
 def upscale(key, png, scale=2, flavor="photo", progress=None):
-    """AI upscaler (Freepik Precision V2 through the Comfy Router). Returns the picture bytes."""
+    """AI upscaler (OpenRouter first; otherwise Freepik Precision V2 through the Comfy Router). Returns the picture bytes."""
+    import openrouter
+    if openrouter.has_key() and openrouter.prefer():
+        try:
+            return openrouter.upscale(openrouter.key(), png, scale, flavor, progress)
+        except openrouter.ORError as ex:
+            if not openrouter.can_fall_back(key, ex):
+                raise CloudError(str(ex))
+            if progress:
+                progress("OpenRouter could not upscale (%s): using Comfy instead..." % str(ex)[:80])
+    elif openrouter.is_sentinel(key):
+        raise CloudError(openrouter.NEED_COMFY)
     data = _post(key, UPSCALER, upscale_body(png, scale, flavor), progress, "Upscaling in the cloud...")
     d = data.get("data", data) if isinstance(data, dict) else {}
     urls = d.get("generated") or []
@@ -288,7 +304,18 @@ def assistant_body(instruction, text, images_png):
 
 
 def assistant(key, instruction, text, images_png, progress=None):
-    """Text out: writes or refines prompts, describes pictures (Gemini through the Comfy Router)."""
+    """Text out: writes or refines prompts, describes pictures (OpenRouter first; otherwise Gemini through the Comfy Router)."""
+    import openrouter
+    if openrouter.has_key() and openrouter.prefer():
+        try:
+            return openrouter.assistant(instruction, text, images_png, progress)
+        except Exception as ex:
+            if not openrouter.can_fall_back(key, ex):
+                raise CloudError(str(ex))
+            if progress:
+                progress("OpenRouter could not answer (%s): using Comfy instead..." % str(ex)[:80])
+    elif openrouter.is_sentinel(key):
+        raise CloudError(openrouter.NEED_COMFY)
     body = assistant_body(instruction, text, images_png)
     data = _post(key, ASSISTANT, body, progress, "Asking the assistant...")
     d = data.get("data", data) if isinstance(data, dict) and "candidates" not in data else data
@@ -409,6 +436,26 @@ def video_from(data):
 
 def video(key, model_name, prompt, first=None, last=None, refs=None, duration=5, ratio="16:9", resolution="720p", progress=None, stopped=None, vids=None, auds=None, sound=False):
     """Makes one video clip. first/last/refs are picture bytes. Returns (video bytes, last frame bytes or None)."""
+    import openrouter
+    spec = VIDEO_MODELS.get(model_name) or {}
+    oid = openrouter.video_route(model_name, spec.get("id", ""))
+    if oid:
+        try:
+            if progress:
+                progress("Sending to OpenRouter...")
+            vid = openrouter.video(openrouter.key(), oid, prompt, first, last, refs, duration, ratio, resolution, progress, stopped, vids, auds, sound)
+            return vid, None
+        except openrouter.ORError as ex:
+            real = openrouter.can_fall_back(key, ex) and not str(spec.get("id", "")).startswith("openrouter/")
+            if real:
+                if progress:
+                    progress("OpenRouter could not do this one (%s): using Comfy instead..." % str(ex)[:80])
+            else:
+                raise CloudError(str(ex))
+    elif str(spec.get("id", "")).startswith("openrouter/"):
+        raise CloudError("This model runs through OpenRouter: add your OpenRouter key under Cloud account (and keep 'Use OpenRouter first' ticked).")
+    elif openrouter.is_sentinel(key):
+        raise CloudError(openrouter.NEED_COMFY)
     import link_host
     link_host.begin(key)
     try:
@@ -442,7 +489,18 @@ def remove_bg_body(png):
 
 
 def remove_background(key, png, progress=None):
-    """Cut-out with a transparent background (Bria through the Comfy Router). Returns PNG bytes."""
+    """Cut-out with a transparent background (OpenRouter first; otherwise Bria through the Comfy Router). Returns PNG bytes."""
+    import openrouter
+    if openrouter.has_key() and openrouter.prefer():
+        try:
+            return openrouter.remove_background(openrouter.key(), png, progress)
+        except openrouter.ORError as ex:
+            if not openrouter.can_fall_back(key, ex):
+                raise CloudError(str(ex))
+            if progress:
+                progress("OpenRouter could not do it (%s): using Comfy instead..." % str(ex)[:80])
+    elif openrouter.is_sentinel(key):
+        raise CloudError(openrouter.NEED_COMFY)
     data = _post(key, REMOVE_BG, remove_bg_body(png), progress, "Removing the background in the cloud...")
     url = _find(data, ("image_url",))
     if not url:

@@ -1971,7 +1971,7 @@ class MainWindow(QMainWindow):
         self.refresh_status()
         try:
             import openrouter
-            self._or_models_th = _Bg(lambda: openrouter.image_models(force=True), self)
+            self._or_models_th = _Bg(lambda: (openrouter.image_models(force=True), openrouter.video_models(force=True)), self)
             self._or_models_th.start()      # fetch OpenRouter's picture model list once, so new models appear
             QTimer.singleShot(4000, lambda: cloud_catalog.apply(cloud_catalog.load(CATALOG_FILE)))
         except Exception:

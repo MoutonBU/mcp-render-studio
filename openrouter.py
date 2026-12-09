@@ -148,7 +148,10 @@ def add_models():
         return 0
     have = image_models(net=False)
     if not have:
-        return 0
+        try:
+            return add_video_models()
+        except Exception:
+            return 0
     mapped = set(ROUTE.values())
     n = 0
     for oid, sp in have.items():
@@ -167,13 +170,17 @@ def add_models():
     CM.MODELS.update({n_: v[0] for n_, v in CM.IMAGE_MODELS.items()})
     CM.FAMILY.clear()
     CM.FAMILY.update({v[0]: v[1] for v in CM.IMAGE_MODELS.values()})
+    try:
+        n += add_video_models()
+    except Exception:
+        pass
     return n
 
 
 # options that only the Comfy route can do
 def comfy_only(opts):
     o = opts or {}
-    return bool(o.get("layers") or o.get("up") or o.get("search"))
+    return bool(o.get("layers") or o.get("search"))
 
 
 def route(comfy_id, opts=None, comfy_key=""):
@@ -184,8 +191,8 @@ def route(comfy_id, opts=None, comfy_key=""):
     if not oid:
         return "comfy", None
     have_comfy = bool(comfy_key) and not is_sentinel(comfy_key)
-    if comfy_only(opts) and have_comfy:
-        return "comfy", None                          # layered SVG, the upscale task and search grounding exist only on Comfy
+    if comfy_only(opts):
+        return ("comfy", None) if have_comfy else ("none", None)       # layered SVG and search grounding exist only on Comfy
     o = opts or {}
     sp = image_models().get(oid) or {}
     if (o.get("transparent") or o.get("cut")) and "transparent" not in ((sp.get("background") or {}).get("values") or []) and have_comfy:
@@ -275,6 +282,8 @@ def body_for(or_id, prompt, pngs, seed, size, opts):
         prompt += "\nUse exactly these colours (hex): %s." % opts["colours"].strip()
     if nb and opts.get("font"):
         prompt += "\nSet any text in the font %s." % opts["font"].strip()
+    if nb and opts.get("up") and pngs:
+        prompt += "\nEnlarge the connected picture to the chosen size. Reproduce it exactly (same composition, objects, colours, materials, light and text), only sharper and cleaner with finer natural detail."
     if nb and opts.get("cut") and pngs:
         prompt += "\nCut out the main subject of the picture (or the part named above) and return only that, with a transparent background."
     body = {"model": or_id, "prompt": prompt, "n": 1, "response_format": "b64_json"}
@@ -377,3 +386,286 @@ def balance(k=None):
         return {"usd": None, "used": float(d.get("usage", 0) or 0), "what": "used"}
     except Exception:
         return None
+
+
+# ---------------------------------------------------------------- video
+# the program's video model names -> OpenRouter ids (what OpenRouter does not have, such as Kling, Wan 2.7, LTX, PixVerse, Pika, Runway Gen-4 Turbo, stays on Comfy)
+VROUTE = {
+    "Seedance 2.5": "bytedance/seedance-2.5", "Seedance 2.5 Flash": "bytedance/seedance-2.5-flash", "Seedance 2.0": "bytedance/seedance-2.0",
+    "Seedance 2.0 Fast": "bytedance/seedance-2.0-fast", "Seedance 2.0 Mini": "bytedance/seedance-2.0-mini",
+    "Veo 3.1": "google/veo-3.1", "Veo 3.1 Fast": "google/veo-3.1-fast", "Veo 3.1 Lite": "google/veo-3.1-lite",
+    "Grok Imagine Video": "x-ai/grok-imagine-video", "Grok Imagine Video 1.5": "x-ai/grok-imagine-video-1.5",
+}
+_VID = {"t": 0.0, "d": None}
+
+
+def video_models(force=False, net=True):
+    """{openrouter id: its entry} of OpenRouter's video models (public list, kept for a day, also saved on this computer)."""
+    if _VID["d"] is not None and not force and (not net or time.time() - _VID["t"] < 6 * 3600):
+        return _VID["d"]
+    try:
+        import mot_studio_render as M
+        fp = os.path.join(M.DATA_DIR, "openrouter_video_models.json")
+    except Exception:
+        fp = ""
+    try:
+        if fp and os.path.isfile(fp) and not force and (not net or time.time() - os.path.getmtime(fp) < 24 * 3600):
+            _VID["d"], _VID["t"] = json.load(open(fp, encoding="utf-8")), time.time()
+            return _VID["d"]
+    except Exception:
+        pass
+    if net or force:
+        try:
+            req = urllib.request.Request(BASE + "/videos/models", headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                data = json.loads(r.read().decode("utf-8"))
+            data = data.get("data", data)
+            d = {m["id"]: {k: m.get(k) for k in ("name", "supported_resolutions", "supported_aspect_ratios", "supported_durations", "supported_frame_images", "generate_audio", "seed",
+                                                  "required_input_modalities", "input_modalities", "supported_tasks")} for m in data if isinstance(m, dict) and m.get("id")}
+            if d:
+                _VID["d"], _VID["t"] = d, time.time()
+                if fp:
+                    json.dump(d, open(fp, "w", encoding="utf-8"))
+                return d
+        except Exception:
+            pass
+    try:
+        if fp and os.path.isfile(fp):
+            _VID["d"], _VID["t"] = json.load(open(fp, encoding="utf-8")), time.time()
+            return _VID["d"]
+    except Exception:
+        pass
+    return {}
+
+
+def video_route(model_name, spec_id=""):
+    """The OpenRouter id for one of the program's video models, or None."""
+    if not has_key() or not prefer():
+        return None
+    if str(spec_id).startswith("openrouter/"):
+        return spec_id[len("openrouter/"):]
+    oid = VROUTE.get(model_name)
+    have = video_models()
+    return oid if oid and (not have or oid in have) else None
+
+
+def add_video_models():
+    """Adds the OpenRouter video models the program does not list (HappyWan, HappyHorse, Wan 3.0, Hailuo 3, Gemini Omni, FLUX 3 Video, Runway Gen-4.5, Seedance, Veo ... that are new) to the video model list, marked (OpenRouter)."""
+    import cloud_models as CM
+    if not has_key():
+        return 0
+    have = video_models(net=False)
+    mapped = set(VROUTE.values())
+    n = 0
+    for oid, m in have.items():
+        if oid in mapped:
+            continue
+        req = m.get("required_input_modalities") or []
+        if "video" in req or "audio" in req:
+            continue                                      # edit / upscale / talking-avatar models need other inputs
+        name = "%s (OpenRouter)" % (m.get("name") or oid).split(": ", 1)[-1]
+        if name in CM.VIDEO_MODELS:
+            continue
+        durs = tuple(d for d in (m.get("supported_durations") or []) if d and d > 0) or (5,)
+        ress = tuple(m.get("supported_resolutions") or ()) or ("720p",)
+        ratios = tuple(m.get("supported_aspect_ratios") or ()) or ("16:9",)
+        fi = m.get("supported_frame_images") or []
+        CM.VIDEO_MODELS[name] = dict(id="openrouter/" + oid, fam="or", durs=durs, ress=ress, ratios=ratios, frames="last_frame" in fi, refs=False,
+                                     text_only=False, needs_image=("image" in req), audio=bool(m.get("generate_audio")))
+        n += 1
+    return n
+
+
+def _data_url(b, mime="image/png"):
+    return "data:%s;base64,%s" % (mime, base64.b64encode(b).decode("ascii"))
+
+
+def _near(val, options):
+    try:
+        return min(options, key=lambda o: abs(float(o) - float(val)))
+    except Exception:
+        return options[0]
+
+
+def _ratio_num(r):
+    try:
+        a, b = str(r).split(":")
+        return float(a) / float(b)
+    except Exception:
+        return 1.0
+
+
+def video(k, or_id, prompt, first=None, last=None, refs=None, duration=5, ratio="16:9", resolution="720p", progress=None, stopped=None, vids=None, auds=None, sound=False, seed=None, timeout=1800):
+    """One clip from an OpenRouter video model: submit, poll, download. Returns the mp4 bytes. Only sends what the model says it takes."""
+    sp = video_models().get(or_id) or {}
+    body = {"model": or_id, "prompt": (prompt or "").strip()}
+    ress = [r for r in (sp.get("supported_resolutions") or [])]
+    if ress:
+        low = {r.lower(): r for r in ress}
+        w = str(resolution or "720p").lower()
+        if w in low:
+            body["resolution"] = low[w]
+        else:
+            body["resolution"] = min(ress, key=lambda r: abs((_tier_num(r)) - _tier_num(w)))
+    ars = sp.get("supported_aspect_ratios") or []
+    if ars:
+        r = str(ratio or "")
+        if r in ars:
+            body["aspect_ratio"] = r
+        elif ":" in r:
+            body["aspect_ratio"] = min(ars, key=lambda a: abs(_ratio_num(a) - _ratio_num(r)))
+        elif not first:
+            body["aspect_ratio"] = "16:9" if "16:9" in ars else ars[0]
+    durs = [d for d in (sp.get("supported_durations") or []) if d and d > 0]
+    if durs:
+        body["duration"] = int(_near(duration, durs))
+    fi = sp.get("supported_frame_images") or ["first_frame"]
+    frames = []
+    refs = list(refs or [])
+    if not first and refs and not (sp.get("input_modalities") and any(m.get("type") == "image" and not (m.get("supported_inputs") or {}).get("role") for m in sp["input_modalities"])):
+        first, refs = refs[0], refs[1:]                       # this model takes no loose reference pictures: the first one becomes the start picture
+    if first and "first_frame" in fi:
+        frames.append({"type": "image_url", "image_url": {"url": _data_url(first)}, "frame_type": "first_frame"})
+    if last and "last_frame" in fi:
+        frames.append({"type": "image_url", "image_url": {"url": _data_url(last)}, "frame_type": "last_frame"})
+    if frames:
+        body["frame_images"] = frames
+    mods = {m.get("type") for m in (sp.get("input_modalities") or [])}
+    ir = []
+    if "image" in mods and refs and not frames:
+        ir += [{"type": "image_url", "url": _data_url(b)} for b in refs[:4]]
+    if "video" in mods:
+        ir += [{"type": "video_url", "url": _data_url(b, "video/mp4")} for b in (vids or [])[:2]]
+    if "audio" in mods:
+        ir += [{"type": "audio_url", "url": _data_url(b, "audio/mpeg")} for b in (auds or [])[:2]]
+    if ir:
+        body["input_references"] = ir
+    if sp.get("generate_audio"):
+        body["generate_audio"] = bool(sound)
+    if sp.get("seed") and seed is not None and seed >= 0:
+        body["seed"] = int(seed)
+    if progress:
+        progress("Sending to OpenRouter (%s)..." % or_id.split("/", 1)[-1])
+    try:
+        job = _post("/videos", body, k, timeout=120)
+    except ORError as ex:
+        if getattr(ex, "code", 0) in (400, 422) and "input_references" in body:
+            body.pop("input_references")                       # the model refused the reference clips / audio: once more without them
+            job = _post("/videos", body, k, timeout=120)
+        else:
+            raise
+    jid = job.get("id")
+    if not jid:
+        raise ORError("OpenRouter did not start the video.")
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if stopped and stopped():
+            raise ORError("Stopped.")
+        time.sleep(5)
+        try:
+            req = urllib.request.Request(BASE + "/videos/" + jid, headers={"Authorization": "Bearer " + k, "User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                st = json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as ex:
+            if ex.code in (404, 429, 500, 502, 503):
+                continue
+            raise ORError(_explain(ex.code, ex.read().decode("utf-8", "replace")))
+        except Exception:
+            continue
+        s = st.get("status")
+        if progress:
+            pr = st.get("progress")
+            progress("OpenRouter video: %s%s... %d s" % ((st.get("status_detail") or s or "working").replace("_", " "), (" %d%%" % pr) if isinstance(pr, (int, float)) else "", time.time() - t0))
+        if s == "completed":
+            break
+        if s in ("failed", "cancelled", "expired"):
+            raise ORError("OpenRouter's video %s: %s" % (s, st.get("error") or "no details"))
+    else:
+        raise ORError("OpenRouter took too long to make the video.")
+    if progress:
+        progress("Downloading the video...")
+    last_err = None
+    for _i in range(6):
+        try:
+            req = urllib.request.Request(BASE + "/videos/%s/content?index=0" % jid, headers={"Authorization": "Bearer " + k, "User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=300) as r:
+                return r.read()
+        except urllib.error.HTTPError as ex:
+            last_err = ex
+            if ex.code in (404, 409, 500, 502, 503):
+                time.sleep(4)
+                continue
+            raise ORError(_explain(ex.code, ex.read().decode("utf-8", "replace")))
+        except Exception as ex:
+            last_err = ex
+            time.sleep(3)
+    raise ORError("Could not download the finished video: %s" % last_err)
+
+
+def _tier_num(r):
+    t = str(r).lower().strip()
+    try:
+        if t.endswith("p"):
+            return float(t[:-1])
+        if t.endswith("k"):
+            return float(t[:-1]) * 1080.0 / 1.0
+    except ValueError:
+        pass
+    return 720.0
+
+
+# ---------------------------------------------------------------- the rest: upscaling, background removal, the assistant
+def can_fall_back(key, ex=None):
+    """True when a real Comfy key is saved: whatever OpenRouter cannot do (or refuses, or has no credit for) is then done on Comfy."""
+    return bool(key) and not is_sentinel(key)
+
+
+def _pick(*ids):
+    have = image_models()
+    return next((i for i in ids if not have or i in have), ids[0])
+
+
+def _png_out(b):
+    from PIL import Image
+    import io
+    im = Image.open(io.BytesIO(b))
+    out = io.BytesIO()
+    im.convert("RGBA" if im.mode in ("RGBA", "LA", "P") else "RGB").save(out, "PNG")
+    return out.getvalue()
+
+
+def upscale(k, png, scale=2, flavor="photo", progress=None):
+    """Enlarges a picture with an OpenRouter picture model (Nano Banana Pro at 2K / 4K, told to change nothing). Returns PNG bytes of exactly scale times the size."""
+    from PIL import Image
+    import io
+    im = Image.open(io.BytesIO(png))
+    w, h = im.size
+    tw, th = int(w * scale), int(h * scale)
+    long_side = max(tw, th)
+    tier = "4K" if long_side > 2600 else ("2K" if long_side > 1400 else "1K")
+    prompt = ("Enlarge this picture. Reproduce it exactly as it is: the same composition, objects, positions, colours, materials, lighting and text, with nothing added, removed or restyled. "
+              "Only make it sharper and cleaner with finer natural detail at the higher resolution (%s)." % ("a photograph" if flavor == "photo" else "an illustration"))
+    out = generate(k, _pick("google/gemini-3-pro-image", "google/gemini-3.1-flash-image"), prompt, [png], -1, "%dx%d" % (tw, th), progress, {"tier": tier})[0]
+    r = Image.open(io.BytesIO(out)).convert("RGB")
+    if r.size != (tw, th):
+        r = r.resize((tw, th), Image.LANCZOS)
+    b = io.BytesIO()
+    r.save(b, "PNG")
+    return b.getvalue()
+
+
+def remove_background(k, png, progress=None):
+    """A cut-out with a see-through background from an OpenRouter picture model that can make transparent pictures."""
+    from PIL import Image
+    import io
+    w, h = Image.open(io.BytesIO(png)).size
+    prompt = ("Remove the background completely and return only the main subject on a fully transparent background. Keep the subject itself pixel-exact: do not redraw, recolour, resize, move or crop it, and keep clean edges.")
+    mid = _pick("openai/gpt-image-2.5-flare", "sourceful/riverflow-v2.5-pro", "bytedance-seed/seedream-5-5", "microsoft/mai-image-2.7")
+    out = generate(k, mid, prompt, [png], -1, "%dx%d" % (w, h), progress, {"transparent": True})[0]
+    return _png_out(out)
+
+
+def assistant(instruction, text, images_png, progress=None):
+    """Text out through OpenRouter's Gemini (the same job the Comfy assistant does)."""
+    import cloud_llm
+    return cloud_llm.chat(cloud_llm.PREFIX + "comfy", instruction or "You are a helpful assistant for an architect.", text or "Describe the picture.", 1500, 0.7, progress, list(images_png or []))

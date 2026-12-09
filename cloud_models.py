@@ -331,6 +331,8 @@ def video_body(name, prompt, first=None, last=None, refs=None, dur=5, ratio="16:
         refs, vids, auds = [], [], []
     if not sp.get("frames"):
         last = None
+    if fam == "or":
+        return sp["id"], {"prompt": prompt}                     # an OpenRouter-only model: its real request is made by openrouter.py
     if fam == "auto":
         return auto_video_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res, sound)
     if fam == "happywan":
