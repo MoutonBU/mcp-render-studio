@@ -1,3 +1,6 @@
+## 1.0.424
+- Room viewer: Z-depth range. New "Fixed Z-depth" tick box with Near and Far (metres) next to Depth map: white = near distance, black = far distance, like V-Ray's Z-depth min/max. Off = automatic (the boxes show what was chosen). The live depth card uses the same range. The range is saved with the depth map, so the depth of field reads the right metres.
+
 ## 1.0.423
 - The Room depth card is live too: when you move the camera in the Room viewer, the depth map on the Match Angle card follows together with the live shot (with glass layers and the same grey scale as the final map).
 

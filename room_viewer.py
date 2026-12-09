@@ -822,6 +822,21 @@ class RoomViewer(QDialog):
         self.depth_cb.setChecked(True)
         self.depth_cb.setToolTip("Also makes a depth map of the same camera (near white, far black) so the AI keeps walls and furniture in front of what is behind. Takes a little longer.")
         r3.addWidget(self.depth_cb)
+        self.dz_fixed = QCheckBox("Fixed Z-depth")
+        self.dz_fixed.setToolTip("Z-depth range of the depth map, like V-Ray's Z-depth min / max: white = the near distance, black = the far distance, in between follows distance. Off = chosen automatically from what the camera sees (the values show what it chose).")
+        r3.addWidget(self.dz_fixed)
+        self.dz_near = QDoubleSpinBox()
+        self.dz_far = QDoubleSpinBox()
+        for q_, v_, lab_ in ((self.dz_near, 0.5, "near"), (self.dz_far, 12.0, "far")):
+            q_.setRange(0.05, 500.0)
+            q_.setDecimals(2)
+            q_.setSingleStep(0.5)
+            q_.setSuffix(" m")
+            q_.setValue(v_)
+            q_.setToolTip("The %s end of the Z-depth range. Used when 'Fixed Z-depth' is ticked." % lab_)
+            r3.addWidget(q_)
+            q_.valueChanged.connect(self._dz_changed)
+        self.dz_fixed.toggled.connect(self._dz_changed)
         r3.addStretch(1)
         lay.addLayout(r3)
         r5 = QHBoxLayout()
@@ -1438,6 +1453,28 @@ class RoomViewer(QDialog):
             self._draw()
 
     # ---- the live shot on the canvas: the Room shot card follows this camera
+    def depth_rng(self):
+        """(near, far) in metres when the Z-depth range is fixed, else None (automatic)."""
+        if self.dz_fixed.isChecked():
+            return (float(self.dz_near.value()), max(float(self.dz_near.value()) * 1.05, float(self.dz_far.value())))
+        return None
+
+    def _dz_changed(self, *_):
+        try:
+            self.dz_near.setEnabled(True)
+            self.dz_far.setEnabled(True)
+            self.live_schedule()
+        except Exception:
+            pass
+
+    def _show_auto_range(self):
+        """When the range is automatic, the boxes show what was chosen for the last depth map."""
+        if not self.dz_fixed.isChecked() and Z.LAST_RANGE:
+            for q_, v_ in ((self.dz_near, Z.LAST_RANGE[0]), (self.dz_far, Z.LAST_RANGE[1])):
+                q_.blockSignals(True)
+                q_.setValue(round(float(v_), 2))
+                q_.blockSignals(False)
+
     def live_node(self, card=None):
         """The live Room shot card on the canvas for this viewer's target card (or the given card)."""
         import node_angle as A
@@ -1484,10 +1521,11 @@ class RoomViewer(QDialog):
         except Exception:
             dnode = None
         want_d = dnode is not None and self.depth_cb.isChecked()
+        rng_ = self.depth_rng()
 
         def work_live(prog):
             col = Z.render(parts, cam, pw, ph, lit=not self.unlit)
-            dep = Z.render(parts, cam, pw, ph, mode="depth") if want_d else None
+            dep = Z.render(parts, cam, pw, ph, mode="depth", rng=rng_) if want_d else None
             return col, dep
         th = _Work(work_live, self.c)
 
@@ -1553,6 +1591,7 @@ class RoomViewer(QDialog):
         cam = self.eye.camera()
         parts = self._parts()
         want_depth = self.depth_cb.isChecked()
+        rng_shot = self.depth_rng()
         lock = dict(self.ref_lock) if (self.ref_lock and self.ref_lock.get("path") == self._ref_path()) else None
         if lock is None and self._ref_path():                     # a first frame made from an earlier shot: its camera is known, no need to line it up by hand
             try:
@@ -1584,7 +1623,7 @@ class RoomViewer(QDialog):
                 prog("Making the depth map...")
                 dw = min(W, 1280)
                 dh = int(round(dw * H / float(W)))
-                di = Z.render(parts, cam, dw, dh, mode="depth")
+                di = Z.render(parts, cam, dw, dh, mode="depth", rng=rng_shot)
                 if dw != W:
                     di = di.scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
                 dp = os.path.join(folder, "room_depth_%03d.png" % n)
@@ -1659,6 +1698,7 @@ class RoomViewer(QDialog):
 
         def fin(res, err):
             self._shot_busy = False
+            self._show_auto_range()
             c._threads = [t for t in c._threads if t.isRunning()]
             self.shot_btn.setEnabled(True)
             if err or not res:

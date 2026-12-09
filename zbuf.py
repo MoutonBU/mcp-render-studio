@@ -181,6 +181,9 @@ def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True, glass=F
             if zg is not None and (tg >= 0).any():
                 zn = max(0.3, min(zn, min(float(zl[tl >= 0].min()) for zl, tl, _c in layers if (tl >= 0).any())))               # glass nearer than every solid surface still gets a grey of its own
             zf = max(zn * 3.0, float(np.percentile(vis_z, 93)))
+            if rng:                                                       # a fixed Z-depth range: white = near distance, black = far distance (in metres)
+                zn = max(0.05, float(rng[0]))
+                zf = max(zn * 1.05, float(rng[1]))
             lg = math.log(zf / zn)
             global LAST_RANGE
             LAST_RANGE = (zn, zf)
