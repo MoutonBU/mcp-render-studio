@@ -1,3 +1,9 @@
+## 1.0.395
+- NEW real lens blur for depth of field, replacing the simple blur. Every out-of-focus point is spread into the shape of the aperture, so bright lights, window glare and reflections turn into proper blade-shaped bokeh discs. Nearer things cover what is behind them and sharp objects get no dark halo.
+- Depth of field window has aperture settings: number of blades (or round), roundness, turn, highlight bloom, and rim brightness, with a small picture of the shape.
+- Glass and windows: the Room viewer's depth map already leaves glass out, so the view outside a window is blurred by its real distance.
+- The model is still asked for a fully sharp picture; the blur is added afterwards from the depth map, so the camera angle cannot change.
+
 ## 1.0.394
 - NEW: "Lock camera" tick on Match Angle (Room), on by default. The finished reference photo is no longer sent to the image model (its wide framing was pulling the new shot back and zooming it out). The model gets only the Room shot, its depth map, the object sheet and the written room inventory, so the camera and distance stay exactly as the Room viewer made them. Untick it to send the reference photo again.
 

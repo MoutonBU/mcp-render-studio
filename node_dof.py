@@ -6,7 +6,7 @@ import os
 
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLabel, QPushButton, QSlider, QSpinBox, QVBoxLayout
 
 LENSES = [("Everything sharp", "deep", "Deep focus: everything from the nearest to the farthest surface is sharp, no blur anywhere."),
           ("f/8  (deep)", "f8", "a lens at f/8: a deep field, only the far distance softens slightly"),
@@ -122,6 +122,38 @@ class DofDialog(QDialog):
         top.addWidget(self.lens)
         top.addStretch(1)
         v.addLayout(top)
+        ap = QHBoxLayout()                                                      # the aperture: the shape of every out-of-focus highlight
+        ap.addWidget(QLabel("Blades:"))
+        self.blades = QSpinBox()
+        self.blades.setRange(0, 12)
+        self.blades.setSpecialValueText("round")
+        self.blades.setValue(int(self.dof.get("blades", 7)))
+        self.blades.setToolTip("Number of aperture blades: 5 to 9 are typical. Every bright out-of-focus point becomes this shape. 'round' = a perfectly round opening.")
+        ap.addWidget(self.blades)
+
+        def sl(lab, key, lo, hi, dflt, tip):
+            ap.addWidget(QLabel(lab))
+            q = QSlider(Qt.Orientation.Horizontal)
+            q.setRange(lo, hi)
+            q.setValue(int(round(float(self.dof.get(key, dflt)) * 100 if key != "rot" else float(self.dof.get(key, dflt)))))
+            q.setFixedWidth(90)
+            q.setToolTip(tip)
+            ap.addWidget(q)
+            return q
+        self.rnd = sl("Roundness:", "round", 0, 100, 0.25, "0 = straight blade edges (sharp polygons), 100 = rounded like a circle.")
+        self.rot = sl("Turn:", "rot", 0, 90, 0, "Rotates the blade shape, in degrees.")
+        self.hl = sl("Highlights:", "hl", 0, 300, 1.5, "How strongly bright lights (window glare, lamps, reflections) bloom into bright bokeh discs. 0 = none.")
+        self.edge = sl("Rim:", "edge", 0, 100, 0.15, "Brighter rim on each disc, like a lens with spherical aberration. 0 = flat discs.")
+        self.shape = QLabel()
+        self.shape.setFixedSize(54, 54)
+        ap.addWidget(self.shape)
+        ap.addStretch(1)
+        v.addLayout(ap)
+        for w_ in (self.blades,):
+            w_.valueChanged.connect(self._shape)
+        for q in (self.rnd, self.rot, self.hl, self.edge):
+            q.valueChanged.connect(self._shape)
+        self._shape()
         self.hint = QLabel("Click the depth map on the thing that should be in perfect focus (the armchair, the lamp, the bed). After the picture is made, a real lens blur is added from this depth map: sharp at that distance, softer the further a surface is in front of it or behind it. The sharp picture stays in the card's history." if self.path else
                            "Connect the depth map from the Room viewer to pick the focus spot on it. Without it, the lens blur still works and focuses on the main subject.")
         self.hint.setWordWrap(True)
@@ -148,6 +180,26 @@ class DofDialog(QDialog):
         self.off = False
         self.resize(900, 640 if self.path else 260)
         self.show_pic()
+
+    def _vals(self):
+        return dict(blades=int(self.blades.value()), round=self.rnd.value() / 100.0, rot=float(self.rot.value()), hl=self.hl.value() / 100.0, edge=self.edge.value() / 100.0)
+
+    def _shape(self, *_a):
+        """A small picture of the aperture the settings give."""
+        try:
+            import numpy as np
+            import lensblur
+            v = self._vals()
+            k = lensblur.kernel(22, v["blades"], v["round"], v["rot"], v["edge"])
+            a = (k / max(1e-9, float(k.max())) * 255).astype(np.uint8)
+            n = a.shape[0]
+            full = np.zeros((54, 54), np.uint8)
+            o = max(0, (54 - n) // 2)
+            full[o:o + min(n, 54), o:o + min(n, 54)] = a[:54, :54]
+            im = QImage(np.ascontiguousarray(full).data, 54, 54, 54, QImage.Format.Format_Grayscale8).copy()
+            self.shape.setPixmap(QPixmap.fromImage(im))
+        except Exception:
+            pass
 
     def turn_off(self):
         self.off = True
@@ -205,6 +257,7 @@ class DofDialog(QDialog):
             return {}
         d = dict(self.dof)
         d["lens"] = self.lens.currentData()
+        d.update(self._vals())
         return d
 
 
@@ -353,23 +406,21 @@ def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
     cmax = 0.022 * W                                                              # soft ceiling: even with the focus far away the near part is softened, never wiped out
     coc = cmax * np.tanh(coc / cmax)
     coc = _gauss(coc.astype(np.float32), max(1.0, W / 700.0))                        # no hard steps in the blur
-    sc = W / 1536.0
-    radii = [0.0, 1.5, 3.0, 5.0, 8.0, 12.0, 18.0, 26.0, 36.0, 52.0]
-    radii = [r * sc for r in radii]
-    top = float(coc.max())
-    levels = [rgb]
-    used = [0.0]
-    for r in radii[1:]:
-        if used[-1] > top + 1e-3:
-            break
-        levels.append(_gauss(rgb, r / 2.0))
-        used.append(r)
-    out = np.zeros_like(rgb)
-    pos = np.interp(coc, used, np.arange(len(used)))
-    for i, lv in enumerate(levels):
-        wgt = np.clip(1.0 - np.abs(pos - i), 0.0, 1.0)[:, :, None]
-        out += lv * wgt
-    out = np.clip(out, 0, 255).astype(np.uint8)
+    import cv2
+    import lensblur
+    ws = min(1.0, 1280.0 / W)                                                     # the blur is worked out at up to 1280 px wide, then laid over the full-size sharp picture
+    sw, sh = max(8, int(round(W * ws))), max(8, int(round(H * ws)))
+    near = (inv > (1.0 / zfoc))
+    small = cv2.resize(rgb, (sw, sh), interpolation=cv2.INTER_AREA) if ws < 1 else rgb
+    coc_s = (cv2.resize(coc.astype(np.float32), (sw, sh), interpolation=cv2.INTER_AREA) * ws) if ws < 1 else coc.astype(np.float32)
+    near_s = cv2.resize(near.astype(np.uint8), (sw, sh), interpolation=cv2.INTER_NEAREST).astype(bool) if ws < 1 else near
+    bl = lensblur.lens_blur(small, coc_s, near_s, blades=int(dof.get("blades", 7)), roundness=float(dof.get("round", 0.25)), rot=float(dof.get("rot", 0.0)),
+                            highlight=float(dof.get("hl", 1.5)), edge=float(dof.get("edge", 0.15)))
+    if ws < 1:
+        bl = cv2.resize(bl, (W, H), interpolation=cv2.INTER_CUBIC)
+    m = np.clip(coc / 1.2, 0.0, 1.0)
+    m = (m * m * (3 - 2 * m))[:, :, None]                                          # in focus stays the original, full-size sharp pixels
+    out = np.clip(rgb * (1 - m) + bl * m, 0, 255).astype(np.uint8)
     res = QImage(np.ascontiguousarray(out).data, W, H, 3 * W, QImage.Format.Format_RGB888).copy()
     out_path = out_path or (os.path.splitext(img_path)[0] + "_dof.png")
     res.save(out_path, "PNG")
