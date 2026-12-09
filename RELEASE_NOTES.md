@@ -1,3 +1,7 @@
+## 1.0.383
+- How to: an (i) button on the canvas toolbar opens step-by-step cards inside the program: which node to use and what to press (new angle, keep the whole room the same, first and last frame for video, change one thing, depth of field, match the reference camera, mark up any picture).
+- First and last frame stay the same. A picture made from a Room viewer shot now remembers the camera it was shot from. Press Use result as reference on the first frame, move the camera, take the new shot and press New angle: the first frame is painted onto the room from the new camera automatically (nothing to line up by hand) and the prompt says every fold, cushion, plant leaf and lamp must stay exactly as it is.
+
 ## 1.0.382
 - Mark up on a plain picture now has SAM 3. Hover a picture card and press Mark up (or right-click > Mark up this picture): click an object (floor, chair, duvet, lamp) and SAM 3 selects all of it, then circle, draw, or type what to change, pick a preset or a replacement photo per mark. No generator needs to be connected first.
 - Connect that picture to an Image Generator and press Generate: it receives the clean original, the marked copy with numbered tinted areas, any replacement photos and the numbered instructions, and edits only the marked objects. The marks are saved with the workspace; right-click > Restore removes them. The old pens/text/stamps window is still in the right-click menu (Draw on this picture).

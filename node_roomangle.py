@@ -57,7 +57,7 @@ DEPTH_PART = ("PICTURE 2 is the DEPTH MAP of picture 1, made from the same 3D mo
 PROJ_PART = ("PICTURE %(n)d is the FINISHED REFERENCE PROJECTED onto the 3D room, seen from the new camera: it shows exactly WHERE everything the reference photo saw lands in the new view (the bed and its linen, painting, mirror, vanity, plant, curtains, lamps), "
              "with their true colours and patterns. Where the 3D model only has rough boxes the projection is stretched or smeared, and flat grey means the reference never saw that spot. "
              "Use it as the strong guide for position, size and appearance: every object in it must appear in the new photograph at that place, redrawn as a real, correctly shaped object, never stretched, and the grey gaps completed in the room's own style. "
-             "Its smeared look must never appear in the result.\n")
+             "Its smeared look must never appear in the result. If the reference is the FIRST FRAME of a video, this is the same moment seen from a camera that moved: every fold of the bed linen, cushion, curtain, plant leaf, lamp and decoration must stay exactly as in the projection, never redrawn differently, never moved, never added or removed.\n")
 
 
 SHEET_PART = ("PICTURE %(n)d is an OBJECT SHEET: close crops of the exact objects of the finished reference, each captioned with its name. "
@@ -470,6 +470,27 @@ def install():
             pass
         return _rg(self, g)
     NodeCanvas._run_gen = _run_gen
+    from node_canvas import GenNode
+    _ar = GenNode.add_result
+
+    def add_result(self, value):
+        """A picture made from a Room viewer shot remembers that shot's camera, so using it as the reference (first frame) and moving the camera gives the next frame its projection with nothing to line up by hand."""
+        _ar(self, value)
+        try:
+            import json
+            if self.kind in ("roomangle", "gen") and isinstance(value, str) and os.path.exists(value) and value.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
+                for n in self.canvas.inputs_of(self):
+                    cp = (getattr(n, "path", "") or "")[:-4] + ".cam.json"
+                    if getattr(n, "room_shot", False) and os.path.exists(cp):
+                        with open(cp) as f:
+                            st = json.load(f)["state"]
+                        import room_viewer as RV
+                        with open(os.path.join(RV.S.cache_dir("captures"), "refcam_%s.json" % A.memory_key([value])), "w") as f:
+                            json.dump({"state": st}, f)
+                        break
+        except Exception:
+            pass
+    GenNode.add_result = add_result
     _rc = NodeCanvas.refresh_costs
 
     def refresh_costs(self):

@@ -1,7 +1,7 @@
 # PyInstaller spec - builds the folder dist/MOT_Studio_Render
 import glob as _glob
 import os as _os
-datas = [("version.txt", "."), ("app_config.json", "."), ("RELEASE_NOTES.md", "."), ("obvpm_pack", "obvpm_pack"), ("mot_nodes", "mot_nodes")]   # obvpm_pack: the node packs and workflows of the obvpm Timeline (copied, not downloaded)
+datas = [("version.txt", "."), ("app_config.json", "."), ("RELEASE_NOTES.md", "."), ("obvpm_pack", "obvpm_pack"), ("mot_nodes", "mot_nodes"), ("howto", "howto")]   # obvpm_pack: the node packs and workflows of the obvpm Timeline (copied, not downloaded)
 try:                                                    # the small ffmpeg that joins and upscales video clips
     from PyInstaller.utils.hooks import collect_data_files as _cdf
     datas += _cdf("imageio_ffmpeg")

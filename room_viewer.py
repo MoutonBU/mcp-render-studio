@@ -1474,6 +1474,14 @@ class RoomViewer(QDialog):
         parts = self._parts()
         want_depth = self.depth_cb.isChecked()
         lock = dict(self.ref_lock) if (self.ref_lock and self.ref_lock.get("path") == self._ref_path()) else None
+        if lock is None and self._ref_path():                     # a first frame made from an earlier shot: its camera is known, no need to line it up by hand
+            try:
+                import json
+                with open(self._lock_file(self._ref_path())) as jf:
+                    lock = dict(state=tuple(json.load(jf)["state"]), path=self._ref_path())
+            except Exception:
+                lock = None
+        cam_state = list(self.eye.state())
         n = len([x for x in os.listdir(S.cache_dir("captures")) if x.startswith("room_shot_") and x.endswith(".png")]) + 1
         folder = S.cache_dir("captures")
         self.shot_btn.setEnabled(False)
@@ -1483,6 +1491,12 @@ class RoomViewer(QDialog):
             img = Z.render(parts, cam, W, H, ss=2 if W <= 1600 else 1, lit=not self.unlit)
             fp = os.path.join(folder, "room_shot_%03d.png" % n)
             img.save(fp, "PNG")
+            try:
+                import json
+                with open(fp[:-4] + ".cam.json", "w") as jf:             # where this shot was taken from: the picture made from it is then known to the next shot
+                    json.dump({"state": cam_state}, jf)
+            except Exception:
+                pass
             dp = None
             if want_depth:
                 prog("Making the depth map...")

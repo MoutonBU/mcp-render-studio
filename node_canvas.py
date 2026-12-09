@@ -2127,10 +2127,15 @@ class NodeCanvas(QGraphicsView):
         btn("layers", "Tidy up: line the cards up in columns by how they are connected", self.tidy)
         btn("copy", "Compare before / after with a slider: select two pictures, or one result that has its source connected", self.compare_selected)
         btn("trash", "Delete the selected (Delete key)", self.delete_selected)
+        btn("info", "How to: step-by-step cards showing which node to use and what to press (new angles, first and last frame, edit objects, depth of field)", self.show_howto)
         self._flow = QTimer(self)
         self._flow.timeout.connect(self._flow_tick)
         self._flow.start(60)
         self.restyle()
+
+    def show_howto(self):
+        import howto_dialog
+        howto_dialog.open_howto(self.window())
 
     def _use_gpu_viewport(self):
         """Draws the workspace on the graphics card (an OpenGL viewport with 4x smoothing). Falls back to the normal drawing if the card or driver will not do it. Switch off with the Go menu if it ever misbehaves."""
