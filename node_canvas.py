@@ -877,24 +877,47 @@ class GenNode(Node):
         self.hex_ed = QLineEdit()
         self.hex_ed.setPlaceholderText("Exact colours, e.g. #1F4E3D #E8DCC4")
         self.hex_ed.setToolTip("Nano Banana 3 matches hex colours exactly. They are added to the prompt.")
+        self.search_cb = QCheckBox("Web search")
+        self.search_cb.setToolTip("Nano Banana: the model looks things up on Google Search first (real buildings, products, places, facts) before it draws.")
+        self.search_cb.toggled.connect(lambda _=False: self.canvas.touch())
         self.layers_cb.toggled.connect(lambda _=False: self.canvas.touch())
         self.hex_ed.textChanged.connect(lambda _=None: self.canvas.touch())
+        self.pick_btn = QPushButton("Pick")
+        self.pick_btn.setToolTip("Pick a colour; its hex code is added to the exact colours box.")
+        self.pick_btn.clicked.connect(self._pick_colour)
         r2.addWidget(self.layers_cb)
+        r2.addWidget(self.search_cb)
         r2.addWidget(self.hex_ed, 1)
+        r2.addWidget(self.pick_btn)
         self.vbox.addLayout(r2)
         r3 = QHBoxLayout()
         self.style_cb = QComboBox()
         self.style_cb.setToolTip("A ready-made look added to the prompt. 'Save the prompt as a style...' keeps the text in the prompt box as your own style.")
         self.style_cb.currentIndexChanged.connect(self._style_changed)
         self.cont_cb = QCheckBox("Keep editing this picture")
-        self.cont_cb.setToolTip("Nano Banana: the picture on show is sent along as the picture to edit, so each run changes only what you describe and keeps the rest (step by step edits).")
+        self.cont_cb.setToolTip("Nano Banana: the picture on show is sent along as the picture to edit, so each run changes only what you describe and keeps the rest. Write one instruction per line to run them as steps, each on the result of the one before.")
         self.cont_cb.toggled.connect(lambda _=False: self.canvas.touch())
         r3.addWidget(self.style_cb, 1)
         r3.addWidget(self.cont_cb)
         self.vbox.addLayout(r3)
+        r4 = QHBoxLayout()                                   # Nano Banana 3: named fonts, cut-outs, upscale to 4K/8K
+        self.font_ed = QLineEdit()
+        self.font_ed.setPlaceholderText("Font, e.g. Bebas Neue")
+        self.font_ed.setToolTip("Nano Banana 3 restyles text when you name a font. The name is added to the prompt.")
+        self.font_ed.textChanged.connect(lambda _=None: self.canvas.touch())
+        self.cut_cb = QCheckBox("Cut out")
+        self.cut_cb.setToolTip("Nano Banana 3: pulls the main subject of the connected picture out as a cut-out on a see-through background (or the part you name in the prompt).")
+        self.up_cb = QCheckBox("Upscale")
+        self.up_cb.setToolTip("Nano Banana 3: enlarges the connected picture to the chosen size (4K or 8K) with its upscale task, keeping the content as it is.")
+        for c_ in (self.cut_cb, self.up_cb):
+            c_.toggled.connect(lambda _=False: self.canvas.touch())
+        r4.addWidget(self.font_ed, 1)
+        r4.addWidget(self.cut_cb)
+        r4.addWidget(self.up_cb)
+        self.vbox.addLayout(r4)
         self._fill_styles("")
         self._nb_vis = False
-        for w_ in (self.layers_cb, self.hex_ed, self.style_cb, self.cont_cb):
+        for w_ in (self.layers_cb, self.search_cb, self.hex_ed, self.pick_btn, self.style_cb, self.cont_cb, self.font_ed, self.cut_cb, self.up_cb):
             w_.setVisible(False)
         self.model.currentIndexChanged.connect(lambda _=0: self.sync_image_opts())
         self.sync_image_opts()
@@ -982,6 +1005,11 @@ class GenNode(Node):
         self.transp.setChecked(bool(keep.get("transparent")) and caps["transparent"])
         self._nb_show(bool(caps.get("layers")))
         self.layers_cb.setChecked(bool(keep.get("layers")) and bool(caps.get("layers")))
+        self.search_cb.setChecked(bool(keep.get("search")) and bool(caps.get("layers")))
+        self.cut_cb.setChecked(bool(keep.get("cut")) and bool(caps.get("layers")))
+        self.up_cb.setChecked(bool(keep.get("up")) and bool(caps.get("layers")))
+        if keep.get("font") is not None:
+            self.font_ed.setText(keep.get("font") or "")
         if keep.get("colours") is not None:
             self.hex_ed.setText(keep.get("colours") or "")
         if keep.get("style_name"):
@@ -992,15 +1020,21 @@ class GenNode(Node):
             if "seed" in keep:
                 self.seed_ed.setText(str(keep.get("seed") or ""))
 
+    def _pick_colour(self):
+        from PySide6.QtWidgets import QColorDialog
+        c = QColorDialog.getColor(parent=self.canvas.window() if hasattr(self.canvas, "window") else None)
+        if c.isValid():
+            self.hex_ed.setText((self.hex_ed.text().strip() + " " + c.name().upper()).strip())
+
     def _nb_show(self, on):
         """The Nano Banana 3 row (layers, exact colours) takes room only for models that have those features."""
         on = bool(on)
-        for w_ in (self.layers_cb, self.hex_ed, self.style_cb, self.cont_cb):
+        for w_ in (self.layers_cb, self.search_cb, self.hex_ed, self.pick_btn, self.style_cb, self.cont_cb, self.font_ed, self.cut_cb, self.up_cb):
             w_.setVisible(on)
         if on == getattr(self, "_nb_vis", False):
             return
         self._nb_vis = on
-        d = 68 if on else -68
+        d = 102 if on else -102
         self.PANEL_H += d
         self.MIN_H = self.PANEL_H + 120
         self.gw.layout().activate()
@@ -1047,7 +1081,7 @@ class GenNode(Node):
         if not hasattr(self, "ratio_cb") or not self.ratio_cb.isVisible() and not self.tier.isVisible():
             return None
         return dict(ratio=self.ratio_cb.currentText(), tier=self.tier.currentText(), transparent=self.transp.isChecked() and self.transp.isVisible(),
-                    layers=self.layers_cb.isChecked() and self.layers_cb.isVisible(), colours=(self.hex_ed.text().strip() if self.hex_ed.isVisible() else ""),
+                    layers=self.layers_cb.isChecked() and self.layers_cb.isVisible(), search=self.search_cb.isChecked() and self.search_cb.isVisible(), cut=self.cut_cb.isChecked() and self.cut_cb.isVisible(), up=self.up_cb.isChecked() and self.up_cb.isVisible(), font=(self.font_ed.text().strip() if self.font_ed.isVisible() else ""), colours=(self.hex_ed.text().strip() if self.hex_ed.isVisible() else ""),
                     style=self._style_text(), cont=self.cont_cb.isChecked() and self.cont_cb.isVisible(), style_name=(self.style_cb.currentText() if self.style_cb.isVisible() else ""))
 
     def local_opts(self):
@@ -2020,6 +2054,8 @@ class NodeCanvas(QGraphicsView):
             if isinstance(it, GenNode):
                 m.addAction("Run this node", lambda n=it: self.run_or_stop(n))
                 m.addAction("Run from this node (and everything after it)", lambda n=it: self.run_from(n))
+                if len(getattr(it, "history", []) or []) > 1 and getattr(it, "hi", 0) > 0 and not it.is_video:
+                    m.addAction("Show what the last edit changed (pink)", lambda n=it: self.show_changes(n))
             if it.path:
                 if it.is_video:
                     import inline_player
@@ -3083,8 +3119,20 @@ class NodeCanvas(QGraphicsView):
         if hasattr(g, "image_opts") and g.image_opts():
             job["opts"] = g.image_opts()
         cont = bool((job.get("opts") or {}).get("cont")) and bool(w.get("router")) and bool(g.history) and 0 <= g.hi < len(g.history) and os.path.exists(str(g.history[g.hi]))
+        gen_note = ""
+        chain = False
+        if cont and not items[1:] and not (items and items[0]):          # several lines in the prompt + keep editing: one edit step per line, each on the result of the one before
+            lines = [x.strip() for x in base.splitlines() if x.strip()]
+            if len(lines) > 1:
+                items, base, chain = lines, "", True
         if cont:
             base = "Edit the first picture: change only what is described below and keep everything else exactly the same.\n" + base
+            o_ = job.get("opts") or {}
+            if o_.get("tier") in ("4K", "8K") and not o_.get("up"):      # every 4K/8K edit re-renders and re-upscales the whole picture: texture breaks down after a few edits
+                o_["tier"] = "2K"
+                job["tier_final"] = o_["tier"]
+                o_["tier"] = "2K"
+                gen_note = "Editing at 2K so the picture does not wear down (tick Upscale for the final 4K/8K)."
         lo = g.local_opts() if hasattr(g, "local_opts") else None
         if lo:
             job["local"] = lo
@@ -3105,21 +3153,44 @@ class NodeCanvas(QGraphicsView):
             job.update(width=cw, height=ch, image=cpng, markup=cpng, images=[cpng] + rest[:9])
         if lo and "{{width}}" in json.dumps(w.get("wf") or {}):
             job["width"], job["height"] = local_size(lo["ratio"], lo["tier"], (job["width"], job["height"]) if ordered else None)
-        g._batch = {"w": w, "job": job, "base": base, "items": items, "i": 0}
+        final = bool(chain and job.get("tier_final"))
+        if final:                                             # the steps ran at 2K: one last pass enlarges the finished picture to the size you chose
+            items = items + ["Upscale this picture without changing anything."]
+        g._batch = {"w": w, "job": job, "base": base, "items": items, "i": 0, "chain": chain, "last": "", "final": final}
         g.used = None
-        g.set_busy(True, "Starting...")
+        g.set_busy(True, gen_note or "Starting...")
         self._run_next(g)
         return True
+
+    def show_changes(self, g):
+        """The picture on show against the one before it: changed pixels in pink, with the share that changed."""
+        try:
+            import diff_view
+            a, b = str(g.history[g.hi - 1]), str(g.history[g.hi])
+            png, pct = diff_view.changes(a, b)
+            g.status.setText("%.1f %% of the picture changed. Pink = changed." % pct)
+            self.preview(png)
+        except Exception as ex:
+            g.status.setText("Could not compare the pictures (%s)." % str(ex)[:80])
 
     def _run_next(self, g):
         bt = g._batch
         item = bt["items"][bt["i"]]
         fixed = (bt["job"].get("local") or {}).get("seed")
         seed = (fixed + bt["i"]) % (2 ** 31) if fixed is not None else random.randint(0, 2 ** 31 - 1)       # a set seed counts up by one for each picture of a batch
+        if bt.get("chain") and bt.get("last") and os.path.exists(bt["last"]):          # edit steps: this step edits the picture the last step made
+            cpng = self._png_of(bt["last"])[0]
+            bj = dict(bt["job"])
+            bj["image"] = bj["markup"] = cpng
+            bj["images"] = [cpng] + (bt["job"].get("images") or [])[1:]
+            bt["job"] = bj
         job = dict(bt["job"], prompt=(bt["base"] + ("\n" if bt["base"] and item else "") + item).strip(), seed=seed)
         if hasattr(g, "seed_ed") and g.seed_ed.isVisible() and fixed is None:
             g.seed_ed.setPlaceholderText("last seed: %d" % seed)
-        tag = "" if len(bt["items"]) == 1 else "(%d of %d) " % (bt["i"] + 1, len(bt["items"]))
+        if bt.get("final") and bt["i"] == len(bt["items"]) - 1:
+            job["opts"] = dict(job.get("opts") or {}, tier=bt["job"].get("tier_final"), up=True)
+            job["prompt"] = "Upscale this picture without changing anything."
+        tag = "" if len(bt["items"]) == 1 else "(%s %d of %d) " % ("step" if bt.get("chain") else "picture", bt["i"] + 1, len(bt["items"]))
         ref = []
         th = self.win.start_job(bt["w"], job, lambda s, g=g, tag=tag: g.status.setText(tag + s), lambda imgs, err, g=g: self._done(g, imgs, err, ref[0] if ref else None))
         ref.append(th)
@@ -3130,6 +3201,7 @@ class NodeCanvas(QGraphicsView):
         self.add_used(g, getattr(th, "credits", None))
         bt = g._batch
         if err:
+            _Work._log("--- ERROR (%s): %s" % (bt["w"].get("name", ""), str(err)[:900]))       # the plain-words message hides this; the log keeps it
             self._finish(g, False, "Error: " + err)
             return
         saved = self.win.save_results(g.post_process(imgs), bt["w"]["name"])
@@ -3143,6 +3215,8 @@ class NodeCanvas(QGraphicsView):
                 g.status.setText("Layered SVG saved: " + sp)
         except Exception:
             pass
+        if saved:
+            bt["last"] = str(saved[0])
         for p in saved:
             g.add_result(p)                                   # every result stays in the node's history (arrows on the picture)
         bt["i"] += 1

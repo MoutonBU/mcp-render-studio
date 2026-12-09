@@ -172,7 +172,7 @@ def image_body(model_id, prompt, pngs, seed, size, opts=None):
         ww, hh = wh_for(size, max(1.0, min(16.0, TIER_MP.get(opts.get("tier") or "2K", 4.0))))
         body = {"prompt": prompt, "width": ww, "height": hh, "mode": "quality", "output_format": "png"}
         if pngs:
-            body["images"] = [b64(p) for p in pngs[:10]]
+            body["images"] = [b64(p) for p in pngs[:(14 if nb else 10)]]
         return body
     if fam == "openai":
         osz = "auto" if (opts.get("ratio") in (None, "Auto") and not opts.get("tier")) else min(("1024x1024", "1536x1024", "1024x1536"), key=lambda s_: abs(math.log((_wh(s_)[0] / float(_wh(s_)[1])) / ratio)))
@@ -189,14 +189,23 @@ def image_body(model_id, prompt, pngs, seed, size, opts=None):
             prompt += "\nStyle: %s" % opts["style"].strip()
         if nb and opts.get("colours"):
             prompt += "\nUse exactly these colours (hex): %s." % opts["colours"].strip()
-        parts = [{"text": prompt}] + [{"inlineData": {"mimeType": "image/png", "data": b64(p)}} for p in pngs[:10]]
+        if nb and opts.get("font"):
+            prompt += "\nSet any text in the font %s." % opts["font"].strip()
+        if nb and opts.get("cut") and pngs:
+            prompt += "\nCut out the main subject of the picture (or the part named above) and return only that, with a transparent background."
+        parts = [{"text": prompt}] + [{"inlineData": {"mimeType": "image/png", "data": b64(p)}} for p in pngs[:(14 if nb else 10)]]
         ic = dict({"aspectRatio": nearest(ratio, NB3_RATIOS if nb3 else GEMINI_RATIOS)},
                   **({"imageSize": {"1.5K": "2K", "2K": "2K", "3K": "4K", "4K": "4K", "8K": "8K" if nb3 else "4K"}[opts["tier"]]} if opts.get("tier") in ("1.5K", "2K", "3K", "4K", "8K") and ("gemini-3" in model_id or nb) else {}))
-        if nb and opts.get("transparent"):
+        if nb and opts.get("transparent") or (nb and opts.get("cut") and pngs):
             ic["background"] = "TRANSPARENT"                          # a PNG with a see-through background
         if nb and opts.get("layers") and pngs:
             ic["task"] = "SVG_LAYERING"                               # an editable layered SVG of the connected picture
-        return {"contents": [{"role": "user", "parts": parts}], "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": ic}}
+        elif nb and opts.get("up") and pngs:
+            ic["task"] = "UPSCALE"                                    # enlarge the connected picture to the chosen size
+        body = {"contents": [{"role": "user", "parts": parts}], "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": ic}}
+        if nb and opts.get("search"):
+            body["tools"] = [{"googleSearch": {}}]                   # search grounding: real places, products, facts
+        return body
     if fam == "grok":
         body = {"prompt": prompt, "n": 1, "aspect_ratio": nearest(ratio, GROK_RATIOS), "resolution": "1k" if opts.get("tier") in ("0.5K", "1K") else "2k", "response_format": "b64_json"}
         if pngs:
