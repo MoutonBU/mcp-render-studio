@@ -6,8 +6,14 @@ import math
 import cv2
 import numpy as np
 
+GLARE_GAIN = 12.0
 DEFAULTS = dict(on=False, weight=0.4, intensity=1.0, threshold=0.8, size=12.0, bloom=0.5, sides=6, rot=0.0, streak=0.3,
-                sat=0.0, warm=True, scratch=0.0, dust=0.0, flare=0.0, seed=1)
+                sat=0.0, warm=True, flare=0.0, seed=1, disp=0.25,
+                grate=False, g_dens=0.5, g_len=0.5, g_zoom=0.5, g_slope=0.0, g_str=0.6,
+                occl=False, o_pct=0.3, o_sym=True, o_rot=0.0, o_arc=0.0,
+                scratch=0.0, s_pat="random", s_streaks=3, s_dens=0.5, s_len=0.5, s_slope=0.3, s_wid=0.3, s_zoom=0.5, s_rot=0.0, s_sym=True,
+                dust=0.0, d_pat="random", d_dens=0.5, d_rad=0.5, d_jit=0.5, d_zoom=0.5, d_rot=0.0,
+                obst="", ob_zoom=1.0, ob_rot=0.0, ob_str=1.0, filt="")
 
 
 def merged(p):
@@ -20,38 +26,183 @@ def _lin(rgb):
     return np.power(np.clip(rgb, 0, 255) / 255.0, 2.2).astype(np.float32)
 
 
-def glare_kernel(R, sides, rot, streak, scratch, dust, seed):
-    """The glare filter: bright rays from the centre, one per blade edge (an odd number of blades gives twice as many rays), fading with distance."""
-    R = int(max(8, min(R, 420)))
-    n = 2 * R + 1
-    ax = np.arange(-R, R + 1, dtype=np.float32)
-    xx, yy = np.meshgrid(ax, ax)
-    r = np.sqrt(xx * xx + yy * yy) + 1e-3
-    th = np.arctan2(yy, xx)
-    rays = sides if sides >= 3 and sides % 2 == 0 else (2 * sides if sides >= 3 else 4)
-    seg = 2 * math.pi / rays
-    d = np.abs(np.mod(th - math.radians(rot) + seg / 2, seg) - seg / 2)           # angle to the nearest ray
-    perp = r * np.sin(np.minimum(d, math.pi / 2))
-    wd = max(0.8, 0.006 * R) * (1.0 + 7.0 * streak)                                # the ray widens with distance when streak is up
-    spread = wd * (1.0 + streak * r / max(R, 1) * 3.0)
-    ray = np.exp(-(perp / spread) ** 2) / (1.0 + r / (0.04 * R)) ** 1.15
-    rng = np.random.RandomState(int(seed))
-    if scratch > 0:                                                                # scratches: some rays brighter, some missing, fine extra streaks
-        m = 720
-        noise = rng.rand(m).astype(np.float32)
-        noise = np.convolve(np.concatenate([noise[-8:], noise, noise[:8]]), np.ones(5, np.float32) / 5.0, mode="same")[8:-8]
-        noise = (noise - noise.min()) / max(1e-6, noise.max() - noise.min())
-        ang = (th + math.pi) / (2 * math.pi) * (m - 1)
-        mod = np.interp(ang, np.arange(m), noise).astype(np.float32)
-        ray = ray * (1.0 - scratch * (1.0 - mod)) + scratch * 0.35 * mod * np.exp(-r / (0.4 * R)) * (1.0 / (1.0 + r / (0.05 * R)))
-    if dust > 0:                                                                   # dust: tiny dots that break the glow up
-        dots = (rng.rand(n // 6 + 1, n // 6 + 1) > 0.985).astype(np.float32)
-        dots = cv2.resize(cv2.GaussianBlur(dots, (0, 0), 1.0), (n, n), interpolation=cv2.INTER_CUBIC)
-        dots = np.clip(dots * 6, 0, 1)
-        ray = ray * (1.0 - dust * 0.9 * dots)
-    ray = ray * np.clip((R - r) / (0.25 * R), 0, 1)
-    s = float(ray.sum())
-    return (ray / s).astype(np.float32) if s > 0 else ray
+AP = 256            # the aperture is drawn at 256 px; its diffraction pattern (what a real lens does to a point of light) is the glare filter
+FFT = 1024
+
+
+def _rot_pts(x, y, deg):
+    c, s_ = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    return x * c - y * s_, x * s_ + y * c
+
+
+def _lines(rng, pat, count, length, slope, wid, zoom, rot, sym, streaks):
+    """Scratch pattern in the aperture plane: 0..1, 1 where a scratch is."""
+    L = np.zeros((AP, AP), np.float32)
+    c = AP / 2.0
+    th = max(1, int(round(1 + 3.0 * wid)))
+    ln = length * AP * 0.9
+    if pat == "random":
+        n = int(4 + count * 24)
+        for _ in range(n):
+            x0, y0 = rng.uniform(-0.6, 0.6, 2) * AP * 0.5 + c
+            ang = math.radians(rot + 90.0 + (rng.rand() - 0.5) * slope * 180.0)
+            for j in range(int(max(1, streaks))):
+                off = (j - (streaks - 1) / 2.0) * (2 + wid * 3)
+                dx, dy = math.cos(ang) * ln / 2, math.sin(ang) * ln / 2
+                ox, oy = -math.sin(ang) * off, math.cos(ang) * off
+                t = max(1, int(round(th * (1 + (rng.rand() - 0.5) * wid))))
+                for sg in ((1,) if not sym else (1, -1)):
+                    cv2.line(L, (int(c + sg * (x0 - c + ox) - dx), int(c + sg * (y0 - c + oy) - dy)), (int(c + sg * (x0 - c + ox) + dx), int(c + sg * (y0 - c + oy) + dy)), 1.0, t)
+    else:
+        sets = {"stripes": (0.0,), "square": (0.0, 90.0), "hex": (0.0, 60.0, 120.0)}.get(pat, (0.0,))
+        sp = max(4.0, AP * (0.5 - 0.42 * zoom) * 0.5)
+        for base in sets:
+            ang = math.radians(base + rot)
+            nx, ny = -math.sin(ang), math.cos(ang)
+            tx, ty = math.cos(ang), math.sin(ang)
+            for k in range(-int(AP / sp), int(AP / sp) + 1):
+                if count < 1.0 and rng.rand() > 0.35 + count * 0.65:
+                    continue
+                px, py = c + nx * k * sp, c + ny * k * sp
+                a_ = ang + (rng.rand() - 0.5) * slope * 0.5
+                dx, dy = math.cos(a_) * ln, math.sin(a_) * ln
+                cv2.line(L, (int(px - dx), int(py - dy)), (int(px + dx), int(py + dy)), 1.0, th)
+    return np.clip(cv2.GaussianBlur(L, (0, 0), 0.8), 0, 1)
+
+
+def _dots(rng, pat, dens, radvar, jit, zoom, rot):
+    D = np.zeros((AP, AP), np.float32)
+    c = AP / 2.0
+    base = max(1.5, AP * (0.012 + 0.03 * zoom))
+    if pat == "random":
+        n = int(8 + dens * 120)
+        for _ in range(n):
+            x, y = rng.rand(2) * AP
+            cv2.circle(D, (int(x), int(y)), int(max(1, base * (1 + (rng.rand() - 0.5) * 2 * radvar))), 1.0, -1)
+    else:
+        sp = base * (3.0 + (1.0 - dens) * 6.0)
+        n = int(AP / sp) + 2
+        for i in range(-n, n + 1):
+            for j in range(-n, n + 1):
+                x = i * sp + (0.5 * sp if (pat == "hex" and j % 2) else 0.0)
+                y = j * sp * (0.866 if pat == "hex" else 1.0)
+                x += (rng.rand() - 0.5) * jit * sp
+                y += (rng.rand() - 0.5) * jit * sp
+                xr, yr = _rot_pts(x, y, rot)
+                cv2.circle(D, (int(c + xr), int(c + yr)), int(max(1, base * (1 + (rng.rand() - 0.5) * 2 * radvar))), 1.0, -1)
+    return np.clip(cv2.GaussianBlur(D, (0, 0), 0.7), 0, 1)
+
+
+def _load_gray(path):
+    try:
+        g = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
+        return None if g is None else g.astype(np.float32) / 255.0
+    except Exception:
+        return None
+
+
+def aperture(p):
+    """The lens opening as a picture (1 = open, 0 = blocked): blades, then occlusion, grating, scratches, dust and an obstacle image on top."""
+    import lensblur
+    k = lensblur.kernel(AP / 2 - 3, int(p["sides"]) if p["sides"] >= 3 else 0, 0.0, float(p["rot"]), 0.0)
+    m = (k > 0).astype(np.float32)
+    ap = np.zeros((AP, AP), np.float32)
+    n = min(AP, m.shape[0])
+    o = (AP - n) // 2
+    ap[o:o + n, o:o + n] = m[:n, :n]
+    yy, xx = np.mgrid[0:AP, 0:AP].astype(np.float32)
+    x, y = (xx - AP / 2) / (AP / 2), (yy - AP / 2) / (AP / 2)
+    rng = np.random.RandomState(int(p["seed"]))
+    if p["occl"]:                                                                  # part of the opening is blocked: a straight edge, or an arc (like the edge of another lens)
+        u, w = _rot_pts(x, y, float(p["o_rot"]))
+        cut = 1.0 - float(p["o_pct"])
+        curve = float(p["o_arc"]) * 0.9 * w * w
+        ap = ap * ((u + curve) < cut)
+        if p["o_sym"]:
+            ap = ap * ((-u + curve) < cut)
+    if p["grate"]:                                                                 # grating along the sides: fine lines that make a halo of rays round the lights
+        u, w = _rot_pts(x, y, float(p["g_slope"]) * 90.0)
+        freq = 6.0 + 60.0 * float(p["g_zoom"])
+        bars = (np.sin(u * freq * math.pi) > (1.0 - 2.0 * float(p["g_dens"])))
+        rr = np.sqrt(x * x + y * y)
+        band = np.clip((rr - (1.0 - 0.5 * float(p["g_len"]))) / 0.15, 0, 1)
+        ap = ap * (1.0 - float(p["g_str"]) * bars * band)
+    if p["scratch"] > 0:
+        L = _lines(rng, p["s_pat"], float(p["s_dens"]), float(p["s_len"]), float(p["s_slope"]), float(p["s_wid"]), float(p["s_zoom"]), float(p["s_rot"]), bool(p["s_sym"]), int(p["s_streaks"]))
+        ap = ap * (1.0 - float(p["scratch"]) * L)
+    if p["dust"] > 0:
+        D = _dots(rng, p["d_pat"], float(p["d_dens"]), float(p["d_rad"]), float(p["d_jit"]), float(p["d_zoom"]), float(p["d_rot"]))
+        ap = ap * (1.0 - float(p["dust"]) * D)
+    if p["obst"]:
+        g = _load_gray(p["obst"])
+        if g is not None:
+            z = max(0.2, float(p["ob_zoom"]))
+            g = cv2.resize(g, (AP, AP), interpolation=cv2.INTER_AREA)
+            M = cv2.getRotationMatrix2D((AP / 2, AP / 2), float(p["ob_rot"]), z)
+            g = cv2.warpAffine(g, M, (AP, AP), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=1.0)
+            st = float(np.clip(p["ob_str"], 0, 1))
+            ap = ap * ((1.0 - st) + st * g)
+    return ap
+
+
+def _psf(p):
+    """Diffraction pattern of the aperture: |FFT|^2. A real lens spreads every point of light into exactly this (rays, halos, the effect of scratches and dust). Returns the 1024 px pattern."""
+    ap = aperture(p)
+    big = np.zeros((FFT, FFT), np.float32)
+    o = (FFT - AP) // 2
+    big[o:o + AP, o:o + AP] = ap
+    f = np.fft.fftshift(np.fft.fft2(big))
+    return (np.abs(f) ** 2).astype(np.float32)
+
+
+def _fit(img, K):
+    """img resized to K x K (K odd) round its centre."""
+    h = img.shape[0]
+    cr = min(h, max(8, int(K * 1.0)))
+    o = (h - cr) // 2
+    a = img[o:o + cr, o:o + cr]
+    return cv2.resize(a, (K, K), interpolation=cv2.INTER_AREA)
+
+
+def glare_kernels(R, p):
+    """The glare filter(s), one per colour when dispersion is on (red is spread a little wider than blue, as in glass). Each sums to 1."""
+    R = int(max(8, min(R, 400)))
+    K = 2 * R + 1
+    if p["filt"]:
+        g = _load_gray(p["filt"])
+        if g is not None:
+            k = cv2.resize(g, (K, K), interpolation=cv2.INTER_AREA)
+            k = k / max(1e-6, float(k.sum()))
+            return [k.astype(np.float32)]
+    P = _psf(p)
+    P = np.minimum(P / max(1e-9, float(P.max())), 0.015)                           # the raw pattern has a huge dynamic range: cap the bright core (that is the bloom's job) so the long rays show
+    P = np.power(P / 0.015, 0.8)
+    ks = []
+    chans = [1.0] if p["disp"] <= 0.02 else [1.0 + 0.10 * float(p["disp"]), 1.0, 1.0 - 0.10 * float(p["disp"])]
+    for sc in chans:
+        # the pattern is scaled about its centre: a larger scale = the rays reach further
+        Ks = int(K / sc) | 1
+        k = _fit(P, Ks)
+        if Ks != K:
+            out = np.zeros((K, K), np.float32)
+            o = abs(K - Ks) // 2
+            if Ks > K:
+                out = k[o:o + K, o:o + K]
+            else:
+                out[o:o + Ks, o:o + Ks] = k
+            k = out
+        if p["streak"] > 0:                                                        # streak blur: the rays spread over a small angle
+            a = float(p["streak"]) * 12.0
+            acc = np.zeros_like(k)
+            for t in np.linspace(-a, a, 7):
+                M = cv2.getRotationMatrix2D((K / 2, K / 2), t, 1.0)
+                acc += cv2.warpAffine(k, M, (K, K), flags=cv2.INTER_LINEAR)
+            k = acc / 7.0
+        yy, xx = np.mgrid[0:K, 0:K].astype(np.float32)
+        r = np.sqrt((xx - R) ** 2 + (yy - R) ** 2)
+        k = k * np.clip((R - r) / (0.2 * R), 0, 1)
+        ks.append((k / max(1e-9, float(k.sum()))).astype(np.float32))
+    return ks
 
 
 def bloom_layer(src, R):
@@ -114,14 +265,19 @@ def apply(rgb, p, work=960):
     gate = gate * gate * (3 - 2 * gate)
     spot = np.clip((lum - cv2.GaussianBlur(lum, (0, 0), max(3.0, 0.03 * math.hypot(*lum.shape))) * 1.2) / 0.25, 0, 1)    # lights stand out from what is round them: a big lit wall is not a light
     src = lin * (gate * (0.7 + 0.3 * spot))[:, :, None] * float(p["intensity"])
+    srcg = lin * (gate * (0.15 + 0.85 * spot))[:, :, None] * float(p["intensity"])        # rays come from compact lights, not from big lit surfaces
     R = max(6.0, float(p["size"]) / 100.0 * diag)
     mix = float(np.clip(p["bloom"], 0, 1))
     layer = np.zeros_like(lin)
     if mix > 0:
         layer += bloom_layer(src, R) * mix * 2.6
     if mix < 1:
-        k = glare_kernel(R, int(p["sides"]), float(p["rot"]), float(p["streak"]), float(p["scratch"]), float(p["dust"]), int(p["seed"]))
-        layer += cv2.filter2D(src, -1, k, borderType=cv2.BORDER_CONSTANT) * (1 - mix) * 16.0
+        ks = glare_kernels(R, p)
+        if len(ks) == 1:
+            gl = cv2.filter2D(srcg, -1, ks[0], borderType=cv2.BORDER_CONSTANT)
+        else:
+            gl = np.stack([cv2.filter2D(srcg[:, :, c], -1, ks[c], borderType=cv2.BORDER_CONSTANT) for c in range(3)], axis=2)
+        layer += gl * (1 - mix) * GLARE_GAIN
     if p["flare"] > 0:
         layer += flare_layer(src, diag, int(p["sides"]), float(p["rot"]), float(p["flare"]))
     if p["sat"] > 0:                                                              # tint the light cold or warm; 0 keeps the colour of the light it came from

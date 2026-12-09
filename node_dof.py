@@ -146,6 +146,10 @@ class DofDialog(QDialog):
         ap = QHBoxLayout()
         self.edge = sl("Centre bias:", "edge", -100, 100, 0.15, "Like V-Ray's Center Bias. Above 0: brighter rim on each disc (a ring, like a lens with spherical aberration). Below 0: brighter middle. 0 = flat discs.")
         self.aniso = sl("Anisotropy:", "aniso", -100, 100, 0.0, "Like V-Ray's Anisotropy: stretches every out-of-focus highlight sideways (above 0) or up and down (below 0), like an anamorphic lens.")
+        self.bk = QPushButton(os.path.basename(self.dof.get("bokeh", "")) or "Bokeh image...")
+        self.bk.setToolTip("Optional: a picture of the lens opening (white = light passes, black = blocked) used as the shape of every out-of-focus highlight, like V-Ray's bokeh texture. Click again to clear.")
+        self.bk.clicked.connect(self._bokeh)
+        ap.addWidget(self.bk)
         self.shape = QLabel()
         self.shape.setFixedSize(54, 54)
         ap.addWidget(self.shape)
@@ -203,6 +207,17 @@ class DofDialog(QDialog):
         except Exception:
             pass
 
+    def _bokeh(self):
+        if self.dof.get("bokeh"):
+            self.dof.pop("bokeh", None)
+            self.bk.setText("Bokeh image...")
+            return
+        from PySide6.QtWidgets import QFileDialog
+        f, _ = QFileDialog.getOpenFileName(self, "Picture of the lens opening (white = open)", "", "Pictures (*.png *.jpg *.jpeg *.bmp)")
+        if f:
+            self.dof["bokeh"] = f
+            self.bk.setText(os.path.basename(f))
+
     def turn_off(self):
         self.off = True
         self.accept()
@@ -257,6 +272,7 @@ class DofDialog(QDialog):
     def result(self):
         if self.off:
             return {"lfx": self.dof["lfx"]} if self.dof.get("lfx") else {}
+        # (bokeh picture path stays in self.dof and is copied below)
         d = dict(self.dof)
         d["lens"] = self.lens.currentData()
         d.update(self._vals())
@@ -364,6 +380,18 @@ def _guided(p, guide, r, eps):
     return m(a) * guide + m(b)
 
 
+def _bokeh_shape(path):
+    """The picture of the lens opening chosen for the bokeh, or None."""
+    if not path or not os.path.exists(path):
+        return None
+    import cv2
+    g = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
+    if g is None:
+        return None
+    g = cv2.resize(g, (129, 129), interpolation=cv2.INTER_AREA).astype('float32') / 255.0
+    return g if g.sum() > 1 else None
+
+
 def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
     """A copy of the picture with a lens blur that follows the depth map: sharp at the focus distance, softer the further a surface is in front of or behind it. Returns the new file path."""
     import numpy as np
@@ -420,7 +448,7 @@ def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
     coc_s = (cv2.resize(coc.astype(np.float32), (sw, sh), interpolation=cv2.INTER_AREA) * ws) if ws < 1 else coc.astype(np.float32)
     near_s = cv2.resize(near.astype(np.uint8), (sw, sh), interpolation=cv2.INTER_NEAREST).astype(bool) if ws < 1 else near
     bl = lensblur.lens_blur(small, coc_s, near_s, blades=int(dof.get("blades", 7)), roundness=float(dof.get("round", 0.25)), rot=float(dof.get("rot", 0.0)),
-                            highlight=float(dof.get("hl", 1.5)), edge=float(dof.get("edge", 0.15)), aniso=float(dof.get("aniso", 0.0)))
+                            highlight=float(dof.get("hl", 1.5)), edge=float(dof.get("edge", 0.15)), aniso=float(dof.get("aniso", 0.0)), shape=_bokeh_shape(dof.get("bokeh")))
     if ws < 1:
         bl = cv2.resize(bl, (W, H), interpolation=cv2.INTER_CUBIC)
     m = np.clip(coc / 1.2, 0.0, 1.0)
