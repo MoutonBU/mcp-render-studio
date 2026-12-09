@@ -72,7 +72,7 @@ def lens_blur(rgb, coc, near, blades=7, roundness=0.25, rot=0.0, highlight=1.5, 
     spot = np.clip((lum - surround * 1.35 - 0.05) / 0.25, 0, 1)                      # only a small point much brighter than what is round it counts: a lit wall or a white duvet is not a highlight
     ramp = ramp * spot
     blurred = np.clip((coc - 0.6) / 2.4, 0, 1)
-    gain = 1.0 + float(highlight) * 3.0 * ramp * blurred
+    gain = 1.0 + float(highlight) * 1.6 * ramp * blurred
     lin = lin * gain[:, :, None]
 
     top = float(coc.max())
@@ -133,5 +133,8 @@ def lens_blur(rgb, coc, near, blades=7, roundness=0.25, rot=0.0, highlight=1.5, 
             out += blurred(i + 1) * w1[:, :, None]
         if i > 0:
             cache.pop(i - 1, None)
+    k = 0.85                                                  # soft shoulder: boosted highlights roll off instead of clipping flat white
+    hi = np.maximum(out - k, 0.0)
+    out = np.where(out > k, k + (1.0 - k) * (1.0 - np.exp(-hi / (1.0 - k))), out)
     res = np.power(np.clip(out, 0, 1), 1 / 2.2) * 255.0
     return res.astype(np.float32)

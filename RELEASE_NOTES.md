@@ -1,3 +1,6 @@
+## 1.0.426
+- Depth of field: no more clipped highlights. Bright spots on linen, pillows and lamps were boosted too hard and cut off to flat white when blurred. The boost is gentler and the brightest values now roll off softly instead of clipping. The Highlights slider still works the same way, just less harsh.
+
 ## 1.0.425
 - Match Angle (Room) with Seedream: the vanity, chair, mirror and plant no longer disappear. The short Seedream request used to send only the Room shot and an object sheet that held just the labelled objects (the bed), so anything else in the reference was dropped. It now also sends the Room projection and the object sheet lists every significant object of the reference.
 
