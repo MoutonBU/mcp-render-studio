@@ -1,3 +1,6 @@
+## 1.0.384
+- Depth of field no longer copies the outlines of the depth map. The depth map now only says where the focus is and how far things are in broad terms; it is smoothed and reshaped to follow the edges of the finished picture, so the blur has no box-shaped zones around the CAD furniture and goes soft gradually.
+
 ## 1.0.383
 - How to: an (i) button on the canvas toolbar opens step-by-step cards inside the program: which node to use and what to press (new angle, keep the whole room the same, first and last frame for video, change one thing, depth of field, match the reference camera, mark up any picture).
 - First and last frame stay the same. A picture made from a Room viewer shot now remembers the camera it was shot from. Press Use result as reference on the first frame, move the camera, take the new shot and press New angle: the first frame is painted onto the room from the new camera automatically (nothing to line up by hand) and the prompt says every fold, cushion, plant leaf and lamp must stay exactly as it is.

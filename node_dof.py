@@ -259,6 +259,18 @@ def _gauss(a, sigma):
     return out
 
 
+def _guided(p, guide, r, eps):
+    """Edge-aware smoothing of p that follows the edges of guide (He et al. guided filter): the depth map takes on the outlines of the real picture."""
+    def m(a):
+        return _box(_box(a, r, 0), r, 1)
+    mi, mp = m(guide), m(p)
+    cov = m(guide * p) - mi * mp
+    var = m(guide * guide) - mi * mi
+    a = cov / (var + eps)
+    b = mp - a * mi
+    return m(a) * guide + m(b)
+
+
 def apply_blur(img_path, depth_path, dof, out_path=None):
     """A copy of the picture with a lens blur that follows the depth map: sharp at the focus distance, softer the further a surface is in front of or behind it. Returns the new file path."""
     import numpy as np
@@ -283,7 +295,26 @@ def apply_blur(img_path, depth_path, dof, out_path=None):
         zfoc = zn * math.exp((1.0 - dof["focus"] / 255.0) * math.log(zf / zn))
     else:
         zfoc = float(np.median(z[H // 3: 2 * H // 3, W // 3: 2 * W // 3]))        # no spot chosen: the middle of the picture
-    coc = k * W * np.abs(1.0 / zfoc - 1.0 / z)                                    # blur radius in pixels
+    inv = 1.0 / z
+    try:                                                                          # the depth map belongs to the 3D shot, the picture was painted from it: make its outlines follow the PICTURE (real chair, real bed), not the CAD boxes
+        guide = (rgb[:, :, 0] * 0.3 + rgb[:, :, 1] * 0.59 + rgb[:, :, 2] * 0.11) / 255.0
+        small = max(1.0, W / 480.0)                                               # work at ~480 px wide: fast
+        from PySide6.QtGui import QImage as _QI
+        sw, sh = int(W / small), int(H / small)
+
+        def down(a):
+            return np.array(_QI(np.ascontiguousarray(((a - a.min()) / max(1e-9, a.max() - a.min()) * 255).astype(np.uint8)).data, W, H, W, _QI.Format.Format_Grayscale8).scaled(sw, sh, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).constBits(), dtype=np.uint8).reshape(sh, -1)[:, :sw].astype(np.float32) / 255.0
+        gs = down(guide)
+        lo, hi_ = float(inv.min()), float(inv.max())
+        ps = down(inv) * (hi_ - lo) + lo
+        ps = _gauss(ps, max(3.0, sw * 0.022))                                    # the CAD outlines are not the picture's outlines: only the broad near-to-far gradation is trusted
+        fs = _guided(ps, gs, max(3, int(sw * 0.035)), 0.02)
+        ps2 = np.clip(fs, lo, hi_).astype(np.float32)
+        full = _QI(np.ascontiguousarray(((ps2 - lo) / max(1e-9, hi_ - lo) * 255).astype(np.uint8)).data, sw, sh, sw, _QI.Format.Format_Grayscale8).scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        inv = np.frombuffer(full.constBits(), dtype=np.uint8).reshape(H, full.bytesPerLine())[:, :W].astype(np.float32) / 255.0 * (hi_ - lo) + lo
+    except Exception:
+        inv = 1.0 / z
+    coc = k * W * np.abs(1.0 / zfoc - inv)                                        # blur radius in pixels
     coc = np.clip(coc, 0.0, 0.035 * W)
     coc = _gauss(coc.astype(np.float32), max(1.0, W / 700.0))                        # no hard steps in the blur
     sc = W / 1536.0
