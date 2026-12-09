@@ -1,0 +1,165 @@
+"""A small z-buffer renderer in numpy for the Room viewer: every pixel shows the surface that is really nearest, so walls, ceilings and furniture in a room are always in the right order
+(the Site viewer's far-to-near painter is fine outdoors but tears at the corners of thick walls indoors).
+A soup is (V, F, C): vertices (n,3) float, triangles (m,3) int, one colour (m,3) uint8 per triangle. x = east, y = north, z = up, metres.
+"""
+import math
+
+import numpy as np
+from PySide6.QtGui import QImage
+
+SUN = np.array([0.45, -0.35, 0.82])
+SUN = SUN / np.linalg.norm(SUN)
+NEAR = 0.05
+SKY = (232, 234, 238)
+
+
+def soup_from_mesh(mesh):
+    """(V, F, C) from a viewer3d Mesh (python lists)."""
+    return (np.asarray(mesh.v, dtype=np.float32).reshape(-1, 3), np.asarray(mesh.f, dtype=np.int32).reshape(-1, 3), np.asarray(mesh.c, dtype=np.uint8).reshape(-1, 3)[:, :3])
+
+
+def basis(cam):
+    """eye, right, up, forward of a viewer3d.Camera as numpy vectors."""
+    e, r, u, f = cam.basis()
+    return np.array(e, dtype=np.float64), np.array(r, dtype=np.float64), np.array(u, dtype=np.float64), np.array(f, dtype=np.float64)
+
+
+def _clip_near(tri):
+    """A triangle (3 camera-space points) cut at the near plane: 0, 3 or 4 points, as a list of triangles."""
+    out = []
+    for i in range(3):
+        a, b = tri[i], tri[(i + 1) % 3]
+        if a[2] >= NEAR:
+            out.append(a)
+        if (a[2] >= NEAR) != (b[2] >= NEAR):
+            t = (NEAR - a[2]) / (b[2] - a[2])
+            out.append(a + (b - a) * t)
+    if len(out) < 3:
+        return []
+    return [np.array([out[0], out[i], out[i + 1]]) for i in range(1, len(out) - 1)]
+
+
+def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True):
+    """The picture as a QImage. mode "color": flat-shaded surfaces in their colours on a pale sky. mode "depth": near is white, far is black, sky black. ss = supersampling (2 = smoother edges, 4x the work)."""
+    Vt, F, C = soup
+    w, h = int(W * ss), int(H * ss)
+    eye, r, u, fw = basis(cam)
+    f = (w / 2.0) / math.tan(math.radians(cam.fov / 2.0))
+    d = Vt.astype(np.float64) - eye
+    cv = np.stack([d @ r, d @ u, d @ fw], axis=1)                       # camera space: x right, y up, z forward
+    P = cv[F]                                                           # (m,3,3)
+    # flat shading from the face normal (both sides lit the same: a wall seen from either side)
+    wp = Vt[F].astype(np.float64)
+    nrm = np.cross(wp[:, 1] - wp[:, 0], wp[:, 2] - wp[:, 0])
+    nl = np.linalg.norm(nrm, axis=1)
+    ok = nl > 1e-12
+    lam = np.zeros(len(F))
+    lam[ok] = np.abs(nrm[ok] @ SUN) / nl[ok]
+    shade = (0.45 + 0.55 * lam) if lit else np.ones(len(F))                 # lit=False: the colours as they are (a picture turned into 3D)
+    col = np.clip(C.astype(np.float64) * shade[:, None], 0, 255)
+    # triangles that cross the near plane are cut; those behind it are dropped
+    zmin = P[:, :, 2].min(axis=1)
+    keep = ok & (P[:, :, 2].max(axis=1) >= NEAR)
+    straddle = keep & (zmin < NEAR)
+    tris, cols = [P[keep & ~straddle]], [col[keep & ~straddle]]
+    ids = np.nonzero(straddle)[0]
+    if len(ids):
+        extra, ecol = [], []
+        for i in ids:
+            for t in _clip_near(P[i]):
+                extra.append(t)
+                ecol.append(col[i])
+        if extra:
+            tris.append(np.array(extra))
+            cols.append(np.array(ecol))
+    T = np.concatenate(tris) if len(tris) > 1 else tris[0]
+    TC = np.concatenate(cols) if len(cols) > 1 else cols[0]
+    zbuf = np.full(w * h, np.inf, dtype=np.float32)
+    tid = np.full(w * h, -1, dtype=np.int64)
+    if len(T):
+        zz = T[:, :, 2]
+        sx = w / 2.0 + f * T[:, :, 0] / zz
+        sy = h / 2.0 - f * T[:, :, 1] / zz
+        x0 = np.floor(sx.min(axis=1)).astype(np.int64)
+        x1 = np.ceil(sx.max(axis=1)).astype(np.int64)
+        y0 = np.floor(sy.min(axis=1)).astype(np.int64)
+        y1 = np.ceil(sy.max(axis=1)).astype(np.int64)
+        vis = (x1 >= 0) & (x0 < w) & (y1 >= 0) & (y0 < h)
+        area = (sx[:, 1] - sx[:, 0]) * (sy[:, 2] - sy[:, 0]) - (sx[:, 2] - sx[:, 0]) * (sy[:, 1] - sy[:, 0])
+        vis &= np.abs(area) > 1e-9
+        idx = np.nonzero(vis)[0]
+        x0c, y0c = np.clip(x0, 0, w - 1), np.clip(y0, 0, h - 1)
+        x1c, y1c = np.clip(x1, 0, w - 1), np.clip(y1, 0, h - 1)
+        STRIP = 64                                                      # a big triangle is drawn in strips of 64 rows, so one step never needs much memory
+        ns = np.maximum(1, np.ceil((y1c[idx] - y0c[idx] + 1) / float(STRIP)).astype(np.int64))
+        starts = np.cumsum(ns) - ns
+        wt = np.repeat(idx, ns)
+        sn = np.arange(len(wt)) - np.repeat(starts, ns)
+        wy0 = y0c[wt] + sn * STRIP
+        wy1 = np.minimum(y1c[wt], wy0 + STRIP - 1)
+        wx0, wx1 = x0c[wt], x1c[wt]
+        bw, bh = wx1 - wx0 + 1, wy1 - wy0 + 1
+        cls_w = 2 ** np.ceil(np.log2(np.maximum(bw, 1))).astype(np.int64)
+        cls_h = 2 ** np.ceil(np.log2(np.maximum(bh, 1))).astype(np.int64)
+        key = cls_w * 100000 + cls_h
+        for k in np.unique(key):
+            sel = np.nonzero(key == k)[0]
+            cw, ch = int(k // 100000), int(k % 100000)
+            per = max(1, chunk // (cw * ch))
+            for a in range(0, len(sel), per):
+                q = sel[a:a + per]
+                _raster(wt[q], wx0[q], wy0[q], wx1[q], wy1[q], sx, sy, zz, cw, ch, w, h, zbuf, tid)
+    if mode == "depth":
+        vis_z = zbuf[np.isfinite(zbuf)]
+        out = np.zeros((h, w), dtype=np.uint8)
+        if len(vis_z):
+            zn = max(0.3, float(vis_z.min()))
+            zf = max(zn * 3.0, float(np.percentile(vis_z, 93)))
+            lg = math.log(zf / zn)
+            z2 = zbuf.reshape(h, w)
+            g = 255.0 * np.clip(1.0 - np.log(np.maximum(z2, zn) / zn) / lg, 0.0, 1.0)
+            out = np.where(np.isfinite(z2), g, 0.0).astype(np.uint8)
+        rgb = np.repeat(out[:, :, None], 3, axis=2)
+    else:
+        rgb = np.empty((h * w, 3), dtype=np.uint8)
+        rgb[:] = SKY
+        hit = tid >= 0
+        rgb[hit] = TC[tid[hit]].astype(np.uint8)
+        rgb = rgb.reshape(h, w, 3)
+    img = QImage(np.ascontiguousarray(rgb).data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
+    if ss != 1:
+        from PySide6.QtCore import Qt
+        img = img.scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    return img
+
+
+def _raster(s, bx0, by0, bx1, by1, sx, sy, zz, cw, ch, w, h, zbuf, tid):
+    """Draws the pieces (triangle s[i] inside the pixel box bx0..bx1 x by0..by1, which fits cw x ch) into the buffers; the nearest surface wins."""
+    gx = bx0[:, None, None] + np.arange(cw)[None, None, :]
+    gy = by0[:, None, None] + np.arange(ch)[None, :, None]
+    inside_box = (gx <= bx1[:, None, None]) & (gy <= by1[:, None, None])
+    px, py = gx + 0.5, gy + 0.5
+    ax, ay, bx, by, cx, cy = (sx[s, 0][:, None, None], sy[s, 0][:, None, None], sx[s, 1][:, None, None], sy[s, 1][:, None, None], sx[s, 2][:, None, None], sy[s, 2][:, None, None])
+    den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+    den = np.where(np.abs(den) < 1e-12, 1e-12, den)
+    l0 = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / den
+    l1 = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / den
+    l2 = 1.0 - l0 - l1
+    eps = -1e-6
+    inside = inside_box & (l0 >= eps) & (l1 >= eps) & (l2 >= eps)
+    iz0, iz1, iz2 = 1.0 / zz[s, 0][:, None, None], 1.0 / zz[s, 1][:, None, None], 1.0 / zz[s, 2][:, None, None]
+    z = 1.0 / np.maximum(l0 * iz0 + l1 * iz1 + l2 * iz2, 1e-9)
+    ti = np.broadcast_to(s[:, None, None], inside.shape)
+    flat = (gy * w + gx)
+    m = inside & (gx >= 0) & (gx < w) & (gy >= 0) & (gy < h)
+    fi, fz, ft = flat[m], z[m].astype(np.float32), ti[m]
+    if not len(fi):
+        return
+    near = fz < zbuf[fi]
+    fi, fz, ft = fi[near], fz[near], ft[near]
+    if not len(fi):
+        return
+    order = np.argsort(-fz, kind="stable")                 # farthest first, so the last write to a pixel is the nearest
+    fi, fz, ft = fi[order], fz[order], ft[order]
+    zbuf[fi] = fz
+    tid[fi] = ft

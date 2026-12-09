@@ -2054,6 +2054,11 @@ class NodeCanvas(QGraphicsView):
             if isinstance(it, GenNode):
                 m.addAction("Run this node", lambda n=it: self.run_or_stop(n))
                 m.addAction("Run from this node (and everything after it)", lambda n=it: self.run_from(n))
+                if it.kind == "gen" and not it.busy:
+                    def _broll(n=it):
+                        import broll
+                        broll.open_dialog(self, n)
+                    m.addAction("B-roll shots from the connected picture...", _broll)
                 if len(getattr(it, "history", []) or []) > 1 and getattr(it, "hi", 0) > 0 and not it.is_video:
                     m.addAction("Show what the last edit changed (pink)", lambda n=it: self.show_changes(n))
             if it.path:
@@ -3129,8 +3134,7 @@ class NodeCanvas(QGraphicsView):
             base = "Edit the first picture: change only what is described below and keep everything else exactly the same.\n" + base
             o_ = job.get("opts") or {}
             if o_.get("tier") in ("4K", "8K") and not o_.get("up"):      # every 4K/8K edit re-renders and re-upscales the whole picture: texture breaks down after a few edits
-                o_["tier"] = "2K"
-                job["tier_final"] = o_["tier"]
+                job["tier_final"] = o_["tier"]                          # the size you chose: the last pass enlarges to it
                 o_["tier"] = "2K"
                 gen_note = "Editing at 2K so the picture does not wear down (tick Upscale for the final 4K/8K)."
         lo = g.local_opts() if hasattr(g, "local_opts") else None

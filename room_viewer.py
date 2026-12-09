@@ -1,0 +1,844 @@
+"""Room viewer: open a 3D model of a room or house (IFC, glTF/GLB, OBJ, 3DS...), walk around inside it, set the lens and take a shot.
+The shot (a plain view of the model, plus its depth map) is put on the canvas and connected to a Match Angle card together with your finished picture,
+so the AI repaints that exact camera with the same furniture and materials as the finished picture. The model decides where everything stands.
+Uses the program's own software renderer (viewer3d), so it needs no graphics card."""
+import math
+import os
+import time
+
+from PySide6.QtCore import QPointF, QRectF, QTimer, Qt
+from PySide6.QtGui import QColor, QImage, QPainter, QPen
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget)
+
+import site_guide as S
+import numpy as np
+
+import viewer3d as V
+import zbuf as Z
+from node_canvas import _Work
+
+SIZES = {"1600 x 900 (16:9)": (1600, 900), "1920 x 1080 (16:9)": (1920, 1080), "1536 x 1024 (3:2)": (1536, 1024), "1200 x 1200 (square)": (1200, 1200), "1024 x 1536 (portrait)": (1024, 1536)}
+LENSES = ("14", "18", "24", "28", "35", "50")                    # mm on a full-frame sensor (horizontal): 14 is very wide, 24 is a normal interior lens, 50 is a close-up
+HELP = "Drag = look round.  W A S D = walk (Shift = faster).  Q / E = down / up.  Mouse wheel = forward / back.  Right-drag = slide sideways and up."
+
+
+def hfov(mm):
+    """Horizontal field of view of a lens of this focal length on a 36 mm wide sensor."""
+    return math.degrees(2.0 * math.atan(18.0 / max(8.0, mm)))
+
+
+def below(soup, zc):
+    """The soup without the triangles that lie entirely above height zc (roof and ceilings), so the rooms can be seen from above."""
+    Vt, F, C = soup
+    keep = Vt[F][:, :, 2].min(axis=1) < zc
+    return (Vt, F[keep], C[keep]) if not keep.all() else soup
+
+
+def clay(soup):
+    """The same shape with every surface one plain grey."""
+    Vt, F, C = soup
+    return (Vt, F, np.full(C.shape, 205, dtype=np.uint8))
+
+
+def floor_under(soup, x, y, z, reach=2.0):
+    """Height of the floor around the point (x, y), below z: of all the flat surfaces within `reach` metres and up to 4 m below z, the heights that hold the most flat area are the floor (a sofa or table top has little area); of those the highest one is taken, which is the top of a slab and not its underside. None if nothing flat is there."""
+    Vt, F, _C = soup
+    P = Vt[F].astype(np.float64)
+    zs = P[:, :, 2]
+    zm = zs.mean(axis=1)
+    cx, cy = P[:, :, 0].mean(axis=1), P[:, :, 1].mean(axis=1)
+    m = (zm <= z - 0.2) & (zm >= z - 4.0) & ((zs.max(axis=1) - zs.min(axis=1)) < 0.02) & (np.abs(cx - x) <= reach) & (np.abs(cy - y) <= reach)
+    if not m.any():
+        return None
+    Q = P[m]
+    ar = np.abs((Q[:, 1, 0] - Q[:, 0, 0]) * (Q[:, 2, 1] - Q[:, 0, 1]) - (Q[:, 2, 0] - Q[:, 0, 0]) * (Q[:, 1, 1] - Q[:, 0, 1])) / 2.0
+    k = np.round(zm[m] / 0.05).astype(np.int64)
+    tot = {}
+    for kk, aa in zip(k.tolist(), ar.tolist()):
+        tot[kk] = tot.get(kk, 0.0) + aa
+    top = max(tot.values())
+    return max(kk for kk, aa in tot.items() if aa >= 0.6 * top) * 0.05
+
+
+class Eye:
+    """The walking camera: where the eye is, which way it looks (compass heading, degrees) and how far up or down (pitch)."""
+
+    def __init__(self):
+        self.x, self.y, self.z, self.heading, self.pitch, self.mm = 0.0, 0.0, 1.5, 0.0, 0.0, 24.0
+
+    def camera(self):
+        """The same view as an orbit Camera the renderer understands: a target one metre ahead of the eye."""
+        h, a = math.radians(self.heading), math.radians(self.pitch)
+        fwd = (math.sin(h) * math.cos(a), math.cos(h) * math.cos(a), math.sin(a))
+        cam = V.Camera((self.x + fwd[0], self.y + fwd[1], self.z + fwd[2]), self.heading + 180.0, -self.pitch, 1.0, hfov(self.mm))
+        return cam
+
+    def move(self, fwd=0.0, right=0.0, up=0.0):
+        h = math.radians(self.heading)
+        self.x += math.sin(h) * fwd + math.cos(h) * right
+        self.y += math.cos(h) * fwd - math.sin(h) * right
+        self.z += up
+
+    def state(self):
+        return (self.x, self.y, self.z, self.heading, self.pitch, self.mm)
+
+    def put(self, st):
+        self.x, self.y, self.z, self.heading, self.pitch, self.mm = st
+
+
+class RoomView(QWidget):
+    """The picture of the room; takes the mouse and keys."""
+
+    def __init__(self, owner):
+        super().__init__()
+        self.o = owner
+        self.img = None
+        self.keys = set()
+        self.last = None
+        self.btn = None
+        self.setMinimumSize(640, 380)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.tick = QTimer(self)
+        self.tick.timeout.connect(self._walk)
+        self.tick.start(30)
+        self.t0 = time.time()
+
+    def set_image(self, im):
+        self.img = im
+        self.update()
+
+    def frame_rect(self):
+        W, H = self.o.shot_size()
+        s = min(self.width() / float(W), self.height() / float(H))
+        w, h = W * s, H * s
+        return QRectF((self.width() - w) / 2.0, (self.height() - h) / 2.0, w, h)
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(24, 26, 30))
+        r = self.frame_rect()
+        if self.img is not None:
+            p.drawImage(r, self.img)
+        else:
+            p.setPen(QColor("#9aa3ad"))
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Open a 3D model of the room or house to start.")
+        p.setPen(QPen(QColor(255, 255, 255, 70), 1))
+        p.drawRect(r)
+        cx, cy = r.center().x(), r.center().y()
+        p.drawLine(QPointF(cx - 8, cy), QPointF(cx + 8, cy))
+        p.drawLine(QPointF(cx, cy - 8), QPointF(cx, cy + 8))
+        p.end()
+
+    def mousePressEvent(self, e):
+        self.setFocus()
+        self.last = e.position()
+        self.btn = e.button()
+        self.setCursor(Qt.CursorShape.ClosedHandCursor)
+
+    def mouseMoveEvent(self, e):
+        if self.last is None or self.o.mesh is None:
+            return
+        dx, dy = e.position().x() - self.last.x(), e.position().y() - self.last.y()
+        self.last = e.position()
+        eye = self.o.eye
+        if self.btn == Qt.MouseButton.LeftButton:
+            eye.heading = (eye.heading + dx * 0.22 * (eye.mm / 24.0 if eye.mm > 24 else 1.0)) % 360.0
+            eye.pitch = max(-85.0, min(85.0, eye.pitch - dy * 0.2))
+        else:
+            eye.move(right=dx * 0.01, up=-dy * 0.01)
+        self.o.changed()
+
+    def mouseReleaseEvent(self, e):
+        self.last = None
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+
+    def wheelEvent(self, e):
+        if self.o.mesh is not None:
+            self.o.eye.move(fwd=(e.angleDelta().y() / 120.0) * 0.4)
+            self.o.changed()
+
+    def keyPressEvent(self, e):
+        if not e.isAutoRepeat():
+            self.keys.add(e.key())
+        e.accept()
+
+    def keyReleaseEvent(self, e):
+        if not e.isAutoRepeat():
+            self.keys.discard(e.key())
+        e.accept()
+
+    def focusOutEvent(self, e):
+        self.keys.clear()
+        super().focusOutEvent(e)
+
+    def _walk(self):
+        now = time.time()
+        dt = min(0.1, now - self.t0)
+        self.t0 = now
+        if not self.keys or self.o.mesh is None:
+            return
+        k = self.keys
+        sp = 2.0 * dt * (4.0 if Qt.Key.Key_Shift in k else 1.0)
+        f = (Qt.Key.Key_W in k) - (Qt.Key.Key_S in k)
+        r = (Qt.Key.Key_D in k) - (Qt.Key.Key_A in k)
+        u = (Qt.Key.Key_E in k) - (Qt.Key.Key_Q in k)
+        t = (Qt.Key.Key_Right in k) - (Qt.Key.Key_Left in k)
+        if f or r or u or t:
+            self.o.eye.move(fwd=f * sp, right=r * sp, up=u * sp)
+            self.o.eye.heading = (self.o.eye.heading + t * 60.0 * dt) % 360.0
+            self.o.changed()
+
+
+class RoomViewer(QDialog):
+    def __init__(self, canvas):
+        super().__init__(canvas.window())
+        self.c = canvas
+        self.setWindowTitle("Room viewer")
+        self.setModal(False)
+        self.resize(1040, 700)
+        self.mesh = None
+        self.shown = None
+        self.name = ""
+        self.eye = Eye()
+        self.marks = []
+        self._busy = False
+        self._dirty = False
+        self.unlit = False
+        self._cut_key = None
+        self._parts_cache = None
+        lay = QVBoxLayout(self)
+        top = QHBoxLayout()
+        self.open_btn = QPushButton("Open 3D model (IFC, GLB, OBJ, 3DS...)")
+        self.open_btn.setToolTip("ArchiCAD: File > Save as > IFC, or Wavefront OBJ, or use the glTF add-on. IFC and glTF are read with their units; OBJ in millimetres is detected and scaled.")
+        self.open_btn.clicked.connect(self.open_model)
+        self.block_btn = QPushButton("Block-out from picture...")
+        self.block_btn.setToolTip("No 3D model? The assistant reads your finished picture and builds a simple room from it (walls, windows, boxes for the furniture). You can correct the sizes and positions before walking in it.")
+        self.block_btn.clicked.connect(self.blockout)
+        self.img_btn = QPushButton("Picture to 3D relief...")
+        self.img_btn.setToolTip("Turns your finished picture into a 3D relief (a depth model runs on this computer) that you can look round and step about in a little. Good for small camera moves, not for the far side of the room.")
+        self.img_btn.clicked.connect(self.picture_to_3d)
+        self.gen_btn = QPushButton("Picture to 3D object (TRELLIS)...")
+        self.gen_btn.setToolTip("Sends your picture through a 3D generator in the local engine (TRELLIS.2 or Hunyuan3D) and opens the textured 3D object it makes. Best for one piece of furniture or decor, not a whole room.")
+        self.gen_btn.clicked.connect(self.picture_to_object)
+        self.up_box = QComboBox()
+        self.up_box.addItems(["Z is up (ArchiCAD, IFC)", "Y is up (some OBJ exports)"])
+        self.up_box.setToolTip("Which way is up in the file. ArchiCAD and IFC use Z. glTF is always read correctly.")
+        self.name_lab = QLabel("")
+        self.name_lab.setStyleSheet("color:#9aa3ad;")
+        top.addWidget(self.open_btn)
+        top.addWidget(self.block_btn)
+        top.addWidget(self.img_btn)
+        top.addWidget(self.gen_btn)
+        top.addWidget(self.up_box)
+        top.addWidget(self.name_lab, 1)
+        lay.addLayout(top)
+        self.view = RoomView(self)
+        lay.addWidget(self.view, 1)
+        r1 = QHBoxLayout()
+        r1.addWidget(QLabel("Lens"))
+        self.lens = QComboBox()
+        self.lens.setEditable(True)
+        self.lens.addItems(LENSES)
+        self.lens.setCurrentText("24")
+        self.lens.setToolTip("Focal length in mm (full frame). 14-18 = very wide, 24 = normal interior, 35-50 = close-up of a table or bed.")
+        self.lens.currentTextChanged.connect(self._lens_changed)
+        r1.addWidget(self.lens)
+        r1.addWidget(QLabel("mm"))
+        r1.addWidget(QLabel("  Eye height"))
+        self.eh = QDoubleSpinBox()
+        self.eh.setRange(0.2, 3.5)
+        self.eh.setSingleStep(0.1)
+        self.eh.setValue(1.5)
+        self.eh.setSuffix(" m")
+        self.eh.setToolTip("How high the camera is above the floor when you press 'Stand on the floor'. 1.5 m is standing, 0.8 m sitting, 0.4 m low angle.")
+        r1.addWidget(self.eh)
+        self.floor_btn = QPushButton("Stand on the floor")
+        self.floor_btn.setToolTip("Puts the camera at this eye height above the floor under it (use after walking up or down a level).")
+        self.floor_btn.clicked.connect(self.stand)
+        r1.addWidget(self.floor_btn)
+        self.over_btn = QPushButton("Overview")
+        self.over_btn.setToolTip("Lifts the camera high above the model looking down at it, so you can see where you are and walk from there. Tick 'Hide roof and ceilings' to see into the rooms.")
+        self.over_btn.clicked.connect(self.overview)
+        r1.addWidget(self.over_btn)
+        r1.addStretch(1)
+        lay.addLayout(r1)
+        r2 = QHBoxLayout()
+        self.cut_cb = QCheckBox("Hide roof and ceilings above")
+        self.cut_cb.setToolTip("Leaves out every surface that lies completely above this height, so from the overview you look into the rooms. Untick before taking an eye-level shot inside a room.")
+        self.cut_cb.toggled.connect(self.changed)
+        self.cut = QDoubleSpinBox()
+        self.cut.setRange(-50, 500)
+        self.cut.setDecimals(1)
+        self.cut.setSuffix(" m")
+        self.cut.setValue(2.6)
+        self.cut.valueChanged.connect(self.changed)
+        self.clay_cb = QCheckBox("All grey (ignore model colours)")
+        self.clay_cb.setToolTip("Draws every surface plain grey. The finished picture then decides all colours and materials. Leave it off if the model's colours help show what is what.")
+        self.clay_cb.toggled.connect(self.changed)
+        r2.addWidget(self.cut_cb)
+        r2.addWidget(self.cut)
+        r2.addWidget(self.clay_cb)
+        r2.addWidget(QLabel("  Picture size"))
+        self.size_box = QComboBox()
+        self.size_box.addItems(list(SIZES))
+        self.size_box.currentTextChanged.connect(self.changed)
+        r2.addWidget(self.size_box)
+        r2.addStretch(1)
+        lay.addLayout(r2)
+        r3 = QHBoxLayout()
+        r3.addWidget(QLabel("Saved views"))
+        self.marks_box = QComboBox()
+        self.marks_box.setMinimumWidth(160)
+        self.marks_box.activated.connect(self.go_mark)
+        r3.addWidget(self.marks_box)
+        self.mark_btn = QPushButton("Save this view")
+        self.mark_btn.clicked.connect(self.save_mark)
+        r3.addWidget(self.mark_btn)
+        r3.addWidget(QLabel("   Reference picture"))
+        self.ref_box = QComboBox()
+        self.ref_box.setMinimumWidth(190)
+        self.ref_box.setToolTip("Your finished render of this room: it is connected to the Match Angle card as the reference, so the shot is painted with its furniture, materials and light.")
+        r3.addWidget(self.ref_box)
+        r3.addWidget(QLabel("  Send to"))
+        self.to_box = QComboBox()
+        self.to_box.setMinimumWidth(190)
+        r3.addWidget(self.to_box)
+        self.depth_cb = QCheckBox("Depth map")
+        self.depth_cb.setChecked(True)
+        self.depth_cb.setToolTip("Also makes a depth map of the same camera (near white, far black) so the AI keeps walls and furniture in front of what is behind. Takes a little longer.")
+        r3.addWidget(self.depth_cb)
+        r3.addStretch(1)
+        lay.addLayout(r3)
+        r4 = QHBoxLayout()
+        self.shot_btn = QPushButton("Take shot")
+        self.shot_btn.setStyleSheet("font-weight:700;padding:6px 18px;")
+        self.shot_btn.clicked.connect(self.take_shot)
+        self.help = QLabel(HELP)
+        self.help.setStyleSheet("color:#9aa3ad;")
+        r4.addWidget(self.shot_btn)
+        r4.addWidget(self.help, 1)
+        lay.addLayout(r4)
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        lay.addWidget(self.status)
+        self.refresh_targets()
+
+    # ---- the canvas side
+    def refresh_targets(self):
+        """Fills 'Reference picture' and 'Send to' from what is on the canvas now."""
+        import node_angle as A
+        from node_canvas import ImageNode
+        keep_ref, keep_to = self.ref_box.currentData(), self.to_box.currentData()
+        self.ref_box.clear()
+        self.ref_box.addItem("(none: I connect it myself)", None)
+        for n in self.c.nodes:
+            if n.out_type == "image" and not isinstance(n, A.AngleNode) and getattr(n, "path", "") and os.path.exists(n.path) and not getattr(n, "site", False) and not getattr(n, "room_shot", False):
+                self.ref_box.addItem(str(n.title)[:40], n)
+        self.to_box.clear()
+        angs = [n for n in self.c.nodes if isinstance(n, A.AngleNode)]
+        for n in angs:
+            self.to_box.addItem("Match Angle: " + str(n.title)[:30], n)
+        self.to_box.addItem("A new Match Angle card", "new")
+        sel = [n for n in angs if n.isSelected()]
+        pick = sel[0] if sel else (angs[-1] if angs else "new")
+        for i in range(self.to_box.count()):
+            if self.to_box.itemData(i) is pick or (keep_to is not None and self.to_box.itemData(i) is keep_to and not sel):
+                self.to_box.setCurrentIndex(i)
+                break
+        for i in range(self.ref_box.count()):
+            if keep_ref is not None and self.ref_box.itemData(i) is keep_ref:
+                self.ref_box.setCurrentIndex(i)
+        if self.ref_box.currentIndex() <= 0:
+            for n in self.c.nodes:
+                if getattr(n, "isSelected", None) and n.isSelected() and n.out_type == "image" and not isinstance(n, A.AngleNode) and getattr(n, "path", ""):
+                    j = self.ref_box.findData(n)
+                    if j > 0:
+                        self.ref_box.setCurrentIndex(j)
+
+    def showEvent(self, e):
+        self.refresh_targets()
+        super().showEvent(e)
+
+    # ---- model
+    def open_model(self):
+        fp, _ = QFileDialog.getOpenFileName(self, "Open the 3D model of the room", os.path.expanduser("~"), "3D models (*.ifc *.glb *.gltf *.obj *.3ds *.stl *.ply);;All files (*.*)")
+        if not fp:
+            return
+        self.status.setText("Reading the model (an IFC of a whole house can take a minute)...")
+        self.open_btn.setEnabled(False)
+        yup = self.up_box.currentIndex() == 1
+        def read(prog):
+            if os.path.splitext(fp)[1].lower() in (".glb", ".gltf"):
+                try:
+                    import gen3d
+                    soup, info = gen3d.load_colored(fp)
+                    return soup, info, True
+                except Exception:
+                    pass                                                  # trimesh could not read it: the program's own reader
+            m, info = V.load_mesh(fp, yup)
+            return m, info, False
+        th = _Work(read, self.c)
+
+        def fin(res, err):
+            self.c._threads = [t for t in self.c._threads if t.isRunning()]
+            self.open_btn.setEnabled(True)
+            if err or not res:
+                self.status.setText(str(err or "Could not read that model.")[:500])
+                return
+            mesh, info, tex = res
+            self.set_model(mesh, os.path.basename(fp), info, unlit=tex)
+        th.done.connect(fin)
+        th.finished.connect(th.deleteLater)
+        self.c._threads.append(th)
+        th.start()
+
+    def blockout(self):
+        """Window: read the layout of the room from the reference picture (or paste / edit it), then build the boxes."""
+        import blockout as B
+        from PySide6.QtWidgets import QPlainTextEdit
+        ref = self.ref_box.currentData()
+        path = getattr(ref, "path", "") if ref is not None else ""
+        if not path:
+            fp, _ = QFileDialog.getOpenFileName(self, "The finished picture of the room", os.path.expanduser("~"), "Pictures (*.png *.jpg *.jpeg *.webp);;All files (*.*)")
+            path = fp
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Block-out room")
+        dlg.resize(760, 640)
+        v = QVBoxLayout(dlg)
+        v.addWidget(QLabel("The room as a layout (metres; south-west corner = 0,0; x east, y north; facing = compass direction the front points). Edit anything that is wrong, then build."))
+        ed = QPlainTextEdit(getattr(self, "_layout_text", ""))
+        ed.setStyleSheet("font-family:Consolas,monospace;")
+        v.addWidget(ed, 1)
+        st = QLabel("")
+        st.setWordWrap(True)
+        v.addWidget(st)
+        row = QHBoxLayout()
+        read = QPushButton("Read the room from the picture")
+        read.setEnabled(bool(path))
+        build = QPushButton("Build the room")
+        build.setStyleSheet("font-weight:700;")
+        row.addWidget(read)
+        row.addStretch(1)
+        row.addWidget(build)
+        v.addLayout(row)
+
+        def do_read():
+            import ai_ui
+            import local_ai
+            k = ai_ui.llm_key()
+            if not local_ai.llm_ready(k) and not ai_ui.ensure_llm(self.c.window(), self.c.win):
+                st.setText("No writing assistant is set up (Models > Voice and assistant). A cloud one (Claude, ChatGPT, Gemini) reads rooms best.")
+                return
+            read.setEnabled(False)
+            st.setText("Reading the room from the picture...")
+            th = _Work(lambda prog: B.read_picture(k, path, prog), self.c)
+            th.progress.connect(st.setText)
+
+            def fin(res, err):
+                self.c._threads = [t for t in self.c._threads if t.isRunning()]
+                read.setEnabled(True)
+                if not str(k).startswith("cloud:"):
+                    try:
+                        local_ai.Llm.stop()
+                    except Exception:
+                        pass
+                if err or not res:
+                    st.setText("Could not read the room: %s" % str(err or "empty reply")[:300])
+                    return
+                import json
+                ed.setPlainText(json.dumps(res[0], indent=1))
+                st.setText("Read. Check the sizes and positions, then Build the room.")
+            th.done.connect(fin)
+            th.finished.connect(th.deleteLater)
+            self.c._threads.append(th)
+            th.start()
+
+        def do_build():
+            try:
+                lay = B.parse(ed.toPlainText())
+                soup, eye = B.build(lay)
+            except Exception as ex:
+                st.setText("Cannot build that: %s" % str(ex)[:300])
+                return
+            self._layout_text = ed.toPlainText()
+            dlg.accept()
+            self.set_model(soup, "Block-out", B.info(lay))
+            if eye is not None:
+                self.eye.x, self.eye.y, self.eye.z, self.eye.heading, self.eye.mm = eye
+                self.eye.pitch = 0.0
+                self.lens.blockSignals(True)
+                self.lens.setCurrentText("%g" % self.eye.mm)
+                self.lens.blockSignals(False)
+                self.changed()
+        read.clicked.connect(do_read)
+        build.clicked.connect(do_build)
+        dlg.exec()
+
+    def picture_to_object(self):
+        """Window: the picture, the generator workflow and the size, then the engine makes the 3D object."""
+        import gen3d as G
+        ref = self.ref_box.currentData()
+        path = getattr(ref, "path", "") if ref is not None else ""
+        if not path:
+            fp, _ = QFileDialog.getOpenFileName(self, "The picture to turn into a 3D object", os.path.expanduser("~"), "Pictures (*.png *.jpg *.jpeg *.webp);;All files (*.*)")
+            path = fp
+        if not path:
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Picture to 3D object")
+        dlg.resize(620, 360)
+        v = QVBoxLayout(dlg)
+        v.addWidget(QLabel("Picture: %s" % os.path.basename(path)))
+        wl = QLabel("")
+        wl.setWordWrap(True)
+        v.addWidget(wl)
+
+        def show_wf():
+            p = G.saved_workflow()
+            wl.setText("Generator workflow: " + (p if p else "none chosen yet"))
+        show_wf()
+        pick = QPushButton("Choose the generator workflow (ComfyUI, Save API Format)...")
+        v.addWidget(pick)
+        how = QLabel(G.HOW)
+        how.setWordWrap(True)
+        how.setStyleSheet("color:#9aa3ad;")
+        v.addWidget(how)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Largest size of the object"))
+        sz = QDoubleSpinBox()
+        sz.setRange(0.1, 6.0)
+        sz.setDecimals(2)
+        sz.setValue(1.6)
+        sz.setSuffix(" m")
+        sz.setToolTip("A generated object has no real size: it is scaled so its largest side is this long (a chair 0.9, an armchair 0.9, a bed 2.0, a sofa 2.2).")
+        row.addWidget(sz)
+        row.addStretch(1)
+        v.addLayout(row)
+        st = QLabel("")
+        st.setWordWrap(True)
+        v.addWidget(st)
+        go = QPushButton("Make the 3D object")
+        go.setStyleSheet("font-weight:700;")
+        v.addWidget(go)
+
+        def choose():
+            fp, _ = QFileDialog.getOpenFileName(dlg, "ComfyUI workflow (API format)", os.path.expanduser("~"), "Workflow (*.json);;All files (*.*)")
+            if fp:
+                st.setText(G.remember(fp) or "Workflow saved.")
+                show_wf()
+
+        def do():
+            if not G.saved_workflow():
+                st.setText("Choose the generator workflow first.")
+                return
+            go.setEnabled(False)
+            th = _Work(lambda prog: G.run(path, prog), self.c)
+            th.progress.connect(st.setText)
+
+            def fin(res, err):
+                self.c._threads = [t for t in self.c._threads if t.isRunning()]
+                go.setEnabled(True)
+                if err or not res:
+                    st.setText("Could not make it: %s" % str(err or "no result")[:700])
+                    return
+                try:
+                    soup, info = G.load_colored(res, fit=sz.value())
+                except Exception as ex:
+                    st.setText("The file was made but could not be read: %s" % str(ex)[:300])
+                    return
+                dlg.accept()
+                self.set_model(soup, os.path.basename(res), info, unlit=True)
+                self.eye.x, self.eye.y, self.eye.z, self.eye.heading, self.eye.pitch = 0.0, -max(1.5, sz.value() * 1.8), max(0.6, sz.value() * 0.5), 0.0, 0.0
+                self.changed()
+                self.status.setText("3D object: %s. Walk round it, then take shots. To place it in a room, use it as a reference view for Match Angle." % info)
+            th.done.connect(fin)
+            th.finished.connect(th.deleteLater)
+            self.c._threads.append(th)
+            th.start()
+        pick.clicked.connect(choose)
+        go.clicked.connect(do)
+        dlg.exec()
+
+    def picture_to_3d(self):
+        """Window: the picture, the lens and the room's depth, then the depth model builds the relief."""
+        import img3d as I
+        ref = self.ref_box.currentData()
+        path = getattr(ref, "path", "") if ref is not None else ""
+        if not path:
+            fp, _ = QFileDialog.getOpenFileName(self, "The finished picture of the room", os.path.expanduser("~"), "Pictures (*.png *.jpg *.jpeg *.webp);;All files (*.*)")
+            path = fp
+        if not path:
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Picture to 3D")
+        v = QVBoxLayout(dlg)
+        v.addWidget(QLabel("Picture: %s" % os.path.basename(path)))
+        v.addWidget(QLabel("One picture does not know metres, so tell it roughly how deep the room is. The nearest and farthest points are spread over these distances."))
+
+        def spin(label, lo, hi, val, suf, tip):
+            row = QHBoxLayout()
+            row.addWidget(QLabel(label))
+            s_ = QDoubleSpinBox()
+            s_.setRange(lo, hi)
+            s_.setDecimals(1)
+            s_.setValue(val)
+            s_.setSuffix(suf)
+            s_.setToolTip(tip)
+            row.addWidget(s_)
+            row.addStretch(1)
+            v.addLayout(row)
+            return s_
+        mm = spin("Lens of the picture", 12, 85, 24, " mm", "The focal length the picture was made with (24 normal interior, 18 wide, 35 narrow). Wrong values bend the walls.")
+        far = spin("Distance to the far wall", 1.5, 30, 5.5, " m", "How far the farthest wall or window is from the camera.")
+        near = spin("Distance to the nearest thing", 0.3, 10, 1.5, " m", "How far the nearest object at the bottom of the picture is.")
+        eh = spin("Camera height", 0.3, 3.0, 1.4, " m", "How high the camera was above the floor.")
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Detail"))
+        det = QComboBox()
+        det.addItems(["Normal (256 points across)", "High (384, slower to walk in)", "Light (160, quick)"])
+        row.addWidget(det)
+        row.addStretch(1)
+        v.addLayout(row)
+        st = QLabel("The first time it fetches the depth model (about 100 MB)." if not I.have_model() else "")
+        st.setWordWrap(True)
+        v.addWidget(st)
+        go = QPushButton("Make the 3D relief")
+        go.setStyleSheet("font-weight:700;")
+        v.addWidget(go)
+
+        def do():
+            cells = (256, 384, 160)[det.currentIndex()]
+            go.setEnabled(False)
+            args = (path, mm.value(), far.value(), near.value(), eh.value(), cells)
+            th = _Work(lambda prog: I.make(*args, progress=prog), self.c)
+            th.progress.connect(st.setText)
+
+            def fin(res, err):
+                self.c._threads = [t for t in self.c._threads if t.isRunning()]
+                go.setEnabled(True)
+                if err or not res:
+                    st.setText("Could not make it: %s" % str(err or "no result")[:400])
+                    return
+                soup, eye, info = res
+                dlg.accept()
+                self.set_model(soup, os.path.basename(path), info, unlit=True)
+                self.eye.x, self.eye.y, self.eye.z, self.eye.heading, self.eye.mm = eye
+                self.eye.pitch = 0.0
+                self.lens.blockSignals(True)
+                self.lens.setCurrentText("%g" % self.eye.mm)
+                self.lens.blockSignals(False)
+                self.status.setText("3D relief from the picture: you start where the picture was taken. Small moves work (turn, step forward, sideways, lower or higher); further away the parts the picture never saw are empty. " + info)
+                self.changed()
+            th.done.connect(fin)
+            th.finished.connect(th.deleteLater)
+            self.c._threads.append(th)
+            th.start()
+        go.clicked.connect(do)
+        dlg.exec()
+
+    def set_model(self, mesh, name, info="", unlit=False):
+        self.unlit = unlit
+        m = mesh if isinstance(mesh, tuple) else Z.soup_from_mesh(mesh)
+        self.mesh = m
+        self.name = name
+        self._cut_key = None
+        used = m[0][np.unique(m[1])]
+        mn, mx = used.min(axis=0), used.max(axis=0)
+        self.bbox = (float(mn[0]), float(mx[0]), float(mn[1]), float(mx[1]), float(mn[2]), float(mx[2]))
+        self.cut.setValue(round(self.bbox[4] + 2.6, 1))
+        self.eye = Eye()
+        self.eye.mm = float(self.lens.currentText() or 24)
+        self.eye.x, self.eye.y = (self.bbox[0] + self.bbox[1]) / 2.0, (self.bbox[2] + self.bbox[3]) / 2.0
+        self.eye.z = self.bbox[4] + self.eh.value()
+        self.marks = []
+        self.marks_box.clear()
+        self.name_lab.setText("%s: %s" % (name, info))
+        self.status.setText("Walk to where the camera should stand, aim, then press Take shot. There is no collision: you can pass through walls, so use Overview to find your way.")
+        self.stand()
+        self.view.setFocus()
+
+    def shot_size(self):
+        return SIZES[self.size_box.currentText()]
+
+    def _lens_changed(self, t):
+        try:
+            self.eye.mm = max(8.0, min(200.0, float(t)))
+        except Exception:
+            return
+        self.changed()
+
+    def stand(self):
+        if self.mesh is None:
+            return
+        e = self.eye
+        fl = floor_under(self.mesh, e.x, e.y, e.z)
+        if fl is None:
+            fl = self.bbox[4]
+        e.z = fl + self.eh.value()
+        self.changed()
+
+    def overview(self):
+        if self.mesh is None:
+            return
+        b = self.bbox
+        cx, cy = (b[0] + b[1]) / 2.0, (b[2] + b[3]) / 2.0
+        span = max(b[1] - b[0], b[3] - b[2], 4.0)
+        e = self.eye
+        e.heading, e.pitch = 0.0, -55.0
+        e.mm = 18.0
+        self.lens.blockSignals(True)
+        self.lens.setCurrentText("18")
+        self.lens.blockSignals(False)
+        d = span * 1.1
+        e.x, e.y, e.z = cx, cy - d * math.cos(math.radians(55.0)), (b[4] + b[5]) / 2.0 + d * math.sin(math.radians(55.0))
+        self.changed()
+
+    # ---- saved views
+    def save_mark(self):
+        if self.mesh is None:
+            return
+        self.marks.append(self.eye.state())
+        self.marks_box.addItem("View %d" % len(self.marks))
+        self.marks_box.setCurrentIndex(len(self.marks) - 1)
+
+    def go_mark(self, i):
+        if 0 <= i < len(self.marks):
+            self.eye.put(self.marks[i])
+            self.lens.blockSignals(True)
+            self.lens.setCurrentText(("%g" % self.eye.mm))
+            self.lens.blockSignals(False)
+            self.changed()
+
+    # ---- drawing
+    def _parts(self):
+        """The mesh to draw: grey or in colour, with or without roof and ceilings."""
+        clay_on, cut_on, cz = self.clay_cb.isChecked(), self.cut_cb.isChecked(), round(self.cut.value(), 1)
+        key = (clay_on, cut_on, cz if cut_on else None)
+        if key != self._cut_key or self._parts_cache is None:
+            m = self.mesh
+            if cut_on:
+                m = below(m, cz)
+            if clay_on:
+                m = clay(m)
+            self._parts_cache = m
+            self._cut_key = key
+        return self._parts_cache
+
+    def changed(self, *_):
+        if self.mesh is None:
+            return
+        self._dirty = True
+        if not self._busy:
+            self._draw()
+
+    def _draw(self):
+        self._dirty = False
+        self._busy = True
+        W, H = self.shot_size()
+        pw = 560
+        ph = int(round(pw * H / float(W)))
+        cam = self.eye.camera()
+        parts = self._parts()
+
+        def work(prog):
+            return Z.render(parts, cam, pw, ph, lit=not self.unlit)
+        th = _Work(work, self.c)
+
+        def fin(res, err):
+            self.c._threads = [t for t in self.c._threads if t.isRunning()]
+            self._busy = False
+            if res is not None and not err:
+                self.view.set_image(res)
+            elif err:
+                self.status.setText("Could not draw the view: %s" % str(err)[:300])
+            if self._dirty:
+                self._draw()
+        th.done.connect(fin)
+        th.finished.connect(th.deleteLater)
+        self.c._threads.append(th)
+        th.start()
+
+    # ---- the shot
+    def take_shot(self):
+        if self.mesh is None:
+            self.status.setText("Open a 3D model first.")
+            return
+        import node_angle as A
+        c = self.c
+        W, H = self.shot_size()
+        cam = self.eye.camera()
+        parts = self._parts()
+        want_depth = self.depth_cb.isChecked()
+        n = len([x for x in os.listdir(S.cache_dir("captures")) if x.startswith("room_shot_") and x.endswith(".png")]) + 1
+        folder = S.cache_dir("captures")
+        self.shot_btn.setEnabled(False)
+        self.status.setText("Drawing the shot at %d x %d (a big model takes a while)..." % (W, H))
+
+        def work(prog):
+            img = Z.render(parts, cam, W, H, ss=2 if W <= 1600 else 1, lit=not self.unlit)
+            fp = os.path.join(folder, "room_shot_%03d.png" % n)
+            img.save(fp, "PNG")
+            dp = None
+            if want_depth:
+                prog("Making the depth map...")
+                dw = min(W, 1280)
+                dh = int(round(dw * H / float(W)))
+                di = Z.render(parts, cam, dw, dh, mode="depth")
+                if dw != W:
+                    di = di.scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                dp = os.path.join(folder, "room_depth_%03d.png" % n)
+                di.save(dp, "PNG")
+            return fp, dp
+        th = _Work(work, c)
+        th.progress.connect(self.status.setText)
+
+        def fin(res, err):
+            c._threads = [t for t in c._threads if t.isRunning()]
+            self.shot_btn.setEnabled(True)
+            if err or not res:
+                self.status.setText("The shot failed: %s" % str(err or "no result")[:300])
+                return
+            self._place(res[0], res[1], n)
+        th.done.connect(fin)
+        th.finished.connect(th.deleteLater)
+        c._threads.append(th)
+        th.start()
+
+    def _place(self, fp, dp, n):
+        """Puts the shot (and depth map) on the canvas and wires: reference + shot (+ depth) into the Match Angle card."""
+        import node_angle as A
+        c = self.c
+        to = self.to_box.currentData()
+        ref = self.ref_box.currentData()
+        if to == "new" or to is None or to not in c.nodes:
+            to = c.add_tool("angle", c._view_center() + QPointF(520, 0), None, "Match Angle (room)")
+        if to is None:
+            self.status.setText("The canvas could not make the Match Angle card.")
+            return
+        base = to.pos()
+        if ref is not None and ref in c.nodes:
+            c.connect_nodes(ref, to)                          # the reference first: the card reads the first picture as the finished one, the last as the new angle
+        node = c.add_image(fp, QPointF(base.x() - 380, base.y()), None, "Room shot %d" % n)
+        if node is None:
+            self.status.setText("The canvas could not take the picture.")
+            return
+        node.room_shot = True
+        c.connect_nodes(node, to)
+        if dp:
+            A.add_site_depth(c, to, dp, "Room depth %d" % n)
+        c.touch()
+        c.refresh_costs()
+        self.refresh_targets()
+        tail = "" if ref is not None else " Connect your finished picture to the card as the reference."
+        self.status.setText("Shot %d is on the canvas and connected to %s%s.%s Press Run on the card." % (n, to.title, " with its depth map" if dp else "", tail))
+
+
+def open_viewer(c):
+    d = getattr(c, "_room_viewer", None)
+    if d is None or not d.isVisible():
+        d = RoomViewer(c)
+        c._room_viewer = d
+    d.show()
+    d.raise_()
+    return d

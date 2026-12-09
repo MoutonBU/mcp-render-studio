@@ -1618,6 +1618,23 @@ def open_site_viewer(c):
         return None
 
 
+def open_room_viewer(c):
+    """Opens the Room viewer (walk round inside a 3D model of a room and take a shot for Match Angle); a failure is shown and written to the run log instead of nothing happening."""
+    try:
+        import room_viewer
+        return room_viewer.open_viewer(c)
+    except Exception:
+        import traceback
+        from PySide6.QtWidgets import QMessageBox
+        tb = traceback.format_exc()
+        try:
+            print("--- ROOM VIEWER FAILED: " + tb.replace("\n", " "), flush=True)
+        except Exception:
+            pass
+        QMessageBox.warning(c.window(), "Room viewer", "The Room viewer could not open:\n\n" + tb[-900:])
+        return None
+
+
 def menu_hook(c, m, it):
     from node_canvas import ImageNode
     if isinstance(it, ImageNode) and not isinstance(it, AngleNode):
@@ -1634,6 +1651,7 @@ def menu_hook(c, m, it):
         m.addSeparator()
         m.addAction("Site guide from a location (real mountains and neighbours)...", lambda: site_dialog(c, it))
         m.addAction("Site viewer: place a 3D model on the real site...", lambda: open_site_viewer(c))
+        m.addAction("Room viewer: walk round a 3D model of the room and take a shot...", lambda: open_room_viewer(c))
         m.addAction("Show / edit the scene memory", lambda: show_memory(c, it))
         m.addAction("Show where it placed everything (planting plan)", lambda: show_plan(c, it))
         m.addAction("Place everything again (new planting plan next run)", lambda: forget_pins(c, it))
@@ -1702,11 +1720,15 @@ def install():
     RUNNERS["angle"] = run_angle
     COSTERS["angle"] = _cost
     EXTRA_ENTRIES.append(("siteview", "Site viewer", "Place a 3D model (IFC, GLB, OBJ) on the real terrain and neighbours, then capture the view to render", ()))
+    EXTRA_ENTRIES.append(("roomview", "Room viewer", "Walk round inside a 3D model of a room (IFC, GLB, OBJ), take a shot and have it painted with your finished picture's furniture and materials", ()))
     _at = NodeCanvas.add_tool
 
     def add_tool(self, kind, pos, nid=None, title=None):
         if kind == "siteview":
             open_site_viewer(self)
+            return None
+        if kind == "roomview":
+            open_room_viewer(self)
             return None
         return _at(self, kind, pos, nid, title)
     NodeCanvas.add_tool = add_tool

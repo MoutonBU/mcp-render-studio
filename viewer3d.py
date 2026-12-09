@@ -437,14 +437,57 @@ def _load_gltf(path):
     return [(x, -z, y) for x, y, z in verts], faces, cols, None                    # glTF is y-up: make it z-up
 
 
+def _load_ifc(path):
+    """An IFC model (ArchiCAD: File > Save as > IFC) read with ifcopenshell: every building element in world coordinates, metres, each triangle in its material colour. Spaces and openings are left out."""
+    try:
+        import ifcopenshell
+        import ifcopenshell.geom as geom
+    except Exception:
+        raise RuntimeError("IFC files need the ifcopenshell part, which is missing in this install. In ArchiCAD use File > Save as > Wavefront (.obj) or glTF instead.")
+    f = ifcopenshell.open(path)
+    st = geom.settings()
+    st.set("use-world-coords", True)
+    skip = ("IfcSpace", "IfcOpeningElement", "IfcAnnotation", "IfcGrid", "IfcVirtualElement")
+    v, fa, col = [], [], []
+    for el in f.by_type("IfcProduct"):
+        if el.is_a() in skip or not getattr(el, "Representation", None):
+            continue
+        try:
+            sh = geom.create_shape(st, el)
+        except Exception:
+            continue
+        g = sh.geometry
+        vs, fs = list(g.verts), list(g.faces)
+        if not vs or not fs:
+            continue
+        base = len(v)
+        v.extend((vs[i], vs[i + 1], vs[i + 2]) for i in range(0, len(vs), 3))
+        cols = []
+        for m in g.materials:
+            try:
+                d = m.diffuse
+                try:
+                    cols.append((int(d.r() * 255), int(d.g() * 255), int(d.b() * 255)))
+                except Exception:
+                    cols.append((int(d[0] * 255), int(d[1] * 255), int(d[2] * 255)))
+            except Exception:
+                cols.append(DEFAULT)
+        mids = list(g.material_ids)
+        for k in range(0, len(fs), 3):
+            fa.append((base + fs[k], base + fs[k + 1], base + fs[k + 2]))
+            mi = mids[k // 3] if k // 3 < len(mids) else -1
+            col.append(cols[mi] if 0 <= mi < len(cols) else DEFAULT)
+    if not v or not fa:
+        raise RuntimeError("That IFC file has no 3D elements in it.")
+    return v, fa, col, None
+
+
 def load_mesh(path, y_up=False):
     """(Mesh, info text), in metres, z up, as read (not yet centred)."""
     ext = os.path.splitext(path)[1].lower()
-    if ext == ".ifc":
-        raise RuntimeError("IFC files cannot be read here. In ArchiCAD open the 3D window and use File > Save as > Wavefront (.obj) (or 3D Studio .3ds), then open that file.")
-    loaders = {".obj": _load_obj, ".stl": _load_stl, ".ply": _load_ply, ".3ds": _load_3ds, ".glb": _load_gltf, ".gltf": _load_gltf}
+    loaders = {".obj": _load_obj, ".stl": _load_stl, ".ply": _load_ply, ".3ds": _load_3ds, ".glb": _load_gltf, ".gltf": _load_gltf, ".ifc": _load_ifc}
     if ext not in loaders:
-        raise RuntimeError("That file type is not supported. Use OBJ, 3DS, STL, PLY or glTF (GLB). For FBX, export glTF or OBJ from your program.")
+        raise RuntimeError("That file type is not supported. Use IFC, OBJ, 3DS, STL, PLY or glTF (GLB). For FBX, export glTF or OBJ from your program.")
     v, f, c, extra = loaders[ext](path)
     keep = [i for i, t in enumerate(f) if min(t) >= 0 and max(t) < len(v)]
     if len(keep) != len(f):
@@ -1334,7 +1377,7 @@ def render_background(W, H, cam, backdrop=None, look="natural"):
     return img
 
 
-def render(parts, cam, W, H, backdrop=None, lod=False, look="natural", textures=True, mode="color"):
+def render(parts, cam, W, H, backdrop=None, lod=False, look="natural", textures=True, mode="color", edge=9.0):
     """parts: list of (mesh, kind) with kind 'terrain' (the map's ground, drawn first), 'ground' (your own terrain model) or 'solid'; a solid may carry a ground clip height as a third item.
     Painter's algorithm (far to near), simple sun shading, texture-mapped triangles. mode "depth" draws a depth map instead (near is white, far is black, sky is black). Returns a QImage."""
     L = LOOKS.get(look, LOOKS["natural"])
@@ -1361,9 +1404,9 @@ def render(parts, cam, W, H, backdrop=None, lod=False, look="natural", textures=
     for part in order:
         m, kind = as_mesh(part[0]), part[1]
         if depth_mode:
-            m = refined(Mesh(m.v, m.f, m.c, m.uv, m.tx, m.tex), 3.0)             # small triangles, so the flat depth of each one stays smooth
+            m = refined(Mesh(m.v, m.f, m.c, m.uv, m.tx, m.tex), min(3.0, edge))             # small triangles, so the flat depth of each one stays smooth
         elif kind != "terrain":
-            m = refined(m)
+            m = refined(m, edge)
         clipz = part[2] if len(part) > 2 else None
         v, fa, col, uvs, txs = m.v, m.f, m.c, m.uv, m.tx
         if lod and kind in ("solid", "ground") and len(fa) > 40000:                          # a very heavy model while dragging: its bounding box stands in for it

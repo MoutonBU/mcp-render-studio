@@ -10,7 +10,7 @@ except Exception:
 try:                                                    # the 3D model readers of the Site viewer (ifcopenshell carries compiled parts)
     from PyInstaller.utils.hooks import collect_all as _ca
     _bins = []
-    for _m in ("ifcopenshell", "trimesh"):
+    for _m in ("ifcopenshell", "trimesh", "onnxruntime", "numpy"):
         _d, _b, _h = _ca(_m)
         datas += _d
         _bins += _b
@@ -18,9 +18,9 @@ except Exception:
     _bins = []
 # Every program module goes in (some are opened by name at run time and PyInstaller cannot see those)
 hidden = [_os.path.splitext(_os.path.basename(f))[0] for f in _glob.glob("*.py") if _os.path.basename(f) not in ("launcher.py", "release_kind.py")]
-a = Analysis(["launcher.py"], datas=datas, binaries=_bins, hiddenimports=hidden + ["mot_studio_render", "PySide6.QtSvg", "trimesh", "ifcopenshell", "ifcopenshell.geom", "imageio_ffmpeg", "PIL", "numpy", "sounddevice", "pywhispercpp", "pywhispercpp.model", "websocket", "PySide6.QtMultimedia", "PySide6.QtOpenGL", "PySide6.QtOpenGLWidgets"],
+a = Analysis(["launcher.py"], datas=datas, binaries=_bins, hiddenimports=hidden + ["mot_studio_render", "PySide6.QtSvg", "trimesh", "ifcopenshell", "ifcopenshell.geom", "onnxruntime", "imageio_ffmpeg", "PIL", "numpy", "sounddevice", "pywhispercpp", "pywhispercpp.model", "websocket", "PySide6.QtMultimedia", "PySide6.QtOpenGL", "PySide6.QtOpenGLWidgets"],
              excludes=["tkinter", "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtQuick", "PySide6.QtQml", "PySide6.Qt3DCore", "PySide6.QtMultimedia",
-                       "PySide6.QtCharts", "PySide6.QtDataVisualization", "PySide6.QtPdf", "PySide6.QtPdfWidgets", "IPython", "pytest", "sphinx", "PyQt5", "PyQt6", "numpy"])
+                       "PySide6.QtCharts", "PySide6.QtDataVisualization", "PySide6.QtPdf", "PySide6.QtPdfWidgets", "IPython", "pytest", "sphinx", "PyQt5", "PyQt6"])      # numpy stays IN: the Room viewer, Show changes and Distant faces need it
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="MOT_Studio_Render", console=False, icon="mot_logo.ico")
 coll = COLLECT(exe, a.binaries, a.datas, name="MOT_Studio_Render")
