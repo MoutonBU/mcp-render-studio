@@ -1,3 +1,6 @@
+## 1.0.376
+- Match Angle (Room): the "New angle" preset button is back on the card. One click writes the full room prompt into the prompt box (you can read and edit it) and makes the shot. The run button is now "Make shot".
+
 ## 1.0.375
 - Mark the picture: new Select tool. Click the floor, a chair, the duvet, a lamp or a curtain and SAM 3 outlines the whole object (shown as a red tint with a number). Leave the box empty and the assistant names what you clicked; type a word (for example "duvet") when you want a specific thing. Picks only the piece you clicked, so clicking one armchair does not grab the other.
 - New Circle and freehand Draw tools next to Pin, Arrow and Box.

@@ -98,13 +98,17 @@ class RoomAngleNode(GenNode):
         self.view_btn.setToolTip("Open the Room viewer: walk round the 3D model, take the new shot and its depth map; they arrive on this card ready to run.")
         self.view_btn.clicked.connect(lambda: A.open_room_viewer(self.canvas))
         self.row.insertWidget(2, self.view_btn)
+        self.angle_btn = QPushButton("New angle")
+        self.angle_btn.setToolTip("The preset: fills in the full room prompt (new shot = locked layout, depth map, finished reference for every material, fold and curtain, nothing from behind the camera, unseen surfaces completed in the same style) and makes the picture. You can read and edit the prompt afterwards.")
+        self.angle_btn.clicked.connect(self.new_angle)
+        self.row.insertWidget(3, self.angle_btn)
         self.edit_cb = QCheckBox("Edit")
         self.edit_cb.setToolTip("Edit this image further: with this ticked, double-click the result to open the markup editor (select objects with SAM 3, pins, boxes, circles, drawing). Say what to change on each, and a Mark & Edit card is made next to this one, ready to apply.")
-        self.row.insertWidget(3, self.edit_cb)
+        self.row.insertWidget(4, self.edit_cb)
         self.chain_btn = QPushButton("Use result as reference")
         self.chain_btn.setToolTip("For a first and last frame: after this card has made a picture, press this, then move the camera in the Room viewer and run again. The next picture copies the details (folds, cushions, curtains) from this result, so both frames match exactly and the video model has nothing to drift or smear.")
         self.chain_btn.clicked.connect(self._chain)
-        self.row.insertWidget(4, self.chain_btn)
+        self.row.insertWidget(5, self.chain_btn)
         self.row2 = QHBoxLayout()
         self.read_btn = QCheckBox("Read the reference first")
         self.read_btn.setChecked(True)
@@ -117,7 +121,22 @@ class RoomAngleNode(GenNode):
         return "Reference + new shot + depth map,\nthen press New angle"
 
     def run_label(self):
-        return "New angle"
+        return "Make shot"
+
+    def auto_prompt(self):
+        refs, new = room_roles(self.canvas, self)
+        dep = depth_pic(self.canvas, self)
+        first = 3 if dep else 2
+        n = len(refs[:5])
+        ref_no = first if n <= 1 else "%d to %d" % (first, first + n - 1)
+        return ROOM_RULE % {"depth": DEPTH_PART if dep else "", "ref": ref_no}
+
+    def new_angle(self):
+        """Preset: the full room prompt goes into the box (readable, editable) and the shot is made."""
+        t = self.auto_prompt()
+        self._auto = t
+        self.prompt.setPlainText(t)
+        self.canvas.run_node(self)
 
     def _chain(self):
         p = getattr(self, "path", "")
@@ -163,10 +182,12 @@ class RoomAngleNode(GenNode):
             self.status.setText("1 New shot: %s  ·  2 Depth: %s  ·  3 Reference: %s" % (new.title if hasattr(new, "title") else "picture", d.title if d else "none", os.path.basename(refs[0].path) if len(refs) == 1 else "%d pictures" % len(refs)))
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped, ref_path=self.ref_path, read_first=self.read_btn.isChecked(), iopts=self.image_opts())
+        return dict(prompt=self.prompt.toPlainText(), auto=getattr(self, "_auto", ""), model=self.model.currentText(), swapped=self.swapped, ref_path=self.ref_path, read_first=self.read_btn.isChecked(), iopts=self.image_opts())
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
+        if d.get("auto"):
+            self._auto = d["auto"]
         self.swapped = bool(d.get("swapped", False))
         self.ref_path = d.get("ref_path", "") or ""
         if self.ref_path:
@@ -196,7 +217,14 @@ def run_roomangle(c, g):
         g.status.setText("Add your Comfy or OpenRouter key under Cloud account first.")
         return False
     dep = depth_pic(c, g)
-    extra = g.prompt.toPlainText().strip() if g.kind == "roomangle" else ""
+    box = g.prompt.toPlainText().strip() if g.kind == "roomangle" else ""
+    custom = ""
+    extra = box
+    if box.startswith(ROOM_RULE[:50]):                                  # the preset text is in the box
+        if box == getattr(g, "_auto", None):
+            extra = ""                                                  # untouched: rebuilt fresh for the pictures that are connected now
+        else:
+            custom, extra = box, ""                                     # the person edited it: their wording is used as it stands
     rb = getattr(g, "read_btn", None)
     read_first = rb.isChecked() if rb is not None else True
     ref_png = c._png_of(refs[0].path)[0]
@@ -258,7 +286,7 @@ def run_roomangle(c, g):
         order = [new] + ([dep] if dep else []) + list(refs[:5])
         first = 3 if dep else 2
         ref_no = first if len(order) == first else "%d to %d" % (first, len(order))
-        prompt = ROOM_RULE % {"depth": DEPTH_PART if dep else "", "ref": ref_no}
+        prompt = custom or (ROOM_RULE % {"depth": DEPTH_PART if dep else "", "ref": ref_no})
         if mem:
             prompt += "\nINVENTORY OF THE REFERENCE ROOM (fixed and authoritative; reproduce each item, in the new view, with these exact details):\n" + mem
         if plan:
