@@ -1392,6 +1392,13 @@ class RoomViewer(QDialog):
                     di = di.scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
                 dp = os.path.join(folder, "room_depth_%03d.png" % n)
                 di.save(dp, "PNG")
+                if Z.LAST_RANGE:                                  # near and far distance of the grey scale, so a focus point can be turned into metres
+                    try:
+                        import json
+                        with open(dp[:-4] + ".json", "w") as jf:
+                            json.dump({"near": float(Z.LAST_RANGE[0]), "far": float(Z.LAST_RANGE[1])}, jf)
+                    except Exception:
+                        pass
             return fp, dp
         th = _Work(work, c)
         th.progress.connect(self.status.setText)

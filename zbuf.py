@@ -39,6 +39,9 @@ def _clip_near(tri):
     return [np.array([out[0], out[i], out[i + 1]]) for i in range(1, len(out) - 1)]
 
 
+LAST_RANGE = None
+
+
 def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True):
     """The picture as a QImage. mode "color": flat-shaded surfaces in their colours on a pale sky. mode "depth": near is white, far is black, sky black. ss = supersampling (2 = smoother edges, 4x the work)."""
     Vt, F, C = soup
@@ -119,6 +122,8 @@ def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True):
             zn = max(0.3, float(vis_z.min()))
             zf = max(zn * 3.0, float(np.percentile(vis_z, 93)))
             lg = math.log(zf / zn)
+            global LAST_RANGE
+            LAST_RANGE = (zn, zf)
             z2 = zbuf.reshape(h, w)
             g = 255.0 * np.clip(1.0 - np.log(np.maximum(z2, zn) / zn) / lg, 0.0, 1.0)
             out = np.where(np.isfinite(z2), g, 0.0).astype(np.uint8)

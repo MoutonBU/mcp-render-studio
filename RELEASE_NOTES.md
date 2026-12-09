@@ -1,3 +1,9 @@
+## 1.0.378
+- Match Angle (Room): the main run button on the card is now "New angle" (the preset). It writes the full room prompt into the box and makes the shot. No separate button to hunt for.
+
+## 1.0.377
+- Depth of field: a new DoF button on the Image Generator and the Match Angle (Room) card. Pick the lens (f/8 gentle down to f/1.8 very shallow, or everything sharp), then click the depth map where the focus should sit. The Room viewer now also saves the depth map's near and far distance, so the click turns into metres. The model is told to blur everything nearer and farther in proportion to the depth map; on the Image Generator the sentence goes into the prompt box where you can see and edit it.
+
 ## 1.0.376
 - Match Angle (Room): the "New angle" preset button is back on the card. One click writes the full room prompt into the prompt box (you can read and edit it) and makes the shot. The run button is now "Make shot".
 

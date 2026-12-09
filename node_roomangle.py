@@ -77,8 +77,16 @@ def room_roles(c, g):
     return refs, new
 
 
+import node_dof  # noqa: E402
+
+
 class RoomAngleNode(GenNode):
     kind = "roomangle"
+
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.run_btn.setText(self.run_label())
+        self.run_btn.setToolTip("New angle: the preset. Writes the full room prompt into the box (you can read and edit it) and makes the shot from the new shot, its depth map and the finished reference.")
     in_types = ("image",)
     single_input = False
     swapped = False
@@ -98,17 +106,15 @@ class RoomAngleNode(GenNode):
         self.view_btn.setToolTip("Open the Room viewer: walk round the 3D model, take the new shot and its depth map; they arrive on this card ready to run.")
         self.view_btn.clicked.connect(lambda: A.open_room_viewer(self.canvas))
         self.row.insertWidget(2, self.view_btn)
-        self.angle_btn = QPushButton("New angle")
-        self.angle_btn.setToolTip("The preset: fills in the full room prompt (new shot = locked layout, depth map, finished reference for every material, fold and curtain, nothing from behind the camera, unseen surfaces completed in the same style) and makes the picture. You can read and edit the prompt afterwards.")
-        self.angle_btn.clicked.connect(self.new_angle)
-        self.row.insertWidget(3, self.angle_btn)
+        import node_dof
+        node_dof.attach(self)
         self.edit_cb = QCheckBox("Edit")
         self.edit_cb.setToolTip("Edit this image further: with this ticked, double-click the result to open the markup editor (select objects with SAM 3, pins, boxes, circles, drawing). Say what to change on each, and a Mark & Edit card is made next to this one, ready to apply.")
-        self.row.insertWidget(4, self.edit_cb)
+        self.row.insertWidget(3, self.edit_cb)
         self.chain_btn = QPushButton("Use result as reference")
         self.chain_btn.setToolTip("For a first and last frame: after this card has made a picture, press this, then move the camera in the Room viewer and run again. The next picture copies the details (folds, cushions, curtains) from this result, so both frames match exactly and the video model has nothing to drift or smear.")
         self.chain_btn.clicked.connect(self._chain)
-        self.row.insertWidget(5, self.chain_btn)
+        self.row.insertWidget(4, self.chain_btn)
         self.row2 = QHBoxLayout()
         self.read_btn = QCheckBox("Read the reference first")
         self.read_btn.setChecked(True)
@@ -121,7 +127,7 @@ class RoomAngleNode(GenNode):
         return "Reference + new shot + depth map,\nthen press New angle"
 
     def run_label(self):
-        return "Make shot"
+        return "New angle"
 
     def auto_prompt(self):
         refs, new = room_roles(self.canvas, self)
@@ -218,6 +224,10 @@ def run_roomangle(c, g):
         return False
     dep = depth_pic(c, g)
     box = g.prompt.toPlainText().strip() if g.kind == "roomangle" else ""
+    if g.kind == "roomangle" and not box:                              # the preset text is written into the box, so it can be read and edited
+        box = g.auto_prompt()
+        g._auto = box
+        g.prompt.setPlainText(box)
     custom = ""
     extra = box
     if box.startswith(ROOM_RULE[:50]):                                  # the preset text is in the box
@@ -289,6 +299,9 @@ def run_roomangle(c, g):
         prompt = custom or (ROOM_RULE % {"depth": DEPTH_PART if dep else "", "ref": ref_no})
         if mem:
             prompt += "\nINVENTORY OF THE REFERENCE ROOM (fixed and authoritative; reproduce each item, in the new view, with these exact details):\n" + mem
+        dofs = node_dof.sentence(getattr(g, "dof", None))
+        if dofs:
+            prompt += "\n" + dofs
         if plan:
             prompt += "\nSHOT PLAN FOR THIS VIEW (authoritative; follow it exactly):\n" + plan
         if nview:
@@ -333,4 +346,5 @@ def install():
     NodeCanvas.refresh_costs = refresh_costs
 
 
+node_dof.patch(RoomAngleNode)
 install()

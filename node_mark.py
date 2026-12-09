@@ -954,6 +954,9 @@ def add_preset_button(g):
         g.edit_cb = _CB("Edit")
         g.edit_cb.setToolTip("Edit this image further: with this ticked, double-click the result to open the markup editor (brushes, pins, boxes). Point at the couch, write 'change the colour to #8a7f6a', and a Mark & Edit card is made next to this one, ready to apply. On a video it uses the last frame.")
         g.row.addWidget(g.edit_cb)
+        if g.kind == "gen":
+            import node_dof
+            node_dof.attach(g)
         g.angle_btn = QPushButton("New angle")
         g.angle_btn.setToolTip("Preset for a new camera view. Connect picture 1 = the finished look of the room, picture 2 = the marked-up view from the new angle (beds, chairs, curtains labelled). One click fills in the full prompt and makes it.")
         g.angle_btn.clicked.connect(lambda: new_angle(g))
@@ -965,6 +968,10 @@ def add_preset_button(g):
             g.row.addWidget(g.move_btn)
     import ai_ui
     ai_ui.add_voice_button(g, {"gen": "image", "mark": "edit", "video": "video"}.get(g.kind, "image"))
+
+
+import node_dof as _dof  # noqa: E402
+_dof.patch(GenNode)
 
 
 # ------------------------------------------------------------------ register with the canvas
