@@ -28,7 +28,9 @@ ROOM_RULE = ("Make ONE photorealistic interior photograph.\n"
              "fabrics, cushions, bed linen and its folds, curtains and how they hang, rugs, lamps, decor and objects, the view outside the windows, and the lighting direction, colour and time of day. "
              "Every piece of furniture in the reference must appear in the new view where it physically stands in the room, from this new direction, with the same design, size and details. "
              "Pieces that fall outside this frame are left out; if something is only partly in frame, show the part that is. Soft details (folds of linen, cushion arrangement, curtain drape) keep their exact look, "
-             "only turned to the new viewing direction. Do not invent furniture or objects that the reference does not have. Do not copy the composition of the reference, only what stands in the room.\n"
+             "only turned to the new viewing direction. Do not add extra furniture that is not in the reference or in the inventory. Do not copy the composition of the reference, only what stands in the room.\n"
+             "Where the new view shows a part of the room the reference never showed (the far side, behind furniture, another wall, the corridor beyond a door), complete it with what would sensibly be there: "
+             "the same materials, colours, style and light as the rest of the room, plain and consistent, nothing dramatic or new in character.\n"
              "No people, no text, no watermark. Photorealistic architectural photography.")
 
 DEPTH_PART = ("PICTURE 2 is the DEPTH MAP of picture 1, made from the same 3D model and camera: white is NEAR, black is FAR. It is not a reference and its grey look must never appear. "
@@ -84,6 +86,10 @@ class RoomAngleNode(GenNode):
         self.view_btn.setToolTip("Open the Room viewer: walk round the 3D model, take the new shot and its depth map; they arrive on this card ready to run.")
         self.view_btn.clicked.connect(lambda: A.open_room_viewer(self.canvas))
         self.row.insertWidget(2, self.view_btn)
+        self.chain_btn = QPushButton("Use result as reference")
+        self.chain_btn.setToolTip("For a first and last frame: after this card has made a picture, press this, then move the camera in the Room viewer and run again. The next picture copies the details (folds, cushions, curtains) from this result, so both frames match exactly and the video model has nothing to drift or smear.")
+        self.chain_btn.clicked.connect(self._chain)
+        self.row.insertWidget(3, self.chain_btn)
         self.row2 = QHBoxLayout()
         self.read_btn = QCheckBox("Read the reference first")
         self.read_btn.setChecked(True)
@@ -93,10 +99,22 @@ class RoomAngleNode(GenNode):
         self.row2.addStretch(1)
 
     def empty_text(self):
-        return "Reference + new shot + depth map,\nthen press Match room"
+        return "Reference + new shot + depth map,\nthen press New angle"
 
     def run_label(self):
-        return "Match room"
+        return "New angle"
+
+    def _chain(self):
+        p = getattr(self, "path", "")
+        if not p or not os.path.exists(p):
+            self.status.setText("Make a picture first, then press this to use it as the reference for the next shot.")
+            return
+        self.ref_path = p
+        self.ref_btn.setText("Reference: " + os.path.basename(p)[:18])
+        self.swapped = False
+        self.status.setText("Reference is now this card's result. Move the camera in the Room viewer, then press New angle.")
+        self.canvas.touch()
+        self.canvas.refresh_costs()
 
     def _pick_ref(self):
         if self.ref_path:

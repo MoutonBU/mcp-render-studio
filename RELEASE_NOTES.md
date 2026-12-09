@@ -1,3 +1,7 @@
+## 1.0.372
+- Match Angle (Room): the run button is now "New angle" - one click, no prompt needed. Parts of the room the reference never showed are completed sensibly in the same style.
+- New "Use result as reference" button for first and last frames: make a shot, press it, move the camera in the Room viewer, run again. The second frame copies folds, cushions and curtains from the first, so a video model between them has nothing to drift.
+
 ## 1.0.371
 - Room viewer now shows the IFC's own colours (no tinting), with only a gentle sun shading to separate faces.
 - Glass and other see-through IFC materials are drawn transparent in the viewer; screenshots and depth maps skip them so they do not block the room.
