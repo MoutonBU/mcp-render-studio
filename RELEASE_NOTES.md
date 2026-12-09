@@ -1,3 +1,6 @@
+## 1.0.430
+- First/last frame with Seedream (Lock camera + Object sheet ticked): the Room projection is now the picture Seedream edits, with the object sheet beside it. Before, the grey Room shot was the base, and because its CAD furniture differs from your finished render, Seedream followed the grey model and dropped the painting, mirror, vanity, chair, plant and ornaments. Now every object stays where the projection puts it; Seedream only sharpens what the camera move smeared and fills the grey gaps.
+
 ## 1.0.429
 - Match Angle (Room): one paid request less. With Lock camera, Object sheet and Seedream, the extra "planning what the new view shows" request (it uploaded the shot, depth and reference pictures to a text model) is skipped, because the short Seedream request never used its answer. The room description and object sheet are still made once and remembered, so later runs of the same reference cost nothing extra.
 

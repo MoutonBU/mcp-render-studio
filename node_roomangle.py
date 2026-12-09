@@ -310,6 +310,12 @@ STRICT_PROJ = ("Picture 2 is the finished reference projected onto the room, see
                "with its design and colours from picture 2 and picture 3, redrawn sharp and correctly shaped. Flat grey in picture 2 means the reference never saw that spot: complete it in the room's own style. Never remove, move or add an object. Picture 2's smeared look must not appear.\n")
 
 
+STRICT_PROJ_BASE = ("Edit picture 1 into a clean, sharp, photorealistic photograph. Picture 1 is the finished photo of this room seen from a camera that has moved a little. Keep its camera, framing and perspective EXACTLY, and keep EVERY object exactly where, how big and how it is in picture 1: "
+                    "the bed with every fold of the linen and every pillow, the lamps, the painting, the mirror, the vanity with all the small ornaments on it, the chair, the plant with its leaves, the walls, the light and the shadows. Never remove, move, add, resize or redesign anything. "
+                    "Only repair what the camera move broke: stretched, smeared, blurred or warped areas are redrawn sharp with the object's true shape (picture 2, the object sheet, shows each object's real design, shape, material and colour); "
+                    "flat grey areas are places the first photo never saw, complete them in the room's own style so walls, floor and ceiling continue naturally. No people, no text, no labels. Photorealistic architectural photography.\n")
+
+
 def is_strict(g):
     """Seedream follows a short edit instruction far better than a long brief: for it the request is kept short and sends only the new shot and the object sheet."""
     try:
@@ -664,12 +670,10 @@ def run_roomangle(c, g):
             order = [new] + ([dep] if dep else []) + ([proj] if proj else []) + list(refs[:5])
         strict = bool(not custom and lock and is_strict(g) and sheet)
         if strict:
-            if proj:
-                order = [new, proj, SimpleNamespace(path=sheet)]
+            if proj:                                               # first/last frame: the projection IS the picture from the new camera with every object in place, so it is the picture to edit
+                order = [proj, SimpleNamespace(path=sheet)]
                 nview_ = 0
-                prompt = STRICT_RULE % {"sheet": " shown on picture 3, the object sheet whose captions name each object (design, shape, material, colour and details exactly as shown)"}
-                prompt = prompt.replace("Anything picture 1 does not show is not drawn.", "Anything outside the frame of picture 1 is not drawn.").replace("Red labels in picture 1 name", "Red labels in picture 1 (if any) name")
-                prompt += STRICT_PROJ
+                prompt = STRICT_PROJ_BASE
             else:
                 order = [new, SimpleNamespace(path=sheet)]
                 nview_ = 0
