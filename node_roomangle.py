@@ -658,7 +658,7 @@ def run_roomangle(c, g):
                 prompt += "ROOM DESCRIPTION (materials, colours, light, view outside):\n" + mem[:1800] + "\n"
             if g._sheet_names:
                 prompt += "Objects on the sheet: " + ", ".join(g._sheet_names) + ".\n"
-            dofs = node_dof.sentence(getattr(g, "dof", None), post=bool(node_dof._depth_path(c, g)))
+            dofs = node_dof.sentence(getattr(g, "dof", None), post=True)
             if dofs:
                 prompt += dofs + "\n"
             if extra:
@@ -676,7 +676,7 @@ def run_roomangle(c, g):
         if mem:
             prompt += "\nINVENTORY OF THE REFERENCE ROOM (fixed and authoritative; reproduce each item, in the new view, with these exact details):\n" + mem
         # no lens-look text any more: the Room shot already has its perspective, and a description of a "wide lens" made the model redraw the framing
-        dofs = node_dof.sentence(getattr(g, "dof", None), post=bool(node_dof._depth_path(c, g)))
+        dofs = node_dof.sentence(getattr(g, "dof", None), post=True)
         if dofs:
             prompt += "\n" + dofs
         if plan:

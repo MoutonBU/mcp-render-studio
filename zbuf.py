@@ -42,16 +42,22 @@ def _clip_near(tri):
 LAST_RANGE = None
 LAST_GLASS_RANGE = None
 LAST_Z = None
+LAST_SOLID = None
 
 
 def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True, glass=False, rng=None):
-    """The picture as a QImage. mode "color": flat-shaded surfaces in their colours on a pale sky. mode "depth": near is white, far is black, sky black. ss = supersampling (2 = smoother edges, 4x the work)."""
+    """The picture as a QImage. mode "color": flat-shaded surfaces in their colours on a pale sky, with glass laid over what is behind it. mode "depth": near is white, far is black, sky black;
+    glass shows as its own grey value, mixed in by how see-through it is (like V-Ray's refraction/opacity in the Z-depth). ss = supersampling (2 = smoother edges, 4x the work)."""
+    global LAST_SOLID
     Vt, F, C = soup
-    if C.ndim == 2 and C.shape[1] == 4:                                   # glass and other see-through triangles are left out of the plain shot, so windows show what is outside
+    GF = GC = None
+    if C.ndim == 2 and C.shape[1] == 4:                                   # see-through triangles (alpha < 128) are kept apart: drawn as glass over the solid picture
         solid = C[:, 3] >= 128
-        if glass:                                                         # the glass pass: ONLY the see-through triangles (their depth and where they are)
-            solid = ~solid & (C[:, 3] > 0)
-            if not solid.any():
+        gl = ~solid & (C[:, 3] > 0)
+        if gl.any():
+            GF, GC = F[gl], C[gl]
+        if glass:
+            if GF is None:
                 return None
         F, C = F[solid], C[solid][:, :3]
     elif glass:
@@ -61,80 +67,93 @@ def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True, glass=F
     f = (w / 2.0) / math.tan(math.radians(cam.fov / 2.0))
     d = Vt.astype(np.float64) - eye
     cv = np.stack([d @ r, d @ u, d @ fw], axis=1)                       # camera space: x right, y up, z forward
-    P = cv[F]                                                           # (m,3,3)
-    # flat shading from the face normal (both sides lit the same: a wall seen from either side)
-    wp = Vt[F].astype(np.float64)
-    nrm = np.cross(wp[:, 1] - wp[:, 0], wp[:, 2] - wp[:, 0])
-    nl = np.linalg.norm(nrm, axis=1)
-    ok = nl > 1e-12
-    lam = np.zeros(len(F))
-    lam[ok] = np.abs(nrm[ok] @ SUN) / nl[ok]
-    shade = (0.45 + 0.55 * lam) if lit else np.ones(len(F))                 # lit=False: the colours as they are (a picture turned into 3D)
-    col = np.clip(C.astype(np.float64) * shade[:, None], 0, 255)
-    # triangles that cross the near plane are cut; those behind it are dropped
-    zmin = P[:, :, 2].min(axis=1)
-    keep = ok & (P[:, :, 2].max(axis=1) >= NEAR)
-    straddle = keep & (zmin < NEAR)
-    tris, cols = [P[keep & ~straddle]], [col[keep & ~straddle]]
-    ids = np.nonzero(straddle)[0]
-    if len(ids):
-        extra, ecol = [], []
-        for i in ids:
-            for t in _clip_near(P[i]):
-                extra.append(t)
-                ecol.append(col[i])
-        if extra:
-            tris.append(np.array(extra))
-            cols.append(np.array(ecol))
-    T = np.concatenate(tris) if len(tris) > 1 else tris[0]
-    TC = np.concatenate(cols) if len(cols) > 1 else cols[0]
+
+    def draw(F, C, zbuf, tid):
+        """Draws the triangles F (colours C, 3 or 4 columns) into zbuf/tid, nearest wins; returns the per-piece colours."""
+        P = cv[F]                                                           # (m,3,3)
+        # flat shading from the face normal (both sides lit the same: a wall seen from either side)
+        wp = Vt[F].astype(np.float64)
+        nrm = np.cross(wp[:, 1] - wp[:, 0], wp[:, 2] - wp[:, 0])
+        nl = np.linalg.norm(nrm, axis=1)
+        ok = nl > 1e-12
+        lam = np.zeros(len(F))
+        lam[ok] = np.abs(nrm[ok] @ SUN) / nl[ok]
+        shade = (0.45 + 0.55 * lam) if lit else np.ones(len(F))                 # lit=False: the colours as they are (a picture turned into 3D)
+        col = np.clip(C[:, :3].astype(np.float64) * shade[:, None], 0, 255)
+        if C.shape[1] == 4:
+            col = np.concatenate([col, C[:, 3:4].astype(np.float64)], axis=1)
+        # triangles that cross the near plane are cut; those behind it are dropped
+        zmin = P[:, :, 2].min(axis=1)
+        keep = ok & (P[:, :, 2].max(axis=1) >= NEAR)
+        straddle = keep & (zmin < NEAR)
+        tris, cols = [P[keep & ~straddle]], [col[keep & ~straddle]]
+        ids = np.nonzero(straddle)[0]
+        if len(ids):
+            extra, ecol = [], []
+            for i in ids:
+                for t in _clip_near(P[i]):
+                    extra.append(t)
+                    ecol.append(col[i])
+            if extra:
+                tris.append(np.array(extra))
+                cols.append(np.array(ecol))
+        T = np.concatenate(tris) if len(tris) > 1 else tris[0]
+        TC = np.concatenate(cols) if len(cols) > 1 else cols[0]
+        if len(T):
+            zz = T[:, :, 2]
+            sx = w / 2.0 + f * T[:, :, 0] / zz
+            sy = h / 2.0 - f * T[:, :, 1] / zz
+            x0 = np.floor(sx.min(axis=1)).astype(np.int64)
+            x1 = np.ceil(sx.max(axis=1)).astype(np.int64)
+            y0 = np.floor(sy.min(axis=1)).astype(np.int64)
+            y1 = np.ceil(sy.max(axis=1)).astype(np.int64)
+            vis = (x1 >= 0) & (x0 < w) & (y1 >= 0) & (y0 < h)
+            area = (sx[:, 1] - sx[:, 0]) * (sy[:, 2] - sy[:, 0]) - (sx[:, 2] - sx[:, 0]) * (sy[:, 1] - sy[:, 0])
+            vis &= np.abs(area) > 1e-9
+            idx = np.nonzero(vis)[0]
+            x0c, y0c = np.clip(x0, 0, w - 1), np.clip(y0, 0, h - 1)
+            x1c, y1c = np.clip(x1, 0, w - 1), np.clip(y1, 0, h - 1)
+            STRIP = 64                                                      # a big triangle is drawn in strips of 64 rows, so one step never needs much memory
+            ns = np.maximum(1, np.ceil((y1c[idx] - y0c[idx] + 1) / float(STRIP)).astype(np.int64))
+            starts = np.cumsum(ns) - ns
+            wt = np.repeat(idx, ns)
+            sn = np.arange(len(wt)) - np.repeat(starts, ns)
+            wy0 = y0c[wt] + sn * STRIP
+            wy1 = np.minimum(y1c[wt], wy0 + STRIP - 1)
+            wx0, wx1 = x0c[wt], x1c[wt]
+            bw, bh = wx1 - wx0 + 1, wy1 - wy0 + 1
+            cls_w = 2 ** np.ceil(np.log2(np.maximum(bw, 1))).astype(np.int64)
+            cls_h = 2 ** np.ceil(np.log2(np.maximum(bh, 1))).astype(np.int64)
+            key = cls_w * 100000 + cls_h
+            for k in np.unique(key):
+                sel = np.nonzero(key == k)[0]
+                cw, ch = int(k // 100000), int(k % 100000)
+                per = max(1, chunk // (cw * ch))
+                for a in range(0, len(sel), per):
+                    q = sel[a:a + per]
+                    _raster(wt[q], wx0[q], wy0[q], wx1[q], wy1[q], sx, sy, zz, cw, ch, w, h, zbuf, tid)
+        return TC
+
     zbuf = np.full(w * h, np.inf, dtype=np.float32)
     tid = np.full(w * h, -1, dtype=np.int64)
-    if len(T):
-        zz = T[:, :, 2]
-        sx = w / 2.0 + f * T[:, :, 0] / zz
-        sy = h / 2.0 - f * T[:, :, 1] / zz
-        x0 = np.floor(sx.min(axis=1)).astype(np.int64)
-        x1 = np.ceil(sx.max(axis=1)).astype(np.int64)
-        y0 = np.floor(sy.min(axis=1)).astype(np.int64)
-        y1 = np.ceil(sy.max(axis=1)).astype(np.int64)
-        vis = (x1 >= 0) & (x0 < w) & (y1 >= 0) & (y0 < h)
-        area = (sx[:, 1] - sx[:, 0]) * (sy[:, 2] - sy[:, 0]) - (sx[:, 2] - sx[:, 0]) * (sy[:, 1] - sy[:, 0])
-        vis &= np.abs(area) > 1e-9
-        idx = np.nonzero(vis)[0]
-        x0c, y0c = np.clip(x0, 0, w - 1), np.clip(y0, 0, h - 1)
-        x1c, y1c = np.clip(x1, 0, w - 1), np.clip(y1, 0, h - 1)
-        STRIP = 64                                                      # a big triangle is drawn in strips of 64 rows, so one step never needs much memory
-        ns = np.maximum(1, np.ceil((y1c[idx] - y0c[idx] + 1) / float(STRIP)).astype(np.int64))
-        starts = np.cumsum(ns) - ns
-        wt = np.repeat(idx, ns)
-        sn = np.arange(len(wt)) - np.repeat(starts, ns)
-        wy0 = y0c[wt] + sn * STRIP
-        wy1 = np.minimum(y1c[wt], wy0 + STRIP - 1)
-        wx0, wx1 = x0c[wt], x1c[wt]
-        bw, bh = wx1 - wx0 + 1, wy1 - wy0 + 1
-        cls_w = 2 ** np.ceil(np.log2(np.maximum(bw, 1))).astype(np.int64)
-        cls_h = 2 ** np.ceil(np.log2(np.maximum(bh, 1))).astype(np.int64)
-        key = cls_w * 100000 + cls_h
-        for k in np.unique(key):
-            sel = np.nonzero(key == k)[0]
-            cw, ch = int(k // 100000), int(k % 100000)
-            per = max(1, chunk // (cw * ch))
-            for a in range(0, len(sel), per):
-                q = sel[a:a + per]
-                _raster(wt[q], wx0[q], wy0[q], wx1[q], wy1[q], sx, sy, zz, cw, ch, w, h, zbuf, tid)
+    TC = draw(F, C, zbuf, tid)
+    zg = tg = TCg = None
+    if GF is not None and (mode == "depth" or glass or True):
+        zg = zbuf.copy()                                                 # glass only counts where it is nearer than the solid surface in that pixel
+        tg = np.full(w * h, -1, dtype=np.int64)
+        TCg = draw(GF, GC, zg, tg)
     if mode == "depth" and glass:
-        z2 = zbuf.reshape(h, w)
-        fin = z2[np.isfinite(z2)]
-        if not len(fin):
+        z2 = zg.reshape(h, w)
+        pres = (tg >= 0).reshape(h, w)
+        if not pres.any():
             return None
-        zn = float(fin.min()) * 0.95                                      # the glass has its own near and far (it can be nearer than anything solid)
-        zf = max(zn * 1.3, float(fin.max()) * 1.05)
+        zn = float(z2[pres].min()) * 0.95                                 # the glass has its own near and far (it can be nearer than anything solid)
+        zf = max(zn * 1.3, float(z2[pres].max()) * 1.05)
         global LAST_GLASS_RANGE
         LAST_GLASS_RANGE = (zn, zf)
         g = 255.0 * np.clip(1.0 - np.log(np.maximum(z2, zn) / zn) / math.log(zf / zn), 0.0, 1.0)
-        gr = np.where(np.isfinite(z2), g, 0.0).astype(np.uint8)
-        al = np.where(np.isfinite(z2), 255, 0).astype(np.uint8)
+        gr = np.where(pres, g, 0.0).astype(np.uint8)
+        al = np.where(pres, 255, 0).astype(np.uint8)
         rgba = np.stack([gr, gr, gr, al], axis=2)
         img = QImage(np.ascontiguousarray(rgba).data, w, h, 4 * w, QImage.Format.Format_RGBA8888).copy()
         if ss != 1:
@@ -148,6 +167,8 @@ def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True, glass=F
         out = np.zeros((h, w), dtype=np.uint8)
         if len(vis_z):
             zn = max(0.3, float(vis_z.min()))
+            if zg is not None and (tg >= 0).any():
+                zn = max(0.3, min(zn, float(zg[tg >= 0].min())))               # glass nearer than every solid surface still gets a grey of its own
             zf = max(zn * 3.0, float(np.percentile(vis_z, 93)))
             lg = math.log(zf / zn)
             global LAST_RANGE
@@ -156,11 +177,24 @@ def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True, glass=F
             g = 255.0 * np.clip(1.0 - np.log(np.maximum(z2, zn) / zn) / lg, 0.0, 1.0)
             out = np.where(np.isfinite(z2), g, 0.0).astype(np.uint8)
         rgb = np.repeat(out[:, :, None], 3, axis=2)
+        LAST_SOLID = rgb.copy() if zg is not None else None               # the depth without the glass, for the depth of field (which has its own glass pass)
+        if zg is not None and len(vis_z):
+            pres = (tg >= 0)
+            al = np.clip(TCg[tg[pres], 3] / 255.0, 0.0, 1.0)
+            al = np.clip(al, 0.3, 0.9)                                         # a clear pane still shows: it is never fully invisible in the map
+            gg = 255.0 * np.clip(1.0 - np.log(np.maximum(zg[pres], zn) / zn) / lg, 0.0, 1.0)
+            flat = rgb.reshape(-1, 3).astype(np.float32)
+            flat[pres] = flat[pres] * (1 - al[:, None]) + gg[:, None] * al[:, None]    # glass = its own grey, mixed in by its opacity; the solid behind still shows through
+            rgb = flat.reshape(h, w, 3).astype(np.uint8)
     else:
         rgb = np.empty((h * w, 3), dtype=np.uint8)
         rgb[:] = SKY
         hit = tid >= 0
         rgb[hit] = TC[tid[hit]].astype(np.uint8)
+        if zg is not None:                                                # glass laid over whatever is behind it, tinted by its colour and opacity
+            pres = tg >= 0
+            al = np.clip(TCg[tg[pres], 3] / 255.0, 0.25, 0.85)[:, None]
+            rgb[pres] = (rgb[pres].astype(np.float32) * (1 - al) + TCg[tg[pres], :3] * al).astype(np.uint8)
         rgb = rgb.reshape(h, w, 3)
     img = QImage(np.ascontiguousarray(rgb).data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
     if ss != 1:

@@ -438,9 +438,15 @@ def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
     W, H = im.width(), im.height()
     rgb = np.frombuffer(im.constBits(), dtype=np.uint8).reshape(H, im.bytesPerLine())[:, :W * 3].reshape(H, W, 3).astype(np.float32)
     have = bool(depth_path) and os.path.exists(depth_path)
+    if have:                                                                      # the Room depth map shows glass as its own grey; the blur reads the version without it (it has its own glass pass)
+        _sp = depth_path[:-4] + "_solid.png"
+        if os.path.exists(_sp) and "room_depth_" in depth_path:
+            depth_path_solid = _sp
+        else:
+            depth_path_solid = depth_path
     if not have:                                                                  # no Room shot depth map: the picture's own depth is used (made by the local depth model)
         depth_path = img_path
-    dm = QImage(depth_path).convertToFormat(QImage.Format.Format_Grayscale8).scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    dm = QImage(depth_path_solid if have else depth_path).convertToFormat(QImage.Format.Format_Grayscale8).scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
     g = np.frombuffer(dm.constBits(), dtype=np.uint8).reshape(H, dm.bytesPerLine())[:, :W].astype(np.float32)
     rng = (depth_range(depth_path) if have else None) or (1.0, 8.0 if not have else 12.0)
     zn, zf = rng

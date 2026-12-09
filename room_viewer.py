@@ -1571,6 +1571,18 @@ class RoomViewer(QDialog):
                     di = di.scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
                 dp = os.path.join(folder, "room_depth_%03d.png" % n)
                 di.save(dp, "PNG")
+                try:                                              # the depth without the glass mixed in: the depth of field reads that one (and its own glass pass)
+                    sp_ = dp[:-4] + "_solid.png"
+                    if Z.LAST_SOLID is not None:
+                        sd = Z.LAST_SOLID
+                        si = QImage(np.ascontiguousarray(sd).data, sd.shape[1], sd.shape[0], 3 * sd.shape[1], QImage.Format.Format_RGB888).copy()
+                        if dw != W:
+                            si = si.scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                        si.save(sp_, "PNG")
+                    elif os.path.exists(sp_):
+                        os.remove(sp_)
+                except Exception:
+                    pass
                 if Z.LAST_RANGE:                                  # the glass pass: depth and presence of the see-through surfaces (windows, glass), so the depth of field can treat glass like V-Ray's refraction alpha
                     try:
                         gi = Z.render(parts, cam, dw, dh, mode="depth", glass=True)

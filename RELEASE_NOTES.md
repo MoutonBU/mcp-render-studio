@@ -1,3 +1,9 @@
+## 1.0.414
+- Room shot now draws glass and glass balustrades (tinted over what is behind them), like the Room viewer shows them. Before, see-through surfaces were left out of the shot.
+- The Room depth map gives glass its own grey value, mixed in by how see-through it is (like V-Ray's Z-depth with refraction/opacity), and glass is only counted where it is not hidden behind a wall. The depth of field keeps reading a glass-free copy plus its own glass pass, so the Glass slider still works.
+- Depth of field is now ALWAYS made after the picture, from the depth map. The prompt never asks the model for blur any more (before, a card without a connected depth map still asked for it).
+- Take a new Room shot to get the glass (older shots stay as they were).
+
 ## 1.0.413
 - Lens FX now reads the depth map too. The lights are found in the sharp picture and spread by the same blur circle as the depth of field, so out-of-focus lights keep their glow (soft and weak rays) while lights in focus give crisp rays. New tick box "Follow the depth map" on the Lens FX Main tab.
 
