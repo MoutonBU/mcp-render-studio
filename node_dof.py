@@ -8,12 +8,21 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLabel, QPushButton, QSlider, QSpinBox, QVBoxLayout
 
-LENSES = [("Everything sharp", "deep", "Deep focus: everything from the nearest to the farthest surface is sharp, no blur anywhere."),
-          ("f/8  (deep)", "f8", "a lens at f/8: a deep field, only the far distance softens slightly"),
-          ("f/4  (medium)", "f4", "a lens at f/4: a clearly noticeable fall-off of sharpness away from the focus plane"),
-          ("f/2.8  (shallow)", "f28", "a fast lens at f/2.8: a shallow field, foreground and background clearly blurred"),
-          ("f/1.8  (very shallow)", "f18", "a fast prime lens at f/1.8: a very shallow field, strong smooth blur (bokeh) in front of and behind the focus plane"),
-          ("Macro / detail", "macro", "a macro-style lens at f/2: only a thin slice at the focus distance is sharp; everything else melts into soft blur")]
+_FS = [("1.2", "f12", "an extremely fast lens at f/1.2: a razor-thin field, very strong smooth blur (bokeh)", " (razor thin)"),
+       ("1.4", "f14", "a very fast lens at f/1.4: a very shallow field, strong smooth blur (bokeh)", " (very shallow)"),
+       ("1.8", "f18", "a fast prime lens at f/1.8: a very shallow field, strong smooth blur (bokeh) in front of and behind the focus plane", " (very shallow)"),
+       ("2", "f2", "a fast lens at f/2: a shallow field with strong blur in front of and behind the focus plane", " (shallow)"),
+       ("2.8", "f28", "a fast lens at f/2.8: a shallow field, foreground and background clearly blurred", " (shallow)"),
+       ("3.5", "f35", "a lens at f/3.5: a fairly shallow field, a clear fall-off of sharpness", ""),
+       ("4", "f4", "a lens at f/4: a clearly noticeable fall-off of sharpness away from the focus plane", " (medium)"),
+       ("5.6", "f56", "a lens at f/5.6: a moderate field, background softens gently", ""),
+       ("8", "f8", "a lens at f/8: a deep field, only the far distance softens slightly", " (deep)"),
+       ("11", "f11", "a lens at f/11: a very deep field, only a hint of softness far away", ""),
+       ("16", "f16", "a lens at f/16: almost everything sharp, a whisper of softness", ""),
+       ("22", "f22", "a lens at f/22: practically everything sharp", "")]
+LENSES = ([("Everything sharp", "deep", "Deep focus: everything from the nearest to the farthest surface is sharp, no blur anywhere.")] +
+          [("f/%s%s" % (n, t), k, txt) for n, k, txt, t in reversed(_FS)] +
+          [("Macro / detail", "macro", "a macro-style lens at f/2: only a thin slice at the focus distance is sharp; everything else melts into soft blur")])
 
 MARK = "DEPTH OF FIELD:"
 
@@ -48,7 +57,22 @@ def shot_mm(c, g):
     except Exception:
         pass
     return None
-K = {"deep": 0.0, "f8": 0.010, "f4": 0.026, "f28": 0.042, "f18": 0.065, "macro": 0.09}      # blur radius as a share of the picture width per 1/metre of distance from the focus plane
+def _k_for(n):
+    """Blur size (share of the picture width per 1/metre from the focus plane) for f-number n: it follows 1/n, a little steeper at the deep end (anchored on the old f/8, f/4, f/2.8, f/1.8 values)."""
+    pts = [(1.8, 0.065), (2.8, 0.042), (4.0, 0.026), (8.0, 0.010)]
+    if n <= pts[0][0]:
+        return pts[0][1] * (pts[0][0] / n)
+    if n >= pts[-1][0]:
+        return pts[-1][1] * (pts[-1][0] / n) ** 1.38
+    for (n0, k0), (n1, k1) in zip(pts, pts[1:]):
+        if n0 <= n <= n1:
+            t = math.log(n / n0) / math.log(n1 / n0)
+            return math.exp(math.log(k0) * (1 - t) + math.log(k1) * t)
+
+
+K = {"deep": 0.0, "macro": 0.09}
+for _n, _k, _t, _x in _FS:
+    K[_k] = _k_for(float(_n))
 
 
 def depth_range(path):
@@ -148,6 +172,7 @@ class DofDialog(QDialog):
         self.frost = sl("Frost:", "frost", 0, 100, 0.0, "Frosted or dirty glass: everything seen through glass is softened by this much, however far it is. 0 = clear glass.")
         self.edge = sl("Centre bias:", "edge", -100, 100, 0.15, "Like V-Ray's Center Bias. Above 0: brighter rim on each disc (a ring, like a lens with spherical aberration). Below 0: brighter middle. 0 = flat discs.")
         self.aniso = sl("Anisotropy:", "aniso", -100, 100, 0.0, "Like V-Ray's Anisotropy: stretches every out-of-focus highlight sideways (above 0) or up and down (below 0), like an anamorphic lens.")
+        self.cat = sl("Cat's eye:", "cat", 0, 100, 0.0, "Optical vignetting: towards the corners of the picture the lens barrel cuts the opening, so out-of-focus highlights turn into lemon / cat's-eye shapes pointing at the centre. Strongest with a wide-open lens (f/1.2 to f/2.8) and a bright, busy background.")
         self.bk = QPushButton(os.path.basename(self.dof.get("bokeh", "")) or "Bokeh image...")
         self.bk.setToolTip("Optional: a picture of the lens opening (white = light passes, black = blocked) used as the shape of every out-of-focus highlight, like V-Ray's bokeh texture. Click again to clear.")
         self.bk.clicked.connect(self._bokeh)
@@ -159,7 +184,7 @@ class DofDialog(QDialog):
         v.addLayout(ap)
         for w_ in (self.blades,):
             w_.valueChanged.connect(self._shape)
-        for q in (self.rnd, self.rot, self.hl, self.edge, self.aniso, self.glass, self.frost):
+        for q in (self.rnd, self.rot, self.hl, self.edge, self.aniso, self.cat, self.glass, self.frost):
             q.valueChanged.connect(self._shape)
         self._shape()
         self.hint = QLabel("Click the depth map on the thing that should be in perfect focus (the armchair, the lamp, the bed). After the picture is made, a real lens blur is added from this depth map: sharp at that distance, softer the further a surface is in front of it or behind it. The sharp picture stays in the card's history." if self.path else
@@ -189,13 +214,13 @@ class DofDialog(QDialog):
         self.on_change = None
         self.lens.currentIndexChanged.connect(self._emit)
         self.blades.valueChanged.connect(self._emit)
-        for q in (self.rnd, self.rot, self.hl, self.edge, self.aniso, self.glass, self.frost):
+        for q in (self.rnd, self.rot, self.hl, self.edge, self.aniso, self.cat, self.glass, self.frost):
             q.valueChanged.connect(self._emit)
         self.resize(900, 640 if self.path else 260)
         self.show_pic()
 
     def _vals(self):
-        return dict(blades=int(self.blades.value()), round=self.rnd.value() / 100.0, rot=float(self.rot.value()), hl=self.hl.value() / 100.0, edge=self.edge.value() / 100.0, aniso=self.aniso.value() / 100.0, glass=self.glass.value() / 100.0, frost=self.frost.value() / 100.0)
+        return dict(blades=int(self.blades.value()), round=self.rnd.value() / 100.0, rot=float(self.rot.value()), hl=self.hl.value() / 100.0, edge=self.edge.value() / 100.0, aniso=self.aniso.value() / 100.0, cat=self.cat.value() / 100.0, glass=self.glass.value() / 100.0, frost=self.frost.value() / 100.0)
 
     def _shape(self, *_a):
         """A small picture of the aperture the settings give."""
@@ -527,7 +552,7 @@ def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
     coc_s = (cv2.resize(coc.astype(np.float32), (sw, sh), interpolation=cv2.INTER_AREA) * ws) if ws < 1 else coc.astype(np.float32)
     near_s = cv2.resize(near.astype(np.uint8), (sw, sh), interpolation=cv2.INTER_NEAREST).astype(bool) if ws < 1 else near
     bl = lensblur.lens_blur(small, coc_s, near_s, blades=int(dof.get("blades", 7)), roundness=float(dof.get("round", 0.25)), rot=float(dof.get("rot", 0.0)),
-                            highlight=float(dof.get("hl", 1.5)), edge=float(dof.get("edge", 0.15)), aniso=float(dof.get("aniso", 0.0)), shape=_bokeh_shape(dof.get("bokeh")))
+                            highlight=float(dof.get("hl", 1.5)), edge=float(dof.get("edge", 0.15)), aniso=float(dof.get("aniso", 0.0)), shape=_bokeh_shape(dof.get("bokeh")), cat=float(dof.get("cat", 0.0)))
     if ws < 1:
         bl = cv2.resize(bl, (W, H), interpolation=cv2.INTER_CUBIC)
     m = np.clip(coc / 1.2, 0.0, 1.0)

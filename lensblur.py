@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 
 
-def kernel(radius, blades=0, roundness=0.0, rot=0.0, edge=0.0, aniso=0.0, shape=None):
+def kernel(radius, blades=0, roundness=0.0, rot=0.0, edge=0.0, aniso=0.0, shape=None, cat_ang=None, cat_off=0.5):
     """The aperture as a blur kernel (sums to 1). blades < 3: a perfect circle. roundness 0..1: 0 = straight blade edges, 1 = circle. edge 0..1: brighter rim (like a lens with spherical aberration)."""
     r = max(0.0, float(radius))
     if shape is not None and r >= 0.6:                        # a picture of the opening (cat-eye, heart, cinema iris...): white = light passes
@@ -39,6 +39,10 @@ def kernel(radius, blades=0, roundness=0.0, rot=0.0, edge=0.0, aniso=0.0, shape=
     else:
         lim = np.full_like(rr, r)
     inside = (rr <= lim).astype(np.float32)
+    if cat_ang is not None:                                   # cat's eye: the lens barrel cuts the opening from the two sides that face along the line to the frame centre -> a lemon whose long axis runs across that line
+        ox, oy = math.cos(cat_ang) * cat_off * r, math.sin(cat_ang) * cat_off * r
+        R2 = (r * 1.02) ** 2
+        inside = inside * (((xx - ox) ** 2 + (yy - oy) ** 2 <= R2) & ((xx + ox) ** 2 + (yy + oy) ** 2 <= R2)).astype(np.float32)
     if edge > 0:
         inside = inside * (1.0 + edge * 2.0 * np.clip(rr / np.maximum(lim, 1e-3), 0, 1) ** 4)          # centre bias +: brighter rim (ring)
     elif edge < 0:
@@ -54,7 +58,7 @@ def _conv(a, k):
     return cv2.filter2D(a, -1, k, borderType=cv2.BORDER_REFLECT)
 
 
-def lens_blur(rgb, coc, near, blades=7, roundness=0.25, rot=0.0, highlight=1.5, thr=0.82, edge=0.15, max_layers=14, aniso=0.0, shape=None):
+def lens_blur(rgb, coc, near, blades=7, roundness=0.25, rot=0.0, highlight=1.5, thr=0.82, edge=0.15, max_layers=14, aniso=0.0, shape=None, cat=0.0):
     """rgb: HxWx3 float32 0..255. coc: HxW blur radius in pixels (>= 0). near: HxW bool, True where the surface is NEARER than the focus plane.
     Returns the blurred picture, float32 0..255."""
     H, W = coc.shape
@@ -83,17 +87,35 @@ def lens_blur(rgb, coc, near, blades=7, roundness=0.25, rot=0.0, highlight=1.5, 
     out = np.zeros_like(lin)
     cache = {}
 
+    cat = float(cat or 0.0)
+    if cat > 0:                                               # per pixel: how much the barrel clips (grows towards the corners) and which way the clip points
+        yy_, xx_ = np.mgrid[0:H, 0:W].astype(np.float32)
+        dx_, dy_ = xx_ - W / 2.0, yy_ - H / 2.0
+        rho = np.sqrt(dx_ * dx_ + dy_ * dy_) / max(1.0, math.hypot(W, H) / 2.0)
+        tcat = np.clip(cat * 1.7 * rho - 0.1, 0, 1).astype(np.float32)
+        ph = np.mod(np.arctan2(dy_, dx_), math.pi) / (math.pi / 4.0)            # lemon looks the same turned 180 degrees: 4 orientations are enough
+        j0 = np.floor(ph).astype(np.int32) % 4
+        wf = (ph - np.floor(ph)).astype(np.float32)
+        wts = [np.where(j0 == j, 1 - wf, 0) + np.where((j0 + 1) % 4 == j, wf, 0) for j in range(4)]
+
+    def gather(rad, **kw):
+        k = kernel(rad, blades, roundness, rot, edge, aniso, shape, **kw)
+        s_q = np.clip(coc / max(rad, 1e-3), 0.0, 1.0) ** 1.5 + 1e-3
+        num = _conv(lin * s_q[:, :, None], k)
+        den = _conv(s_q, k)
+        return num / np.maximum(den, 1e-4)[:, :, None]
+
     def blurred(i):
         if i in cache:
             return cache[i]
         if i == 0:
             r = lin
         else:
-            k = kernel(float(radii[i]), blades, roundness, rot, edge, aniso, shape)
-            s_q = np.clip(coc / max(float(radii[i]), 1e-3), 0.0, 1.0) ** 1.5 + 1e-3
-            num = _conv(lin * s_q[:, :, None], k)
-            den = _conv(s_q, k)
-            r = num / np.maximum(den, 1e-4)[:, :, None]
+            rad = float(radii[i])
+            r = gather(rad)
+            if cat > 0 and rad >= 2.5:
+                cut = sum(gather(rad, cat_ang=math.pi * j / 4.0) * wts[j][:, :, None] for j in range(4))     # the two clipping circles sit along the line to the frame centre
+                r = r * (1 - tcat)[:, :, None] + cut * tcat[:, :, None]
         cache[i] = r
         return r
 

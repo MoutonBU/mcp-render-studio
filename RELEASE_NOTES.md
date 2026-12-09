@@ -1,3 +1,7 @@
+## 1.0.415
+- Depth of field: 12 f-stops now (f/1.2, 1.4, 1.8, 2, 2.8, 3.5, 4, 5.6, 8, 11, 16, 22) plus Macro. The blur size follows the f-number smoothly; the old f/8, f/4, f/2.8 and f/1.8 look the same as before.
+- New "Cat's eye" slider in the DoF window (optical vignetting like V-Ray): towards the corners the lens barrel cuts the opening, so out-of-focus highlights become lemon shapes pointing at the centre. Works live and after generation.
+
 ## 1.0.414
 - Room shot now draws glass and glass balustrades (tinted over what is behind them), like the Room viewer shows them. Before, see-through surfaces were left out of the shot.
 - The Room depth map gives glass its own grey value, mixed in by how see-through it is (like V-Ray's Z-depth with refraction/opacity), and glass is only counted where it is not hidden behind a wall. The depth of field keeps reading a glass-free copy plus its own glass pass, so the Glass slider still works.
