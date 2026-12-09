@@ -1,3 +1,6 @@
+## 1.0.399
+- A card that still showed the short Seedream preset text from 1.0.396 in its prompt box is rebuilt with the normal brief, instead of sending the old short text with all the pictures.
+
 ## 1.0.398
 - NEW Camera button on Match Angle (Room) and the Image Generator, next to DoF, outside the prompt. Choose the lens (12 to 135 mm); the Room viewer takes the shot again from the same spot and direction with that lens, with a new depth map, and sends it to the card. The lens is never written into the prompt: the AI model is given a picture that already has that perspective. The 3D model must be open in the Room viewer.
 

@@ -485,8 +485,8 @@ def run_roomangle(c, g):
     custom = ""
     extra = box
     if box.startswith(("Make ONE photorealistic interior photograph", "Edit picture 1 into a photorealistic")):                                  # the preset text is in the box
-        if box == getattr(g, "_auto", None):
-            extra = ""                                                  # untouched: rebuilt fresh for the pictures that are connected now
+        if box == getattr(g, "_auto", None) or box.startswith("Edit picture 1 into a photorealistic"):
+            extra = ""                                                  # untouched (or the short Seedream preset left from an older version): rebuilt fresh for the pictures that are connected now
         else:
             custom, extra = box, ""                                     # the person edited it: their wording is used as it stands
     rb = getattr(g, "read_btn", None)
