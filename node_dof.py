@@ -410,7 +410,22 @@ def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
     zn, zf = rng
     z = zn * np.exp((1.0 - g / 255.0) * math.log(zf / zn))
     z = np.where(g <= 2, zf * 1.6, z)                                             # black = sky or beyond the model: far away
-    if dof.get("metres"):
+    own = False
+    try:                                                                          # does the depth map belong to this picture? the model sometimes draws a wider view than the shot
+        import img3d
+        disp, _ = img3d.disparity(img_path)
+        sub = (slice(None, None, max(1, H // 120)), slice(None, None, max(1, W // 200)))
+        a_, b_ = np.argsort(np.argsort((1.0 / z)[sub].ravel())).astype(np.float32), np.argsort(np.argsort(disp[sub].ravel())).astype(np.float32)
+        corr = float(np.corrcoef(a_, b_)[0, 1])
+        if corr < 0.55:                                                           # no: use the depth the picture itself shows, scaled to the shot's near and far
+            z = img3d.to_depth(disp, zn, zf).astype(np.float32)
+            own = True
+    except Exception:
+        pass
+    if own and dof.get("fx") is not None:
+        cx, cy = int(dof["fx"] * W), int(dof["fy"] * H)
+        zfoc = float(np.median(z[max(0, cy - 12):cy + 12, max(0, cx - 12):cx + 12]))
+    elif dof.get("metres") and not own:
         zfoc = float(dof["metres"])
     elif dof.get("focus") is not None:
         zfoc = zn * math.exp((1.0 - dof["focus"] / 255.0) * math.log(zf / zn))
@@ -471,7 +486,7 @@ def install(GenNode):
             dof = getattr(self, "dof", None)
             if step1:
                 return
-            if not (isinstance(value, str) and os.path.exists(value) and value.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) and not value.endswith(("_dof.png", "_fx.png", "_fit.png"))):
+            if not (isinstance(value, str) and os.path.exists(value) and value.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) and not value.endswith(("_dof.png", "_fx.png"))):
                 return
             cur, notes = value, []
             if dof and dof.get("lens") not in (None, "deep"):

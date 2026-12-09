@@ -1,3 +1,7 @@
+## 1.0.409
+- FIX Depth of field now checks that the Room viewer's depth map belongs to the picture. If the model drew a different view than the shot (wider, shifted), the blur used to land on the wrong things; now the depth is estimated from the picture itself, scaled to the shot's near and far, and the focus spot is taken from where you clicked on the picture.
+- FIX Depth of field and Lens FX are applied again to pictures made with the Fit button (broken in 1.0.406-1.0.408).
+
 ## 1.0.408
 - CHANGED Lens FX glare is now made the way V-Ray does it: the lens opening is built as a picture (blades, occlusion, grating, scratches, dust, an optional obstacle picture) and its diffraction pattern is the glare. Rays now come from the blade count (even = that many rays, odd = twice as many), and scratches and dust break the rays up for real. Small bright lights make rays; big lit surfaces only bloom.
 - NEW Lens FX tabs: Main, Aperture (blades, rotation, streak blur, colour fringes, peripheral grating with density/length/zoom/slope/strength, occlusion with percent/symmetric/rotation/arc), Scratches (pattern random/stripes/square/hex, streaks, density, length, slope and width variance, zoom, rotation, symmetric), Dust (pattern random/square/hex, density, radius variance, jitter, zoom, rotation), Images (obstacle picture with zoom/rotation/strength, filter picture from V-Ray's Lens Effects Generator, random pattern).
