@@ -27,7 +27,7 @@ DEFAULTS = dict(engine="rtx", dlss_mode="quality", imagination=2, target=1080, q
                 sharp="off", sharp_amount=50,
                 grain_on=False, grain_amount=20, grain_size=1.0, grain_color=0, grain_animated=True, grain_seed=0,
                 fi_on=False, fi_mode="multiplier", fi_mult=2, fi_fps=60, fi_interp="dlss",
-                own_ai=100, own_fi="rife", own_piece=16)
+                own_ai=100, own_fi="rife", own_piece=16, own_rtx=False)
 
 
 def merged(o):

@@ -77,6 +77,10 @@ def make_body(g, changed=lambda: None):
     gl = QVBoxLayout(gb)
     own_ai = _Row(gl, "AI strength", 0, 100, o["own_ai"], unit=" %", tip="Used when the card's list says MOT Enhancer. How much of the picture comes from the AI upscale (ESRGAN model) and how much from a plain enlarge: 100 = all AI, 0 = plain.")
     own_fi = _combo(gl, "Frame model", VT.OWN_FI, o["own_fi"], "Frame generation of the MOT Enhancer: RIFE is sharp and quick, FILM copes better with large movements.")
+    own_rtx = QCheckBox("Upscale with Visual Enhancer (RTX / DLSS) instead")
+    own_rtx.setToolTip("MOT Enhancer then uses the engine chosen under 'Visual Enhancer: upscaler' for the enlarge. Neural rendering below also runs first when it is ticked. Needs Visual Enhancer.")
+    own_rtx.setChecked(bool(o.get("own_rtx")))
+    gl.addWidget(own_rtx)
     v.addWidget(gb)
 
     # -- upscaler
@@ -140,7 +144,7 @@ def make_body(g, changed=lambda: None):
                     sharp=sh.currentData(), sharp_amount=sh_a.value(),
                     grain_on=gr_on.isChecked(), grain_amount=gr_amt.value(), grain_size=gr_size.value(), grain_color=gr_col.value(), grain_animated=gr_anim.isChecked(), grain_seed=int(gr_seed.value()),
                     fi_on=fi_on.isChecked(), fi_mode=fi_mode.currentData(), fi_mult=int(fi_mult.value()), fi_fps=int(fi_fps.value()), fi_interp=fi_int.currentData(),
-                    own_ai=int(own_ai.value()), own_fi=own_fi.currentData())
+                    own_ai=int(own_ai.value()), own_fi=own_fi.currentData(), own_rtx=own_rtx.isChecked())
 
     def moved(*_a):
         g.ve = collect()

@@ -1,3 +1,6 @@
+## 1.0.357
+- MOT Enhancer can now use Visual Enhancer's tools too. New tick "Upscale with Visual Enhancer (RTX / DLSS) instead" in the Enhancer panel: the enlarge then uses the engine set under "Visual Enhancer: upscaler" (RTX Super Resolution, DLSS or the AI models). Neural rendering also runs first when it is ticked. Frame generation (RIFE/FILM), sharpen and grain stay ours. (RTX Super Resolution, neural rendering and the other Visual Enhancer steps were already there under the "RTX Super Resolution (VE)" choice in the list.)
+
 ## 1.0.356
 - MOT Enhancer: our own enhancer in the Video Upscaler, with no third-party program. Last choice in the list. It uses this program's own engine and ffmpeg: AI upscale with an ESRGAN picture model (the "AI strength" slider mixes it with a plain enlarge: 100 = all AI), frame generation with ComfyUI's own RIFE or FILM models (2x to 8x, done in pieces that share a frame so there is no seam; the model files are fetched by themselves the first time), then your size, sharpening (AMD CAS or unsharp mask) and film grain. All the sliders in the Enhancer panel beside the card work with it, and the live preview follows size, sharpen and grain. Visual Enhancer stays as its own choice for DLSS, RTX and its neural rendering, which are NVIDIA's and cannot be rebuilt.
 

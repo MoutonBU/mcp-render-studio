@@ -282,6 +282,14 @@ def enhance_own(src, out, opts, prog, stopped=lambda: False, run_ffmpeg=None):
     tmp = tempfile.mkdtemp()
     cur = src
     notes = []
+    cli = ve_cli_path() if (o["nr_on"] or o.get("own_rtx")) else ""
+    if (o["nr_on"] or o.get("own_rtx")) and not cli:
+        notes.append("Visual Enhancer (VE_CLI.exe) was not found, so neural rendering / RTX upscale were skipped.")
+    w0, h0, _n = _frames(cur)
+    if cli:
+        com = VT.common_args(o)
+        if o["nr_on"]:
+            cur = VT.run_ve(cli, "render", cur, VT.nr_args(o) + com, tmp, "Neural rendering", prog, stopped)
     if o["fi_on"]:
         mid = os.path.join(tmp, "own_fi.mp4")
         mult = max(2, int(o["fi_mult"])) if o["fi_mode"] == "multiplier" else max(2, int(round(float(o["fi_fps"]) / max(1.0, VT.fps_of(cur)))))
@@ -290,7 +298,15 @@ def enhance_own(src, out, opts, prog, stopped=lambda: False, run_ffmpeg=None):
     tgt = int(o["target"]) or h0
     ai = max(0.0, min(100.0, float(o["own_ai"]))) / 100.0
     big = cur
-    if ai > 0 and tgt > h0:
+    if cli and o.get("own_rtx") and tgt > h0:
+        try:
+            big = VT.run_ve(cli, "upscale", cur, VT.upscale_args(o, w0, h0, tgt) + VT.common_args(o), tmp, "Upscaling", prog, stopped)
+            ai = 1.0
+        except RuntimeError as ex:
+            if str(ex) == "Stopped.":
+                raise
+            notes.append("Visual Enhancer could not upscale (%s): the AI model was used." % str(ex)[:90])
+    if big is cur and ai > 0 and tgt > h0:
         mid = os.path.join(tmp, "own_up.mp4")
         try:
             model_upscale(cur, mid, tgt, prog, stopped, run_ffmpeg, _frames, fps=VT.fps_of(cur))
