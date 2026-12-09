@@ -125,3 +125,39 @@ class SamWorker(QThread):
             self.done.emit(dict(mask=out, label=word), "")
         except Exception as ex:
             self.done.emit(None, str(ex))
+
+
+class PrepThread(QThread):
+    """Downloads the small selection model once, then reads the picture so clicks answer at once."""
+    progress = Signal(str)
+    done = Signal(object, str)
+
+    def __init__(self, img):
+        super().__init__()
+        self.img = img
+
+    def run(self):
+        try:
+            import fastsam
+            if not fastsam.have_models():
+                fastsam.ensure_models(self.progress.emit)
+            self.progress.emit("Reading the picture...")
+            self.done.emit(fastsam.Prepared(self.img), "")
+        except Exception as ex:
+            self.done.emit(None, str(ex))
+
+
+class PointThread(QThread):
+    """The pieces under a point (small, medium, whole), off the interface thread."""
+    done = Signal(object, object, int, str)
+
+    def __init__(self, prep, a):
+        super().__init__()
+        self.prep, self.a = prep, a
+
+    def run(self):
+        try:
+            ms, b = self.prep.masks([(self.a.x(), self.a.y())])
+            self.done.emit(self.a, ms, b, "")
+        except Exception as ex:
+            self.done.emit(self.a, [], 0, str(ex))

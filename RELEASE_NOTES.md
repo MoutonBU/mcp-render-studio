@@ -1,3 +1,7 @@
+## 1.0.386
+- Picture cards now show two buttons when you hover them: Draw (the normal pens, text and stamps) and SAM 3 (select objects).
+- Selecting an object is now instant. When the SAM 3 window opens, a small selection model (about 45 MB, downloaded once, runs inside the program, no engine to start) reads the picture in about a second. Then, as you move over the picture, the object under the pointer lights up; click to select it. Mouse wheel switches between a small part, a bigger piece and the whole object; Shift+click adds to the last selection. If you type a word in the box, the slower SAM 3 engine is used instead, as before.
+
 ## 1.0.385
 - Robust object transfer for ANY space (bedroom, kitchen, basement, garage, office, shop...). The assistant now finds every significant object in the reference (furniture, appliances, fixtures, lamps, rugs, plants, art, vehicles, tools), not only labelled ones, and sends them as an object sheet. The prompt says every object in the new view must be drawn exactly as on the sheet, and that the CAD stand-in shapes of the 3D shot keep only position, size and direction. The status line lists what was found.
 - New "Check and fix" tick on Match Angle (Room) (on by default): after the picture is made, the assistant compares it with the reference. If something is missing, a different design, or has the wrong colour or folds (for example the bed), one correcting pass redraws just those objects from the reference. A second picture is only made when something is wrong.

@@ -582,31 +582,40 @@ class ImageNode(Node):
     mark_legend = ()
 
     def _mark_rect(self):
-        return QRectF(self.w - 112, 8, 104, 26)
+        return QRectF(self.w - 104, 8, 96, 26)            # SAM 3 markup
+
+    def _pen_rect(self):
+        return QRectF(self.w - 104 - 90, 8, 82, 26)       # normal drawing
 
     def paint_body(self, p, ir, c):
         super().paint_body(p, ir, c)
-        if self.pix is not None and (self.isSelected() or getattr(self, "_hov", False)):          # a visible way into the drawing tools
-            r = self._mark_rect()
+        if self.pix is not None and (self.isSelected() or getattr(self, "_hov", False)):          # two ways into the markup tools, side by side
             p.save()
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setPen(QPen(QColor(255, 255, 255, 90), 1))
-            p.setBrush(QColor(20, 18, 14, 215))
-            p.drawRoundedRect(r, 13, 13)
-            p.setPen(QColor("#e0cf94"))
             f = QFont(p.font())
             f.setPixelSize(12)
             f.setBold(True)
             p.setFont(f)
-            p.drawText(r, Qt.AlignmentFlag.AlignCenter, "\u270E  Mark up")
+            for r, label, gold in ((self._pen_rect(), "\u270E  Draw", False), (self._mark_rect(), "\u2726  SAM 3", True)):
+                p.setPen(QPen(QColor(255, 255, 255, 90), 1))
+                p.setBrush(QColor(179, 154, 85, 235) if gold else QColor(20, 18, 14, 215))
+                p.drawRoundedRect(r, 13, 13)
+                p.setPen(QColor("#1a1608") if gold else QColor("#e0cf94"))
+                p.drawText(r, Qt.AlignmentFlag.AlignCenter, label)
             p.restore()
 
     def mousePressEvent(self, e):
-        if e.button() == Qt.MouseButton.LeftButton and self.pix is not None and (self.isSelected() or getattr(self, "_hov", False)) and self._mark_rect().contains(e.pos()):
-            e.accept()
-            QTimer.singleShot(0, lambda: self.canvas.draw_on(self))
-            return
+        if e.button() == Qt.MouseButton.LeftButton and self.pix is not None and (self.isSelected() or getattr(self, "_hov", False)):
+            if self._mark_rect().contains(e.pos()):
+                e.accept()
+                QTimer.singleShot(0, lambda: self.canvas.draw_on(self))
+                return
+            if self._pen_rect().contains(e.pos()):
+                e.accept()
+                QTimer.singleShot(0, lambda: self.canvas.draw_pens(self))
+                return
         super().mousePressEvent(e)
+
 
     def hoverEnterEvent(self, e):
         self._hov = True

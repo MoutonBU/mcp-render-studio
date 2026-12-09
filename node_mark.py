@@ -90,6 +90,8 @@ class MarkView(QGraphicsView):
         self._start = None
         self._cur = None
         self.setCursor(Qt.CursorShape.CrossCursor)
+        self.setMouseTracking(True)
+        self.viewport().setMouseTracking(True)
 
     def show_image(self, img):
         self.item.setPixmap(QPixmap.fromImage(img))
@@ -120,7 +122,19 @@ class MarkView(QGraphicsView):
             self._cur = self._norm(e)
             self.dlg.preview_drag(self._start, self._cur)
             return
+        if self.dlg.tool == "select":
+            self.dlg.hover(self._norm(e))
         super().mouseMoveEvent(e)
+
+    def wheelEvent(self, e):
+        if self.dlg.tool == "select" and self.dlg.cycle(1 if e.angleDelta().y() > 0 else -1):
+            e.accept()
+            return
+        super().wheelEvent(e)
+
+    def leaveEvent(self, e):
+        self.dlg.clear_hover()
+        super().leaveEvent(e)
 
     def mouseReleaseEvent(self, e):
         if self._start is not None and e.button() == Qt.MouseButton.LeftButton:
@@ -165,9 +179,9 @@ class MarkDialog(QDialog):
             bar.addWidget(b)
         if not region:
             self.word = QLineEdit()
-            self.word.setPlaceholderText("Select: what is it? (optional, e.g. wood floor)")
+            self.word.setPlaceholderText("Optional: type a word to find with SAM 3 (slower)")
             self.word.setFixedWidth(230)
-            self.word.setToolTip("Optional. Leave empty and the assistant names what you click. Type a word when you want a specific thing, for example 'duvet' or 'table lamp'.")
+            self.word.setToolTip("Optional. Leave empty: clicking an object selects it instantly. Type a word (for example 'duvet' or 'table lamp') to have the SAM 3 engine find everything of that name instead; that is slower.")
             bar.addWidget(self.word)
         self.sam_msg = QLabel("")
         self.sam_msg.setStyleSheet("color:#d9c27a;")
@@ -217,8 +231,67 @@ class MarkDialog(QDialog):
         lay.addLayout(right, 1)
         self._rows = []
         self.sel = -1
+        self._fast, self._prep, self._cands, self._ci, self._hov_busy, self._hov_pending, self._hov_pt, self._pending_click = None, None, [], 0, False, None, None, None
         self.rebuild_rows()
         self.redraw()
+        if not region and canvas is not None:
+            self.start_prepare()
+
+    # ---- instant selection (MobileSAM in the program): ready a second after the window opens
+    def start_prepare(self):
+        import node_marksam
+        self._prep = node_marksam.PrepThread(self.img)
+        self._prep.progress.connect(self.sam_msg.setText)
+        self._prep.done.connect(self.prepared)
+        self._prep.start()
+        self.sam_msg.setText("Getting the picture ready for selecting...")
+
+    def prepared(self, obj, err):
+        self._prep = None
+        if obj is None:
+            self._fast = None
+            self.sam_msg.setText("Instant select is not available (%s). Select will use the slower SAM 3 engine." % err[:120])
+            return
+        self._fast = obj
+        self.sam_msg.setText("Ready: move over an object and click it. Mouse wheel = smaller or bigger piece. Shift+click adds to the last selection.")
+        if self._pending_click is not None:
+            a, self._pending_click = self._pending_click, None
+            self.start_select(a)
+
+    def hover(self, a):
+        if self._fast is None or self.region or self.tool != "select":
+            return
+        if self._hov_busy:
+            self._hov_pending = a
+            return
+        self._hov_busy = True
+        import node_marksam
+        th = node_marksam.PointThread(self._fast, a)
+        th.done.connect(self._hovered)
+        th.finished.connect(th.deleteLater)
+        self._hov_th = th
+        th.start()
+
+    def _hovered(self, a, cands, best, err):
+        self._hov_busy = False
+        if cands:
+            self._cands, self._ci, self._hov_pt = cands, best, a
+            self.redraw()
+        p, self._hov_pending = self._hov_pending, None
+        if p is not None:
+            self.hover(p)
+
+    def clear_hover(self):
+        if self._cands:
+            self._cands = []
+            self.redraw()
+
+    def cycle(self, d):
+        if not self._cands:
+            return False
+        self._ci = (self._ci + d) % len(self._cands)
+        self.redraw()
+        return True
 
     def set_tool(self, k):
         self.tool = k
@@ -232,6 +305,18 @@ class MarkDialog(QDialog):
         out = base.convertToFormat(QImage.Format.Format_RGB32)
         p = QPainter(out)
         draw_marks(p, out.width(), out.height(), self.marks + ([extra] if extra else []), self.sel if not extra else -1, numbers=not self.region)
+        if self._cands and self.tool == "select":
+            try:
+                import fastsam
+                mk = fastsam.mask_to_gray(self._cands[self._ci]).scaled(out.width(), out.height(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                layer = QImage(out.width(), out.height(), QImage.Format.Format_ARGB32)
+                layer.fill(QColor("#ffcc33"))
+                layer.setAlphaChannel(mk)
+                p.setOpacity(0.5)
+                p.drawImage(0, 0, layer)
+                p.setOpacity(1.0)
+            except Exception:
+                pass
         p.end()
         self.view.show_image(out)
 
@@ -279,6 +364,13 @@ class MarkDialog(QDialog):
             self.sam_msg.setText("Select needs the card's picture file.")
             return
         import node_marksam
+        typed = bool(self.word.text().strip()) if hasattr(self, "word") else False
+        if not typed and (self._fast is not None or self._prep is not None):
+            if self._fast is None:
+                self._pending_click = a                               # still reading the picture: the click is applied the moment it is ready
+                self.sam_msg.setText("One moment, getting ready... your click is kept.")
+                return
+            return self.select_fast(a)
         self._sam_busy = True
         folder = os.path.join(self.canvas.win.outputs_dir(), "selections")
         self._worker = node_marksam.SamWorker(self.canvas, self.img_path, self.img, a.x(), a.y(), self.word.text() if hasattr(self, "word") else "", folder, self._sam_cache)
@@ -286,6 +378,46 @@ class MarkDialog(QDialog):
         self._worker.done.connect(lambda res, err, a=a: self.finish_select(a, res, err))
         self._worker.start()
         self.sam_msg.setText("Selecting...")
+
+    def select_fast(self, a):
+        """The piece under the pointer (the one on show, or worked out now), saved as the selection."""
+        import numpy as np
+        import fastsam
+        if self._cands and self._hov_pt is not None and math.hypot(a.x() - self._hov_pt.x(), a.y() - self._hov_pt.y()) < 0.02:
+            m = self._cands[self._ci]
+        else:
+            try:
+                ms, b = self._fast.masks([(a.x(), a.y())])
+                m = ms[b]
+            except Exception as ex:
+                self.sam_msg.setText("Select failed: %s" % str(ex)[:120])
+                return
+        from PySide6.QtWidgets import QApplication
+        mods = QApplication.keyboardModifiers()
+        last = next((i for i in range(len(self.marks) - 1, -1, -1) if self.marks[i].get("kind") == "region"), -1)
+        folder = os.path.join(self.canvas.win.outputs_dir(), "selections")
+        os.makedirs(folder, exist_ok=True)
+        if (mods & Qt.KeyboardModifier.ShiftModifier) and last >= 0 and os.path.exists(self.marks[last].get("mask", "")):
+            old = fastsam._rgb_array(QImage(self.marks[last]["mask"]))[:, :, 0] > 127
+            if old.shape == m.shape:
+                m = np.logical_or(old, m)
+            out = os.path.join(folder, "piece_%s.png" % time.strftime("%Y%m%d_%H%M%S_%f"))
+            fastsam.mask_to_gray(m).save(out, "PNG")
+            self.marks[last]["mask"] = out
+            self.sam_msg.setText("Added to the selection.")
+            self.sel = last
+            self.redraw()
+            return
+        out = os.path.join(folder, "piece_%s.png" % time.strftime("%Y%m%d_%H%M%S_%f"))
+        fastsam.mask_to_gray(m).save(out, "PNG")
+        self.marks.append(dict(kind="region", x=a.x(), y=a.y(), mask=out, label="selected object", text="", ref=""))
+        self.sel = len(self.marks) - 1
+        self._cands = []
+        self.sam_msg.setText("Selected. Say what to do with it on the right.")
+        self.rebuild_rows()
+        self.redraw()
+        if self._rows:
+            self._rows[-1].edit.setFocus()
 
     def finish_select(self, a, res, err):
         self._sam_busy = False
