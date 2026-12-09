@@ -1,3 +1,6 @@
+## 1.0.419
+- Fix: Take shot failed ("The shot failed", no cards on the canvas) in 1.0.418 because of a slip in the new sharp-reference lookup. Take shot, the depth map and the moved reference all work again.
+
 ## 1.0.418
 - The reference moved to the new camera now uses the SHARP picture, not the copy with depth of field and Lens FX baked in (the baked blur was being carried into the next frame).
 
