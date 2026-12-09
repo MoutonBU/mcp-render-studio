@@ -310,12 +310,6 @@ STRICT_PROJ = ("Picture 2 is the finished reference projected onto the room, see
                "with its design and colours from picture 2 and picture 3, redrawn sharp and correctly shaped. Flat grey in picture 2 means the reference never saw that spot: complete it in the room's own style. Never remove, move or add an object. Picture 2's smeared look must not appear.\n")
 
 
-STRICT_PROJ_BASE = ("Edit picture 1 into a clean, sharp, photorealistic photograph. Picture 1 is the finished photo of this room seen from a camera that has moved a little. Keep its camera, framing and perspective EXACTLY, and keep EVERY object exactly where, how big and how it is in picture 1: "
-                    "the bed with every fold of the linen and every pillow, the lamps, the painting, the mirror, the vanity with all the small ornaments on it, the chair, the plant with its leaves, the walls, the light and the shadows. Never remove, move, add, resize or redesign anything. "
-                    "Only repair what the camera move broke: stretched, smeared, blurred or warped areas are redrawn sharp with the object's true shape (picture 2, the object sheet, shows each object's real design, shape, material and colour); "
-                    "flat grey areas are places the first photo never saw, complete them in the room's own style so walls, floor and ceiling continue naturally. No people, no text, no labels. Photorealistic architectural photography.\n")
-
-
 def is_strict(g):
     """Seedream follows a short edit instruction far better than a long brief: for it the request is kept short and sends only the new shot and the object sheet."""
     try:
@@ -614,10 +608,7 @@ def run_roomangle(c, g):
             if mem:
                 A.save_memory(mkey, mem)
         plan = ""
-        _lk = getattr(g, "lock_cb", None)
-        _sb = getattr(g, "sheet_cb", None)
-        short_req = bool(not custom and _lk is not None and _lk.isChecked() and is_strict(g) and (_sb is None or _sb.isChecked()))
-        if read_first and not short_req:                          # the short Seedream request never uses the plan: do not pay for it
+        if read_first:
             pk = "roomplan:" + A.memory_key([new.path, mkey]) + str(len(shot_png))
             plan = A.load_memory(pk)
             if not plan:
@@ -635,12 +626,7 @@ def run_roomangle(c, g):
             if sb is not None and not sb.isChecked():
                 raise RuntimeError("sheet off")
             nm_ = [] if proj else label_names(new) + [x for x in ("bed",) if x not in label_names(new)]      # with a projection every object of the reference counts (vanity, chair, plant), not only the labelled ones
-            sp_ = refs[0].path
-            for _ in range(3):                                      # crop the objects from the sharp picture, not the copy with depth of field / lens effects baked in
-                for suf in ("_fx.png", "_dof.png"):
-                    if sp_.endswith(suf) and os.path.exists(sp_[:-len(suf)] + ".png"):
-                        sp_ = sp_[:-len(suf)] + ".png"
-            sheet, sheet_names = object_sheet(c, key, sp_, nm_, prog)
+            sheet, sheet_names = object_sheet(c, key, refs[0].path, nm_, prog)
         except Exception:
             sheet, sheet_names = "", []
         g._sheet_names = sheet_names
@@ -670,10 +656,12 @@ def run_roomangle(c, g):
             order = [new] + ([dep] if dep else []) + ([proj] if proj else []) + list(refs[:5])
         strict = bool(not custom and lock and is_strict(g) and sheet)
         if strict:
-            if proj:                                               # first/last frame: the projection IS the picture from the new camera with every object in place, so it is the picture to edit
-                order = [proj, SimpleNamespace(path=sheet)]
+            if proj:
+                order = [new, proj, SimpleNamespace(path=sheet)]
                 nview_ = 0
-                prompt = STRICT_PROJ_BASE
+                prompt = STRICT_RULE % {"sheet": " shown on picture 3, the object sheet whose captions name each object (design, shape, material, colour and details exactly as shown)"}
+                prompt = prompt.replace("Anything picture 1 does not show is not drawn.", "Anything outside the frame of picture 1 is not drawn.").replace("Red labels in picture 1 name", "Red labels in picture 1 (if any) name")
+                prompt += STRICT_PROJ
             else:
                 order = [new, SimpleNamespace(path=sheet)]
                 nview_ = 0

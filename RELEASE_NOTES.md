@@ -1,3 +1,6 @@
+## 1.0.431
+- Match Angle (Room) goes back to the request of 1.0.425, the one that produced your good result (v83: vanity, mirror, plant, chair, painting, pillows and lamps all kept). The later changes to the request (object sheet from the sharp reference, skipped planning call, projection as the picture to edit) are removed. Soft highlights and the DoF / Lens FX presets stay.
+
 ## 1.0.430
 - First/last frame with Seedream (Lock camera + Object sheet ticked): the Room projection is now the picture Seedream edits, with the object sheet beside it. Before, the grey Room shot was the base, and because its CAD furniture differs from your finished render, Seedream followed the grey model and dropped the painting, mirror, vanity, chair, plant and ornaments. Now every object stays where the projection puts it; Seedream only sharpens what the camera move smeared and fills the grey gaps.
 
