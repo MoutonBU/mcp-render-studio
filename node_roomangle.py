@@ -556,6 +556,7 @@ def run_roomangle(c, g):
     g._lib_key = mkey
     newp = getattr(new, "path", "")
     views = [p for p in views if p != newp and p not in [r.path for r in refs]][-2:]
+    views = []                                                         # earlier results are NOT fed back automatically: a wide result became a reference for the next one and pulled every new shot wider. Use "Use result as reference" for first / last frames.
     from node_media import _Pic
     refs = list(refs) + [_Pic(p) for p in views]
     nview = len(views)

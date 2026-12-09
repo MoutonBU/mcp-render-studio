@@ -1,3 +1,6 @@
+## 1.0.404
+- FIXED the camera drift feedback: the card used to add its own earlier results as extra reference pictures for the next run. A wide result then pulled the next shot wider, and so on. Earlier results are no longer sent automatically (use "Use result as reference" when you want a first-frame / last-frame match).
+
 ## 1.0.403
 - Camera angle: your own history shows the first runs (v39 to v43) kept the close, cropped view of Room shot 7 and the drift started with the update that made the object sheet and prompt work for any kind of room. Everything that update added to the prompt is now removed: the "any kind of space ... the 3D shot only gives the layout" paragraph, the extra "object sheet shows ..." line, and the any-space wording of the room inventory. The prompt is the one of the run that held the angle, plus the cropping rule.
 
