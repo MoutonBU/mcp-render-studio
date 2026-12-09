@@ -1,3 +1,6 @@
+## 1.0.394
+- NEW: "Lock camera" tick on Match Angle (Room), on by default. The finished reference photo is no longer sent to the image model (its wide framing was pulling the new shot back and zooming it out). The model gets only the Room shot, its depth map, the object sheet and the written room inventory, so the camera and distance stay exactly as the Room viewer made them. Untick it to send the reference photo again.
+
 ## 1.0.393
 - FIXED: after the 1.0.391 update the workspace opened with every card disconnected and some cards missing. Cause: a name clash between the new picture marks and an older feature that also stores marks on picture cards made the workspace stop loading halfway. Fixed, and the workspace now loads defensively: one card that cannot be rebuilt can never take the wires and the other cards with it; it is kept exactly as it was saved and written back with the workspace.
 - Check and fix is now OFF by default (it sends a second request and uses extra credits). Tick it on a Match Angle (Room) card only when you want it. Image Generators never run it.

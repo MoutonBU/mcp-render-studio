@@ -254,7 +254,24 @@ def proj_pic(c, g):
     return d[-1] if d else None
 
 
-def rule_text(dep, proj, nref, sheet=False):
+LOCK_LOOK = ("There is NO reference photograph in this request, on purpose, so that nothing can pull the framing away from picture 1. The look of the room comes only from the object sheet, the room inventory and the notes below: "
+             "all materials, finishes, colours, furniture designs, fabrics, bed linen and its folds, curtains, rugs, lamps, decor, the view outside the windows, and the lighting direction, colour and time of day. "
+             "Anything that stands outside what picture 1 shows is left out; if something is only partly in frame, show only that part.\n")
+
+
+def rule_text(dep, proj, nref, sheet=False, lock=False):
+    t = _rule_text(dep, proj, nref, sheet)
+    if lock:
+        a = t.find("PICTURE ")
+        a = t.find("is the FINISHED REFERENCE render")
+        a = t.rfind("PICTURE ", 0, a)
+        b = t.find("Do not add extra furniture")
+        if a > 0 and b > a:
+            t = t[:a] + LOCK_LOOK + t[b:]
+    return t
+
+
+def _rule_text(dep, proj, nref, sheet=False):
     pn = 2 + (1 if dep else 0)
     sn = pn + (1 if proj else 0)
     first = sn + (1 if sheet else 0)
@@ -334,6 +351,11 @@ class RoomAngleNode(GenNode):
         self.read_btn.setToolTip("On: the assistant first writes down every piece of furniture in the reference with its fine detail (linen folds, cushions, curtains), so it stays the same in the new view. It costs about 1 to 2 credits the first time; the same reference is remembered after that. Off: the pictures go straight to the image model.")
         self.read_btn.toggled.connect(lambda _=False: self.canvas.touch())
         self.row2.addWidget(self.read_btn)
+        self.lock_cb = QCheckBox("Lock camera")
+        self.lock_cb.setChecked(True)
+        self.lock_cb.setToolTip("On: the finished reference photo is NOT sent to the image model (its wide framing is what pulls the new shot back). The new shot keeps its exact camera; the look comes from the object sheet and the written room inventory. Off: the whole reference photo is sent as well.")
+        self.lock_cb.toggled.connect(lambda _=False: self.canvas.touch())
+        self.row2.addWidget(self.lock_cb)
         self.fix_cb = QCheckBox("Check and fix")
         self.fix_cb.setChecked(False)
         self.fix_cb.setToolTip("On: after the picture is made, the assistant compares it with the reference. If a piece of furniture or a fitting is missing, a different design, or the wrong colour or folds, one extra correcting pass redraws just those, using the object sheet. It costs a second picture only when something is wrong. Off: you get the first picture as it is.")
@@ -402,7 +424,7 @@ class RoomAngleNode(GenNode):
             self.status.setText("1 New shot: %s  ·  2 Depth: %s  ·  3 Reference: %s" % (new.title if hasattr(new, "title") else "picture", d.title if d else "none", os.path.basename(refs[0].path) if len(refs) == 1 else "%d pictures" % len(refs)))
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), auto=getattr(self, "_auto", ""), model=self.model.currentText(), swapped=self.swapped, ref_path=self.ref_path, read_first=self.read_btn.isChecked(), fix=self.fix_cb.isChecked(), iopts=self.image_opts())
+        return dict(prompt=self.prompt.toPlainText(), auto=getattr(self, "_auto", ""), model=self.model.currentText(), swapped=self.swapped, ref_path=self.ref_path, read_first=self.read_btn.isChecked(), fix=self.fix_cb.isChecked(), lock=self.lock_cb.isChecked(), iopts=self.image_opts())
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
@@ -414,6 +436,7 @@ class RoomAngleNode(GenNode):
             self.ref_btn.setText("Reference: " + os.path.basename(self.ref_path)[:18])
         self.read_btn.setChecked(bool(d.get("read_first", True)))
         self.fix_cb.setChecked(bool(d.get("fix", False)))
+        self.lock_cb.setChecked(bool(d.get("lock", True)))
         self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
         if d.get("iopts"):
             self.sync_image_opts(d["iopts"])
@@ -517,8 +540,11 @@ def run_roomangle(c, g):
             return
         mem, plan, sheet = res if (res and not err) else ("", "", "")
         from types import SimpleNamespace
-        order = [new] + ([dep] if dep else []) + ([proj] if proj else []) + ([SimpleNamespace(path=sheet)] if sheet else []) + list(refs[:5])
-        prompt = custom or rule_text(dep, proj, len(order) - 1 - (1 if dep else 0) - (1 if proj else 0) - (1 if sheet else 0), bool(sheet))
+        lk = getattr(g, "lock_cb", None)
+        lock = bool((lk.isChecked() if lk is not None else True) and (sheet or mem))        # no look to describe = the reference must go along
+        order = [new] + ([dep] if dep else []) + ([proj] if proj else []) + ([SimpleNamespace(path=sheet)] if sheet else []) + ([] if lock else list(refs[:5]))
+        nview_ = 0 if lock else nview
+        prompt = custom or rule_text(dep, proj, len(order) - 1 - (1 if dep else 0) - (1 if proj else 0) - (1 if sheet else 0), bool(sheet), lock)
         if mem:
             prompt += "\nINVENTORY OF THE REFERENCE ROOM (fixed and authoritative; reproduce each item, in the new view, with these exact details):\n" + mem
         mm_ = (getattr(g, "dof", None) or {}).get("mm") or node_dof.shot_mm(c, g)
@@ -529,8 +555,8 @@ def run_roomangle(c, g):
             prompt += "\n" + dofs
         if plan:
             prompt += "\nSHOT PLAN FOR THIS VIEW (authoritative; follow it exactly):\n" + plan
-        if nview:
-            prompt += "\nThe last %d reference picture(s) are earlier approved views of OTHER parts of this same room. Where the new view overlaps them, copy their finishes and details so the whole room stays one consistent place." % nview
+        if nview_:
+            prompt += "\nThe last %d reference picture(s) are earlier approved views of OTHER parts of this same room. Where the new view overlaps them, copy their finishes and details so the whole room stays one consistent place." % nview_
         if extra:
             prompt += "\n" + A.USER_RULE + extra
         if custom and sheet:
@@ -561,7 +587,8 @@ def _cost(c, g):
     dep = depth_pic(c, g)
     _p, wd, ht = c._png_of(new.path)
     proj = proj_pic(c, g)
-    pics = [new] + ([dep] if dep else []) + ([proj] if proj else []) + list(refs[:5])
+    lk = getattr(g, "lock_cb", None)
+    pics = [new] + ([dep] if dep else []) + ([proj] if proj else []) + ([] if (lk is not None and lk.isChecked()) else list(refs[:5]))
     body = cloud_client.image_body(w["router"], "x", [standin_png(c, q) for q in pics[:10]], 1, cloud_client.size_for(wd, ht), g.image_opts())
     return w["router"], body, 1
 
