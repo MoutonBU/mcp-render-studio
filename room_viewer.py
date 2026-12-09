@@ -1613,6 +1613,12 @@ class RoomViewer(QDialog):
                     e2.put(lock["state"])
                     pw = min(W, 1280)
                     ph = int(round(pw * H / float(W)))
+                    _lp = lock["path"]
+                    for _ in range(3):                            # the sharp picture, not the copy with depth of field / lens effects baked in
+                        for suf in ("_fx.png", "_dof.png"):
+                            if _lp.endswith(suf) and os.path.exists(_lp[:-len(suf)] + ".png"):
+                                _lp = _lp[:-len(suf)] + ".png"
+                    lock = dict(lock, path=_lp)
                     try:                                          # first: the picture's own depth moves the finished picture to the new camera (furniture stays where it is)
                         pi, share = Z.project_warp(parts, cam, e2.camera(), lock["path"], pw, ph)
                         prog("Moved the reference to the new camera (%d%% of the view comes straight from it)..." % round(100 * share))

@@ -1,3 +1,6 @@
+## 1.0.418
+- The reference moved to the new camera now uses the SHARP picture, not the copy with depth of field and Lens FX baked in (the baked blur was being carried into the next frame).
+
 ## 1.0.417
 - Crash fix (Take shot with a locked reference): the picture bytes were read after their owner was freed, which closed the program (and gave a black projection). Fixed; the moved reference now matches the first frame exactly when the camera has not moved.
 - The graphics card path for the blur is now OFF by default (it crashed the program hard on one machine, and a driver fault cannot be caught). It only runs if the environment variable MOT_GPU=1 is set.
