@@ -53,6 +53,15 @@ def has_key():
     return bool(key())
 
 
+def cheapest():
+    """True (the default): when both keys are saved, every run goes to whichever of OpenRouter and Comfy quotes the lower price right now."""
+    try:
+        import mot_studio_render as M
+        return bool(M.SETTINGS.get("or_cheapest", True))
+    except Exception:
+        return True
+
+
 def prefer():
     """True (the default): use OpenRouter whenever the model is there. Untick it to keep using Comfy credits for everything."""
     try:

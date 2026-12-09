@@ -1690,6 +1690,15 @@ class MainWindow(QMainWindow):
             pass
         self.or_pref.toggled.connect(self._or_pref)
         lo.addWidget(self.or_pref)
+        self.or_cheap = QCheckBox("Always pick the cheaper of OpenRouter and Comfy for each run (needs both keys)")
+        self.or_cheap.setToolTip("Before every picture or video, the program compares OpenRouter's price with Comfy's quote and uses the lower one. If either price is unknown, OpenRouter is used first.")
+        try:
+            import openrouter
+            self.or_cheap.setChecked(openrouter.cheapest())
+        except Exception:
+            self.or_cheap.setChecked(True)
+        self.or_cheap.toggled.connect(self._or_cheap)
+        lo.addWidget(self.or_cheap)
         self.or_msg = QLabel("")
         self.or_msg.setObjectName("xaSub")
         self.or_msg.setWordWrap(True)
@@ -2006,6 +2015,10 @@ class MainWindow(QMainWindow):
         th.finished.connect(th.deleteLater)
         th.start()
         self._or_th = th
+
+    def _or_cheap(self, on):
+        SETTINGS["or_cheapest"] = bool(on)
+        save_settings()
 
     def _or_pref(self, on):
         import openrouter
