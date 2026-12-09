@@ -78,6 +78,7 @@ class LensFxDialog(QDialog):
         self.setStyleSheet("QDialog{background:#0d0d0c;} QLabel,QCheckBox{color:#eceef0;} QSpinBox,QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;} QPushButton:hover{border-color:#b39a55;} QTabWidget::pane{background:#14130f;border:1px solid #3a352b;} QTabBar::tab{background:#1e1c18;color:#eceef0;padding:6px 14px;border:1px solid #3a352b;} QTabBar::tab:selected{background:#2a261d;color:#e6cf8a;} QComboBox{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:6px;padding:3px 8px;} QWidget#pg{background:#14130f;}")
         self.fx = lensfx.merged(fx)
         self.off = False
+        self.on_change = None
         self.src = None
         if img_path and os.path.exists(img_path):
             im = QImage(img_path).convertToFormat(QImage.Format.Format_RGB888)
@@ -187,6 +188,8 @@ class LensFxDialog(QDialog):
 
     def _later(self, *_a):
         self.t.start(220)
+        if getattr(self, "on_change", None):
+            self.on_change()
 
     def _draw(self):
         if self.src is None:
@@ -237,8 +240,20 @@ def open_dialog(g):
     c = g.canvas
     dof = dict(getattr(g, "dof", None) or {})
     d = LensFxDialog(c.window(), latest(g), dof.get("lfx"))
+    lv = None
+    try:
+        import node_live
+        lv = node_live.Live(g)
+        d.on_change = lambda: lv.schedule({k: v for k, v in dof.items() if k != "lfx"}, d.vals())
+        d.on_change()
+    except Exception:
+        lv = None
     if not d.exec():
+        if lv:
+            lv.restore()
         return
+    if lv:
+        lv.restore()
     if d.off:
         dof.pop("lfx", None)
     else:
@@ -253,6 +268,12 @@ def open_dialog(g):
         pass
     g.status.setText("Lens FX %s. It is added to every new picture (after the depth of field)." % ("turned off" if d.off else "set"))
     c.touch()
+    try:
+        import node_dof
+        if not d.off:
+            node_dof.reapply(g)
+    except Exception:
+        pass
 
 
 def attach(g):

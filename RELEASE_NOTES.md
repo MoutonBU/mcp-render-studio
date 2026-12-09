@@ -1,3 +1,7 @@
+## 1.0.410
+- NEW LIVE preview: while the Depth of field or Lens FX window is open, every change you make (lens, blades, focus spot, bloom, glare, scratches...) is worked out in the background and shown on the card itself, about a second after you stop moving the control. Nothing is added to the history until Apply; Cancel puts the card back as it was.
+- CHANGED Depth of field and Lens FX are always made AFTER the picture exists, never asked of the model (the prompt only asks for everything sharp). Depth of field also works with no depth map connected (the picture's own depth is used). Apply now runs the new settings on your latest picture straight away, with no new generation and no credits.
+
 ## 1.0.409
 - FIX Depth of field now checks that the Room viewer's depth map belongs to the picture. If the model drew a different view than the shot (wider, shifted), the blur used to land on the wrong things; now the depth is estimated from the picture itself, scaled to the shot's near and far, and the focus spot is taken from where you clicked on the picture.
 - FIX Depth of field and Lens FX are applied again to pictures made with the Fit button (broken in 1.0.406-1.0.408).

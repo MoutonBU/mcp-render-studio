@@ -184,6 +184,11 @@ class DofDialog(QDialog):
         b.addWidget(ok)
         v.addLayout(b)
         self.off = False
+        self.on_change = None
+        self.lens.currentIndexChanged.connect(self._emit)
+        self.blades.valueChanged.connect(self._emit)
+        for q in (self.rnd, self.rot, self.hl, self.edge, self.aniso):
+            q.valueChanged.connect(self._emit)
         self.resize(900, 640 if self.path else 260)
         self.show_pic()
 
@@ -217,6 +222,10 @@ class DofDialog(QDialog):
         if f:
             self.dof["bokeh"] = f
             self.bk.setText(os.path.basename(f))
+
+    def _emit(self, *_a):
+        if self.on_change:
+            self.on_change()
 
     def turn_off(self):
         self.off = True
@@ -268,6 +277,7 @@ class DofDialog(QDialog):
         g = sorted(vals)[len(vals) // 2]
         self.dof.update(focus=g, fx=fx, fy=fy, metres=grey_to_m(g, self.rng))
         self.show_pic()
+        self._emit()
 
     def result(self):
         if self.off:
@@ -295,8 +305,20 @@ def _depth_path(c, g):
 def open_dialog(g):
     c = g.canvas
     d = DofDialog(c.window(), _depth_path(c, g), getattr(g, "dof", None))
+    lv = None
+    try:
+        import node_live
+        lv = node_live.Live(g)
+        d.on_change = lambda: lv.schedule(d.result(), (d.dof.get("lfx") or None))
+        d.on_change()
+    except Exception:
+        lv = None
     if not d.exec():
+        if lv:
+            lv.restore()
         return
+    if lv:
+        lv.restore()
     res = d.result()
     g.dof = res
     g.dof_btn.setText(label(g.dof))
@@ -304,9 +326,14 @@ def open_dialog(g):
         t = g.prompt.toPlainText()
         if MARK in t:
             t = t[:t.index(MARK)].rstrip()
-        s = sentence(g.dof, post=bool(_depth_path(c, g)))
+        s = sentence(g.dof, post=True)
         g.prompt.setPlainText((t + ("\n" if t else "") + s) if s else t)
     c.touch()
+    try:
+        if g.dof.get("lens") not in (None, "deep") or (g.dof.get("lfx") or {}).get("on"):
+            reapply(g)
+    except Exception:
+        pass
 
 
 def attach(g):
@@ -380,6 +407,9 @@ def _guided(p, guide, r, eps):
     return m(a) * guide + m(b)
 
 
+_DISP = {}
+
+
 def _bokeh_shape(path):
     """The picture of the lens opening chosen for the bokeh, or None."""
     if not path or not os.path.exists(path):
@@ -404,20 +434,28 @@ def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
     im = QImage(img_path).convertToFormat(QImage.Format.Format_RGB888)
     W, H = im.width(), im.height()
     rgb = np.frombuffer(im.constBits(), dtype=np.uint8).reshape(H, im.bytesPerLine())[:, :W * 3].reshape(H, W, 3).astype(np.float32)
+    have = bool(depth_path) and os.path.exists(depth_path)
+    if not have:                                                                  # no Room shot depth map: the picture's own depth is used (made by the local depth model)
+        depth_path = img_path
     dm = QImage(depth_path).convertToFormat(QImage.Format.Format_Grayscale8).scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
     g = np.frombuffer(dm.constBits(), dtype=np.uint8).reshape(H, dm.bytesPerLine())[:, :W].astype(np.float32)
-    rng = depth_range(depth_path) or (1.0, 12.0)
+    rng = (depth_range(depth_path) if have else None) or (1.0, 8.0 if not have else 12.0)
     zn, zf = rng
     z = zn * np.exp((1.0 - g / 255.0) * math.log(zf / zn))
     z = np.where(g <= 2, zf * 1.6, z)                                             # black = sky or beyond the model: far away
     own = False
     try:                                                                          # does the depth map belong to this picture? the model sometimes draws a wider view than the shot
         import img3d
-        disp, _ = img3d.disparity(img_path)
+        key = (img_path, os.path.getmtime(img_path))
+        disp = _DISP.get(key)
+        if disp is None:
+            disp, _ = img3d.disparity(img_path)
+            _DISP.clear()
+            _DISP[key] = disp
         sub = (slice(None, None, max(1, H // 120)), slice(None, None, max(1, W // 200)))
         a_, b_ = np.argsort(np.argsort((1.0 / z)[sub].ravel())).astype(np.float32), np.argsort(np.argsort(disp[sub].ravel())).astype(np.float32)
         corr = float(np.corrcoef(a_, b_)[0, 1])
-        if corr < 0.55:                                                           # no: use the depth the picture itself shows, scaled to the shot's near and far
+        if corr < 0.55 or not have:                                                           # no: use the depth the picture itself shows, scaled to the shot's near and far
             z = img3d.to_depth(disp, zn, zf).astype(np.float32)
             own = True
     except Exception:
@@ -481,7 +519,8 @@ def install(GenNode):
 
     def add_result(self, value):
         step1 = bool(getattr(self, "_two", None))                      # the first of two steps only fixes the camera angle: the blur is added to the final picture
-        orig(self, value)
+        if not getattr(self, "_reapply", False):
+            orig(self, value)
         try:
             dof = getattr(self, "dof", None)
             if step1:
@@ -491,14 +530,11 @@ def install(GenNode):
             cur, notes = value, []
             if dof and dof.get("lens") not in (None, "deep"):
                 dp = _depth_path(self.canvas, self)
-                if dp:
-                    out = apply_blur(value, dp, dof, mm=dof.get("mm") or shot_mm(self.canvas, self))
-                    if out:
-                        orig(self, out)
-                        cur = out
-                        notes.append("Depth of field applied from the depth map (%s)." % label(dof).replace("DoF ", ""))
-                else:
-                    notes.append("DoF is on, but no depth map is connected, so the blur was only asked of the model. Connect the Room viewer's depth map for an exact blur.")
+                out = apply_blur(value, dp, dof, mm=dof.get("mm") or shot_mm(self.canvas, self))
+                if out:
+                    orig(self, out)
+                    cur = out
+                    notes.append("Depth of field applied after the picture was made, from %s (%s)." % ("the depth map" if dp else "the picture's own depth", label(dof).replace("DoF ", "")))
             lfx = (dof or {}).get("lfx")
             if lfx and lfx.get("on"):
                 import lensfx
@@ -513,3 +549,21 @@ def install(GenNode):
             except Exception:
                 pass
     GenNode.add_result = add_result
+
+
+def reapply(g):
+    """Run the depth of field and Lens FX again on the card's latest sharp picture with the current settings: no new generation, no credits."""
+    dof = getattr(g, "dof", None) or {}
+    src = ""
+    for p in [getattr(g, "path", "")] + list(reversed(getattr(g, "history", []) or [])):
+        if isinstance(p, str) and os.path.exists(p) and p.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) and not p.endswith(("_dof.png", "_fx.png")):
+            src = p
+            break
+    if not src:
+        return False
+    g._reapply = True
+    try:
+        g.add_result(src)                                          # goes through the same after-generation step as a new picture (the sharp one is already in the history)
+    finally:
+        g._reapply = False
+    return True
