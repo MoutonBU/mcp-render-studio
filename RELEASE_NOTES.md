@@ -1,3 +1,8 @@
+## 1.0.439
+- Photo match: new "Blend into the photo (AI makes the house real)" button. It saves the picture, puts it on the canvas and makes an Image Generator card next to it with the picture connected, a prompt written (keep the house exactly, match the light and shadows, remove any outline) and a Seedream model chosen when there is one. Press Generate: one request.
+  - The result keeps your original photo exactly everywhere except round the house (its shape grown a little so its shadows and the ground it touches can change), with a soft edge. The AI's own picture stays in the card's history (arrows); the one with your photo kept is shown.
+  - Photo match also saves the house mask next to the picture (name_house.png).
+
 ## 1.0.438
 - NEW Photo match: lay your 3D model (IFC, GLB, OBJ...) over a photo of the site (a Google Earth screenshot, a drone or street photo) and line it up like a perspective match. Open it from the Go to menu ("Open Photo match"), or right-click a picture on the canvas.
   - Click the four corners of the stand (or any ground rectangle you know the size of), type its width and depth, and the camera (position, direction, height and lens) is worked out for you. Drag a corner to correct it. Or set the camera by eye with the boxes, the Move camera tool and the ground grid.

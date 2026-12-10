@@ -447,6 +447,11 @@ class PhotoMatch(QDialog):
         r.addWidget(self.save_btn)
         r.addWidget(self.send_btn)
         side.addLayout(r)
+        self.blend_btn = QPushButton("Blend into the photo (AI makes the house real)")
+        self.blend_btn.setStyleSheet("font-weight:700;background:#c9a85c;color:#16140f;")
+        self.blend_btn.setToolTip("Saves the picture and makes an Image Generator card on the canvas with it connected and the prompt written. Press Generate there: ONE request. The result keeps your photo exactly as it was everywhere except round the house.")
+        self.blend_btn.clicked.connect(lambda: self.save(True, blend=True))
+        side.addWidget(self.blend_btn)
 
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
@@ -936,7 +941,7 @@ class PhotoMatch(QDialog):
         self.recompose()
 
     # ---- save
-    def save(self, send):
+    def save(self, send, blend=False):
         if self.photo is None or self.soup is None:
             self.say("Open the photo and the model first.")
             return
@@ -946,6 +951,7 @@ class PhotoMatch(QDialog):
         self.say("Drawing the final picture at %d x %d..." % (W, H))
         self.save_btn.setEnabled(False)
         self.send_btn.setEnabled(False)
+        self.blend_btn.setEnabled(False)
         cam = self.cam.copy()
         soup = self.placed_soup()
         photo, mask, op, unlit = self.photo, self.mask.copy(), self.op.value() / 100.0, self.unlit
@@ -966,29 +972,49 @@ class PhotoMatch(QDialog):
                 cv2.imwrite(base + ".png", cv2.cvtColor(out, cv2.COLOR_RGB2BGR))
                 rgba = np.dstack([cv2.cvtColor(model, cv2.COLOR_RGB2BGR), (a * 255).astype(np.uint8)])
                 cv2.imwrite(base + "_model.png", rgba)
+                cv2.imwrite(base + "_house.png", (np.clip(cov * (1.0 - np.clip(er, 0, 1)), 0, 1) * 255).astype(np.uint8))
                 with open(base + ".json", "w") as jf:
                     json.dump(dict(photo=self.photo_path, model=self.model_name, camera=[cam.x, cam.y, cam.z, cam.heading, cam.pitch, cam.roll, cam.fov], model_place=list(place),
                                    stand=dict(width=self.sw.value(), depth=self.sd.value(), corners=corners)), jf)
-                self.saved.emit((base + ".png", send, None))
+                self.saved.emit((base + ".png", send, None, blend))
             except Exception as ex:
-                self.saved.emit(("", send, str(ex)))
+                self.saved.emit(("", send, str(ex), blend))
         threading.Thread(target=work, daemon=True).start()
 
     saved = Signal(object)
 
     def _saved(self, res):
-        path, send, err = res
+        path, send, err, blend = res
         self.save_btn.setEnabled(True)
         self.send_btn.setEnabled(True)
+        self.blend_btn.setEnabled(True)
         if err:
             self.say("Could not save: %s" % err[:300])
             return
         self.say("Saved in Pictures > MOT Studio Render: %s (and %s with a see-through background)." % (os.path.basename(path), os.path.basename(path)[:-4] + "_model.png"))
         if send:
             try:
-                self.c.add_image(path, self.c._view_center())
+                n = self.c.add_image(path, self.c._view_center())
+                if blend and n is not None:
+                    self.make_blend_card(n, path)
             except Exception as ex:
                 self.say("Saved, but could not add it to the canvas: %s" % str(ex)[:200])
+
+    def make_blend_card(self, img_node, path):
+        """An Image Generator card, the picture connected, the prompt written, the model a Seedream one if there is one; it keeps the original photo round the house."""
+        from PySide6.QtCore import QPointF
+        g = self.c.add_gen(img_node.pos() + QPointF(img_node.w + 90, 0))
+        if g is None:
+            return
+        g.prompt.setPlainText(BLEND_PROMPT)
+        names = [g.model.itemText(i) for i in range(g.model.count())]
+        pick = [n for n in names if "seedream" in n.lower() and "cloud" in n.lower()] or [n for n in names if "seedream" in n.lower()]
+        if pick:
+            g.model.setCurrentIndex(names.index(pick[0]))
+        self.c.connect_nodes(img_node, g)
+        g.pm_back = dict(photo=self.photo_path, mask=path[:-4] + "_house.png")
+        self.c.touch()
+        self.say("Done. On the canvas: your picture and an Image Generator card ready to go. Press Generate there (one request).")
 
 
 def render_model(soup, cam, W, H, unlit=False, ss=1):
@@ -1000,6 +1026,31 @@ def render_model(soup, cam, W, H, unlit=False, ss=1):
     if cov.shape != rgb.shape[:2]:
         cov = cv2.resize(cov, (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_LINEAR)
     return rgb, cov
+
+
+BLEND_PROMPT = ("PICTURE 1 is a photo of a real site with a new house placed on it. Make ONE photorealistic photograph of this same view. Keep the house exactly as it is: its shape, size, position, roof, walls, windows and the way it stands on the ground. "
+                "Keep the camera, the land, the road, the bush and everything else exactly where they are. Only make the house look real and part of the scene: the same low warm sun and sky light as the rest of the picture, "
+                "real materials, soft natural shadows falling on the ground and the plants round it, a natural edge where it meets the earth. Remove any outline, line or mark drawn on the ground. Do not add anything else.")
+
+
+def paste_back(result_path, pb):
+    """The AI's picture with the original photo kept everywhere except round the house (its shape grown a little, so its shadows and the ground it touches are allowed to change). Saved next to the result; returns its path."""
+    photo = cv2.imread(pb["photo"], cv2.IMREAD_COLOR)
+    house = cv2.imread(pb["mask"], cv2.IMREAD_GRAYSCALE)
+    res = cv2.imread(result_path, cv2.IMREAD_COLOR)
+    if photo is None or house is None or res is None:
+        return None
+    h, w = res.shape[:2]
+    ph = cv2.resize(photo, (w, h), interpolation=cv2.INTER_AREA if photo.shape[1] > w else cv2.INTER_CUBIC)
+    m = cv2.resize(house, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
+    r = max(3, int(0.045 * w))
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    m = cv2.dilate((m > 0.2).astype(np.uint8) * 255, k).astype(np.float32) / 255.0
+    m = cv2.GaussianBlur(m, (0, 0), max(2.0, r * 0.45))[:, :, None]
+    out = np.clip(res.astype(np.float32) * m + ph.astype(np.float32) * (1 - m), 0, 255).astype(np.uint8)
+    fp = os.path.splitext(result_path)[0] + "_keep.png"
+    cv2.imwrite(fp, out)
+    return fp
 
 
 def open_dialog(c):

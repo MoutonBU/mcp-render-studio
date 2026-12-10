@@ -1213,9 +1213,12 @@ class GenNode(Node):
             d["prompt_pt"] = self.prompt_pt
         if hasattr(self, "auto_cb"):
             d["autowrite"] = self.auto_cb.isChecked()
+        if getattr(self, "pm_back", None):
+            d["pm_back"] = self.pm_back
         return d
 
     def load_extra(self, d):
+        self.pm_back = d.get("pm_back") or None
         self.prompt.setPlainText(d.get("prompt", ""))
         if getattr(self, "neg", None) is not None:
             self.neg.setPlainText(d.get("neg", ""))
@@ -1241,6 +1244,20 @@ class GenNode(Node):
         return "Connect pictures in, write a prompt,\nthen press Generate"
 
     def add_result(self, value):
+        pb = getattr(self, "pm_back", None)
+        if pb and isinstance(value, str) and value.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) and not value.endswith("_keep.png"):
+            try:
+                import photo_match
+                kept = photo_match.paste_back(value, pb)
+            except Exception as ex:
+                kept = None
+                try:
+                    print("--- PHOTO MATCH paste-back failed: %s" % ex, flush=True)
+                except Exception:
+                    pass
+            if kept:
+                self.history.append(value)                       # the AI's own picture stays in the history; the one with your photo kept round the house is shown
+                value = kept
         self.history.append(value)
         t0 = getattr(self, "_t_start", None)
         if t0:
