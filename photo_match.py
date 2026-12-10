@@ -155,11 +155,83 @@ def solve_stand(img_pts, width, depth, iw, ih, fov=None):
     return cam_from_pose(b[1], b[2], best[1]), b[0]
 
 
+def solve_pins(P3, P2, iw, ih, fov=None):
+    """The camera from points that are known on both sides: P3 (n, 3) metres on the model, P2 (n, 2) pixels on the picture iw x ih. n >= 4. fov None: the lens is found too.
+    Returns (PCam, mean pixel error)."""
+    obj = np.array(P3, np.float64).reshape(-1, 1, 3)
+    img = np.array(P2, np.float64).reshape(-1, 1, 2)
+
+    def one(fv):
+        fp = (iw / 2.0) / math.tan(math.radians(fv / 2.0))
+        K = np.array([[fp, 0, iw / 2.0], [0, fp, ih / 2.0], [0, 0, 1]], np.float64)
+        try:
+            ok, rv, tv = cv2.solvePnP(obj, img, K, None, flags=cv2.SOLVEPNP_SQPNP)
+        except Exception:
+            ok, rv, tv = cv2.solvePnP(obj, img, K, None, flags=cv2.SOLVEPNP_ITERATIVE)
+        if not ok:
+            return None
+        try:
+            rv, tv = cv2.solvePnPRefineLM(obj, img, K, None, rv, tv)
+        except Exception:
+            pass
+        pr, _ = cv2.projectPoints(obj, rv, tv, K, None)
+        err = float(np.mean(np.linalg.norm(pr.reshape(-1, 2) - img.reshape(-1, 2), axis=1)))
+        R, _ = cv2.Rodrigues(rv)
+        zc = (R @ obj.reshape(-1, 3).T + tv.reshape(3, 1))[2]
+        if (zc <= 0).any():
+            return None
+        return err, R, -R.T @ tv.ravel()
+
+    if fov is not None:
+        b = one(fov)
+        if b is None:
+            raise RuntimeError("These points do not give a camera. Check that each pair is the same spot.")
+        return cam_from_pose(b[1], b[2], fov), b[0]
+    best = None
+    for fv in list(np.arange(12.0, 100.0, 3.0)):
+        b = one(fv)
+        if b is not None and (best is None or b[0] < best[0]):
+            best = (b[0], fv, b)
+    if best is None:
+        raise RuntimeError("These points do not give a camera. Check that each pair is the same spot.")
+    for fv in list(np.arange(best[1] - 3.0, best[1] + 3.01, 0.5)):
+        b = one(fv)
+        if b is not None and b[0] < best[0]:
+            best = (b[0], fv, b)
+    return cam_from_pose(best[2][1], best[2][2], best[1]), best[0]
+
+
+def face_components(F, nv):
+    """For every triangle the number of the connected piece it belongs to (triangles that share corners are one piece: a wall, a roof, the whole ground mesh)."""
+    f = F.astype(np.int64)
+    try:
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import connected_components
+        a = np.concatenate([f[:, 0], f[:, 1]])
+        b = np.concatenate([f[:, 1], f[:, 2]])
+        g = coo_matrix((np.ones(len(a), np.int8), (a, b)), shape=(nv, nv))
+        _n, lab = connected_components(g, directed=False)
+        return lab[f[:, 0]].astype(np.int32)
+    except Exception:
+        pass
+    lab = np.arange(nv, dtype=np.int64)
+    for _ in range(300):
+        m = np.minimum(np.minimum(lab[f[:, 0]], lab[f[:, 1]]), lab[f[:, 2]])
+        new = lab.copy()
+        for k in range(3):
+            np.minimum.at(new, f[:, k], m)
+        new = new[new]
+        if np.array_equal(new, lab):
+            break
+        lab = new
+    return lab[f[:, 0]].astype(np.int32)
+
+
 def qimage_rgb(img):
     img = img.convertToFormat(QImage.Format.Format_RGB888)
     w, h = img.width(), img.height()
     buf = np.frombuffer(img.constBits(), np.uint8).reshape(h, img.bytesPerLine())[:, :w * 3]
-    return np.ascontiguousarray(buf.reshape(h, w, 3))
+    return buf.reshape(h, w, 3).copy()                                  # a real copy: the picture's own memory is freed as soon as this returns
 
 
 def np_qimage(rgb):
@@ -285,6 +357,10 @@ class PhotoMatch(QDialog):
         self.soup = None
         self.model_name = ""
         self.size = 20.0
+        self.pins = []                         # model points picked on the plan and the same spots on the photo: [model xyz or None, photo (nx, ny) or None]
+        self.hidden = set()                    # pieces of the model that are hidden (the ground mesh ...)
+        self.face_comp = None
+        self.plan = None
         self.base = (0.0, 0.0, 0.0)            # model centre x, y and lowest z: it turns and stands about this
         self.unlit = False
         self.cam = PCam()
@@ -309,7 +385,14 @@ class PhotoMatch(QDialog):
         self.view.released.connect(self.on_release)
         self.view.wheeled.connect(self.on_wheel)
         self.view.double.connect(self.on_double)
-        root.addWidget(self.view, 1)
+        root.addWidget(self.view, 3)
+        self.plan_view = View()
+        self.plan_view.aspect = 1.0
+        self.plan_view.setMinimumSize(360, 360)
+        self.plan_view.painter_fn = self.paint_plan
+        self.plan_view.pressed.connect(self.on_plan_press)
+        self.plan_view.setVisible(False)
+        root.addWidget(self.plan_view, 2)
         side = QVBoxLayout()
         side.setSpacing(5)
         wrap = QWidget()
@@ -352,7 +435,9 @@ class PhotoMatch(QDialog):
                                ("cam", "Move camera", "Drag = slide the camera along the ground, wheel = move it forward / back, Shift + wheel = up / down. For when you have no stand corners."),
                                ("stand", "Stand corners", "Click the four corners of the stand (or any rectangle on the ground you know the size of): 1 and 2 along the front, 3 and 4 along the back. Drag a corner to correct it."),
                                ("erase", "Erase", "Left drag = hide the model under the brush, right drag = bring it back."),
-                               ("lasso", "Lasso", "Click points round an area, double click to close it, then hide inside or outside it.")):
+                               ("lasso", "Lasso", "Click points round an area, double click to close it, then hide inside or outside it."),
+                               ("pins", "Match points", "For a model that has its own ground: click a spot on the PLAN (right), then the same spot on the PHOTO (left), for example the corners of the stand. Four pairs or more place the camera. The building then stays exactly where it is in your model."),
+                               ("hide", "Hide a part", "Click a part of the model (the ground mesh, a wall...) to hide it. Click Show all parts to bring everything back.")):
             b = QPushButton(text)
             b.setCheckable(True)
             b.setToolTip(tip)
@@ -365,6 +450,27 @@ class PhotoMatch(QDialog):
         side.addLayout(grid2)
         for k in ("erase", "lasso"):
             grid2.addWidget(self.tool_btns[k])
+        grid3 = QHBoxLayout()
+        side.addLayout(grid3)
+        for k in ("pins", "hide"):
+            grid3.addWidget(self.tool_btns[k])
+        r = QHBoxLayout()
+        self.ground_btn = QPushButton("Hide the ground mesh")
+        self.ground_btn.setToolTip("Hides the biggest connected piece of the model, normally the terrain with its contours, so only the building shows.")
+        self.ground_btn.clicked.connect(self.hide_ground)
+        self.showall_btn = QPushButton("Show all parts")
+        self.showall_btn.clicked.connect(self.show_all)
+        r.addWidget(self.ground_btn)
+        r.addWidget(self.showall_btn)
+        side.addLayout(r)
+        r = QHBoxLayout()
+        self.unpin_btn = QPushButton("Undo last point")
+        self.unpin_btn.clicked.connect(self.undo_pin)
+        self.clrpin_btn = QPushButton("Clear points")
+        self.clrpin_btn.clicked.connect(self.clear_pins)
+        r.addWidget(self.unpin_btn)
+        r.addWidget(self.clrpin_btn)
+        side.addLayout(r)
         self.tool_btns["move"].setChecked(True)
         self.tool = "move"
 
@@ -602,6 +708,14 @@ class PhotoMatch(QDialog):
         self.base = (float((mn[0] + mx[0]) / 2.0), float((mn[1] + mx[1]) / 2.0), float(mn[2]))
         self.size = float(max(mx[0] - mn[0], mx[1] - mn[1], 1.0))
         self._soup_key = None
+        self.hidden = set()
+        self.pins = []
+        self.shifted = ((soup[0].astype(np.float64) - np.array(self.base)).astype(np.float32), soup[1], soup[2])
+        try:
+            self.face_comp = face_components(soup[1], len(soup[0]))
+        except Exception as ex:
+            log("pieces not worked out: %r" % ex)
+            self.face_comp = None
         self.info.setText("%s: %.1f x %.1f m, %.1f m high. %s" % (name, mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2], info))
         if len(self.corners) < 4:                                   # no stand yet: the model stands at the origin and the camera looks at it from the south, a little above
             D, H = self.size * 2.4, self.size * 1.3
@@ -614,6 +728,7 @@ class PhotoMatch(QDialog):
             self.my.blockSignals(False)
             self.to_boxes()
         self.say("Model ready. %s" % ("Click the four corners of the stand, or set the camera by eye." if self.photo is not None else "Open the photo."))
+        self.build_plan()
         self.request_render()
 
     # ---- boxes <-> state
@@ -631,22 +746,26 @@ class PhotoMatch(QDialog):
     def place(self):
         return (self.mx.value(), self.my.value(), self.mz.value(), self.mr.value(), self.ms.value())
 
-    def placed_soup(self):
+    def placed_soup(self, full=False):
+        """The model as placed (with the hidden pieces left out unless full)."""
         key = self.place()
-        if self._soup_key == key and self._soup_t is not None:
+        if self._soup_key != key or self._soup_t is None:
+            V0, F, C = self.soup
+            mx, my, mz, rot, sc = key
+            a = math.radians(-rot)                                      # positive = clockwise seen from above (a compass turn)
+            ca, sa = math.cos(a), math.sin(a)
+            p = V0.astype(np.float64) - np.array(self.base)
+            q = np.empty_like(p)
+            q[:, 0] = (p[:, 0] * ca - p[:, 1] * sa) * sc + mx
+            q[:, 1] = (p[:, 0] * sa + p[:, 1] * ca) * sc + my
+            q[:, 2] = p[:, 2] * sc + mz
+            self._soup_t = (q.astype(np.float32), F, C)
+            self._soup_key = key
+        q, F, C = self._soup_t
+        if full or not self.hidden or self.face_comp is None:
             return self._soup_t
-        V0, F, C = self.soup
-        mx, my, mz, rot, sc = key
-        a = math.radians(-rot)                                      # positive = clockwise seen from above (a compass turn)
-        ca, sa = math.cos(a), math.sin(a)
-        p = V0.astype(np.float64) - np.array(self.base)
-        q = np.empty_like(p)
-        q[:, 0] = (p[:, 0] * ca - p[:, 1] * sa) * sc + mx
-        q[:, 1] = (p[:, 0] * sa + p[:, 1] * ca) * sc + my
-        q[:, 2] = p[:, 2] * sc + mz
-        self._soup_t = (q.astype(np.float32), F, C)
-        self._soup_key = key
-        return self._soup_t
+        keep = ~np.isin(self.face_comp, np.array(sorted(self.hidden), np.int32))
+        return (q, F[keep], C[keep])
 
     # ---- rendering (in a thread; the newest request wins)
     def request_render(self):
@@ -701,6 +820,15 @@ class PhotoMatch(QDialog):
                 p.drawPolygon(QPolygonF(pts))
             else:
                 p.drawPolyline(QPolygonF(pts))
+        for i, pr in enumerate(self.pins):
+            if pr[1] is None:
+                continue
+            q = self.view.to_w(*pr[1])
+            p.setPen(QPen(QColor(20, 18, 12), 1))
+            p.setBrush(QColor(80, 200, 255))
+            p.drawEllipse(q, 8, 8)
+            p.setPen(QColor(20, 18, 12))
+            p.drawText(QRectF(q.x() - 8, q.y() - 8, 16, 16), Qt.AlignmentFlag.AlignCenter, str(i + 1))
         for i, c in enumerate(self.corners):
             q = self.view.to_w(*c)
             p.setPen(QPen(QColor(20, 18, 12), 1))
@@ -744,6 +872,11 @@ class PhotoMatch(QDialog):
         for kk, b in self.tool_btns.items():
             b.setChecked(kk == k)
         self.view.cursor_r = (self.brush.value() / 1000.0) if k == "erase" else None
+        self.plan_view.setVisible(k == "pins")
+        if k == "pins":
+            self.say("Click a spot on the PLAN (right), then the same spot on the PHOTO (left): the corners of the stand are good. Four pairs place the camera.")
+        elif k == "hide":
+            self.say("Click the part of the model to hide (the ground mesh, say).")
         if k == "stand":
             self.say("Click the four stand corners: 1 and 2 along the front, 3 and 4 along the back (width, then depth). Drag a corner to correct it.")
         elif k == "lasso":
@@ -782,6 +915,10 @@ class PhotoMatch(QDialog):
             if btn == 1:
                 self.lasso.append((nx, ny))
                 self.view.update()
+        elif k == "pins":
+            self.photo_pin(nx, ny)
+        elif k == "hide":
+            self.hide_click(nx, ny)
         elif k == "erase":
             self._push_history()
             self._stroke = True
@@ -872,6 +1009,158 @@ class PhotoMatch(QDialog):
             self.view.update()
         else:
             super().keyPressEvent(e)
+
+    # ---- the plan and the match points
+    def build_plan(self):
+        """A view from straight above of the whole model (ground included), north up, to click points on."""
+        if self.soup is None:
+            return
+        try:
+            S = 760
+            V = self.shifted[0]
+            used = V[np.unique(self.shifted[1])]
+            mn, mx = used.min(axis=0), used.max(axis=0)
+            ext = float(max(mx[0] - mn[0], mx[1] - mn[1], 1.0)) * 1.12
+            fov = 30.0
+            cam = PCam(float((mn[0] + mx[0]) / 2.0), float((mn[1] + mx[1]) / 2.0), float(mx[2]) + ext / 2.0 / math.tan(math.radians(fov / 2.0)), 0.0, -90.0, 0.0, fov)
+            with _RENDER_LOCK:
+                rgb, cov, zb = render_model(self.shifted, cam, S, S, self.unlit)
+            rgb = np.where(cov[:, :, None] > 0.5, rgb, np.array([30, 30, 28], np.uint8))
+            self.plan = dict(cam=cam, zb=zb, S=S)
+            self.plan_view.pix = np_qimage(rgb.astype(np.uint8))
+            self.plan_view.update()
+        except Exception as ex:
+            log("plan failed: %r" % ex)
+            self.plan = None
+
+    def on_plan_press(self, nx, ny, btn, shift):
+        if self.tool != "pins" or self.plan is None or not (0 <= nx <= 1 and 0 <= ny <= 1):
+            return
+        S = self.plan["S"]
+        px, py = min(S - 1, int(nx * S)), min(S - 1, int(ny * S))
+        zc = float(self.plan["zb"][py, px])
+        if not math.isfinite(zc):
+            self.say("Nothing of the model there. Click on the ground or the building.")
+            return
+        e, d = ray(self.plan["cam"], px, py, S, S)
+        f = np.array(self.plan["cam"].basis()[3])
+        P = e + d * (zc / float(d @ f))
+        if self.pins and self.pins[-1][1] is None:
+            self.pins[-1][0] = P                                   # not paired yet: the new point replaces it
+        else:
+            self.pins.append([P, None])
+        self.say("Point %d on the plan. Now click the SAME spot on the photo." % len(self.pins))
+        self.plan_view.update()
+        self.view.update()
+
+    def photo_pin(self, nx, ny):
+        if not self.pins or self.pins[-1][1] is not None:
+            self.say("First click a spot on the PLAN (right), then the same spot on the photo.")
+            return
+        self.pins[-1][1] = (nx, ny)
+        done = [q for q in self.pins if q[1] is not None]
+        if len(done) >= 4:
+            self.solve_pairs()
+        else:
+            self.say("Pair %d done. %d more pair(s) needed (4 in all, spread out, not in one line)." % (len(done), 4 - len(done)))
+        self.plan_view.update()
+        self.view.update()
+
+    def solve_pairs(self):
+        done = [q for q in self.pins if q[1] is not None]
+        h, w = self.photo.shape[:2]
+        try:
+            cam, err = solve_pins([q[0] for q in done], [(q[1][0] * w, q[1][1] * h) for q in done], w, h, None if self.lens_cb.isChecked() else self.cf.value())
+        except Exception as ex:
+            self.say(str(ex)[:300])
+            return
+        self.cam = cam
+        for sp, v in ((self.mx, 0.0), (self.my, 0.0), (self.mz, 0.0), (self.mr, 0.0), (self.ms, 1.0)):   # the model sits exactly where it is in its own file
+            sp.blockSignals(True)
+            sp.setValue(v)
+            sp.blockSignals(False)
+        self.to_boxes()
+        self.say("Camera worked out from %d pairs: lens %.0f degrees, %.0f m high, fit %.1f px (under about 5 is good). Add pairs to improve it; then Hide the ground mesh." % (len(done), cam.fov, cam.z, err))
+        self.request_render()
+
+    def undo_pin(self):
+        if self.pins:
+            q = self.pins[-1]
+            if q[1] is not None:
+                q[1] = None
+            else:
+                self.pins.pop()
+            self.plan_view.update()
+            self.view.update()
+
+    def clear_pins(self):
+        self.pins = []
+        self.plan_view.update()
+        self.view.update()
+
+    def paint_plan(self, p, b):
+        for i, q in enumerate(self.pins):
+            if self.plan is None:
+                break
+            u, v, z = project(self.plan["cam"], np.array([q[0]]), self.plan["S"], self.plan["S"])
+            pt = QPointF(b.left() + u[0] / self.plan["S"] * b.width(), b.top() + v[0] / self.plan["S"] * b.height())
+            p.setPen(QPen(QColor(20, 18, 12), 1))
+            p.setBrush(QColor(255, 140, 40) if q[1] is None else QColor(255, 200, 70))
+            p.drawEllipse(pt, 8, 8)
+            p.setPen(QColor(20, 18, 12))
+            p.drawText(QRectF(pt.x() - 8, pt.y() - 8, 16, 16), Qt.AlignmentFlag.AlignCenter, str(i + 1))
+
+    # ---- hiding parts of the model
+    def hide_ground(self):
+        if self.face_comp is None or self.soup is None:
+            self.say("Open the model first.")
+            return
+        V, F, _C = self.soup
+        comp = self.face_comp
+        order = np.argsort(comp, kind="stable")
+        cs = comp[order]
+        starts = np.flatnonzero(np.r_[True, cs[1:] != cs[:-1]])
+        ids = cs[starts]
+        fx = V[F][:, :, 0]
+        fy = V[F][:, :, 1]
+        def span(a, fn):
+            return fn.reduceat(a[order], starts)
+        w_ = span(fx.max(1), np.maximum) - span(fx.min(1), np.minimum)
+        d_ = span(fy.max(1), np.maximum) - span(fy.min(1), np.minimum)
+        k = int(np.argmax(w_ * d_))
+        self.hidden.add(int(ids[k]))
+        n = int(np.sum(comp == ids[k]))
+        self.say("Hid the ground mesh (%d triangles, %.0f x %.0f m). If a building went with it, press Show all parts and use Hide a part instead." % (n, w_[k], d_[k]))
+        self.request_render()
+
+    def show_all(self):
+        self.hidden = set()
+        self.say("All parts are showing.")
+        self.request_render()
+
+    def hide_click(self, nx, ny):
+        o = self.overlay
+        if o is None or len(o) < 3:
+            return
+        zb = o[2]
+        H, W = zb.shape
+        px, py = min(W - 1, int(nx * W)), min(H - 1, int(ny * H))
+        zc = float(zb[py, px])
+        if not math.isfinite(zc) or self.face_comp is None:
+            self.say("No part of the model there.")
+            return
+        e, d = ray(self.cam, px, py, W, H)
+        f = np.array(self.cam.basis()[3])
+        P = e + d * (zc / float(d @ f))
+        q, F, _C = self.placed_soup(full=True)
+        cen = q[F].mean(axis=1)
+        vis = ~np.isin(self.face_comp, np.array(sorted(self.hidden), np.int32)) if self.hidden else np.ones(len(F), bool)
+        dist = np.linalg.norm(cen - P.astype(np.float32), axis=1)
+        dist[~vis] = np.inf
+        i = int(np.argmin(dist))
+        self.hidden.add(int(self.face_comp[i]))
+        self.say("Part hidden. Show all parts brings everything back.")
+        self.request_render()
 
     # ---- stand -> camera
     def clear_corners(self):
@@ -969,7 +1258,7 @@ class PhotoMatch(QDialog):
         QApplication.processEvents()
         try:
             log("saving at %dx%d" % (W, H))
-            model, cov = render_model(soup, cam, W, H, unlit, ss=2 if W <= 1800 else 1)
+            model, cov, _zb = render_model(soup, cam, W, H, unlit, ss=2 if W <= 1800 else 1)
             ph = cv2.resize(photo, (W, H), interpolation=cv2.INTER_AREA if w > W else cv2.INTER_CUBIC)
             er = np.clip(cv2.GaussianBlur(cv2.resize(mask, (W, H), interpolation=cv2.INTER_CUBIC), (0, 0), 1.0), 0, 1)
             out, a = compose(ph, model, cov, er, op)
@@ -1030,10 +1319,11 @@ def render_model(soup, cam, W, H, unlit=False, ss=1):
     img = Z.render(soup, cam, W, H, ss=ss, lit=not unlit)
     rgb = qimage_rgb(img)
     Z.render(soup, cam, W, H, mode="depth")
-    cov = np.isfinite(Z.LAST_Z[0]).astype(np.float32)
+    zb = Z.LAST_Z[0].copy()
+    cov = np.isfinite(zb).astype(np.float32)
     if cov.shape != rgb.shape[:2]:
         cov = cv2.resize(cov, (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_LINEAR)
-    return rgb, cov
+    return rgb, cov, zb
 
 
 BLEND_PROMPT = ("PICTURE 1 is a photo of a real site with a new house placed on it. Make ONE photorealistic photograph of this same view. Keep the house exactly as it is: its shape, size, position, roof, walls, windows and the way it stands on the ground. "

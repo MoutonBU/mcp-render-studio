@@ -1,3 +1,9 @@
+## 1.0.441
+- Photo match: for a model that has its own ground (terrain with contours, the stand boundary) there is now a way to place it on the photo exactly: tool "Match points". A top view (plan) of the whole model opens beside the photo. Click a spot on the plan (a stand corner, a road edge), then the same spot on the photo; four pairs or more work out the camera (position, direction, height and lens). The model is then in its real place, so the building sits exactly where it is in your IFC.
+  - "Hide the ground mesh" hides the terrain (the biggest connected piece of the model) so only the building shows; "Hide a part" hides whatever you click; "Show all parts" brings everything back.
+  - To cut the building to the stand: draw round the yellow boundary with the Lasso and press Hide outside lasso.
+- Photo match: FIXED a memory fault that could crash the whole program (and gave wrong colours) when the model was drawn. This is very likely the crash on opening the IFC.
+
 ## 1.0.440
 - Photo match: fixed a crash when opening the IFC / 3D model. The model is now drawn in the program's main thread (before it was drawn in a background thread, which can bring down the whole program on some machines), and a bad value can no longer reach the ground grid. If anything still goes wrong the steps are written to the run log ("PHOTO MATCH: ...") and a crash report goes to photo_match_crash.log in the MOT_Studio_Render folder.
 
