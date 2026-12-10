@@ -1,3 +1,8 @@
+## 1.0.446
+- Timeline zoom slider under the buttons: slide left and the whole timeline squeezes into view, right for big clips; the playhead stays where it is on screen. "Fit all" fits everything in one click. Ctrl+wheel moves the slider too. The ruler shows minutes when zoomed far out.
+- Pick many clips: Ctrl or Shift + click adds or removes one, drag a box on empty space round several, Ctrl+A or "Pick all" picks every clip, Esc picks none. Delete (or "Delete picked (n)") removes them all in one go, Ctrl+Z brings them back. Dragging one of the picked clips moves them all together.
+- "Insert at playhead...": adds clips exactly where the playhead is; a clip under the playhead is cut in two and everything after it on that track moves along to make room.
+
 ## 1.0.445
 - Director's Cut now has the same project folders as the Workspace, along the top (folder chips, + for a new project, right-click to rename or remove). Each project has its own Director's Cut: its own inputs, notes and timeline. Click a chip and the page switches to that project and stays in the Director's Cut. The chips are shared with the Workspace, so a project is one job in both places.
 - Your existing Director's Cut stays with the first project, nothing moves. "Save a copy" on the Workspace copies the Director's Cut too.

@@ -415,7 +415,14 @@ def _tl_selected(self, c):
         sp.setValue(float(c.get(key, 1.0 if key == "vol" else 0.0)) if c else (1.0 if key == "vol" else 0.0))
         sp.setEnabled(c is not None)
         sp.blockSignals(False)
-    self.tl_info.setText(("%s   starts %.1f s, plays %.1f s" % (c["name"][:28], c["start"], c["dur"])) if c else "Click a clip. Drag to move, drag its edges to trim, press S to split.")
+    n = len(getattr(self.tl_view, "sels", ()))
+    if n > 1:
+        self.tl_info.setText("%d clips picked. Delete removes them all, drag moves them together, Esc picks none." % n)
+    else:
+        self.tl_info.setText(("%s   starts %.1f s, plays %.1f s" % (c["name"][:28], c["start"], c["dur"])) if c else "Click a clip (Ctrl + click picks more, or drag a box round several). Drag to move, drag its edges to trim, press S to split.")
+    if hasattr(self, "tl_delbtn"):
+        self.tl_delbtn.setText("Delete picked (%d)" % n if n else "Delete picked")
+        self.tl_delbtn.setEnabled(n > 0)
 
 
 def _up_clip(self, trial=False):
@@ -681,6 +688,41 @@ def _tl_add(self):
         tid = next((t["id"] for t in m["tracks"] if t["kind"] == kind and not t.get("ref") and not t.get("mask")), None) or TE.add_track(m, kind)
         TE.add_clip(m, tid, pth, secs, start=max([TE.clip_end(c) for c in TE.clips_on(m, tid)] + [0.0]))
     self.tl_view.changed()
+    _tl_release(self)
+
+
+def _tl_fit(self):
+    """Zoom out (or in) so the whole timeline fills the width of the card."""
+    vw = self.tl_view
+    vw.set_pps(vw.fit_pps(self.tl_sc.viewport().width()))
+    self.tl_sc.horizontalScrollBar().setValue(0)
+
+
+def _tl_insert(self):
+    """Adds clips at the playhead: the clip under the playhead is cut there and everything after it on that track moves along."""
+    import timeline_editor as TE
+    paths, _ = QFileDialog.getOpenFileNames(self.canvas.window(), "Insert clips at the playhead", "", "Video and audio (*.mp4 *.mov *.mkv *.webm *.mp3 *.wav *.m4a)")
+    m = _model(self)
+    t0 = float(self.tl_view.t)
+    for pth in paths:
+        secs = float(node_vedit._clip_info(pth)[0] or 0)
+        if secs <= 0:
+            self.status.setText("Could not read %s." % os.path.basename(pth))
+            continue
+        self.tl_view.snapshot()
+        kind = "audio" if pth.lower().endswith((".mp3", ".wav", ".m4a", ".aac", ".flac")) else "video"
+        tid = next((t["id"] for t in m["tracks"] if t["kind"] == kind and not t.get("ref") and not t.get("mask")), None) or TE.add_track(m, kind)
+        for c in TE.clips_on(m, tid):
+            if c["start"] < t0 < TE.clip_end(c):
+                TE.split_clip(m, c, t0)
+        for c in TE.clips_on(m, tid):
+            if c["start"] >= t0 - 0.001:
+                c["start"] += secs
+                c["seam"] = False
+        TE.add_clip(m, tid, pth, secs, start=t0)
+        t0 += secs
+    self.tl_view.changed()
+    self.tl_view.set_playhead(t0)
     _tl_release(self)
 
 
@@ -1439,6 +1481,47 @@ def _embed(self):
     self.tl_playbtn.clicked.connect(lambda: _tl_play(self))
     bar.insertWidget(0, self.tl_playbtn)
     v.addLayout(bar)
+    zr = QHBoxLayout()
+    zr.setSpacing(6)
+    zr.addWidget(QLabel("Zoom"))
+    self.tl_zoom = QSlider(Qt.Orientation.Horizontal)
+    self.tl_zoom.setRange(0, 1000)
+    self.tl_zoom.setToolTip("Slide left to squeeze the whole timeline into view, right to see the clips big. The playhead stays in view.")
+    zr.addWidget(self.tl_zoom, 1)
+    for text, tip, fn in (("Fit all", "Squeezes the whole timeline into the width of the card", lambda: _tl_fit(self)),
+                          ("Pick all", "Picks every clip (Ctrl+A)", lambda: self.tl_view.select_all()),
+                          ("Insert at playhead...", "Adds clips exactly where the playhead is. Everything after it on that track moves along to make room; a clip under the playhead is cut in two.", lambda: _tl_insert(self))):
+        b = QPushButton(text)
+        b.setToolTip(tip)
+        b.clicked.connect(fn)
+        zr.addWidget(b)
+    self.tl_delbtn = QPushButton("Delete picked")
+    self.tl_delbtn.setToolTip("Deletes every picked clip (Delete key). Ctrl + click or a box drag picks several. Ctrl+Z brings them back.")
+    self.tl_delbtn.clicked.connect(lambda: self.tl_view.delete_selected())
+    zr.addWidget(self.tl_delbtn)
+    v.addLayout(zr)
+
+    def _pps_of(val):
+        return 2.0 * (200.0 ** (val / 1000.0))
+
+    def _slider_moved(val):
+        vw = self.tl_view
+        t = vw.t
+        sc_ = self.tl_sc
+        off = vw.x_of(t) - sc_.horizontalScrollBar().value()           # keep the playhead where it is on the screen
+        vw.on_zoom = lambda: None
+        vw.set_pps(_pps_of(val))
+        vw.on_zoom = _view_zoomed
+        sc_.horizontalScrollBar().setValue(int(max(0, vw.x_of(t) - min(max(off, 20), sc_.viewport().width() - 20))))
+
+    def _view_zoomed():
+        pps = self.tl_view.pps
+        self.tl_zoom.blockSignals(True)
+        self.tl_zoom.setValue(int(round(1000.0 * math.log(max(pps, 2.0) / 2.0) / math.log(200.0))))
+        self.tl_zoom.blockSignals(False)
+    self.tl_zoom.valueChanged.connect(_slider_moved)
+    self.tl_view.on_zoom = _view_zoomed
+    _view_zoomed()
     sc = QScrollArea()
     self.tl_sc = sc
     sc.setWidget(self.tl_view)

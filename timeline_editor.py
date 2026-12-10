@@ -226,8 +226,11 @@ class TimelineView(QWidget):
         self.m = model
         self.pps = 60.0                 # pixels per second
         self.t = 0.0                    # playhead
-        self.sel = None                 # selected clip id
+        self.sels = set()               # every picked clip id (Ctrl or Shift + click adds, drag on empty space picks the clips inside the box)
+        self._sel = None                # the main picked clip id
         self.drag = None
+        self.band = None                # the picking box while it is dragged
+        self.on_zoom = lambda: None
         self.on_change = on_change or (lambda: None)
         self.on_select = lambda c: None
         self.on_playhead = lambda t: None
@@ -238,6 +241,18 @@ class TimelineView(QWidget):
         self.setMinimumHeight(RULER_H + 40)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._fit()
+
+    @property
+    def sel(self):
+        return self._sel
+
+    @sel.setter
+    def sel(self, v):
+        self._sel = v
+        self.sels = {v} if v is not None else set()
+
+    def picked(self):
+        return [c for c in self.m["clips"] if c["id"] in self.sels]
 
     # --- geometry
     def rows(self):
@@ -274,10 +289,18 @@ class TimelineView(QWidget):
     def get(self, cid):
         return next((c for c in self.m["clips"] if c["id"] == cid), None)
 
-    def zoom(self, k):
-        self.pps = max(12.0, min(400.0, self.pps * k))
+    def set_pps(self, v):
+        self.pps = max(2.0, min(400.0, float(v)))
         self._fit()
         self.update()
+        self.on_zoom()
+
+    def zoom(self, k):
+        self.set_pps(self.pps * k)
+
+    def fit_pps(self, width):
+        """Pixels per second that show the whole timeline in `width` pixels."""
+        return max(2.0, min(400.0, (width - HEAD_W - 24) / max(length(self.m, True) + 2.0, 6.0)))
 
     def snapshot(self):
         """Remembers the timeline so Ctrl+Z can go back (up to 40 steps)."""
@@ -309,11 +332,11 @@ class TimelineView(QWidget):
         f = QFont()
         f.setPixelSize(10)
         p.setFont(f)
-        step = 1 if self.pps >= 50 else 2 if self.pps >= 25 else 5
+        step = next((k for k in (1, 2, 5, 10, 15, 30, 60, 120, 300, 600) if k * self.pps >= 46), 600)
         for s in range(0, int(self.width() / self.pps) + 2, step):
             x = self.x_of(s)
             p.drawLine(int(x), RULER_H - 8, int(x), RULER_H)
-            p.drawText(int(x) + 3, RULER_H - 11, "%ds" % s)
+            p.drawText(int(x) + 3, RULER_H - 11, ("%ds" % s) if s < 60 or step < 60 else "%dm" % (s // 60) if s % 60 == 0 else "%dm%02d" % (s // 60, s % 60))
         for tr, y, h in rows:
             p.fillRect(QRectF(0, y, self.width(), h), QColor("#1b1a17"))
             p.fillRect(QRectF(0, y, HEAD_W - 4, h), QColor("#24211c"))
@@ -338,10 +361,17 @@ class TimelineView(QWidget):
             if tr.get("mask"):
                 base = "#a8507a"
             p.setBrush(QColor(base))
-            p.setPen(QPen(QColor("#cdb675"), 2) if c["id"] == self.sel else QPen(QColor("#0d0d0c"), 1))
+            on = c["id"] in self.sels
+            p.setPen(QPen(QColor("#e8d28a" if c["id"] == self.sel else "#cdb675"), 2) if on else QPen(QColor("#0d0d0c"), 1))
             p.drawRoundedRect(r, 3, 3)
-            p.setPen(QColor("#ffffff"))
-            p.drawText(r.adjusted(5, 2, -4, -2), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, "%s  %.1fs" % (c.get("name", ""), c["dur"]))
+            if on:
+                p.fillRect(r.adjusted(1, 1, -1, -1), QColor(205, 182, 117, 55))
+            if r.width() > 26:
+                p.save()
+                p.setClipRect(r)
+                p.setPen(QColor("#ffffff"))
+                p.drawText(r.adjusted(5, 2, -4, -2), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, "%s  %.1fs" % (c.get("name", ""), c["dur"]))
+                p.restore()
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(0, 0, 0, 110))
             if c.get("fade_in", 0) > 0:
@@ -363,6 +393,10 @@ class TimelineView(QWidget):
         x = self.x_of(self.t)
         p.setPen(QPen(QColor("#b39a55"), 2))
         p.drawLine(int(x), 0, int(x), self.height())
+        if self.band is not None:
+            p.setPen(QPen(QColor("#e8d28a"), 1, Qt.PenStyle.DashLine))
+            p.setBrush(QColor(232, 210, 138, 40))
+            p.drawRect(self.band)
         p.end()
 
     def switch_rect(self, y, i):
@@ -381,16 +415,37 @@ class TimelineView(QWidget):
         if self._switch_hit(pt):
             return
         c = self.clip_at(pt)
-        self.sel = c["id"] if c else None
-        self.on_select(c)
-        self.update()
+        add = bool(e.modifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier))
         if c is None:
+            base = set(self.sels) if add else set()
+            if not add:
+                self.sel = None
+                self.on_select(None)
             self.set_playhead(self.t_of(pt.x()))
+            self.drag = ("band", pt.x(), pt.y(), base)
+            self.update()
+            return
+        if add:                                                  # Ctrl or Shift + click: pick or unpick this clip as well
+            if c["id"] in self.sels:
+                self.sels.discard(c["id"])
+                if self._sel == c["id"]:
+                    self._sel = next(iter(self.sels), None)
+            else:
+                self.sels.add(c["id"])
+                self._sel = c["id"]
+            self.on_select(self.get(self._sel) if self._sel is not None else None)
+            self.update()
             return
         r = self.clip_rect(c)
         mode = "left" if pt.x() - r.left() < EDGE else "right" if r.right() - pt.x() < EDGE else "move"
+        if c["id"] in self.sels and len(self.sels) > 1 and mode == "move":
+            self._sel = c["id"]                                  # several are picked: drag them all together
+        else:
+            self.sel = c["id"]
+        self.on_select(c)
+        self.update()
         self.snapshot()
-        self.drag = (mode, c["id"], pt.x(), pt.y(), dict(c))
+        self.drag = (mode, c["id"], pt.x(), pt.y(), dict(c), {k["id"]: k["start"] for k in self.picked()} if mode == "move" else {})
 
     def _switch_hit(self, pt):
         for tr, y, _h in self.rows()[0]:
@@ -420,7 +475,16 @@ class TimelineView(QWidget):
         if self.drag[0] == "head":
             self.set_playhead(self.t_of(pt.x()))
             return
-        mode, cid, x0, y0, orig = self.drag
+        if self.drag[0] == "band":
+            _m, x0, y0, base = self.drag
+            self.band = QRectF(QPointF(x0, y0), pt).normalized()
+            hit = {k["id"] for k in self.m["clips"] if self.clip_rect(k).intersects(self.band)}
+            self.sels = set(base) | hit
+            if self._sel not in self.sels:
+                self._sel = next(iter(self.sels), None)
+            self.update()
+            return
+        mode, cid, x0, y0, orig, starts = self.drag
         c = self.get(cid)
         if c is None:
             return
@@ -429,9 +493,17 @@ class TimelineView(QWidget):
             c["start"] = max(0.0, self._snap(c, orig["start"] + dt))
             if abs(c["start"] - orig["start"]) > 0.04:
                 c["seam"] = False                      # moving a clip breaks its seamless join (it becomes a plain cut)
-            for tr, y, h in self.rows()[0]:
-                if y <= pt.y() < y + h and (track(self.m, c["track"]) or {}).get("kind") == tr["kind"]:
-                    c["track"] = tr["id"]
+            if len(starts) > 1:                        # the other picked clips keep their distance
+                d = max(c["start"] - orig["start"], -min(starts.values()))
+                c["start"] = orig["start"] + d
+                for k in self.picked():
+                    if k["id"] != cid and k["id"] in starts:
+                        k["start"] = starts[k["id"]] + d
+                        k["seam"] = False
+            else:
+                for tr, y, h in self.rows()[0]:
+                    if y <= pt.y() < y + h and (track(self.m, c["track"]) or {}).get("kind") == tr["kind"]:
+                        c["track"] = tr["id"]
         elif mode == "left":
             d = max(-orig["in"], min(orig["dur"] - MIN_DUR, dt))
             d = max(d, -orig["start"])
@@ -456,6 +528,11 @@ class TimelineView(QWidget):
     def mouseReleaseEvent(self, _e):
         was = self.drag
         self.drag = None
+        if was and was[0] == "band":
+            self.band = None
+            self.on_select(self.get(self._sel) if self._sel is not None else None)
+            self.update()
+            return
         if was and was[0] != "head":
             getattr(self, "on_release", lambda: None)()
 
@@ -499,19 +576,37 @@ class TimelineView(QWidget):
             self.duplicate_selected()
         elif e.key() == Qt.Key.Key_Space:
             self.toggle_play()
-        elif e.key() == Qt.Key.Key_Delete and self.sel is not None:
-            c = self.get(self.sel)
-            if c:
-                self.snapshot()
-                remove_clip(self.m, c)
-                self.sel = None
-                self.changed()
+        elif e.key() == Qt.Key.Key_A and e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self.select_all()
+        elif e.key() == Qt.Key.Key_Escape:
+            self.sel = None
+            self.on_select(None)
+            self.update()
+        elif e.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.sels:
+            self.delete_selected()
         elif e.key() == Qt.Key.Key_S and self.sel is not None:
             self.split_selected()
         elif e.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
             self.set_playhead(max(0.0, self.t + (1 if e.key() == Qt.Key.Key_Right else -1) / float(self.m.get("fps", 24))))
         else:
             super().keyPressEvent(e)
+
+    def select_all(self):
+        self.sels = {c["id"] for c in self.m["clips"]}
+        self._sel = next(iter(self.sels), None)
+        self.on_select(self.get(self._sel) if self._sel is not None else None)
+        self.update()
+
+    def delete_selected(self):
+        ids = list(self.sels)
+        if not ids:
+            return 0
+        self.snapshot()
+        self.m["clips"] = [x for x in self.m["clips"] if x["id"] not in ids]
+        self.sel = None
+        self.changed()
+        getattr(self, "on_release", lambda: None)()
+        return len(ids)
 
     def duplicate_selected(self):
         c = self.get(self.sel) if self.sel is not None else None
@@ -531,6 +626,16 @@ class TimelineView(QWidget):
         from PySide6.QtWidgets import QMenu
         c = self.clip_at(pt)
         if c is None:
+            return
+        if c["id"] in self.sels and len(self.sels) > 1:
+            mn = QMenu(self)
+            a_del = mn.addAction("Delete the %d picked clips" % len(self.sels))
+            a_all = mn.addAction("Pick all clips")
+            pick = mn.exec(gpos)
+            if pick is a_del:
+                self.delete_selected()
+            elif pick is a_all:
+                self.select_all()
             return
         self.sel = c["id"]
         self.on_select(c)
