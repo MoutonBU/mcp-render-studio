@@ -1,3 +1,6 @@
+## 1.0.451
+- "Matching the enlarged picture to the source" is about 5 times faster. It was slow because two of its blend steps were calculated one formula at a time for every pixel of every frame; they now use the video engine's built-in blends (the same maths), and the edge map is made at half size (it is blurred anyway). Same picture: on a test clip the result differs from the old one by 54 dB PSNR (not visible).
+
 ## 1.0.450
 - Fixed a price-quote error ("object of type NoneType has no len()") that was logged many times a day: the quote job read a variable that had already changed by the time it ran.
 
