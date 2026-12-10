@@ -303,7 +303,7 @@ def project(soup, cam_new, cam_ref, ref_img, W, H, edge=1400):
     return img
 
 
-def project_warp(soup, cam_new, cam_ref, ref_path, W, H, edge=1280):
+def project_warp(soup, cam_new, cam_ref, ref_path, W, H, edge=1280, map_out=None):
     """First frame -> last frame: the finished reference picture moved to the NEW camera using the depth of the picture itself (real chairs, plants and sofas, not the CAD boxes).
     The picture's depth is the local depth model's, fitted to the Room model's depth where both see the same surface (so metres are right). Every pixel is lifted into the room, seen from the new
     camera and drawn with the nearest one winning. What the first frame could not see stays flat grey (the model fills it in). Returns (QImage W x H, share of pixels that came from the picture)."""
@@ -359,6 +359,8 @@ def project_warp(soup, cam_new, cam_ref, ref_path, W, H, edge=1280):
     cz_s = np.where(keep, cz, 1.0)
     px = W / 2.0 + f2 * cx / cz_s
     py = H / 2.0 - f2 * cy / cz_s
+    if map_out is not None:                                                  # where every reference pixel lands (Auto-mark carries the objects of the reference through it)
+        map_out.update(px=px.astype(np.float32), py=py.astype(np.float32), cz=cz.astype(np.float32), keep=keep.copy(), RW=RW, RH=RH, W=W, H=H)
     cols = rgb.reshape(-1, 3)
     out = np.full((H * W, 3), 128, np.uint8)
     zb = np.full(H * W, np.inf, np.float32)

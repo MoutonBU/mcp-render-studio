@@ -5,6 +5,7 @@ Three pictures go to the image model in a fixed order, and the card says which i
   picture 3 = the finished REFERENCE render (furniture, materials, fabrics, folds, light and the view outside)
 The reference can be chosen inside the card ("Reference...") or connected as a picture. An optional first step reads the reference and writes down every
 piece of furniture and its details (linen folds, cushions, curtain drape) so they stay the same in the new view."""
+import math
 import os
 
 from PySide6.QtGui import QImage
@@ -801,69 +802,121 @@ install()
 
 
 # ---------------------------------------------------------------- Auto-mark objects on a Room shot
-def _proj_for_shot(n):
-    """The moved-reference projection that was made together with this Room shot (room_shot_NNN.png -> room_proj_NNN.png)."""
+def _shot_no(n):
     import re
     for src in (getattr(n, "orig_path", ""), getattr(n, "path", "")):
         m = re.search(r"room_shot_(\d+)", os.path.basename(src or ""))
         if m:
-            d = os.path.dirname(src)
-            for cand in (os.path.join(d, "room_proj_%s.png" % m.group(1)), ):
-                if os.path.exists(cand):
-                    return cand
-    return ""
+            return os.path.dirname(src), m.group(1)
+    return "", ""
+
+
+def carry_objects(map_path, boxes, prog=lambda t: None):
+    """The objects of the FINISHED REFERENCE, carried through the same camera move that made the projection.
+    boxes: [(name, [x0, y0, x1, y1] in 0..1 of the reference)]. Each box is cut out with the selection model (SAM) on the reference; every pixel of that cut-out is moved to the new camera by the map saved with the shot,
+    nearest surface wins (so an object behind the bed is hidden as it really is). Returns [(name, x, y)] in 0..1 of the new shot: a point inside the visible part of each object."""
+    import cv2
+    import numpy as np
+    from PySide6.QtCore import Qt
+    z = np.load(map_path, allow_pickle=False)
+    RW, RH, W, H = int(z["RW"]), int(z["RH"]), int(z["W"]), int(z["H"])
+    px, py, cz, keep = z["px"], z["py"], z["cz"], z["keep"].astype(bool)
+    ref = QImage(str(z["ref"]))
+    if ref.isNull():
+        raise RuntimeError("the reference picture of this shot is not on the disk any more")
+    ref = ref.scaled(RW, RH, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    prep = None
+    try:
+        import fastsam
+        if not fastsam.have_models():
+            fastsam.ensure_models(prog)
+        prog("Cutting the objects out of the reference...")
+        prep = fastsam.Prepared(ref)
+    except Exception:
+        prep = None                                                       # without the selection model the boxes themselves are used
+    masks = []
+    for name, bx in boxes:
+        x0, y0, x1, y1 = [min(1.0, max(0.0, float(v))) for v in bx]
+        if x1 - x0 < 0.004 or y1 - y0 < 0.004:
+            continue
+        rect = np.zeros((RH, RW), bool)
+        rect[int(y0 * RH):max(int(y0 * RH) + 1, int(y1 * RH)), int(x0 * RW):max(int(x0 * RW) + 1, int(x1 * RW))] = True
+        m = rect
+        if prep is not None:
+            try:
+                cands, _best = prep.masks([((x0 + x1) / 2.0, (y0 + y1) / 2.0)])
+                big = max(cands, key=lambda c_: float((cv2.resize(c_.astype(np.uint8), (RW, RH), interpolation=cv2.INTER_NEAREST).astype(bool) & rect).sum()) / max(1.0, float((cv2.resize(c_.astype(np.uint8), (RW, RH), interpolation=cv2.INTER_NEAREST).astype(bool) | rect).sum())))
+                mm = cv2.resize(big.astype(np.uint8), (RW, RH), interpolation=cv2.INTER_NEAREST).astype(bool)
+                grown = np.zeros_like(rect)
+                gx, gy = (x1 - x0) * 0.12, (y1 - y0) * 0.12
+                grown[int(max(0, y0 - gy) * RH):int(min(1, y1 + gy) * RH) + 1, int(max(0, x0 - gx) * RW):int(min(1, x1 + gx) * RW) + 1] = True
+                mm &= grown
+                if mm.sum() > 0.25 * rect.sum():                          # a cut-out much smaller than the box is a bad cut: keep the box
+                    m = mm
+            except Exception:
+                m = rect
+        masks.append((name, m))
+    if not masks:
+        return []
+    ids = np.zeros(RH * RW, np.uint8)
+    for i, (name, m) in sorted(enumerate(masks), key=lambda t: -int(t[1][1].sum())):          # big first, small last: a small object wins where they overlap
+        ids[m.ravel()] = i + 1
+    valid = keep & (px > -4) & (px < W + 4) & (py > -4) & (py < H + 4)
+    src_all = np.nonzero(valid)[0]
+    zb = np.full(H * W, np.inf, np.float32)
+    lab = np.zeros(H * W, np.uint8)
+    foot = int(max(1, math.ceil(W / float(RW) * 1.3)))
+    for oy in range(foot):
+        for ox in range(foot):
+            ix = np.floor(px[src_all] - (foot - 1) / 2.0 + ox).astype(np.int64)
+            iy = np.floor(py[src_all] - (foot - 1) / 2.0 + oy).astype(np.int64)
+            ok = (ix >= 0) & (ix < W) & (iy >= 0) & (iy < H)
+            idx, src = (iy * W + ix)[ok], src_all[ok]
+            zc = cz[src]
+            o = np.argsort(-zc, kind="stable")
+            idx, src, zc = idx[o], src[o], zc[o]
+            near = zc < zb[idx] + 1e-4
+            idx, src, zc = idx[near], src[near], zc[near]
+            zb[idx] = zc
+            lab[idx] = ids[src]
+    lab = lab.reshape(H, W)
+    out = []
+    for i, (name, m) in enumerate(masks):
+        d = (lab == i + 1).astype(np.uint8)
+        if d.sum() < 0.0004 * W * H:                                       # not visible in the new view
+            continue
+        d = cv2.morphologyEx(d, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
+        dt = cv2.distanceTransform(d, cv2.DIST_L2, 5)
+        yy, xx = np.unravel_index(int(np.argmax(dt)), dt.shape)           # the point deepest inside the visible part: the pin sits on the object, not on its edge
+        out.append((name, (xx + 0.5) / W, (yy + 0.5) / H))
+    return out
 
 
 def auto_mark(c, n):
-    """Puts a named pin on the Room shot for every object the projection shows (vanity, mirror, plant, chair, lamp, painting...), where it lands in the new view. Your own marks stay; an earlier auto-mark is replaced. One small vision request, remembered for this projection."""
+    """Puts a named pin on the Room shot for every object of the finished reference that shows in the new view (vanity, mirror, plant, chair, lamp, painting...), exactly where it lands.
+    The objects are found once on the reference (one small vision request, remembered), cut out with SAM and moved through the same camera move as the projection. Your own marks stay; an earlier auto-mark is replaced."""
     import json
     import threading
     from PySide6.QtCore import QObject, Signal
     import node_mark
-    proj = _proj_for_shot(n)
-    if not proj:
-        c.win.toast("No moved reference for this shot (the camera has not moved from the locked photo, or no photo is locked), so there is nothing to read the objects from.")
+    folder, no = _shot_no(n)
+    mp = os.path.join(folder, "room_map_%s.npz" % no) if no else ""
+    if not mp or not os.path.exists(mp):
+        c.win.toast("This shot has no object map. Press Take shot again in the Room viewer (with the first frame locked), then Auto-mark the new shot.")
         return
     key = c.win.cloud_key()
-    ck = "automark1:" + A.memory_key([proj])
-    raw = A.load_memory(ck)
-    c.win.toast("Reading the objects in the moved reference..." if not raw else "Placing the marks...")
+    c.win.toast("Reading the objects of the reference...")
 
     class Done(QObject):
-        got = Signal(str, str)
+        got = Signal(object, str)
     done = Done()
     c._auto_done = done                                                   # keep alive until it fires
 
-    def finish(raw_, err):
-        if err and not raw_:
-            c.win.toast("Auto-mark failed: " + err[:160])
+    def finish(res, err):
+        if err or not res:
+            c.win.toast("Auto-mark: " + (err[:180] if err else "no object of the reference shows in this view."))
             return
-        try:
-            a, b = raw_.index("["), raw_.rindex("]") + 1
-            data = json.loads(raw_[a:b])
-        except Exception:
-            c.win.toast("Auto-mark could not read the objects. Try again.")
-            return
-        if not A.load_memory(ck):
-            A.save_memory(ck, raw_)
-        new = []
-        seen = set()
-        for d in data:
-            nm = str(d.get("name", "")).strip()
-            bx = d.get("box")
-            if not nm or nm.lower() in SKIP or nm.lower() in seen or not isinstance(bx, (list, tuple)) or len(bx) != 4:
-                continue
-            try:
-                x0, y0, x1, y1 = [max(0.0, min(1000.0, float(v))) / 1000.0 for v in bx]
-            except (TypeError, ValueError):
-                continue
-            if x1 <= x0 or y1 <= y0:
-                continue
-            seen.add(nm.lower())
-            new.append(dict(kind="pin", x=(x0 + x1) / 2, y=(y0 + y1) / 2, text=nm[:1].upper() + nm[1:], ref="", auto=True))
-        if not new:
-            c.win.toast("Auto-mark found no objects.")
-            return
+        new = [dict(kind="pin", x=x, y=y, text=nm[:1].upper() + nm[1:], ref="", auto=True) for nm, x, y in res]
         mine = [m for m in (getattr(n, "pic_marks", None) or []) if not m.get("auto")]
         marks = mine + new
         src = getattr(n, "orig_path", "") or n.path
@@ -879,14 +932,28 @@ def auto_mark(c, n):
         c.win.toast("%d object%s marked. Move or delete any pin with the Draw / SAM 3 window." % (len(new), "" if len(new) == 1 else "s"))
 
     done.got.connect(lambda r, e: finish(r, e))
-    if raw:
-        done.got.emit(raw, "")
-        return
 
     def work():
         try:
-            r = A.ask(key, BOX_SYSTEM, "Names that must be included if visible: (none)", 1800, [A.small(c._png_of(proj)[0], 1600)], low=False).strip()
-            done.got.emit(r, "")
+            import numpy as np
+            ref_path = str(np.load(mp, allow_pickle=False)["ref"])
+            ck = "automark2:" + A.memory_key([ref_path])
+            raw = A.load_memory(ck)
+            if not raw:
+                raw = A.ask(key, BOX_SYSTEM, "Names that must be included if visible: (none)", 1800, [A.small(c._png_of(ref_path)[0], 1600)], low=False).strip()
+            a, b = raw.index("["), raw.rindex("]") + 1
+            data = json.loads(raw[a:b])
+            if not A.load_memory(ck):
+                A.save_memory(ck, raw)
+            boxes, seen = [], set()
+            for d in data:
+                nm = str(d.get("name", "")).strip()
+                bx = d.get("box")
+                if not nm or nm.lower() in SKIP or nm.lower() in seen or not isinstance(bx, (list, tuple)) or len(bx) != 4:
+                    continue
+                seen.add(nm.lower())
+                boxes.append((nm, [float(v) / 1000.0 for v in bx]))
+            done.got.emit(carry_objects(mp, boxes), "")
         except Exception as ex:
-            done.got.emit("", str(ex))
+            done.got.emit(None, str(ex))
     threading.Thread(target=work, daemon=True).start()

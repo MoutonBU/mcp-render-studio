@@ -1,3 +1,7 @@
+## 1.0.433
+- Auto-mark now puts the pins where the objects really are. Before, the objects were read from the grey projection and the pins landed on the wrong spots. Now the objects are found on your finished reference (one small request, remembered), each one is cut out with SAM like the Select tool does, and every pixel of the cut-out is moved to the new camera through the same camera move that made the projection, nearest surface winning, so an object hidden behind the bed stays hidden and one that is out of the new view gets no pin. Each pin sits deep inside the visible part of its object.
+- Take shot now also saves an object map next to the projection (room_map_NNN.npz). Shots taken before this update have no map: press Take shot again (first frame locked), then Auto-mark the new shot.
+
 ## 1.0.432
 - NEW "Auto-mark" button on a Room shot card (next to Draw and SAM 3, shown when you hover the card). One press reads the moved reference that was made with the shot and puts a named pin (Mirror, Vanity, Chair, Plant, Lamp, Painting...) on the grey shot where each object lands in the new view, so you no longer place them by hand. Your own marks are kept; pressing it again replaces only the automatic pins. It uses one small picture-reading request, remembered for that projection (a second press costs nothing). Move or delete any pin in the Draw / SAM 3 window. It needs a shot with a moved reference (a locked reference photo and a camera that has moved).
 

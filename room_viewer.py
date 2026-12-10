@@ -1676,7 +1676,13 @@ class RoomViewer(QDialog):
                             if _lp.endswith(suf) and os.path.exists(_lp[:-len(suf)] + ".png"):
                                 _lp = _lp[:-len(suf)] + ".png"
                     try:                                          # first: the picture's own depth moves the finished picture to the new camera (furniture stays where it is)
-                        pi, share = Z.project_warp(parts, cam, e2.camera(), _lp, pw, ph)
+                        _mo = {}
+                        pi, share = Z.project_warp(parts, cam, e2.camera(), _lp, pw, ph, map_out=_mo)
+                        try:
+                            import numpy as _np
+                            _np.savez_compressed(os.path.join(folder, "room_map_%03d.npz" % n), ref=_lp, **_mo)
+                        except Exception:
+                            pass
                         prog("Moved the reference to the new camera (%d%% of the view comes straight from it)..." % round(100 * share))
                     except Exception:
                         pi = Z.project(parts, cam, e2.camera(), QImage(_lp), pw, ph)   # fallback: through the model's own depth
