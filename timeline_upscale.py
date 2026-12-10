@@ -150,6 +150,7 @@ def run_upscale(c, g):
         return dict(path=out, orig=picked, lo=src, base=gp, trial=False, note="Made with Topaz Video.")
 
     def work(prog):
+        nonlocal sig, frac, samp_name                                   # the Crisp branch below changes them; without this the other paths found them empty ("cannot access free variable 'sig'")
         prog("Model detected: %s. The refine uses its own noise schedule (%s)." % (model_note, ("faithful", "balanced", "maximum")[lvl]))
         prog(("Preparing the clip... using %d reference picture%s for faces and detail (%s)" % (len(pics), "" if len(pics) == 1 else "s", ", ".join("@" + x.title.replace(" ", "_") for x in pics[:4]))) if pics
              else "Preparing the clip... no pictures are connected to this card, so nothing is drawn back from references")

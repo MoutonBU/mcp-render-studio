@@ -1,3 +1,6 @@
+## 1.0.452
+- Fixed "Something went wrong: cannot access free variable 'sig'" when pressing Upscale clip on the timeline (any run that was not the Crisp ComfyUI refiner). The sigma, fraction and sampler settings were shadowed inside the job; they now use the values set up before it.
+
 ## 1.0.451
 - "Matching the enlarged picture to the source" is about 5 times faster. It was slow because two of its blend steps were calculated one formula at a time for every pixel of every frame; they now use the video engine's built-in blends (the same maths), and the edge map is made at half size (it is blurred anyway). Same picture: on a test clip the result differs from the old one by 54 dB PSNR (not visible).
 
