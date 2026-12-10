@@ -10,10 +10,12 @@ import time
 
 
 class Projects:
-    def __init__(self, data_dir, sfx=""):
+    def __init__(self, data_dir, sfx="", kind=""):
+        """kind="director": the Director's Cut's own list of project folders (its own file, its own Director files)."""
         self.dir = data_dir
         self.sfx = sfx
-        self.path = os.path.join(data_dir, "projects%s.json" % sfx)
+        self.kind = kind
+        self.path = os.path.join(data_dir, "projects%s%s.json" % (("_" + kind) if kind else "", sfx))
         self.d = {"current": "main", "list": [{"id": "main", "name": "Main project", "client": "", "created": time.strftime("%Y-%m-%d")}]}
         try:
             with open(self.path, encoding="utf-8") as f:
@@ -49,6 +51,8 @@ class Projects:
 
     def workspace(self, pid=None):
         pid = self.get(pid)["id"]
+        if self.kind == "director":
+            return os.path.join(self.dir, "workspace_director%s.json" % self.sfx if pid == "main" else "workspace_director_%s%s.json" % (pid, self.sfx))
         return os.path.join(self.dir, "workspace%s.json" % self.sfx if pid == "main" else "workspace_%s%s.json" % (pid, self.sfx))
 
     def tally_path(self, pid=None):

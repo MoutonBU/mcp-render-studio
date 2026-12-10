@@ -1,3 +1,6 @@
+## 1.0.453
+- The Director's Cut now has its own project folders along the top, separate from the Workspace ones (its own list in projects_director.json): a new Workspace project no longer appears in the Director's Cut and the other way round. Each folder has its own inputs, notes and timeline. Your existing Director's Cut stays in the first folder, "Main project". Right-click a folder chip to rename or remove it (the file stays on disk). "Save a copy" is Workspace only again.
+
 ## 1.0.452
 - Fixed "Something went wrong: cannot access free variable 'sig'" when pressing Upscale clip on the timeline (any run that was not the Crisp ComfyUI refiner). The sigma, fraction and sampler settings were shadowed inside the job; they now use the values set up before it.
 

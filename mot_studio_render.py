@@ -403,6 +403,7 @@ class MainWindow(QMainWindow):
         root.setSpacing(0)
         import projects
         self.projects = projects.Projects(DATA_DIR, _SFX)
+        self.dprojects = projects.Projects(DATA_DIR, _SFX, "director")          # the Director's Cut has its own project folders
         root.addWidget(self._build_header())
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
@@ -1217,26 +1218,26 @@ class MainWindow(QMainWindow):
         return w
 
     def _refresh_ws_strip(self):
-        """The project folders along the top of the Workspace page and of the Director's Cut page: one chip each, click to go in, + for a new one, Save a copy (Workspace only), and right-click a chip to rename or remove it."""
-        cur = self.projects.get()["id"]
-        for lay, here in ((getattr(self, "ws_lay", None), None), (getattr(self, "dir_lay", None), "director")):
-            if lay is None:
+        """The project folders along the top of the Workspace page and, separately, of the Director's Cut page: one chip each, click to go in, + for a new one, Save a copy (Workspace only), and right-click a chip to rename or remove it."""
+        for lay, store, here in ((getattr(self, "ws_lay", None), self.projects, None), (getattr(self, "dir_lay", None), getattr(self, "dprojects", None), "director")):
+            if lay is None or store is None:
                 continue
             while lay.count():
                 it = lay.takeAt(0)
                 if it.widget():
                     it.widget().deleteLater()
-            for p in self.projects.all():
+            cur = store.get()["id"]
+            for p in store.all():
                 b = QPushButton("\U0001F4C1  " + p["name"])
                 on = p["id"] == cur
                 b.setCursor(Qt.CursorShape.PointingHandCursor)
-                b.setToolTip("Project '%s': its own workspace and its own Director's Cut. Click to open it; right-click to rename or remove." % p["name"])
+                b.setToolTip("%s '%s'. Click to open it; right-click to rename or remove." % ("Director's Cut folder" if here else "Workspace", p["name"]))
                 b.setStyleSheet("QPushButton{background:%s;border:1px solid %s;border-radius:14px;color:%s;font-weight:600;padding:5px 14px;}QPushButton:hover{border-color:#cdb675;}" % (("#b39a55", "#b39a55", "#1a1608") if on else ("transparent", "#2a2721", "#cdb675")))
-                b.clicked.connect(lambda _=False, i=p["id"], h=here: self.switch_project(i, h))
+                b.clicked.connect(lambda _=False, i=p["id"], h=here: self.switch_director(i) if h else self.switch_project(i))
                 b.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-                b.customContextMenuRequested.connect(lambda pos, i=p["id"], bb=b: self._ws_menu(i, bb.mapToGlobal(pos)))
+                b.customContextMenuRequested.connect(lambda pos, i=p["id"], bb=b, h=here: self._ws_menu(i, bb.mapToGlobal(pos), h))
                 lay.addWidget(b)
-            extra = (("+", "A new empty project", lambda h=here: self._ws_new(h)),) + ((("Save a copy", "Saves the workspace you are in as a new project, so you can go on from here and come back to this one later", self._ws_copy),) if here is None else ())
+            extra = (("+", "A new empty folder", (lambda: self._dws_new()) if here else (lambda: self._ws_new())),) + ((("Save a copy", "Saves the workspace you are in as a new workspace, so you can go on from here and come back to this one later", self._ws_copy),) if here is None else ())
             for txt, tip, fn in extra:
                 nb = QPushButton(txt)
                 nb.setToolTip(tip)
@@ -1246,11 +1247,28 @@ class MainWindow(QMainWindow):
                 lay.addWidget(nb)
             lay.addStretch(1)
 
-    def _ws_new(self, here=None):
+    def _ws_new(self):
         from PySide6.QtWidgets import QInputDialog
-        nm, ok = QInputDialog.getText(self, "New project", "Name (for example the street or the client):")
+        nm, ok = QInputDialog.getText(self, "New workspace", "Name (for example the room or the client):")
         if ok and nm.strip():
-            self.switch_project(self.projects.add(nm), here)
+            self.switch_project(self.projects.add(nm))
+
+    def _dws_new(self):
+        from PySide6.QtWidgets import QInputDialog
+        nm, ok = QInputDialog.getText(self, "New Director's Cut folder", "Name (for example the house or the client):")
+        if ok and nm.strip():
+            self.switch_director(self.dprojects.add(nm))
+
+    def switch_director(self, pid):
+        """Opens another Director's Cut folder: its own inputs, notes and timeline."""
+        if pid == self.dprojects.get()["id"]:
+            return
+        if self._director_loaded:
+            self.director.save()
+        self.dprojects.set_current(pid)
+        self._refresh_ws_strip()
+        self.show_page(self.director_page)
+        self.toast("Director's Cut folder: %s" % self.dprojects.name())
 
     def _ws_copy(self):
         from PySide6.QtWidgets import QInputDialog
@@ -1258,39 +1276,34 @@ class MainWindow(QMainWindow):
             self.nodes.save()
         nm, ok = QInputDialog.getText(self, "Save a copy", "Name for the copy:", text=self.projects.name() + " copy")
         if ok and nm.strip():
-            src = self.projects.get()["id"]
-            if getattr(self, "_director_loaded", False):
-                self.director.save()
-            new = self.projects.duplicate(src, nm)
-            try:                                                    # the Director's Cut of the project comes along
-                import shutil
-                if os.path.isfile(self._director_store(src)):
-                    shutil.copyfile(self._director_store(src), self._director_store(new))
-            except OSError:
-                pass
-            self.switch_project(new)
+            self.switch_project(self.projects.duplicate(self.projects.get()["id"], nm))
 
-    def _ws_menu(self, pid, pos):
+    def _ws_menu(self, pid, pos, here=None):
         from PySide6.QtWidgets import QInputDialog
         mn = QMenu(self)
+        st = self.dprojects if here else self.projects
+        what = "Director's Cut folder" if here else "workspace"
 
         def ren():
-            nm, ok = QInputDialog.getText(self, "Rename workspace", "Name:", text=self.projects.name(pid))
+            nm, ok = QInputDialog.getText(self, "Rename " + what, "Name:", text=st.name(pid))
             if ok:
-                self.projects.edit(pid, nm)
+                st.edit(pid, nm)
                 self._refresh_ws_strip()
                 self._refresh_project()
 
         def rem():
-            if QMessageBox.question(self, APP_NAME, "Take workspace '%s' off the list? Its file stays on your computer." % self.projects.name(pid)) == QMessageBox.StandardButton.Yes:
-                was = self.projects.get()["id"]
-                if self.projects.remove(pid):
+            if QMessageBox.question(self, APP_NAME, "Take %s '%s' off the list? Its file stays on your computer." % (what, st.name(pid))) == QMessageBox.StandardButton.Yes:
+                was = st.get()["id"]
+                if st.remove(pid):
                     if was == pid:
-                        self.nodes.open_store(self.projects.workspace())
+                        if here:
+                            self._director_open()
+                        else:
+                            self.nodes.open_store(self.projects.workspace())
                     self._refresh_ws_strip()
                     self._refresh_project()
                 else:
-                    self.toast("The first workspace cannot be removed.")
+                    self.toast("The first %s cannot be removed." % what)
         mn.addAction("Rename...", ren)
         mn.addAction("Remove from the list", rem)
         mn.exec(pos)
@@ -1321,20 +1334,18 @@ class MainWindow(QMainWindow):
         body.addWidget(self.director, 1)
         v.addLayout(body, 1)
         self._director_loaded = False
-        self._director_pid = self.projects.get()["id"]
+        self._director_pid = self.dprojects.get()["id"]
         self._refresh_ws_strip()
         return w
 
     def _director_store(self, pid=None):
-        """The Director's Cut file of a project. The first project keeps the original workspace_director.json, so nothing already made moves."""
-        pid = self.projects.get(pid)["id"]
-        sfx = self.projects.sfx
-        return os.path.join(self.projects.dir, "workspace_director%s.json" % sfx if pid == "main" else "workspace_director_%s%s.json" % (pid, sfx))
+        """The Director's Cut file of one of its own folders. The first folder keeps the original workspace_director.json, so nothing already made moves."""
+        return self.dprojects.workspace(pid)
 
     def _director_open(self):
         d = self.director
-        if self._director_loaded and self._director_pid != self.projects.get()["id"]:       # another project was opened since: this page follows it
-            self._director_pid = self.projects.get()["id"]
+        if self._director_loaded and self._director_pid != self.dprojects.get()["id"]:       # another Director's Cut folder was opened: load it
+            self._director_pid = self.dprojects.get()["id"]
             d.open_store(self._director_store())
             n = next((x for x in d.nodes if getattr(x, "kind", "") == "timeline"), None)
             if n is None:
@@ -1344,7 +1355,7 @@ class MainWindow(QMainWindow):
             self.dir_inputs.attach(n)
             self.dir_inputs.sync()
         if not self._director_loaded:
-            self._director_pid = self.projects.get()["id"]
+            self._director_pid = self.dprojects.get()["id"]
             d.store = self._director_store()
             self._director_loaded = True
             d.load()
@@ -2240,8 +2251,7 @@ class MainWindow(QMainWindow):
                 lk = ""
             self.sb_proj.setText("Project: " + self.projects.name() + (("  \u00b7  " + lk) if lk else ""))
 
-    def switch_project(self, pid, here=None):
-        """here="director": stay on the Director's Cut page (it follows the project); otherwise go to the Workspace."""
+    def switch_project(self, pid):
         if pid == self.projects.get()["id"]:
             return
         if self._nodes_loaded and any(getattr(x, "busy", False) for x in self.nodes.nodes):
@@ -2262,8 +2272,8 @@ class MainWindow(QMainWindow):
             pass
         self._refresh_project()
         self._refresh_ws_strip()
-        self.show_page(self.director_page if here == "director" else self.nodes_page)
-        self.toast("Project: %s" % self.projects.name())
+        self.show_page(self.nodes_page)
+        self.toast("Workspace: %s" % self.projects.name())
 
     def projects_dialog(self):
         from PySide6.QtWidgets import QDialog, QListWidget, QListWidgetItem, QInputDialog
