@@ -822,6 +822,11 @@ class RoomViewer(QDialog):
         self.depth_cb.setChecked(True)
         self.depth_cb.setToolTip("Also makes a depth map of the same camera (near white, far black) so the AI keeps walls and furniture in front of what is behind. Takes a little longer.")
         r3.addWidget(self.depth_cb)
+        self.fuse_cb = QCheckBox("Fused room")
+        self.fuse_cb.setChecked(False)
+        self.fuse_cb.setToolTip("A separate mode for Take shot with the first frame locked (off = everything works as before). The model's walls, floor and ceiling fill the places the photo never saw (the floor behind the bed, the wall behind a lamp), "
+                                "and the depth map takes the model's exact depth for walls, floor and ceiling where it agrees with the photo's own depth, and the photo's depth for furniture the model lacks. Straight edges, no holes.")
+        r3.addWidget(self.fuse_cb)
         self.dz_fixed = QCheckBox("Fixed Z-depth")
         self.dz_fixed.setToolTip("Z-depth range of the depth map, like V-Ray's Z-depth min / max: white = the near distance, black = the far distance, in between follows distance. Off = chosen automatically from what the camera sees (the values show what it chose).")
         r3.addWidget(self.dz_fixed)
@@ -1594,6 +1599,7 @@ class RoomViewer(QDialog):
         cam = self.eye.camera()
         parts = self._parts()
         want_depth = self.depth_cb.isChecked()
+        want_fuse = self.fuse_cb.isChecked()
         rng_shot = self.depth_rng()
         lock = dict(self.ref_lock) if (self.ref_lock and self.ref_lock.get("path") == self._ref_path()) else None
         if lock is None and self._ref_path():                     # a first frame made from an earlier shot: its camera is known, no need to line it up by hand
@@ -1622,11 +1628,13 @@ class RoomViewer(QDialog):
             except Exception:
                 pass
             dp = None
+            rng_used = rng_shot
             if want_depth:
                 prog("Making the depth map...")
                 dw = min(W, 1280)
                 dh = int(round(dw * H / float(W)))
                 di = Z.render(parts, cam, dw, dh, mode="depth", rng=rng_shot)
+                rng_used = Z.LAST_RANGE
                 if dw != W:
                     di = di.scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
                 dp = os.path.join(folder, "room_depth_%03d.png" % n)
@@ -1680,7 +1688,21 @@ class RoomViewer(QDialog):
                                 _lp = _lp[:-len(suf)] + ".png"
                     try:                                          # first: the picture's own depth moves the finished picture to the new camera (furniture stays where it is)
                         _mo = {}
-                        pi, share = Z.project_warp(parts, cam, e2.camera(), _lp, pw, ph, map_out=_mo)
+                        _fz = {"rng": rng_used} if want_fuse else None
+                        pi, share = Z.project_warp(parts, cam, e2.camera(), _lp, pw, ph, map_out=_mo, fuse=_fz)
+                        if _fz is not None:
+                            if _fz.get("error"):
+                                prog("Fused room could not be made (%s). The normal projection is used." % _fz["error"])
+                            elif _fz.get("depth") is not None:
+                                prog("Fused room: %d%% of the view filled from the model's walls and floor." % round(100 * _fz.get("filled", 0)))
+                                if want_depth and dp:
+                                    _dm = _fz["depth"]
+                                    _di = QImage(np.ascontiguousarray(np.repeat(_dm[:, :, None], 3, axis=2)).data, _dm.shape[1], _dm.shape[0], 3 * _dm.shape[1], QImage.Format.Format_RGB888).copy()
+                                    if _di.width() != W:
+                                        _di = _di.scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                                    _di.save(dp, "PNG")
+                                    if os.path.exists(dp[:-4] + "_solid.png"):
+                                        _di.save(dp[:-4] + "_solid.png", "PNG")
                         try:
                             import numpy as _np
                             _np.savez_compressed(os.path.join(folder, "room_map_%03d.npz" % n), ref=_lp, **_mo)

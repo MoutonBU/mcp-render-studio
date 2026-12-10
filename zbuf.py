@@ -303,7 +303,7 @@ def project(soup, cam_new, cam_ref, ref_img, W, H, edge=1400):
     return img
 
 
-def project_warp(soup, cam_new, cam_ref, ref_path, W, H, edge=1280, map_out=None):
+def project_warp(soup, cam_new, cam_ref, ref_path, W, H, edge=1280, map_out=None, fuse=None):
     """First frame -> last frame: the finished reference picture moved to the NEW camera using the depth of the picture itself (real chairs, plants and sofas, not the CAD boxes).
     The picture's depth is the local depth model's, fitted to the Room model's depth where both see the same surface (so metres are right). Every pixel is lifted into the room, seen from the new
     camera and drawn with the nearest one winning. What the first frame could not see stays flat grey (the model fills it in). Returns (QImage W x H, share of pixels that came from the picture)."""
@@ -395,4 +395,55 @@ def project_warp(soup, cam_new, cam_ref, ref_path, W, H, edge=1280, map_out=None
             img = np.where(speck[:, :, None], fixed, img)
             got = got.reshape(H, W) | speck
     share = float(np.mean(got))
+    if fuse is not None:                                                     # FUSED ROOM mode: the IFC shell fills what the photo never saw, and gives the depth of the architecture
+        try:
+            render(soup, cam_new, W, H, mode="depth")
+            zi = LAST_Z[0].astype(np.float32)
+            img, dmap, filled = fuse_room(np.ascontiguousarray(img), got.reshape(H, W), zb.reshape(H, W), zi, fuse.get("rng"))
+            fuse["depth"] = dmap
+            fuse["filled"] = filled
+        except Exception as ex:
+            fuse["error"] = str(ex)[:120]
     return QImage(np.ascontiguousarray(img).data, W, H, 3 * W, QImage.Format.Format_RGB888).copy(), share
+
+
+def fuse_room(img, got, zb, zi, rng=None, tol=(0.06, 0.04)):
+    """FUSED ROOM. img: the moved reference (H, W, 3 uint8), got: where it has pixels, zb: its depth in the new camera (metres, inf where none), zi: the IFC model's depth in the same camera (inf where the model shows nothing).
+    1. the places the photo never saw (holes) that the IFC model has a surface for (floor, wall, ceiling behind furniture) are filled by carrying the colour of the nearest photo pixel across, softened, so the wall and floor simply continue;
+       what the model has nothing for (sky, outside) stays grey.
+    2. the depth map: the model's exact depth where it agrees with the photo's own depth (walls, floor, ceiling: straight edges, no stretching) and where the photo has nothing; the photo's depth where they disagree (furniture the model lacks).
+    Returns (picture, depth as uint8 grey in the same scale as the Room depth map (near white, far black; rng = (near, far) metres or None = chosen from the picture), share of the picture that was filled)."""
+    import cv2
+    H, W = got.shape
+    fin_i = np.isfinite(zi)
+    fin_b = got & np.isfinite(zb)
+    agree = fin_b & fin_i & (np.abs(zb - zi) < tol[0] + tol[1] * np.where(fin_i, zi, 0))
+    holes = (~got) & fin_i
+    out = img.copy()
+    filled = 0.0
+    if holes.any() and got.any():
+        src = (~got).astype(np.uint8)                                        # zeros = pixels with colour
+        _d, lab = cv2.distanceTransformWithLabels(src, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+        ys, xs = np.nonzero(got)
+        near_idx = np.clip(lab - 1, 0, len(ys) - 1)
+        carried = img[ys[near_idx], xs[near_idx]]                            # (H, W, 3): the nearest photo colour everywhere
+        soft = cv2.GaussianBlur(carried, (0, 0), max(6.0, W / 70.0))
+        out[holes] = soft[holes]
+        filled = float(holes.mean())
+    # the depth map
+    z = np.where(fin_i, zi, np.inf)
+    use_b = fin_b & ~agree
+    z = np.where(use_b, zb, z)
+    z = np.where(~fin_i & fin_b, zb, z)                                      # the photo sees something the model does not have at all
+    fin = np.isfinite(z)
+    dmap = np.zeros((H, W), np.uint8)
+    if fin.any():
+        vz = z[fin]
+        if rng:
+            zn, zf = max(0.05, float(rng[0])), max(float(rng[0]) * 1.05, float(rng[1]))
+        else:
+            zn = max(0.3, float(vz.min()))
+            zf = max(zn * 3.0, float(np.percentile(vz, 93)))
+        g = 255.0 * np.clip(1.0 - np.log(np.maximum(np.where(fin, z, zn), zn) / zn) / math.log(zf / zn), 0.0, 1.0)
+        dmap = np.where(fin, g, 0.0).astype(np.uint8)
+    return out, dmap, filled

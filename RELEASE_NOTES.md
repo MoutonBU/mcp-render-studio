@@ -1,3 +1,9 @@
+## 1.0.436
+- NEW "Fused room" mode in the Room viewer (its own tick box next to Depth map, OFF by default: with it off, Take shot works exactly as before). It needs the first frame locked (a reference photo and a moved camera) and the 3D model (IFC) loaded.
+  - Fills the gaps: the places the photo never saw but the model has a surface for (the floor behind the bed, the wall behind a lamp, the ceiling) are no longer flat grey in the projection: the wall and floor simply continue, coloured from the nearest photo pixels and softened. What the model has nothing for (outside, sky) stays grey.
+  - Fused depth map: for walls, floor, ceiling and door the model's exact depth is used wherever it agrees with the photo's own depth (straight edges, no stretching, no holes); where they disagree (furniture the model does not have, or has wrong) the photo's depth is used. The depth map keeps the same near / far scale as before. With glass in the view the depth map of a fused shot has no glass mixed in.
+  - The status line says how much of the view was filled from the model.
+
 ## 1.0.435
 - NEW "Whole room" tick in Picture to 3D object (TRELLIS). Normally TRELLIS cuts out the foreground (the bed set) and builds only that, which is why you got the bed and nightstand without the room. With "Whole room" ticked the background removal and the crop are skipped and the whole picture goes in (on a square dark canvas), so the walls, vanity wall, painting and bed are built together. A room is a hard job for an object generator, so the detail is softer than for one piece of furniture: set "Largest size" to the room's real length (4 to 6 m). It only applies to the built-in TRELLIS.2 workflow, not to a custom workflow you chose.
 
