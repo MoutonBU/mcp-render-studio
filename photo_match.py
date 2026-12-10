@@ -272,6 +272,10 @@ class View(QWidget):
         self.painter_fn = None
         self.cursor_r = None
         self._pos = None
+        self.zoom_k = 1.0                      # wheel zoom: 1 = the whole picture, up to 16 times
+        self.pan = QPointF(0, 0)               # how far the picture was moved with the middle button
+        self.zoom_pred = None                  # (wheel event) -> True when the wheel should zoom this view
+        self._panning = None
 
     def box(self):
         W, H = self.width() - 16, self.height() - 16
@@ -280,7 +284,27 @@ class View(QWidget):
         if h > H:
             h = H
             w = h * self.aspect
-        return QRectF((self.width() - w) / 2.0, (self.height() - h) / 2.0, w, h)
+        w, h = w * self.zoom_k, h * self.zoom_k
+        return QRectF(self.width() / 2.0 + self.pan.x() - w / 2.0, self.height() / 2.0 + self.pan.y() - h / 2.0, w, h)
+
+    def reset_zoom(self):
+        self.zoom_k = 1.0
+        self.pan = QPointF(0, 0)
+        self.update()
+
+    def zoom_at(self, pos, k):
+        """Zooms by the factor k keeping the spot under pos where it is."""
+        n = self.to_n(pos)
+        nz = max(1.0, min(16.0, self.zoom_k * k))
+        if abs(nz - self.zoom_k) < 1e-6:
+            return
+        self.zoom_k = nz
+        if nz <= 1.0:
+            self.pan = QPointF(0, 0)
+        else:
+            b = self.box()
+            self.pan = QPointF(self.pan.x() + (pos.x() - (b.left() + n[0] * b.width())), self.pan.y() + (pos.y() - (b.top() + n[1] * b.height())))
+        self.update()
 
     def to_n(self, p):
         b = self.box()
@@ -305,6 +329,9 @@ class View(QWidget):
             p.setClipRect(b)
             self.painter_fn(p, b)
             p.restore()
+        if self.zoom_k > 1.001:
+            p.setPen(QColor(232, 210, 138))
+            p.drawText(QRectF(10, self.height() - 26, 420, 20), Qt.AlignmentFlag.AlignVCenter, "Zoom %.1fx   middle button drags the picture, Home resets" % self.zoom_k)
         if self.cursor_r and self._pos is not None:
             p.setPen(QPen(QColor(255, 255, 255, 200), 1))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -316,16 +343,29 @@ class View(QWidget):
         return nx, ny
 
     def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.MiddleButton:                  # middle button: move the zoomed picture
+            self._panning = (e.position(), QPointF(self.pan))
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            return
         nx, ny = self._ev(e)
         self.pressed.emit(nx, ny, int(e.button().value), bool(e.modifiers() & Qt.KeyboardModifier.ShiftModifier))
 
     def mouseMoveEvent(self, e):
+        if self._panning is not None:
+            p0, pan0 = self._panning
+            self.pan = pan0 + (e.position() - p0)
+            self.update()
+            return
         nx, ny = self._ev(e)
         self.moved.emit(nx, ny, int(e.buttons().value))
         if self.cursor_r:
             self.update()
 
     def mouseReleaseEvent(self, e):
+        if self._panning is not None and e.button() == Qt.MouseButton.MiddleButton:
+            self._panning = None
+            self.unsetCursor()
+            return
         nx, ny = self._ev(e)
         self.released.emit(nx, ny, int(e.button().value))
 
@@ -334,6 +374,10 @@ class View(QWidget):
         self.double.emit(nx, ny)
 
     def wheelEvent(self, e):
+        if self.zoom_pred is not None and self.zoom_pred(e):
+            self.zoom_at(e.position(), 1.25 if e.angleDelta().y() > 0 else 0.8)
+            e.accept()
+            return
         nx, ny = self._ev(e)
         self.wheeled.emit(nx, ny, int(e.angleDelta().y()), bool(e.modifiers() & Qt.KeyboardModifier.ShiftModifier))
 
@@ -401,6 +445,8 @@ class PhotoMatch(QDialog):
         self.plan_view.aspect = 1.0
         self.plan_view.setMinimumSize(360, 360)
         self.plan_view.painter_fn = self.paint_plan
+        self.plan_view.zoom_pred = lambda e: True
+        self.view.zoom_pred = lambda e: bool(e.modifiers() & Qt.KeyboardModifier.ControlModifier) or self.tool in ("pins", "stand", "lasso", "hide")
         self.plan_view.pressed.connect(self.on_plan_press)
         self.plan_view.moved.connect(self.on_plan_move)
         self.plan_view.released.connect(self.on_plan_release)
@@ -906,6 +952,7 @@ class PhotoMatch(QDialog):
             p.drawEllipse(q, 7, 7)
             p.setPen(QColor(20, 18, 12))
             p.drawText(QRectF(q.x() - 7, q.y() - 7, 14, 14), Qt.AlignmentFlag.AlignCenter, str(i + 1))
+        b = b.intersected(QRectF(self.view.rect()))                 # banner and magnifier stay on screen when the picture is zoomed
         if self.tool == "pins" and self.pin_sel is not None and self.pin_sel < len(self.pins) and self.pins[self.pin_sel][1] is not None and getattr(self.view, "pix", None) is not None:
             nx, ny = self.pins[self.pin_sel][1]                    # a magnifier on the point being placed: model and photo side by side at the pixel
             pw, ph = self.view.pix.width(), self.view.pix.height()
@@ -1125,6 +1172,9 @@ class PhotoMatch(QDialog):
         mod = e.modifiers()
         if k == Qt.Key.Key_Z and (mod & Qt.KeyboardModifier.ControlModifier):
             self.undo()
+        elif k == Qt.Key.Key_Home:
+            self.view.reset_zoom()
+            self.plan_view.reset_zoom()
         elif k == Qt.Key.Key_Escape:
             self.lasso = []
             self.view.update()

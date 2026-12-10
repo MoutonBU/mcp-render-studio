@@ -1,3 +1,6 @@
+## 1.0.449
+- Photo match: zoom with the mouse wheel. On the plan (right) the wheel always zooms; on the photo (left) it zooms with Match points, Stand corners, Lasso and Hide a part, and with Ctrl + wheel for the other tools (Move the model and Move the camera keep their wheel). Zoom goes to the spot under the mouse, up to 16 times. Hold the middle mouse button to drag the zoomed picture, press Home to see everything again.
+
 ## 1.0.448
 - Photo match, Match points: placed points can be fine-tuned. Drag a blue point on the photo (or an orange one on the plan) and the camera follows live while you drag; the picked point is ringed in white. With a point picked, the arrow keys move it one pixel (Shift = a quarter pixel). A magnifier in the corner of the photo shows the spot close up with the model over the photo. Right click a point to remove that pair.
 
