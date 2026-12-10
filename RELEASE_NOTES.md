@@ -1,3 +1,6 @@
+## 1.0.454
+- Fixed Upscale clip stopping with "'NestedTensor' object has no attribute 'dim'" when the 2D latent upscaler is used. The clip's picture and sound travel together in the model; the 2D upscaler tried to enlarge that bundle as if it were only a picture. It now enlarges the picture part, resizes the matching mask part and passes the sound through untouched. (The engine restarts once after the update to load the changed node.)
+
 ## 1.0.453
 - The Director's Cut now has its own project folders along the top, separate from the Workspace ones (its own list in projects_director.json): a new Workspace project no longer appears in the Director's Cut and the other way round. Each folder has its own inputs, notes and timeline. Your existing Director's Cut stays in the first folder, "Main project". Right-click a folder chip to rename or remove it (the file stays on disk). "Save a copy" is Workspace only again.
 

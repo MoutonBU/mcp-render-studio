@@ -376,7 +376,13 @@ class MOTH3LatentUpscale2D:
             raise ValueError("Put the 2D upscaler file into the latent_upscale_models folder.")
         dev = torch.device("cuda" if (device == "cuda" and torch.cuda.is_available()) else "cpu")
         dt = {"fp32": torch.float32, "fp16": torch.float16, "bf16": torch.bfloat16}[precision]
-        src = latent["samples"]
+        full = latent["samples"]
+        parts = None
+        if not torch.is_tensor(full) and hasattr(full, "tensors"):          # a video + sound latent (nested): the picture is the first part, the sound goes through untouched
+            parts = list(full.tensors)
+            src = parts[0]
+        else:
+            src = full
         four = src.dim() == 4
         s = src.to(device=dev, dtype=dt, copy=True)
         if four:
@@ -400,6 +406,21 @@ class MOTH3LatentUpscale2D:
             (mm.soft_empty_cache() if mm else torch.cuda.empty_cache())
             gc.collect()
         out = dict(latent)
+        if parts is not None:
+            parts[0] = y
+            out["samples"] = type(full)(tuple(parts))
+            nm = latent.get("noise_mask")                                    # the picture part of the mask must grow with the picture
+            if nm is not None:
+                try:
+                    mparts = list(nm.tensors) if (not torch.is_tensor(nm) and hasattr(nm, "tensors")) else None
+                    if mparts is not None and torch.is_tensor(mparts[0]) and mparts[0].dim() == 5:
+                        mparts[0] = F.interpolate(mparts[0].float(), size=(mparts[0].shape[2], y.shape[-2], y.shape[-1]), mode="nearest").to(mparts[0].dtype)
+                        out["noise_mask"] = type(nm)(tuple(mparts))
+                    else:
+                        out.pop("noise_mask", None)
+                except Exception:
+                    out.pop("noise_mask", None)
+            return (out,)
         out["samples"] = y
         return (out,)
 
