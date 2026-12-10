@@ -272,7 +272,7 @@ def apply(rgb, p, work=960, sharp=None, coc=None, dof=None):
             t_ = float(p["threshold"]) ** 2.2
             gt = np.clip((lm - t_) / max(1e-3, 1.0 - t_), 0, 1)
             gt = gt * gt * (3 - 2 * gt)
-            s8 = np.clip(ls * (gt * (0.5 + 0.5 * sp))[:, :, None], 0, 1) ** (1 / 2.2) * 255.0
+            s8 = np.clip(ls * (gt * (0.1 + 0.9 * sp))[:, :, None], 0, 1) ** (1 / 2.2) * 255.0
             import lensblur
             d_ = dof or {}
             bl = lensblur.lens_blur(s8.astype(np.float32), cw, np.zeros(cw.shape, bool), blades=int(d_.get("blades", 7)), roundness=float(d_.get("round", 0.25)),
@@ -289,7 +289,7 @@ def apply(rgb, p, work=960, sharp=None, coc=None, dof=None):
     gate = np.clip((lum - thr) / max(1e-3, 1.0 - thr), 0, 1)
     gate = gate * gate * (3 - 2 * gate)
     spot = np.clip((lum - cv2.GaussianBlur(lum, (0, 0), max(3.0, 0.03 * math.hypot(*lum.shape))) * 1.2) / 0.25, 0, 1)    # lights stand out from what is round them: a big lit wall is not a light
-    src = lin * (gate * (0.7 + 0.3 * spot))[:, :, None] * float(p["intensity"])
+    src = lin * (gate * (0.12 + 0.88 * spot))[:, :, None] * float(p["intensity"])        # a lit duvet or wall only glows a little; real lights glow fully
     srcg = lin * (gate * (0.15 + 0.85 * spot))[:, :, None] * float(p["intensity"])        # rays come from compact lights, not from big lit surfaces
     if extra is not None:
         src = np.maximum(src, extra * float(p["intensity"]))
@@ -316,7 +316,9 @@ def apply(rgb, p, work=960, sharp=None, coc=None, dof=None):
     if ws < 1:
         layer = cv2.resize(layer, (W, H), interpolation=cv2.INTER_CUBIC)
     base = _lin(rgb)
-    out = base + layer * float(p["weight"])
+    blm = base[:, :, 0] * 0.2126 + base[:, :, 1] * 0.7152 + base[:, :, 2] * 0.0722
+    room = 1.0 - 0.75 * np.clip((blm - 0.35) / 0.4, 0, 1)                         # surfaces that are already bright (sunlit linen) take little added glow, so they keep their texture instead of burning out
+    out = base + layer * float(p["weight"]) * room[:, :, None]
     out = np.where(out < 0.8, out, 0.8 + 0.2 * np.tanh((out - 0.8) / 0.2))          # bright parts roll off softly instead of clipping flat
     return (np.power(np.clip(out, 0, 1), 1 / 2.2) * 255.0).astype(np.float32)
 

@@ -1,3 +1,6 @@
+## 1.0.437
+- Lens FX no longer burns out bright surfaces (sunlit duvet, white linen) when Depth of field and Lens FX are on. Bloom and glare now come mostly from real compact lights (lamps, window glints); big lit surfaces glow only a little, and surfaces that are already bright take little added glow so they keep their texture.
+
 ## 1.0.436
 - NEW "Fused room" mode in the Room viewer (its own tick box next to Depth map, OFF by default: with it off, Take shot works exactly as before). It needs the first frame locked (a reference photo and a moved camera) and the 3D model (IFC) loaded.
   - Fills the gaps: the places the photo never saw but the model has a surface for (the floor behind the bed, the wall behind a lamp, the ceiling) are no longer flat grey in the projection: the wall and floor simply continue, coloured from the nearest photo pixels and softened. What the model has nothing for (outside, sky) stays grey.
