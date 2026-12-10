@@ -1,3 +1,6 @@
+## 1.0.450
+- Fixed a price-quote error ("object of type NoneType has no len()") that was logged many times a day: the quote job read a variable that had already changed by the time it ran.
+
 ## 1.0.449
 - Photo match: zoom with the mouse wheel. On the plan (right) the wheel always zooms; on the photo (left) it zooms with Match points, Stand corners, Lasso and Hide a part, and with Ctrl + wheel for the other tools (Move the model and Move the camera keep their wheel). Zoom goes to the spot under the mouse, up to 16 times. Hold the middle mouse button to drag the zoomed picture, press Home to see everything again.
 

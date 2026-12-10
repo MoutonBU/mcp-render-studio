@@ -3648,7 +3648,7 @@ class NodeCanvas(QGraphicsView):
             unit, variant = (req[3], req[4]) if len(req) >= 5 else (1, "")
             n._cost_req = (mid + "|" + variant, mult * unit)
             self._cost_busy.add(n)
-            th = _Work(lambda prog, key=key, mid=mid, body=body, variant=variant, unit=unit, tier=self._tier_of(n): cloud_client.estimate(key, mid, body, variant, unit if len(req) >= 5 else 0, tier), self)
+            th = _Work(lambda prog, key=key, mid=mid, body=body, variant=variant, unit=unit, five=len(req) >= 5, tier=self._tier_of(n): cloud_client.estimate(key, mid, body, variant, unit if five else 0, tier), self)
 
             def fin(res, err, n=n, mult=mult, sig=sig, mid=mid, body=body):
                 self._cost_busy.discard(n)
