@@ -1217,39 +1217,40 @@ class MainWindow(QMainWindow):
         return w
 
     def _refresh_ws_strip(self):
-        """The workspace folders along the top of the Workspace page: one chip each, click to go in, + for a new one, Save a copy, and right-click a chip to rename or remove it."""
-        lay = getattr(self, "ws_lay", None)
-        if lay is None:
-            return
-        while lay.count():
-            it = lay.takeAt(0)
-            if it.widget():
-                it.widget().deleteLater()
+        """The project folders along the top of the Workspace page and of the Director's Cut page: one chip each, click to go in, + for a new one, Save a copy (Workspace only), and right-click a chip to rename or remove it."""
         cur = self.projects.get()["id"]
-        for p in self.projects.all():
-            b = QPushButton("\U0001F4C1  " + p["name"])
-            on = p["id"] == cur
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setToolTip("Workspace '%s'. Click to open it; right-click to rename or remove." % p["name"])
-            b.setStyleSheet("QPushButton{background:%s;border:1px solid %s;border-radius:14px;color:%s;font-weight:600;padding:5px 14px;}QPushButton:hover{border-color:#cdb675;}" % (("#b39a55", "#b39a55", "#1a1608") if on else ("transparent", "#2a2721", "#cdb675")))
-            b.clicked.connect(lambda _=False, i=p["id"]: self.switch_project(i))
-            b.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-            b.customContextMenuRequested.connect(lambda pos, i=p["id"], bb=b: self._ws_menu(i, bb.mapToGlobal(pos)))
-            lay.addWidget(b)
-        for txt, tip, fn in (("+", "A new empty workspace", self._ws_new), ("Save a copy", "Saves the workspace you are in as a new workspace, so you can go on from here and come back to this one later", self._ws_copy)):
-            nb = QPushButton(txt)
-            nb.setToolTip(tip)
-            nb.setCursor(Qt.CursorShape.PointingHandCursor)
-            nb.setStyleSheet("QPushButton{background:transparent;border:1px dashed #5a5238;border-radius:14px;color:#cdb675;font-weight:600;padding:5px 12px;}QPushButton:hover{border-color:#cdb675;}")
-            nb.clicked.connect(lambda _=False, f=fn: f())
-            lay.addWidget(nb)
-        lay.addStretch(1)
+        for lay, here in ((getattr(self, "ws_lay", None), None), (getattr(self, "dir_lay", None), "director")):
+            if lay is None:
+                continue
+            while lay.count():
+                it = lay.takeAt(0)
+                if it.widget():
+                    it.widget().deleteLater()
+            for p in self.projects.all():
+                b = QPushButton("\U0001F4C1  " + p["name"])
+                on = p["id"] == cur
+                b.setCursor(Qt.CursorShape.PointingHandCursor)
+                b.setToolTip("Project '%s': its own workspace and its own Director's Cut. Click to open it; right-click to rename or remove." % p["name"])
+                b.setStyleSheet("QPushButton{background:%s;border:1px solid %s;border-radius:14px;color:%s;font-weight:600;padding:5px 14px;}QPushButton:hover{border-color:#cdb675;}" % (("#b39a55", "#b39a55", "#1a1608") if on else ("transparent", "#2a2721", "#cdb675")))
+                b.clicked.connect(lambda _=False, i=p["id"], h=here: self.switch_project(i, h))
+                b.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+                b.customContextMenuRequested.connect(lambda pos, i=p["id"], bb=b: self._ws_menu(i, bb.mapToGlobal(pos)))
+                lay.addWidget(b)
+            extra = (("+", "A new empty project", lambda h=here: self._ws_new(h)),) + ((("Save a copy", "Saves the workspace you are in as a new project, so you can go on from here and come back to this one later", self._ws_copy),) if here is None else ())
+            for txt, tip, fn in extra:
+                nb = QPushButton(txt)
+                nb.setToolTip(tip)
+                nb.setCursor(Qt.CursorShape.PointingHandCursor)
+                nb.setStyleSheet("QPushButton{background:transparent;border:1px dashed #5a5238;border-radius:14px;color:#cdb675;font-weight:600;padding:5px 12px;}QPushButton:hover{border-color:#cdb675;}")
+                nb.clicked.connect(lambda _=False, f=fn: f())
+                lay.addWidget(nb)
+            lay.addStretch(1)
 
-    def _ws_new(self):
+    def _ws_new(self, here=None):
         from PySide6.QtWidgets import QInputDialog
-        nm, ok = QInputDialog.getText(self, "New workspace", "Name (for example the room or the client):")
+        nm, ok = QInputDialog.getText(self, "New project", "Name (for example the street or the client):")
         if ok and nm.strip():
-            self.switch_project(self.projects.add(nm))
+            self.switch_project(self.projects.add(nm), here)
 
     def _ws_copy(self):
         from PySide6.QtWidgets import QInputDialog
@@ -1257,7 +1258,17 @@ class MainWindow(QMainWindow):
             self.nodes.save()
         nm, ok = QInputDialog.getText(self, "Save a copy", "Name for the copy:", text=self.projects.name() + " copy")
         if ok and nm.strip():
-            self.switch_project(self.projects.duplicate(self.projects.get()["id"], nm))
+            src = self.projects.get()["id"]
+            if getattr(self, "_director_loaded", False):
+                self.director.save()
+            new = self.projects.duplicate(src, nm)
+            try:                                                    # the Director's Cut of the project comes along
+                import shutil
+                if os.path.isfile(self._director_store(src)):
+                    shutil.copyfile(self._director_store(src), self._director_store(new))
+            except OSError:
+                pass
+            self.switch_project(new)
 
     def _ws_menu(self, pid, pos):
         from PySide6.QtWidgets import QInputDialog
@@ -1296,7 +1307,12 @@ class MainWindow(QMainWindow):
         body = QHBoxLayout()
         body.setContentsMargins(36, 0, 36, 0)
         body.setSpacing(12)
-        self.director = NodeCanvas(self, os.path.join(self.projects.dir, "workspace_director%s.json" % self.projects.sfx))
+        self.dir_strip = QWidget()
+        self.dir_lay = QHBoxLayout(self.dir_strip)
+        self.dir_lay.setContentsMargins(36, 0, 36, 6)
+        self.dir_lay.setSpacing(6)
+        v.addWidget(self.dir_strip)
+        self.director = NodeCanvas(self, self._director_store())
         for x in (self.director.bar, self.director.minimap, self.director.hint, self.director.start, self.director.credit_lab, self.director.total_lab):
             x.hide()
             x.setVisible = lambda *_a, **_k: None                  # these workspace helpers stay hidden here
@@ -1305,11 +1321,31 @@ class MainWindow(QMainWindow):
         body.addWidget(self.director, 1)
         v.addLayout(body, 1)
         self._director_loaded = False
+        self._director_pid = self.projects.get()["id"]
+        self._refresh_ws_strip()
         return w
+
+    def _director_store(self, pid=None):
+        """The Director's Cut file of a project. The first project keeps the original workspace_director.json, so nothing already made moves."""
+        pid = self.projects.get(pid)["id"]
+        sfx = self.projects.sfx
+        return os.path.join(self.projects.dir, "workspace_director%s.json" % sfx if pid == "main" else "workspace_director_%s%s.json" % (pid, sfx))
 
     def _director_open(self):
         d = self.director
+        if self._director_loaded and self._director_pid != self.projects.get()["id"]:       # another project was opened since: this page follows it
+            self._director_pid = self.projects.get()["id"]
+            d.open_store(self._director_store())
+            n = next((x for x in d.nodes if getattr(x, "kind", "") == "timeline"), None)
+            if n is None:
+                from PySide6.QtCore import QPointF
+                n = d.add_tool("timeline", QPointF(0, 0))
+                d.save()
+            self.dir_inputs.attach(n)
+            self.dir_inputs.sync()
         if not self._director_loaded:
+            self._director_pid = self.projects.get()["id"]
+            d.store = self._director_store()
             self._director_loaded = True
             d.load()
             n = next((x for x in d.nodes if getattr(x, "kind", "") == "timeline"), None)
@@ -2204,7 +2240,8 @@ class MainWindow(QMainWindow):
                 lk = ""
             self.sb_proj.setText("Project: " + self.projects.name() + (("  \u00b7  " + lk) if lk else ""))
 
-    def switch_project(self, pid):
+    def switch_project(self, pid, here=None):
+        """here="director": stay on the Director's Cut page (it follows the project); otherwise go to the Workspace."""
         if pid == self.projects.get()["id"]:
             return
         if self._nodes_loaded and any(getattr(x, "busy", False) for x in self.nodes.nodes):
@@ -2225,8 +2262,8 @@ class MainWindow(QMainWindow):
             pass
         self._refresh_project()
         self._refresh_ws_strip()
-        self.show_page(self.nodes_page)
-        self.toast("Workspace: %s" % self.projects.name())
+        self.show_page(self.director_page if here == "director" else self.nodes_page)
+        self.toast("Project: %s" % self.projects.name())
 
     def projects_dialog(self):
         from PySide6.QtWidgets import QDialog, QListWidget, QListWidgetItem, QInputDialog

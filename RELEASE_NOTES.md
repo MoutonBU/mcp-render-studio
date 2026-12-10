@@ -1,3 +1,7 @@
+## 1.0.445
+- Director's Cut now has the same project folders as the Workspace, along the top (folder chips, + for a new project, right-click to rename or remove). Each project has its own Director's Cut: its own inputs, notes and timeline. Click a chip and the page switches to that project and stays in the Director's Cut. The chips are shared with the Workspace, so a project is one job in both places.
+- Your existing Director's Cut stays with the first project, nothing moves. "Save a copy" on the Workspace copies the Director's Cut too.
+
 ## 1.0.444
 - Photo match: the side panel is now three steps: 1 photo and model, 2 line it up, 3 cut to the stand. The panel scrolls; the exact camera and model numbers are tucked behind one button.
 - Cutting is one gesture: "Cut round it (lasso)", click round the house and its own ground, then double click (or Enter) and it cuts at once. Choose "keep what is inside" (cut-out, like Photoshop) or "hide what is inside". Right click or Backspace removes the last point, Esc drops the outline, Ctrl+Z undoes the cut.
