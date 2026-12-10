@@ -1074,6 +1074,9 @@ class RoomViewer(QDialog):
         row.addWidget(sz)
         row.addStretch(1)
         v.addLayout(row)
+        whole_cb = QCheckBox("Whole room: do not cut out the foreground (builds everything in the picture)")
+        whole_cb.setToolTip("Normally the generator removes the background and builds only the main piece (the bed set). With this ticked the whole picture is built: walls, vanity wall, painting and bed in one model. A room is a hard job for an object generator, so expect softer detail than for one piece of furniture. Set 'Largest size' to the room's real length (4 to 6 m).")
+        v.addWidget(whole_cb)
         st = QLabel("")
         st.setWordWrap(True)
         v.addWidget(st)
@@ -1097,7 +1100,7 @@ class RoomViewer(QDialog):
                 if miss:
                     st.setText("Not found in the engine's models folder: %s (fine if they are in one of your own model folders). Trying anyway; if the engine says a file is missing, download them from huggingface.co/Comfy-Org/TRELLIS.2 (dino_v3 from Comfy-Org/Pixal3D, birefnet from Comfy-Org/BiRefNet)." % ", ".join(miss))
             go.setEnabled(False)
-            th = _Work(lambda prog: G.run(path, prog), self.c)
+            th = _Work(lambda prog: G.run(path, prog, whole=whole_cb.isChecked()), self.c)
             th.progress.connect(st.setText)
 
             def fin(res, err):

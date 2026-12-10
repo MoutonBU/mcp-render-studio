@@ -70,23 +70,28 @@ def builtin_missing(folder):
     return out
 
 
-def builtin_workflow():
-    """TRELLIS.2 as built into ComfyUI itself: a fresh copy of the ready workflow with random seeds."""
+def builtin_workflow(whole=False):
+    """TRELLIS.2 as built into ComfyUI itself: a fresh copy of the ready workflow with random seeds.
+    whole=True: no background removal and no crop to the foreground, so the whole picture (a whole room) is what the generator builds, not just the biggest piece of furniture."""
     import copy
     import trellis2_wf
     wf = copy.deepcopy(trellis2_wf.WORKFLOW)
+    if whole:
+        wf["299"]["inputs"]["image"] = ["122", 0]
+        for k in ("302", "303", "312", "192", "193"):
+            wf.pop(k, None)
     for n in wf.values():
         if n.get("class_type") == "KSampler":
             n["inputs"]["seed"] = random.randint(1, 2 ** 31 - 1)
     return wf
 
 
-def run(picture, progress=None, timeout=1800):
+def run(picture, progress=None, timeout=1800, whole=False):
     """Sends the picture through the chosen workflow (or, when none is chosen, the built-in TRELLIS.2 one) in the local engine; returns the path of the .glb it made."""
     import comfy_client as CC
     import mot_studio_render as M
     wf_path = saved_workflow()
-    wf = json.loads(open(wf_path, encoding="utf-8").read()) if wf_path else builtin_workflow()
+    wf = json.loads(open(wf_path, encoding="utf-8").read()) if wf_path else builtin_workflow(whole)
     url, folder = M.comfy_target()
     if progress:
         progress("Starting the engine...")
@@ -99,6 +104,11 @@ def run(picture, progress=None, timeout=1800):
     from PIL import Image
     import io
     im = Image.open(io.BytesIO(raw)).convert("RGB")
+    if whole and not wf_path:                                            # the whole picture on a square dark canvas with a margin (the generator takes a square picture), as the cropped piece always was
+        side = int(max(im.width, im.height) * 1.1)
+        sq = Image.new("RGB", (side, side), (0, 0, 0))
+        sq.paste(im, ((side - im.width) // 2, (side - im.height) // 2))
+        im = sq.resize((1024, 1024), Image.LANCZOS)
     buf = io.BytesIO()
     im.save(buf, "PNG")
     name = c.upload("room_to_3d.png", buf.getvalue())
