@@ -93,28 +93,37 @@ def grey_to_m(g, rng):
     return zn * math.exp((1.0 - g / 255.0) * math.log(zf / zn))
 
 
-def make_depth_pass(img_path, out_path=None, near=1.0, far=30.0, progress=None):
+def make_depth_pass(img_path, out_path=None, near=1.0, far=30.0, progress=None, detail=3):
     """A z-depth pass of a finished picture, in the same form the Room viewer makes: white = near, black = far on a log scale, with a small .json beside it that keeps the near and far distance (so a click turns into metres).
-    The distances are estimated from the picture itself (a depth model on this computer), spread over near..far; sky and the far view come out black. Returns the file path."""
+    The distances are estimated from the picture itself (a depth model on this computer) at high detail: the picture is read in tiles, fitted together, and snapped to its own edges, so single blades of grass, leaves and branches keep their own depth.
+    A 16-bit copy (no banding) sits beside the 8-bit one and is what the blur reads. Returns the 8-bit file path."""
     import numpy as np
     import cv2
     import img3d
-    disp, _rgb = img3d.disparity(img_path, progress)
+    fine = True
+    try:
+        disp, _rgb = img3d.disparity_fine(img_path, progress, n=int(detail))
+    except Exception as ex:
+        if "ONNX" in str(ex) or "missing" in str(ex):
+            raise
+        fine = False                                                              # the finer model or tiling failed (download, memory): the plain pass instead
+        disp, _rgb = img3d.disparity(img_path, progress)
     z = img3d.to_depth(disp, near, far).astype(np.float32)
-    g = 255.0 * (1.0 - np.log(np.maximum(z, near) / near) / math.log(far / near))
-    g = np.clip(g, 0, 255).astype(np.uint8)
+    g = 1.0 - np.log(np.maximum(z, near) / near) / math.log(far / near)
     out_path = out_path or (os.path.splitext(img_path)[0] + "_zdepth.png")
-    if not cv2.imwrite(out_path, g):
+    p16 = os.path.splitext(out_path)[0] + "_16.png"
+    ok = cv2.imwrite(out_path, np.clip(g * 255.0 + 0.5, 0, 255).astype(np.uint8)) and cv2.imwrite(p16, np.clip(g * 65535.0 + 0.5, 0, 65535).astype(np.uint16))
+    if not ok:
         raise RuntimeError("The depth pass could not be saved.")
     with open(os.path.splitext(out_path)[0] + ".json", "w") as f:
-        json.dump({"near": float(near), "far": float(far), "from_picture": True}, f)
+        json.dump({"near": float(near), "far": float(far), "from_picture": True, "fine": fine, "p16": p16}, f)
     return out_path
 
 
 def latest_sharp(g):
     """The card's newest picture that is not itself a blurred or Lens FX copy."""
     for p in [getattr(g, "path", "")] + list(reversed(getattr(g, "history", []) or [])):
-        if isinstance(p, str) and os.path.exists(p) and p.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) and not p.endswith(("_dof.png", "_fx.png", "_zdepth.png")):
+        if isinstance(p, str) and os.path.exists(p) and p.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) and not p.endswith(("_dof.png", "_fx.png", "_zdepth.png", "_zdepth_16.png")):
             return p
     return ""
 
@@ -589,6 +598,21 @@ def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
     dm = QImage(depth_path_solid if have else depth_path).convertToFormat(QImage.Format.Format_Grayscale8).scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
     g = np.frombuffer(dm.constBits(), dtype=np.uint8).reshape(H, dm.bytesPerLine())[:, :W].astype(np.float32)
     rng = (depth_range(depth_path) if have else None) or (1.0, 8.0 if not have else 12.0)
+    fine = False                                                                  # a depth pass made from this very picture at high detail: read it at 16 bits and do not smooth it
+    try:
+        if have:
+            with open(os.path.splitext(depth_path)[0] + ".json") as _f:
+                _pj = json.load(_f)
+            if _pj.get("from_picture") and _pj.get("fine") and _pj.get("p16") and os.path.exists(_pj["p16"]):
+                import cv2 as _c2
+                g16 = _c2.imread(_pj["p16"], _c2.IMREAD_UNCHANGED)
+                if g16 is not None and g16.ndim == 2:
+                    if g16.shape != (H, W):
+                        g16 = _c2.resize(g16.astype(np.float32), (W, H), interpolation=_c2.INTER_LINEAR)
+                    g = g16.astype(np.float32) / 257.0
+                    fine = True
+    except Exception:
+        fine = False
     zn, zf = rng
     z = zn * np.exp((1.0 - g / 255.0) * math.log(zf / zn))
     z = np.where(g <= 2, zf * 1.6, z)                                             # black = sky or beyond the model: far away
@@ -605,7 +629,9 @@ def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
     except Exception:
         gz = gm = None
     own = False
-    try:                                                                          # does the depth map belong to this picture? the model sometimes draws a wider view than the shot
+    try:                                                                          # does the depth map belong to this picture?
+        if fine:
+            raise ValueError("made from this picture")
         import img3d
         key = (img_path, os.path.getmtime(img_path))
         disp = _DISP.get(key)
@@ -634,7 +660,9 @@ def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
     else:
         zfoc = float(np.median(z[H // 3: 2 * H // 3, W // 3: 2 * W // 3]))        # no spot chosen: the middle of the picture
     inv = 1.0 / z
-    try:                                                                          # the depth map belongs to the 3D shot, the picture was painted from it: make its outlines follow the PICTURE (real chair, real bed), not the CAD boxes
+    try:                                                                          # the depth map belongs to the 3D shot, the picture was painted from it
+        if fine:
+            raise ValueError("made from this picture")
         guide = (rgb[:, :, 0] * 0.3 + rgb[:, :, 1] * 0.59 + rgb[:, :, 2] * 0.11) / 255.0
         small = max(1.0, W / 480.0)                                               # work at ~480 px wide: fast
         from PySide6.QtGui import QImage as _QI
