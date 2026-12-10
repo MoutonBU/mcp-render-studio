@@ -873,7 +873,8 @@ class PhotoMatch(QDialog):
             return
         if self.grid_cb.isChecked():
             self.draw_grid(p, b)
-        if len(self.corners) >= 2:
+        show_c = self.tool == "stand"                              # the yellow corners only show while that tool is in use, so they cannot be mixed up with Match points
+        if show_c and len(self.corners) >= 2:
             pts = [self.view.to_w(*c) for c in self.corners]
             p.setPen(QPen(QColor(255, 200, 70), 2))
             p.setBrush(QColor(255, 200, 70, 40) if len(pts) == 4 else Qt.BrushStyle.NoBrush)
@@ -890,13 +891,22 @@ class PhotoMatch(QDialog):
             p.drawEllipse(q, 8, 8)
             p.setPen(QColor(20, 18, 12))
             p.drawText(QRectF(q.x() - 8, q.y() - 8, 16, 16), Qt.AlignmentFlag.AlignCenter, str(i + 1))
-        for i, c in enumerate(self.corners):
+        for i, c in enumerate(self.corners if show_c else []):
             q = self.view.to_w(*c)
             p.setPen(QPen(QColor(20, 18, 12), 1))
             p.setBrush(QColor(255, 200, 70))
             p.drawEllipse(q, 7, 7)
             p.setPen(QColor(20, 18, 12))
             p.drawText(QRectF(q.x() - 7, q.y() - 7, 14, 14), Qt.AlignmentFlag.AlignCenter, str(i + 1))
+        if self.tool == "pins":
+            done = len([q for q in self.pins if q[1] is not None])
+            waiting = bool(self.pins) and self.pins[-1][1] is None
+            msg = ("Now click the SAME spot on this PHOTO (point %d)" % len(self.pins)) if waiting else ("%d of 4 pairs done. Click a spot on the PLAN (right) first" % done if done < 4 else "Camera placed. Add more pairs to improve it")
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(20, 18, 12, 220))
+            p.drawRoundedRect(QRectF(b.left() + 10, b.top() + 10, 440, 30), 6, 6)
+            p.setPen(QColor(255, 120, 40) if waiting else QColor(230, 215, 150))
+            p.drawText(QRectF(b.left() + 20, b.top() + 10, 430, 30), Qt.AlignmentFlag.AlignVCenter, msg)
         if self.lasso:
             pts = [self.view.to_w(*c) for c in self.lasso]
             p.setPen(QPen(QColor(90, 200, 255), 2, Qt.PenStyle.DashLine))

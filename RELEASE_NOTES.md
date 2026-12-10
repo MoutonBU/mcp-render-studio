@@ -1,3 +1,6 @@
+## 1.0.447
+- Photo match, Match points: the yellow stand corners are hidden unless the "4 stand corners" tool is in use (they were mixing with the Match points and the camera they solve assumes a 20 x 30 m rectangle). A banner on the photo says what to click next: the spot on the plan, then the same spot on the photo, up to 4 pairs.
+
 ## 1.0.446
 - Timeline zoom slider under the buttons: slide left and the whole timeline squeezes into view, right for big clips; the playhead stays where it is on screen. "Fit all" fits everything in one click. Ctrl+wheel moves the slider too. The ruler shows minutes when zoomed far out.
 - Pick many clips: Ctrl or Shift + click adds or removes one, drag a box on empty space round several, Ctrl+A or "Pick all" picks every clip, Esc picks none. Delete (or "Delete picked (n)") removes them all in one go, Ctrl+Z brings them back. Dragging one of the picked clips moves them all together.
