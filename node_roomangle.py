@@ -811,6 +811,31 @@ def _shot_no(n):
     return "", ""
 
 
+BOX_SYSTEM_YX = ("You find the distinct significant objects of an interior (any space) in a finished render: furniture, lamps, rugs, curtains, plants, paintings, mirrors, appliances, decor. "
+                 "Skip walls, floor, ceiling, windows and doors. Biggest first, at most 12, one entry per object; if there are two of the same kind (two lamps) give both, named 'lamp' and 'lamp 2'. "
+                 "For each give box_2d = [ymin, xmin, ymax, xmax] as whole numbers from 0 to 1000 across the picture (0,0 is the top-left), tight around the whole visible object. "
+                 "A bed's box includes headboard, mattress, linen and pillows. Answer with ONLY a JSON array like [{\"name\": \"bed\", \"box_2d\": [400, 0, 1000, 745]}], no other text.")
+
+
+def parse_yx_boxes(raw):
+    """[(name, [x0, y0, x1, y1] in 0..1)] from the model's box_2d = [ymin, xmin, ymax, xmax] answer; the same name twice gets a number."""
+    import json
+    a, b = raw.index("["), raw.rindex("]") + 1
+    out, count = [], {}
+    for d in json.loads(raw[a:b]):
+        nm = str(d.get("name", "")).strip()
+        bx = d.get("box_2d") or d.get("box")
+        if not nm or nm.lower() in SKIP or not isinstance(bx, (list, tuple)) or len(bx) != 4:
+            continue
+        y0, x0, y1, x1 = [min(1000.0, max(0.0, float(v))) / 1000.0 for v in bx]
+        if x1 <= x0 or y1 <= y0:
+            continue
+        k = nm.lower()
+        count[k] = count.get(k, 0) + 1
+        out.append((nm if count[k] == 1 else "%s %d" % (nm, count[k]), [x0, y0, x1, y1]))
+    return out
+
+
 def carry_objects(map_path, boxes, prog=lambda t: None):
     """The objects of the FINISHED REFERENCE, carried through the same camera move that made the projection.
     boxes: [(name, [x0, y0, x1, y1] in 0..1 of the reference)]. Each box is cut out with the selection model (SAM) on the reference; every pixel of that cut-out is moved to the new camera by the map saved with the shot,
@@ -886,7 +911,7 @@ def carry_objects(map_path, boxes, prog=lambda t: None):
         if d.sum() < 0.0004 * W * H:                                       # not visible in the new view
             continue
         d = cv2.morphologyEx(d, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
-        dt = cv2.distanceTransform(d, cv2.DIST_L2, 5)
+        dt = cv2.distanceTransform(np.pad(d, 1), cv2.DIST_L2, 5)[1:-1, 1:-1]   # the picture edge counts as an edge, so an object cut off by the frame gets its pin inside the frame
         yy, xx = np.unravel_index(int(np.argmax(dt)), dt.shape)           # the point deepest inside the visible part: the pin sits on the object, not on its edge
         out.append((name, (xx + 0.5) / W, (yy + 0.5) / H))
     return out
@@ -937,22 +962,15 @@ def auto_mark(c, n):
         try:
             import numpy as np
             ref_path = str(np.load(mp, allow_pickle=False)["ref"])
-            ck = "automark2:" + A.memory_key([ref_path])
+            ck = "automark3:" + A.memory_key([ref_path])
             raw = A.load_memory(ck)
             if not raw:
-                raw = A.ask(key, BOX_SYSTEM, "Names that must be included if visible: (none)", 1800, [A.small(c._png_of(ref_path)[0], 1600)], low=False).strip()
-            a, b = raw.index("["), raw.rindex("]") + 1
-            data = json.loads(raw[a:b])
+                raw = A.ask(key, BOX_SYSTEM_YX, "List the objects.", 2200, [A.small(c._png_of(ref_path)[0], 1600)], low=False).strip()
+            boxes = parse_yx_boxes(raw)
+            if not boxes:
+                raise RuntimeError("the picture model gave no usable boxes. Press Auto-mark again.")
             if not A.load_memory(ck):
                 A.save_memory(ck, raw)
-            boxes, seen = [], set()
-            for d in data:
-                nm = str(d.get("name", "")).strip()
-                bx = d.get("box")
-                if not nm or nm.lower() in SKIP or nm.lower() in seen or not isinstance(bx, (list, tuple)) or len(bx) != 4:
-                    continue
-                seen.add(nm.lower())
-                boxes.append((nm, [float(v) / 1000.0 for v in bx]))
             done.got.emit(carry_objects(mp, boxes), "")
         except Exception as ex:
             done.got.emit(None, str(ex))
