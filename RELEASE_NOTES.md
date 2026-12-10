@@ -1,3 +1,10 @@
+## 1.0.438
+- NEW Photo match: lay your 3D model (IFC, GLB, OBJ...) over a photo of the site (a Google Earth screenshot, a drone or street photo) and line it up like a perspective match. Open it from the Go to menu ("Open Photo match"), or right-click a picture on the canvas.
+  - Click the four corners of the stand (or any ground rectangle you know the size of), type its width and depth, and the camera (position, direction, height and lens) is worked out for you. Drag a corner to correct it. Or set the camera by eye with the boxes, the Move camera tool and the ground grid.
+  - Move model: drag it along the ground, wheel turns it, Shift + wheel raises it. It starts in the middle of the stand.
+  - Cut: Erase brush (left hides, right brings back), Lasso (hide inside or outside), "Keep only inside the stand", Undo.
+  - Save: the picture with the model on the photo, the model alone with a see-through background, and the settings; Save and send puts it on the canvas.
+
 ## 1.0.437
 - Lens FX no longer burns out bright surfaces (sunlit duvet, white linen) when Depth of field and Lens FX are on. Bloom and glare now come mostly from real compact lights (lamps, window glints); big lit surfaces glow only a little, and surfaces that are already bright take little added glow so they keep their texture.
 

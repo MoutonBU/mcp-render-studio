@@ -1635,10 +1635,29 @@ def open_room_viewer(c):
         return None
 
 
+def open_photo_match(c):
+    """Opens Photo match (a 3D model laid over a photo of the site, lined up like a perspective match)."""
+    try:
+        import photo_match
+        return photo_match.open_dialog(c)
+    except Exception:
+        import traceback
+        from PySide6.QtWidgets import QMessageBox
+        tb = traceback.format_exc()
+        try:
+            print("--- PHOTO MATCH FAILED: " + tb.replace("\n", " "), flush=True)
+        except Exception:
+            pass
+        QMessageBox.warning(c.window(), "Photo match", "Photo match could not open:\n\n" + tb[-900:])
+        return None
+
+
 def menu_hook(c, m, it):
     from node_canvas import ImageNode
     if isinstance(it, ImageNode) and not isinstance(it, AngleNode):
         m.addSeparator()
+        if getattr(it, "path", "") and os.path.exists(it.path):
+            m.addAction("Photo match: lay a 3D model over this photo of the site...", lambda: (lambda d: d and d.set_photo(it.path))(open_photo_match(c)))
         if getattr(it, "site", False):
             m.addAction("Stop using as Site context", lambda: set_site(c, it, False))
         else:
@@ -1652,6 +1671,7 @@ def menu_hook(c, m, it):
         m.addAction("Site guide from a location (real mountains and neighbours)...", lambda: site_dialog(c, it))
         m.addAction("Site viewer: place a 3D model on the real site...", lambda: open_site_viewer(c))
         m.addAction("Room viewer: walk round a 3D model of the room and take a shot...", lambda: open_room_viewer(c))
+        m.addAction("Photo match: lay a 3D model over this photo of the site...", lambda: open_photo_match(c))
         m.addAction("Show / edit the scene memory", lambda: show_memory(c, it))
         m.addAction("Show where it placed everything (planting plan)", lambda: show_plan(c, it))
         m.addAction("Place everything again (new planting plan next run)", lambda: forget_pins(c, it))

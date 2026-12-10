@@ -2308,6 +2308,7 @@ class MainWindow(QMainWindow):
         m.addAction("Client pack (several views in one PDF)...", self._client_pack)
         m.addAction("Open the Site viewer", self._open_site_viewer)
         m.addAction("Open the Room viewer (walk round a 3D room, take a shot)", self._open_room_viewer)
+        m.addAction("Open Photo match (3D model on a photo of the site)", self._open_photo_match)
         m.addAction("Check for new AI models", lambda: self.catalog_refresh(manual=True))
         m.addAction("Change the look...", self.pick_look)
         m.exec(self.goto_btn.mapToGlobal(self.goto_btn.rect().bottomLeft()))
@@ -2332,6 +2333,11 @@ class MainWindow(QMainWindow):
         self.show_page(self.nodes_page)
         import node_angle
         node_angle.open_room_viewer(self.nodes)
+
+    def _open_photo_match(self):
+        self.show_page(self.nodes_page)
+        import node_angle
+        node_angle.open_photo_match(self.nodes)
 
     def pick_look(self):
         m = QMenu(self)
