@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout, QWidget, QButtonGroup)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout, QWidget, QButtonGroup, QScrollArea)
 
 import viewer3d as V
 import zbuf as Z
@@ -405,10 +405,16 @@ class PhotoMatch(QDialog):
         side = QVBoxLayout()
         side.setSpacing(5)
         wrap = QWidget()
-        wrap.setFixedWidth(330)
         wrap.setLayout(side)
-        root.addWidget(wrap)
+        scroll = QScrollArea()
+        scroll.setWidget(wrap)
+        scroll.setWidgetResizable(True)
+        scroll.setFixedWidth(372)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        root.addWidget(scroll)
 
+        side.addWidget(self._head("1   The photo and the model"))
         r = QHBoxLayout()
         self.photo_btn = QPushButton("Open photo...")
         self.photo_btn.clicked.connect(self.open_photo)
@@ -434,44 +440,39 @@ class PhotoMatch(QDialog):
         self.info.setStyleSheet("color:#8a8578;")
         side.addWidget(self.info)
 
-        side.addWidget(self._head("Tool"))
+        side.addWidget(self._head("2   Line the model up on the photo"))
         self.tools = QButtonGroup(self)
         self.tools.setExclusive(True)
-        grid = QHBoxLayout()
-        side.addLayout(grid)
         self.tool_btns = {}
-        for key, text, tip in (("move", "Move model", "Drag = slide the model on the ground. Wheel = turn it. Shift + wheel = raise or lower it."),
-                               ("cam", "Move camera", "Drag = slide the camera along the ground, wheel = move it forward / back, Shift + wheel = up / down. For when you have no stand corners."),
-                               ("stand", "Stand corners", "Click the four corners of the stand (or any rectangle on the ground you know the size of): 1 and 2 along the front, 3 and 4 along the back. Drag a corner to correct it."),
-                               ("erase", "Erase", "Left drag = hide the model under the brush, right drag = bring it back."),
-                               ("lasso", "Lasso", "Click points round an area, double click to close it, then hide inside or outside it."),
-                               ("pins", "Match points", "For a model that has its own ground: click a spot on the PLAN (right), then the same spot on the PHOTO (left), for example the corners of the stand. Four pairs or more place the camera. The building then stays exactly where it is in your model."),
-                               ("hide", "Hide a part", "Click a part of the model (the ground mesh, a wall...) to hide it. Click Show all parts to bring everything back.")):
-            b = QPushButton(text)
+        tips = {"move": "Drag = slide the model on the ground. Wheel = turn it. Shift + wheel = raise or lower it. Arrow keys nudge it, Q / E turn it.",
+                "cam": "Drag = slide the camera along the ground, wheel = move it forward / back, Shift + wheel = up / down.",
+                "stand": "Click the four corners of the stand (or any rectangle on the ground you know the size of): 1 and 2 along the front, 3 and 4 along the back. Drag a corner to correct it.",
+                "erase": "Left drag = hide the model under the brush, right drag = bring it back.",
+                "lasso": "Click points round the house and its ground. Double click (or Enter) closes the outline and cuts. Right click removes the last point.",
+                "pins": "For a model that has its own ground: click a spot on the PLAN (right), then the same spot on the PHOTO (left), for example the corners of the stand. Four pairs or more place the camera. The building then stays exactly where it is in your model.",
+                "hide": "Click a part of the model (the ground mesh, a wall...) to hide it. Click Show all parts to bring everything back."}
+        names = {"move": "Move the model", "cam": "Move the camera", "stand": "4 stand corners", "erase": "Erase brush",
+                 "lasso": "Cut round it (lasso)", "pins": "Match points (best)", "hide": "Hide a part"}
+        for key in ("move", "cam", "stand", "erase", "lasso", "pins", "hide"):
+            b = QPushButton(names[key])
             b.setCheckable(True)
-            b.setToolTip(tip)
+            b.setMinimumHeight(30)
+            b.setToolTip(tips[key])
             self.tools.addButton(b)
             self.tool_btns[key] = b
             b.clicked.connect(lambda _=False, k=key: self.set_tool(k))
-        for k in ("move", "cam", "stand"):
-            grid.addWidget(self.tool_btns[k])
-        grid2 = QHBoxLayout()
-        side.addLayout(grid2)
-        for k in ("erase", "lasso"):
-            grid2.addWidget(self.tool_btns[k])
-        grid3 = QHBoxLayout()
-        side.addLayout(grid3)
-        for k in ("pins", "hide"):
-            grid3.addWidget(self.tool_btns[k])
-        r = QHBoxLayout()
-        self.ground_btn = QPushButton("Hide the ground mesh")
-        self.ground_btn.setToolTip("Hides the biggest connected piece of the model, normally the terrain with its contours, so only the building shows.")
-        self.ground_btn.clicked.connect(self.hide_ground)
-        self.showall_btn = QPushButton("Show all parts")
-        self.showall_btn.clicked.connect(self.show_all)
-        r.addWidget(self.ground_btn)
-        r.addWidget(self.showall_btn)
-        side.addLayout(r)
+
+        def pair(a_, b_):
+            rr = QHBoxLayout()
+            rr.addWidget(self.tool_btns[a_])
+            rr.addWidget(self.tool_btns[b_])
+            side.addLayout(rr)
+        pair("pins", "stand")
+        pair("move", "cam")
+        self.keys_lab = QLabel("Keys with Move the model: arrows nudge (Shift = fine, Ctrl = big), Q / E turn, PageUp / PageDown raise.")
+        self.keys_lab.setWordWrap(True)
+        self.keys_lab.setStyleSheet("color:#8a8578;")
+        side.addWidget(self.keys_lab)
         r = QHBoxLayout()
         self.unpin_btn = QPushButton("Undo last point")
         self.unpin_btn.clicked.connect(self.undo_pin)
@@ -480,16 +481,12 @@ class PhotoMatch(QDialog):
         r.addWidget(self.unpin_btn)
         r.addWidget(self.clrpin_btn)
         side.addLayout(r)
-        self.tool_btns["move"].setChecked(True)
-        self.tool = "move"
-
-        side.addWidget(self._head("Stand (metres)"))
         r = QHBoxLayout()
         self.sw = spin(1, 2000, 20.0, 0.5, 2)
         self.sd = spin(1, 2000, 30.0, 0.5, 2)
-        r.addWidget(QLabel("Width (1 to 2)"))
+        r.addWidget(QLabel("Stand width"))
         r.addWidget(self.sw)
-        r.addWidget(QLabel("Depth (2 to 3)"))
+        r.addWidget(QLabel("depth"))
         r.addWidget(self.sd)
         side.addLayout(r)
         r = QHBoxLayout()
@@ -498,32 +495,63 @@ class PhotoMatch(QDialog):
         self.lens_cb.setToolTip("On: the lens that fits the four corners best is worked out as well. Off: the lens below is kept (use this when the corners are not exact).")
         self.solve_btn = QPushButton("Solve camera")
         self.solve_btn.clicked.connect(self.solve)
-        r.addWidget(self.lens_cb)
-        r.addWidget(self.solve_btn)
-        side.addLayout(r)
-        r = QHBoxLayout()
         self.clear_btn = QPushButton("Clear corners")
         self.clear_btn.clicked.connect(self.clear_corners)
-        self.keep_btn = QPushButton("Keep only inside the stand")
-        self.keep_btn.setToolTip("Hides the model everywhere outside the four corners.")
-        self.keep_btn.clicked.connect(self.keep_inside_stand)
+        r.addWidget(self.lens_cb)
+        r.addWidget(self.solve_btn)
         r.addWidget(self.clear_btn)
-        r.addWidget(self.keep_btn)
         side.addLayout(r)
 
-        side.addWidget(self._head("Camera"))
-        self.cx, self.cy, self.cz = spin(-5000, 5000, 0, 1), spin(-5000, 5000, -60, 1), spin(0.5, 5000, 40, 1)
-        self.ch, self.cp, self.cr, self.cf = spin(0, 360, 0, 1, 1), spin(-90, 90, -30, 1, 1), spin(-180, 180, 0, 0.5, 1), spin(8, 120, 50, 1, 1)
-        self._row(side, (("x", self.cx), ("y", self.cy), ("height", self.cz)))
-        self._row(side, (("heading", self.ch), ("pitch", self.cp), ("roll", self.cr)))
-        self._row(side, (("lens (horizontal FOV)", self.cf),))
-        side.addWidget(self._head("Model"))
-        self.mx, self.my, self.mz = spin(-5000, 5000, 0, 0.5), spin(-5000, 5000, 0, 0.5), spin(-500, 500, 0, 0.1)
-        self.mr, self.ms = spin(-360, 360, 0, 1, 1), spin(0.01, 100, 1.0, 0.01, 3)
-        self._row(side, (("x", self.mx), ("y", self.my), ("elevation", self.mz)))
-        self._row(side, (("turn", self.mr), ("scale", self.ms)))
-        for s in (self.cx, self.cy, self.cz, self.ch, self.cp, self.cr, self.cf, self.mx, self.my, self.mz, self.mr, self.ms):
-            s.valueChanged.connect(self.from_boxes)
+        side.addWidget(self._head("3   Cut the model to the stand"))
+        self.ground_btn = QPushButton("1 click: hide the terrain mesh")
+        self.ground_btn.setMinimumHeight(30)
+        self.ground_btn.setToolTip("Hides the biggest connected piece of the model, normally the terrain with its contours, so only the building shows.")
+        self.ground_btn.clicked.connect(self.hide_ground)
+        side.addWidget(self.ground_btn)
+        r = QHBoxLayout()
+        self.showall_btn = QPushButton("Show all parts")
+        self.showall_btn.clicked.connect(self.show_all)
+        r.addWidget(self.tool_btns["hide"])
+        r.addWidget(self.showall_btn)
+        side.addLayout(r)
+        r = QHBoxLayout()
+        r.addWidget(self.tool_btns["lasso"])
+        self.lasso_mode = QComboBox()
+        self.lasso_mode.addItems(["keep what is inside", "hide what is inside"])
+        self.lasso_mode.setToolTip("What the lasso does when you close it. 'Keep what is inside' cuts the house and its own ground out of the model, like a Photoshop cut-out.")
+        r.addWidget(self.lasso_mode, 1)
+        side.addLayout(r)
+        r = QHBoxLayout()
+        self.cut_in = QPushButton("Cut now (Enter)")
+        self.cut_in.setToolTip("Closes the outline you drew and cuts. A double click does the same.")
+        self.cut_in.clicked.connect(self.lasso_apply)
+        self.cut_out = QPushButton("Drop outline (Esc)")
+        self.cut_out.clicked.connect(self.lasso_drop)
+        r.addWidget(self.cut_in)
+        r.addWidget(self.cut_out)
+        side.addLayout(r)
+        self.keep_btn = QPushButton("Keep only inside the 4 stand corners")
+        self.keep_btn.setToolTip("Hides the model everywhere outside the four corners.")
+        self.keep_btn.clicked.connect(self.keep_inside_stand)
+        side.addWidget(self.keep_btn)
+        r = QHBoxLayout()
+        self.undo_btn = QPushButton("Undo cut (Ctrl+Z)")
+        self.undo_btn.clicked.connect(self.undo)
+        self.reset_btn = QPushButton("Bring everything back")
+        self.reset_btn.clicked.connect(self.reset_mask)
+        r.addWidget(self.undo_btn)
+        r.addWidget(self.reset_btn)
+        side.addLayout(r)
+        r = QHBoxLayout()
+        r.addWidget(self.tool_btns["erase"])
+        self.brush = QSlider(Qt.Orientation.Horizontal)
+        self.brush.setRange(5, 150)
+        self.brush.setValue(35)
+        r.addWidget(QLabel("size"))
+        r.addWidget(self.brush, 1)
+        side.addLayout(r)
+        self.tool_btns["move"].setChecked(True)
+        self.tool = "move"
 
         side.addWidget(self._head("Look"))
         r = QHBoxLayout()
@@ -535,12 +563,6 @@ class PhotoMatch(QDialog):
         r.addWidget(self.op, 1)
         side.addLayout(r)
         r = QHBoxLayout()
-        self.gpu_cb = QCheckBox("Graphics card")
-        self.gpu_cb.setToolTip("Draws the model on the graphics card (much faster for a big IFC). If the card cannot do it, or it failed last time, the processor is used.")
-        self.gpu_cb.setChecked(True)
-        self.gpu_cb.toggled.connect(self.gpu_toggled)
-        self.gpu_lab = QLabel("")
-        self.gpu_lab.setStyleSheet("color:#8a8578;")
         self.grid_cb = QCheckBox("Ground grid")
         self.grid_cb.setChecked(True)
         self.grid_cb.toggled.connect(lambda *_: self.view.update())
@@ -551,32 +573,38 @@ class PhotoMatch(QDialog):
         r.addWidget(self.model_cb)
         side.addLayout(r)
         r = QHBoxLayout()
+        self.gpu_cb = QCheckBox("Graphics card")
+        self.gpu_cb.setToolTip("Draws the model on the graphics card (much faster for a big IFC). If the card cannot do it, or it failed last time, the processor is used.")
+        self.gpu_cb.setChecked(True)
+        self.gpu_cb.toggled.connect(self.gpu_toggled)
+        self.gpu_lab = QLabel("")
+        self.gpu_lab.setStyleSheet("color:#8a8578;")
         r.addWidget(self.gpu_cb)
         r.addWidget(self.gpu_lab, 1)
         side.addLayout(r)
-        r = QHBoxLayout()
-        self.brush = QSlider(Qt.Orientation.Horizontal)
-        self.brush.setRange(5, 150)
-        self.brush.setValue(35)
-        r.addWidget(QLabel("Brush"))
-        r.addWidget(self.brush, 1)
-        side.addLayout(r)
-        r = QHBoxLayout()
-        self.cut_in = QPushButton("Hide inside lasso")
-        self.cut_out = QPushButton("Hide outside lasso")
-        self.cut_in.clicked.connect(lambda: self.lasso_cut(True))
-        self.cut_out.clicked.connect(lambda: self.lasso_cut(False))
-        r.addWidget(self.cut_in)
-        r.addWidget(self.cut_out)
-        side.addLayout(r)
-        r = QHBoxLayout()
-        self.undo_btn = QPushButton("Undo cut")
-        self.undo_btn.clicked.connect(self.undo)
-        self.reset_btn = QPushButton("Bring everything back")
-        self.reset_btn.clicked.connect(self.reset_mask)
-        r.addWidget(self.undo_btn)
-        r.addWidget(self.reset_btn)
-        side.addLayout(r)
+
+        self.num_btn = QPushButton("Exact numbers (camera and model)  +")
+        self.num_btn.setCheckable(True)
+        side.addWidget(self.num_btn)
+        self.num_box = QWidget()
+        nl = QVBoxLayout(self.num_box)
+        nl.setContentsMargins(0, 0, 0, 0)
+        self.cx, self.cy, self.cz = spin(-5000, 5000, 0, 1), spin(-5000, 5000, -60, 1), spin(0.5, 5000, 40, 1)
+        self.ch, self.cp, self.cr, self.cf = spin(0, 360, 0, 1, 1), spin(-90, 90, -30, 1, 1), spin(-180, 180, 0, 0.5, 1), spin(8, 120, 50, 1, 1)
+        nl.addWidget(self._head("Camera"))
+        self._row(nl, (("x", self.cx), ("y", self.cy), ("height", self.cz)))
+        self._row(nl, (("heading", self.ch), ("pitch", self.cp), ("roll", self.cr)))
+        self._row(nl, (("lens (horizontal FOV)", self.cf),))
+        self.mx, self.my, self.mz = spin(-5000, 5000, 0, 0.5), spin(-5000, 5000, 0, 0.5), spin(-500, 500, 0, 0.1)
+        self.mr, self.ms = spin(-360, 360, 0, 1, 1), spin(0.01, 100, 1.0, 0.01, 3)
+        nl.addWidget(self._head("Model"))
+        self._row(nl, (("x", self.mx), ("y", self.my), ("elevation", self.mz)))
+        self._row(nl, (("turn", self.mr), ("scale", self.ms)))
+        side.addWidget(self.num_box)
+        self.num_box.setVisible(False)
+        self.num_btn.toggled.connect(lambda on: (self.num_box.setVisible(on), self.num_btn.setText("Exact numbers (camera and model)  " + ("-" if on else "+"))))
+        for sp in (self.cx, self.cy, self.cz, self.ch, self.cp, self.cr, self.cf, self.mx, self.my, self.mz, self.mr, self.ms):
+            sp.valueChanged.connect(self.from_boxes)
 
         side.addStretch(1)
         self.status = QLabel("Open the photo of the site, then the 3D model.")
@@ -913,7 +941,7 @@ class PhotoMatch(QDialog):
         if k == "stand":
             self.say("Click the four stand corners: 1 and 2 along the front, 3 and 4 along the back (width, then depth). Drag a corner to correct it.")
         elif k == "lasso":
-            self.say("To keep the house with its own ground (like a cut-out): click points round the stand, then press Hide outside lasso.")
+            self.say("Click points round the house and its own ground, then double click (or Enter) to cut it out. Right click removes the last point.")
         elif k == "erase":
             self.say("Left drag hides the model under the brush, right drag brings it back.")
         elif k == "move":
@@ -947,7 +975,9 @@ class PhotoMatch(QDialog):
         elif k == "lasso":
             if btn == 1:
                 self.lasso.append((nx, ny))
-                self.view.update()
+            elif self.lasso:
+                self.lasso.pop()
+            self.view.update()
         elif k == "pins":
             self.photo_pin(nx, ny)
         elif k == "hide":
@@ -1031,15 +1061,38 @@ class PhotoMatch(QDialog):
             self.view.update()
 
     def on_double(self, nx, ny):
-        if self.tool == "lasso" and len(self.lasso) >= 3:
-            self.say("Area closed. Hide inside it or outside it.")
+        if self.tool == "lasso":
+            self.lasso_apply()                                      # the first click of the double click already placed the last point
 
     def keyPressEvent(self, e):
-        if e.key() == Qt.Key.Key_Z and (e.modifiers() & Qt.KeyboardModifier.ControlModifier):
+        k = e.key()
+        mod = e.modifiers()
+        if k == Qt.Key.Key_Z and (mod & Qt.KeyboardModifier.ControlModifier):
             self.undo()
-        elif e.key() in (Qt.Key.Key_Escape,):
+        elif k == Qt.Key.Key_Escape:
             self.lasso = []
             self.view.update()
+        elif k in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.tool == "lasso":
+            self.lasso_apply()
+        elif k == Qt.Key.Key_Backspace and self.tool == "lasso" and self.lasso:
+            self.lasso.pop()
+            self.view.update()
+        elif self.tool == "move" and self.photo is not None and k in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down,
+                                                                      Qt.Key.Key_Q, Qt.Key.Key_E, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown):
+            st = 0.1 if (mod & Qt.KeyboardModifier.ShiftModifier) else (2.0 if (mod & Qt.KeyboardModifier.ControlModifier) else 0.5)
+            e0, r0, u0, f0 = [np.array(v, float) for v in self.cam.basis()]
+            fw = np.array([f0[0], f0[1]])
+            rt = np.array([r0[0], r0[1]])
+            fw = fw / (np.linalg.norm(fw) or 1.0)
+            rt = rt / (np.linalg.norm(rt) or 1.0)
+            if k in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down):
+                d = {Qt.Key.Key_Left: -rt, Qt.Key.Key_Right: rt, Qt.Key.Key_Up: fw, Qt.Key.Key_Down: -fw}[k] * st
+                self.mx.setValue(self.mx.value() + float(d[0]))      # each spin box change redraws
+                self.my.setValue(self.my.value() + float(d[1]))
+            elif k in (Qt.Key.Key_Q, Qt.Key.Key_E):
+                self.mr.setValue((self.mr.value() + (-1 if k == Qt.Key.Key_Q else 1) * st * 2 + 540) % 360 - 180)
+            else:
+                self.mz.setValue(self.mz.value() + (st if k == Qt.Key.Key_PageUp else -st))
         else:
             super().keyPressEvent(e)
 
@@ -1310,6 +1363,18 @@ class PhotoMatch(QDialog):
         self.mask = np.maximum(self.mask, m if inside else 1.0 - m)
         self.lasso = []
         self.recompose()
+
+    def lasso_apply(self):
+        if len(self.lasso) < 3:
+            self.say("Click at least three points round the house first.")
+            return
+        keep = self.lasso_mode.currentIndex() == 0
+        self.lasso_cut(not keep)
+        self.say("Cut done. Ctrl+Z undoes it." if keep else "Hidden. Ctrl+Z undoes it.")
+
+    def lasso_drop(self):
+        self.lasso = []
+        self.view.update()
 
     def keep_inside_stand(self):
         if len(self.corners) != 4 or self.mask is None:

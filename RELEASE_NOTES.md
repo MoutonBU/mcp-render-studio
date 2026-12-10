@@ -1,3 +1,9 @@
+## 1.0.444
+- Photo match: the side panel is now three steps: 1 photo and model, 2 line it up, 3 cut to the stand. The panel scrolls; the exact camera and model numbers are tucked behind one button.
+- Cutting is one gesture: "Cut round it (lasso)", click round the house and its own ground, then double click (or Enter) and it cuts at once. Choose "keep what is inside" (cut-out, like Photoshop) or "hide what is inside". Right click or Backspace removes the last point, Esc drops the outline, Ctrl+Z undoes the cut.
+- "1 click: hide the terrain mesh" for the contour ground.
+- Move the model with the keyboard: arrows nudge (Shift fine, Ctrl big), Q / E turn, PageUp / PageDown raise. The arrows follow the photo's view direction.
+
 ## 1.0.443
 - Photo match, Blend: the written request now describes what you did by hand in Photoshop: only the house AND its CAD platform (lawn, driveway, paving) are re-rendered as real materials, in the photo's own low sun with shadows on the bush, edges of the platform blended into the land; everything outside stays identical. The original photo is kept outside the house and platform with a slightly tighter soft edge.
 - Photo match: for that cut-out, do not hide the ground mesh: draw the Lasso round the stand and press "Hide outside lasso". The house and the ground inside the outline stay.
