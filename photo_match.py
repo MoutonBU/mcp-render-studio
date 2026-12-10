@@ -913,7 +913,7 @@ class PhotoMatch(QDialog):
         if k == "stand":
             self.say("Click the four stand corners: 1 and 2 along the front, 3 and 4 along the back (width, then depth). Drag a corner to correct it.")
         elif k == "lasso":
-            self.say("Click points round an area; double click to close it; then Hide inside or Hide outside.")
+            self.say("To keep the house with its own ground (like a cut-out): click points round the stand, then press Hide outside lasso.")
         elif k == "erase":
             self.say("Left drag hides the model under the brush, right drag brings it back.")
         elif k == "move":
@@ -1417,9 +1417,11 @@ def render_model(soup, cam, W, H, unlit=False, ss=1, gl=None):
     return rgb, cov, zb
 
 
-BLEND_PROMPT = ("PICTURE 1 is a photo of a real site with a new house placed on it. Make ONE photorealistic photograph of this same view. Keep the house exactly as it is: its shape, size, position, roof, walls, windows and the way it stands on the ground. "
-                "Keep the camera, the land, the road, the bush and everything else exactly where they are. Only make the house look real and part of the scene: the same low warm sun and sky light as the rest of the picture, "
-                "real materials, soft natural shadows falling on the ground and the plants round it, a natural edge where it meets the earth. Remove any outline, line or mark drawn on the ground. Do not add anything else.")
+BLEND_PROMPT = ("PICTURE 1 is a real aerial photograph of a site with a new house and its landscaped platform placed on it as a flat-coloured CAD render. Make ONE photorealistic photograph of this same view. "
+                "Re-render ONLY the house and its platform so they look photographed and part of this scene. Keep the house exactly as it is: its shape, size, position, roof, walls, windows, balconies and the way it sits on the land. Keep the camera and everything else exactly where it is. "
+                "Turn the flat colours into real materials: flat green into real grass, planting and soil, flat red into real brick paving, grey into real plaster, steel, glass and roof sheeting. "
+                "Light it with the same low warm sun, haze and colour as the rest of the photograph, with soft natural shadows falling on the platform and on the bush round it. "
+                "Blend the edges of the platform into the surrounding bush and earth with a natural cut, fill and embankment. Remove any outline or mark drawn on the ground. Everything outside the house and its platform must stay identical. Do not add anything else.")
 
 
 def paste_back(result_path, pb):
@@ -1432,7 +1434,7 @@ def paste_back(result_path, pb):
     h, w = res.shape[:2]
     ph = cv2.resize(photo, (w, h), interpolation=cv2.INTER_AREA if photo.shape[1] > w else cv2.INTER_CUBIC)
     m = cv2.resize(house, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
-    r = max(3, int(0.045 * w))
+    r = max(3, int(0.03 * w))
     k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
     m = cv2.dilate((m > 0.2).astype(np.uint8) * 255, k).astype(np.float32) / 255.0
     m = cv2.GaussianBlur(m, (0, 0), max(2.0, r * 0.45))[:, :, None]
