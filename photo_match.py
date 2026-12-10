@@ -383,6 +383,8 @@ class PhotoMatch(QDialog):
         self._soup_key = None
         self._soup_t = None
         self._drag = None
+        self.pin_sel = None
+        self._plan_drag = None
         self._stroke = False
         self.saved.connect(self._saved)
 
@@ -400,6 +402,8 @@ class PhotoMatch(QDialog):
         self.plan_view.setMinimumSize(360, 360)
         self.plan_view.painter_fn = self.paint_plan
         self.plan_view.pressed.connect(self.on_plan_press)
+        self.plan_view.moved.connect(self.on_plan_move)
+        self.plan_view.released.connect(self.on_plan_release)
         self.plan_view.setVisible(False)
         root.addWidget(self.plan_view, 2)
         side = QVBoxLayout()
@@ -888,6 +892,10 @@ class PhotoMatch(QDialog):
             q = self.view.to_w(*pr[1])
             p.setPen(QPen(QColor(20, 18, 12), 1))
             p.setBrush(QColor(80, 200, 255))
+            if i == self.pin_sel and self.tool == "pins":
+                p.setPen(QPen(QColor(255, 255, 255), 2))
+                p.drawEllipse(q, 12, 12)
+                p.setPen(QPen(QColor(20, 18, 12), 1))
             p.drawEllipse(q, 8, 8)
             p.setPen(QColor(20, 18, 12))
             p.drawText(QRectF(q.x() - 8, q.y() - 8, 16, 16), Qt.AlignmentFlag.AlignCenter, str(i + 1))
@@ -898,10 +906,26 @@ class PhotoMatch(QDialog):
             p.drawEllipse(q, 7, 7)
             p.setPen(QColor(20, 18, 12))
             p.drawText(QRectF(q.x() - 7, q.y() - 7, 14, 14), Qt.AlignmentFlag.AlignCenter, str(i + 1))
+        if self.tool == "pins" and self.pin_sel is not None and self.pin_sel < len(self.pins) and self.pins[self.pin_sel][1] is not None and getattr(self.view, "pix", None) is not None:
+            nx, ny = self.pins[self.pin_sel][1]                    # a magnifier on the point being placed: model and photo side by side at the pixel
+            pw, ph = self.view.pix.width(), self.view.pix.height()
+            half = 22
+            src = QRectF(nx * pw - half, ny * ph - half, 2 * half, 2 * half)
+            box = QRectF(b.right() - 190, b.top() + 50, 180, 180)
+            p.setPen(QPen(QColor(232, 210, 138), 2))
+            p.setBrush(QColor(0, 0, 0))
+            p.drawRect(box)
+            p.drawImage(box, self.view.pix, src)
+            p.setPen(QPen(QColor(255, 255, 255, 200), 1))
+            c0 = box.center()
+            p.drawLine(QPointF(c0.x() - 14, c0.y()), QPointF(c0.x() - 4, c0.y()))
+            p.drawLine(QPointF(c0.x() + 4, c0.y()), QPointF(c0.x() + 14, c0.y()))
+            p.drawLine(QPointF(c0.x(), c0.y() - 14), QPointF(c0.x(), c0.y() - 4))
+            p.drawLine(QPointF(c0.x(), c0.y() + 4), QPointF(c0.x(), c0.y() + 14))
         if self.tool == "pins":
             done = len([q for q in self.pins if q[1] is not None])
             waiting = bool(self.pins) and self.pins[-1][1] is None
-            msg = ("Now click the SAME spot on this PHOTO (point %d)" % len(self.pins)) if waiting else ("%d of 4 pairs done. Click a spot on the PLAN (right) first" % done if done < 4 else "Camera placed. Add more pairs to improve it")
+            msg = ("Now click the SAME spot on this PHOTO (point %d)" % len(self.pins)) if waiting else ("%d of 4 pairs done. Click a spot on the PLAN (right) first" % done if done < 4 else "Drag a blue point (or arrow keys) to fine-tune. Right click removes one")
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(20, 18, 12, 220))
             p.drawRoundedRect(QRectF(b.left() + 10, b.top() + 10, 440, 30), 6, 6)
@@ -989,7 +1013,17 @@ class PhotoMatch(QDialog):
                 self.lasso.pop()
             self.view.update()
         elif k == "pins":
-            self.photo_pin(nx, ny)
+            i = self.pin_near(nx, ny)
+            if i is not None and btn == 2:                          # right click on a pin: take the pair away
+                self.pins.pop(i)
+                self.pin_sel = None
+                self.after_pin_change()
+            elif i is not None:                                     # grab a placed point: drag it (or use the arrow keys) until it sits exactly right
+                self.pin_sel = i
+                self._drag = ("pin", i)
+                self.view.update()
+            elif btn == 1:
+                self.photo_pin(nx, ny)
         elif k == "hide":
             self.hide_click(nx, ny)
         elif k == "erase":
@@ -1009,6 +1043,13 @@ class PhotoMatch(QDialog):
         if self.photo is None:
             return
         h, w = self.photo.shape[:2]
+        if self._drag and self._drag[0] == "pin":
+            i = self._drag[1]
+            if i < len(self.pins):
+                self.pins[i][1] = (min(1, max(0, nx)), min(1, max(0, ny)))
+                self.live_solve()
+                self.view.update()
+            return
         if self._drag and self._drag[0] == "corner":
             self.corners[self._drag[1]] = (min(1, max(0, nx)), min(1, max(0, ny)))
             self.view.update()
@@ -1039,6 +1080,11 @@ class PhotoMatch(QDialog):
                     self.request_render()
 
     def on_release(self, nx, ny, btn):
+        if self._drag and self._drag[0] == "pin":
+            self._drag = None
+            self.live_solve(force=True)
+            self.view.update()
+            return
         if self._drag and self._drag[0] == "corner" and len(self.corners) == 4:
             self.solve()
         self._drag = None
@@ -1086,6 +1132,15 @@ class PhotoMatch(QDialog):
             self.lasso_apply()
         elif k == Qt.Key.Key_Backspace and self.tool == "lasso" and self.lasso:
             self.lasso.pop()
+            self.view.update()
+        elif self.tool == "pins" and self.pin_sel is not None and self.pin_sel < len(self.pins) and self.pins[self.pin_sel][1] is not None and k in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down):
+            h, w = self.photo.shape[:2]
+            st = 0.25 if (mod & Qt.KeyboardModifier.ShiftModifier) else 1.0                     # pixels of the photo
+            dx = {Qt.Key.Key_Left: -st, Qt.Key.Key_Right: st}.get(k, 0.0)
+            dy = {Qt.Key.Key_Up: -st, Qt.Key.Key_Down: st}.get(k, 0.0)
+            nx, ny = self.pins[self.pin_sel][1]
+            self.pins[self.pin_sel][1] = (min(1, max(0, nx + dx / w)), min(1, max(0, ny + dy / h)))
+            self.live_solve(force=True)
             self.view.update()
         elif self.tool == "move" and self.photo is not None and k in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up, Qt.Key.Key_Down,
                                                                       Qt.Key.Key_Q, Qt.Key.Key_E, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown):
@@ -1190,6 +1245,18 @@ class PhotoMatch(QDialog):
         e, d = ray(self.plan["cam"], px, py, S, S)
         f = np.array(self.plan["cam"].basis()[3])
         P = e + d * (zc / float(d @ f))
+        j = self.plan_pin_near(nx, ny)
+        if j is not None:
+            if btn == 2:
+                self.pins.pop(j)
+                self.pin_sel = None
+                self.after_pin_change()
+            else:
+                self.pin_sel = j
+                self._plan_drag = j
+                self.plan_view.update()
+                self.view.update()
+            return
         if self.pins and self.pins[-1][1] is None:
             self.pins[-1][0] = P                                   # not paired yet: the new point replaces it
         else:
@@ -1197,6 +1264,76 @@ class PhotoMatch(QDialog):
         self.say("Point %d on the plan. Now click the SAME spot on the photo." % len(self.pins))
         self.plan_view.update()
         self.view.update()
+
+    # ---- placed points: drag, nudge, delete
+    def pin_near(self, nx, ny, r=14):
+        q0 = self.view.to_w(nx, ny)
+        best = None
+        for i, q in enumerate(self.pins):
+            if q[1] is None:
+                continue
+            d = (self.view.to_w(*q[1]) - q0).manhattanLength()
+            if d < r and (best is None or d < best[0]):
+                best = (d, i)
+        return best[1] if best else None
+
+    def live_solve(self, force=False):
+        """While a point is dragged the camera follows (about 8 times a second); on release it is worked out once more."""
+        done = [q for q in self.pins if q[1] is not None]
+        if len(done) < 4:
+            return
+        now = time.time()
+        if not force and now - getattr(self, "_ls_t", 0.0) < 0.12:
+            return
+        self._ls_t = now
+        self.solve_pairs(quiet=not force)
+
+    def after_pin_change(self):
+        self.plan_view.update()
+        self.view.update()
+        if len([q for q in self.pins if q[1] is not None]) >= 4:
+            self.solve_pairs()
+
+    def plan_point(self, nx, ny):
+        if self.plan is None or not (0 <= nx <= 1 and 0 <= ny <= 1):
+            return None
+        S = self.plan["S"]
+        px, py = min(S - 1, int(nx * S)), min(S - 1, int(ny * S))
+        zc = float(self.plan["zb"][py, px])
+        if not math.isfinite(zc):
+            return None
+        e, d = ray(self.plan["cam"], px, py, S, S)
+        f = np.array(self.plan["cam"].basis()[3])
+        return e + d * (zc / float(d @ f))
+
+    def plan_pin_near(self, nx, ny, r=14):
+        if self.plan is None:
+            return None
+        q0 = self.plan_view.to_w(nx, ny)
+        best = None
+        S = self.plan["S"]
+        for i, q in enumerate(self.pins):
+            u, v, z = project(self.plan["cam"], np.array([q[0]]), S, S)
+            d = (self.plan_view.to_w(u[0] / S, v[0] / S) - q0).manhattanLength()
+            if d < r and (best is None or d < best[0]):
+                best = (d, i)
+        return best[1] if best else None
+
+    def on_plan_move(self, nx, ny, buttons):
+        j = getattr(self, "_plan_drag", None)
+        if j is None or j >= len(self.pins) or not (buttons & 1):
+            return
+        P = self.plan_point(nx, ny)
+        if P is not None:
+            self.pins[j][0] = P
+            self.live_solve()
+            self.plan_view.update()
+            self.view.update()
+
+    def on_plan_release(self, nx, ny, btn):
+        if getattr(self, "_plan_drag", None) is not None:
+            self._plan_drag = None
+            self.live_solve(force=True)
 
     def photo_pin(self, nx, ny):
         if not self.pins or self.pins[-1][1] is not None:
@@ -1211,7 +1348,7 @@ class PhotoMatch(QDialog):
         self.plan_view.update()
         self.view.update()
 
-    def solve_pairs(self):
+    def solve_pairs(self, quiet=False):
         done = [q for q in self.pins if q[1] is not None]
         h, w = self.photo.shape[:2]
         try:
@@ -1225,6 +1362,9 @@ class PhotoMatch(QDialog):
             sp.setValue(v)
             sp.blockSignals(False)
         self.to_boxes()
+        if quiet:
+            self.request_render()
+            return
         self.say("Camera worked out from %d pairs: lens %.0f degrees, %.0f m high, fit %.1f px (under about 5 is good). Add pairs to improve it; then Hide the ground mesh." % (len(done), cam.fov, cam.z, err))
         self.request_render()
 

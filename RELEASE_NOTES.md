@@ -1,3 +1,6 @@
+## 1.0.448
+- Photo match, Match points: placed points can be fine-tuned. Drag a blue point on the photo (or an orange one on the plan) and the camera follows live while you drag; the picked point is ringed in white. With a point picked, the arrow keys move it one pixel (Shift = a quarter pixel). A magnifier in the corner of the photo shows the spot close up with the model over the photo. Right click a point to remove that pair.
+
 ## 1.0.447
 - Photo match, Match points: the yellow stand corners are hidden unless the "4 stand corners" tool is in use (they were mixing with the Match points and the camera they solve assumes a 20 x 30 m rectangle). A banner on the photo says what to click next: the spot on the plan, then the same spot on the photo, up to 4 pairs.
 
