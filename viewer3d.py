@@ -443,7 +443,7 @@ def _ifc_cache_file(path):
     try:
         import mot_studio_render as M
         st = os.stat(path)
-        key = hashlib.sha1(("%s|%d|%d|v3" % (os.path.abspath(path), st.st_size, int(st.st_mtime))).encode("utf-8")).hexdigest()[:20]
+        key = hashlib.sha1(("%s|%d|%d|v4" % (os.path.abspath(path), st.st_size, int(st.st_mtime))).encode("utf-8")).hexdigest()[:20]
         return os.path.join(M.DATA_DIR, "ifc_cache", key + ".npz")
     except Exception:
         return ""
@@ -484,9 +484,13 @@ def _load_ifc(path, progress=None):
     return v.tolist(), fa.tolist(), [tuple(c[:3]) for c in col.tolist()], None
 
 
+LAST_IFC_NOTE = [""]
+
+
 def load_ifc_soup(path, y_up=False, progress=None):
     """(soup, info) of an IFC straight from numpy arrays (no slow list conversion): soup = (vertices, faces, one colour per face), metres, z up."""
     import numpy as np
+    LAST_IFC_NOTE[0] = ""
     v, f, c = _ifc_arrays(path, progress)
     v = v.astype(np.float32)
     if y_up:
@@ -500,7 +504,7 @@ def load_ifc_soup(path, y_up=False, progress=None):
     if scale != 1.0:
         v = v * np.float32(scale)
         size = size * scale
-    info = "%d triangles, %.1f x %.1f m on the ground, %.1f m tall%s" % (len(f), size[0], size[1], size[2], note)
+    info = "%d triangles, %.1f x %.1f m on the ground, %.1f m tall%s" % (len(f), size[0], size[1], size[2], note) + LAST_IFC_NOTE[0]
     return (v, f.astype(np.int64), c.astype(np.uint8)), info                 # c is red, green, blue, opacity per triangle (opacity 255 = solid)
 
 
@@ -546,6 +550,8 @@ def _ifc_arrays(path, progress=None):
         C.append(cc.astype(np.uint8))
         base[0] += len(vs)
     done = False
+    done_ids = set()
+    errs = []
     try:
         nthreads = max(1, min(16, (os.cpu_count() or 2)))
         try:
@@ -559,6 +565,10 @@ def _ifc_arrays(path, progress=None):
                 try:
                     sh = it.get()
                     add(sh.geometry)
+                    try:
+                        done_ids.add(int(sh.id))
+                    except Exception:
+                        pass
                 except Exception:
                     pass
                 n += 1
@@ -569,27 +579,48 @@ def _ifc_arrays(path, progress=None):
         done = bool(V)
     except Exception:
         done = False
-    if not done:                                              # the multi-core reader was refused: the slower one element at a time
-        V.clear()
-        F.clear()
-        C.clear()
-        base[0] = 0
-        n = 0
-        for el in f.by_type("IfcProduct"):
-            if el.is_a() in skip or not getattr(el, "Representation", None):
-                continue
+    # every building element the fast reader did not deliver is read one by one; one that fails (often a window or door cut out of a wall) is tried again without cutting the openings
+    try:
+        expected = [el for el in f.by_type("IfcProduct") if el.is_a() not in skip and getattr(el, "Representation", None)]
+    except Exception:
+        expected = []
+    missing = [el for el in expected if el.id() not in done_ids] if (done_ids or not V) else []          # (no ids to compare but pieces were read: nothing is read twice)
+    st2 = geom.settings()
+    st2.set("use-world-coords", True)
+    try:
+        st2.set("disable-opening-subtractions", True)
+    except Exception:
+        pass
+    n_ok = len(done_ids) if done_ids else (len(expected) if V else 0)
+    k = 0
+    for el in missing:
+        k += 1
+        if progress and k % 100 == 0:
+            progress("Reading the IFC file... %d of %d remaining elements" % (k, len(missing)))
+        got = False
+        for cfg in (st, st2):
             try:
-                add(geom.create_shape(st, el).geometry)
-            except Exception:
-                continue
-            n += 1
-            if progress and n % 100 == 0:
-                progress("Reading the IFC file... %d elements" % n)
+                add(geom.create_shape(cfg, el).geometry)
+                got = True
+                break
+            except Exception as ex:
+                if len(errs) < 6:
+                    errs.append("%s: %s" % (el.is_a(), str(ex)[:90]))
+        n_ok += 1 if got else 0
+    n_all = max(len(expected), 1)
+    note = ""
+    if expected and n_ok < 0.9 * n_all:
+        note = " Only %d of %d elements could be read%s." % (n_ok, len(expected), (" (" + errs[0] + ")") if errs else "")
+        try:
+            print("--- IFC read %d of %d elements; first problems: %s" % (n_ok, len(expected), " | ".join(errs)), flush=True)
+        except Exception:
+            pass
+    LAST_IFC_NOTE[0] = note
     if not V:
         raise RuntimeError("That IFC file has no 3D elements in it.")
     v, fa, col = np.concatenate(V), np.concatenate(F), np.concatenate(C)
     try:
-        if cf:
+        if cf and not note:                                   # a model that could only be read in part is not kept, so reading it again (after an update) tries again
             os.makedirs(os.path.dirname(cf), exist_ok=True)
             np.savez(cf, v=v, f=fa.astype(np.int32), c=col)
     except Exception:

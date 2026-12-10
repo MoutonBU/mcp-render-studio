@@ -44,6 +44,14 @@ def watch_crashes():
         return None
 
 
+def gl_flag():
+    try:
+        import update_core
+        return os.path.join(update_core._user_data_dir(), "photo_match_gl.flag")
+    except Exception:
+        return ""
+
+
 PREVIEW_W = 960
 MASK_W = 1600
 _RENDER_LOCK = threading.Lock()
@@ -357,6 +365,7 @@ class PhotoMatch(QDialog):
         self.soup = None
         self.model_name = ""
         self.size = 20.0
+        self.gl = None
         self.pins = []                         # model points picked on the plan and the same spots on the photo: [model xyz or None, photo (nx, ny) or None]
         self.hidden = set()                    # pieces of the model that are hidden (the ground mesh ...)
         self.face_comp = None
@@ -526,6 +535,12 @@ class PhotoMatch(QDialog):
         r.addWidget(self.op, 1)
         side.addLayout(r)
         r = QHBoxLayout()
+        self.gpu_cb = QCheckBox("Graphics card")
+        self.gpu_cb.setToolTip("Draws the model on the graphics card (much faster for a big IFC). If the card cannot do it, or it failed last time, the processor is used.")
+        self.gpu_cb.setChecked(True)
+        self.gpu_cb.toggled.connect(self.gpu_toggled)
+        self.gpu_lab = QLabel("")
+        self.gpu_lab.setStyleSheet("color:#8a8578;")
         self.grid_cb = QCheckBox("Ground grid")
         self.grid_cb.setChecked(True)
         self.grid_cb.toggled.connect(lambda *_: self.view.update())
@@ -534,6 +549,10 @@ class PhotoMatch(QDialog):
         self.model_cb.toggled.connect(self.recompose)
         r.addWidget(self.grid_cb)
         r.addWidget(self.model_cb)
+        side.addLayout(r)
+        r = QHBoxLayout()
+        r.addWidget(self.gpu_cb)
+        r.addWidget(self.gpu_lab, 1)
         side.addLayout(r)
         r = QHBoxLayout()
         self.brush = QSlider(Qt.Orientation.Horizontal)
@@ -585,6 +604,16 @@ class PhotoMatch(QDialog):
         self.timer.timeout.connect(self.start_render)
         self.refresh_canvas_box()
         self.set_tool("move")
+        try:
+            ff = gl_flag()
+            if ff and os.path.exists(ff):                               # the last try with the graphics card never finished: leave it off until it is ticked again
+                os.remove(ff)
+                self.gpu_cb.blockSignals(True)
+                self.gpu_cb.setChecked(False)
+                self.gpu_cb.blockSignals(False)
+                self.gpu_lab.setText("off (it failed last time)")
+        except Exception:
+            pass
 
     # ---- small helpers
     def _head(self, t):
@@ -764,8 +793,11 @@ class PhotoMatch(QDialog):
         q, F, C = self._soup_t
         if full or not self.hidden or self.face_comp is None:
             return self._soup_t
-        keep = ~np.isin(self.face_comp, np.array(sorted(self.hidden), np.int32))
-        return (q, F[keep], C[keep])
+        hk = (key, tuple(sorted(self.hidden)))
+        if getattr(self, "_soup_f", None) is None or self._soup_f[0] != hk:
+            keep = ~np.isin(self.face_comp, np.array(sorted(self.hidden), np.int32))
+            self._soup_f = (hk, (q, F[keep], C[keep]))
+        return self._soup_f[1]
 
     # ---- rendering (in a thread; the newest request wins)
     def request_render(self):
@@ -782,7 +814,8 @@ class PhotoMatch(QDialog):
             W = PREVIEW_W
             H = int(round(W * h / float(w)))
             log("drawing the model %dx%d" % (W, H))
-            self.overlay = render_model(self.placed_soup(), self.cam.copy(), W, H, self.unlit)
+            self.overlay = render_model(self.placed_soup(), self.cam.copy(), W, H, self.unlit, gl=self.glr())
+            self.gl_proved()
             log("drawn")
             self.recompose()
         except Exception as ex:
@@ -1010,6 +1043,55 @@ class PhotoMatch(QDialog):
         else:
             super().keyPressEvent(e)
 
+    # ---- graphics card
+    def glr(self):
+        """The running graphics card renderer, or None (not ticked, not possible)."""
+        if not self.gpu_cb.isChecked():
+            return None
+        if self.gl is None:
+            ff = gl_flag()
+            try:
+                if ff:
+                    open(ff, "w").write(time.strftime("%H:%M:%S"))      # if the program dies inside the driver this stays, and the next start has the card off
+                import glrender
+                g = glrender.GLRender()
+                g.start()
+                self.gl = g
+                log("graphics card drawing on: %s" % g.name)
+            except Exception as ex:
+                log("graphics card not used: %s" % ex)
+                self.gl = False
+                self.gpu_lab.setText("processor (%s)" % str(ex)[:60])
+                try:
+                    if ff and os.path.exists(ff):
+                        os.remove(ff)
+                except Exception:
+                    pass
+        return self.gl if (self.gl and self.gl.ok) else None
+
+    def gl_proved(self):
+        """After the first picture came back from the card: it works, the safety flag goes."""
+        try:
+            ff = gl_flag()
+            if ff and os.path.exists(ff):
+                os.remove(ff)
+        except Exception:
+            pass
+        g = self.gl
+        if not self.gpu_cb.isChecked():
+            self.gpu_lab.setText("processor")
+        elif g and g.ok:
+            self.gpu_lab.setText("on: %s, %.0f ms" % ((g.name or "graphics card").strip("b'\" ")[:28], g.ms))
+        else:
+            self.gpu_lab.setText("processor" + ((" (%s)" % g.err[:50]) if g and g.err else ""))
+
+    def gpu_toggled(self, on):
+        if on:
+            self.gl = None
+        self.gpu_lab.setText("")
+        self.request_render()
+        self.build_plan()
+
     # ---- the plan and the match points
     def build_plan(self):
         """A view from straight above of the whole model (ground included), north up, to click points on."""
@@ -1024,7 +1106,7 @@ class PhotoMatch(QDialog):
             fov = 30.0
             cam = PCam(float((mn[0] + mx[0]) / 2.0), float((mn[1] + mx[1]) / 2.0), float(mx[2]) + ext / 2.0 / math.tan(math.radians(fov / 2.0)), 0.0, -90.0, 0.0, fov)
             with _RENDER_LOCK:
-                rgb, cov, zb = render_model(self.shifted, cam, S, S, self.unlit)
+                rgb, cov, zb = render_model(self.shifted, cam, S, S, self.unlit, gl=self.glr())
             rgb = np.where(cov[:, :, None] > 0.5, rgb, np.array([30, 30, 28], np.uint8))
             self.plan = dict(cam=cam, zb=zb, S=S)
             self.plan_view.pix = np_qimage(rgb.astype(np.uint8))
@@ -1258,7 +1340,7 @@ class PhotoMatch(QDialog):
         QApplication.processEvents()
         try:
             log("saving at %dx%d" % (W, H))
-            model, cov, _zb = render_model(soup, cam, W, H, unlit, ss=2 if W <= 1800 else 1)
+            model, cov, _zb = render_model(soup, cam, W, H, unlit, ss=2 if W <= 1800 else 1, gl=self.glr())
             ph = cv2.resize(photo, (W, H), interpolation=cv2.INTER_AREA if w > W else cv2.INTER_CUBIC)
             er = np.clip(cv2.GaussianBlur(cv2.resize(mask, (W, H), interpolation=cv2.INTER_CUBIC), (0, 0), 1.0), 0, 1)
             out, a = compose(ph, model, cov, er, op)
@@ -1314,8 +1396,17 @@ class PhotoMatch(QDialog):
         self.say("Done. On the canvas: your picture and an Image Generator card ready to go. Press Generate there (one request).")
 
 
-def render_model(soup, cam, W, H, unlit=False, ss=1):
-    """(model picture RGB uint8 H x W x 3, coverage float H x W 0..1) of the soup seen by the camera. The coverage is 1 where the model has a surface."""
+def render_model(soup, cam, W, H, unlit=False, ss=1, gl=None):
+    """(model picture RGB uint8 H x W x 3, coverage float H x W 0..1, depth float32 H x W: metres along the line of sight, inf where the model has no surface).
+    gl: a running GLRender draws it on the graphics card; if that fails the processor does it."""
+    if gl is not None and gl.ok:
+        try:
+            rgb, zb = gl.render(soup, cam, W, H, unlit)
+            return rgb, np.isfinite(zb).astype(np.float32), zb
+        except Exception as ex:
+            gl.ok = False
+            gl.err = str(ex)[:200]
+            log("graphics card drawing failed, the processor takes over: %s" % ex)
     img = Z.render(soup, cam, W, H, ss=ss, lit=not unlit)
     rgb = qimage_rgb(img)
     Z.render(soup, cam, W, H, mode="depth")
