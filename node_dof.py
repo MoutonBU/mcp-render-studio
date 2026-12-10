@@ -88,7 +88,35 @@ def grey_to_m(g, rng):
     if not rng:
         return None
     zn, zf = rng
+    if g <= 2:                                                                    # black = sky or beyond the model: the blur treats it as farther than the far distance, so a click on it must too
+        return zf * 1.6
     return zn * math.exp((1.0 - g / 255.0) * math.log(zf / zn))
+
+
+def make_depth_pass(img_path, out_path=None, near=1.0, far=30.0, progress=None):
+    """A z-depth pass of a finished picture, in the same form the Room viewer makes: white = near, black = far on a log scale, with a small .json beside it that keeps the near and far distance (so a click turns into metres).
+    The distances are estimated from the picture itself (a depth model on this computer), spread over near..far; sky and the far view come out black. Returns the file path."""
+    import numpy as np
+    import cv2
+    import img3d
+    disp, _rgb = img3d.disparity(img_path, progress)
+    z = img3d.to_depth(disp, near, far).astype(np.float32)
+    g = 255.0 * (1.0 - np.log(np.maximum(z, near) / near) / math.log(far / near))
+    g = np.clip(g, 0, 255).astype(np.uint8)
+    out_path = out_path or (os.path.splitext(img_path)[0] + "_zdepth.png")
+    if not cv2.imwrite(out_path, g):
+        raise RuntimeError("The depth pass could not be saved.")
+    with open(os.path.splitext(out_path)[0] + ".json", "w") as f:
+        json.dump({"near": float(near), "far": float(far), "from_picture": True}, f)
+    return out_path
+
+
+def latest_sharp(g):
+    """The card's newest picture that is not itself a blurred or Lens FX copy."""
+    for p in [getattr(g, "path", "")] + list(reversed(getattr(g, "history", []) or [])):
+        if isinstance(p, str) and os.path.exists(p) and p.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) and not p.endswith(("_dof.png", "_fx.png", "_zdepth.png")):
+            return p
+    return ""
 
 
 SHARP = "DEPTH OF FIELD: keep EVERYTHING in sharp focus from the nearest to the farthest surface; no blur at all (a lens blur is added exactly afterwards, using the depth map)."
@@ -127,13 +155,16 @@ class _Pic(QLabel):
 
 
 class DofDialog(QDialog):
-    def __init__(self, parent, depth_path, dof):
+    def __init__(self, parent, depth_path, dof, pic_path="", on_depth=None):
         super().__init__(parent)
         self.setWindowTitle("Depth of field")
         self.setStyleSheet("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QComboBox,QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;} QPushButton:hover{border-color:#b39a55;}")
         self.path = depth_path if depth_path and os.path.exists(depth_path) else ""
         self.rng = depth_range(self.path) if self.path else None
         self.dof = dict(dof or {})
+        self.pic_path = pic_path if pic_path and os.path.exists(pic_path) else ""        # the picture itself: shown to click on when the depth pass was made from it
+        self.on_depth = on_depth
+        self.show_depth = False
         v = QVBoxLayout(self)
         top = QHBoxLayout()
         top.addWidget(QLabel("Lens:"))
@@ -191,12 +222,26 @@ class DofDialog(QDialog):
             q.valueChanged.connect(self._shape)
         self._shape()
         self.hint = QLabel("Click the depth map on the thing that should be in perfect focus (the armchair, the lamp, the bed). After the picture is made, a real lens blur is added from this depth map: sharp at that distance, softer the further a surface is in front of it or behind it. The sharp picture stays in the card's history." if self.path else
-                           "Connect the depth map from the Room viewer to pick the focus spot on it. Without it, the lens blur still works and focuses on the main subject.")
+                           ("Press 'Make the depth pass from this picture' to pick the focus spot on the picture itself (the far hills, a plant, a window). Or connect the depth map from the Room viewer. Without either, the lens blur still works and focuses on the main subject." if self.pic_path else "Connect the depth map from the Room viewer to pick the focus spot on it. Without it, the lens blur still works and focuses on the main subject."))
         self.hint.setWordWrap(True)
         self.hint.setStyleSheet("color:#9aa0a8;")
         v.addWidget(self.hint)
         self.pic = _Pic(self)
         self.base = QImage(self.path) if self.path else QImage()
+        self.colour = QImage(self.pic_path) if (self.pic_path and self.path and self.dof.get("zdepth") == self.path) else QImage()
+        mk = QHBoxLayout()
+        self.mk_btn = QPushButton("Make the depth pass from this picture" if not self.path else "Make the depth pass again")
+        self.mk_btn.setToolTip("Works out a z-depth pass (white = near, black = far) from the finished picture on this card, shows it on the canvas as its own picture, and uses it here: click the spot that should be sharp, the rest blurs by its distance. It runs on this computer, no credits. The first time, a small depth model (about 100 MB) is fetched.")
+        self.mk_btn.setVisible(bool(self.pic_path) and not (self.path and self.dof.get("zdepth") != self.path))
+        self.mk_btn.clicked.connect(self._make_depth)
+        mk.addWidget(self.mk_btn)
+        from PySide6.QtWidgets import QCheckBox
+        self.sd_cb = QCheckBox("Show the depth pass")
+        self.sd_cb.setVisible(not self.colour.isNull())
+        self.sd_cb.toggled.connect(lambda on: (setattr(self, "show_depth", bool(on)), self.show_pic()))
+        mk.addWidget(self.sd_cb)
+        mk.addStretch(1)
+        v.addLayout(mk)
         v.addWidget(self.pic, 1)
         self.info = QLabel("")
         v.addWidget(self.info)
@@ -219,7 +264,7 @@ class DofDialog(QDialog):
         self.blades.valueChanged.connect(self._emit)
         for q in (self.rnd, self.rot, self.hl, self.edge, self.aniso, self.cat, self.glass, self.frost):
             q.valueChanged.connect(self._emit)
-        self.resize(900, 640 if self.path else 260)
+        self.resize(900, 640 if (self.path or self.pic_path) else 260)
         self.show_pic()
 
     def _vals(self):
@@ -276,6 +321,35 @@ class DofDialog(QDialog):
         self.off = True
         self.accept()
 
+    def _make_depth(self):
+        """Depth pass from the card's own picture: estimated here, saved next to it, shown on the canvas, used for the focus click and the blur."""
+        from PySide6.QtWidgets import QApplication
+        self.mk_btn.setEnabled(False)
+        try:
+            out = make_depth_pass(self.pic_path, progress=lambda t: (self.info.setText(t), QApplication.processEvents()))
+        except Exception as ex:
+            self.info.setText("The depth pass could not be made: %s" % str(ex)[:160])
+            self.mk_btn.setEnabled(True)
+            return
+        self.path, self.rng = out, depth_range(out)
+        self.base = QImage(out)
+        self.colour = QImage(self.pic_path)
+        self.dof["zdepth"], self.dof["zsrc"] = out, self.pic_path
+        for k in ("focus", "fx", "fy", "metres"):
+            self.dof.pop(k, None)
+        self.sd_cb.setVisible(True)
+        self.mk_btn.setText("Make the depth pass again")
+        self.mk_btn.setEnabled(True)
+        self.hint.setText("Click the picture on the thing that should be in perfect focus (the far hills, the plant, the window). The depth pass (white = near, black = far) was estimated from this picture and is on the canvas too. After you press Apply, a real lens blur follows it: sharp at that distance, softer the nearer or farther a surface is.")
+        self.resize(self.width(), max(self.height(), 640))
+        if self.on_depth:
+            try:
+                self.on_depth(out)
+            except Exception:
+                pass
+        self.show_pic()
+        self._emit()
+
     def clear(self):
         self.dof.pop("focus", None)
         self.dof.pop("metres", None)
@@ -283,10 +357,11 @@ class DofDialog(QDialog):
         self.show_pic()
 
     def _scaled(self):
-        if self.base.isNull():
+        src = self.colour if (not self.colour.isNull() and not self.show_depth) else self.base
+        if src.isNull():
             return None
         w, h = max(200, self.width() - 40), max(150, self.height() - 200)
-        return self.base.scaled(w, h, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        return src.scaled(w, h, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
 
     def show_pic(self):
         im = self._scaled()
@@ -341,15 +416,37 @@ def label(dof):
     return "DoF " + ("off" if dof["lens"] == "deep" else name)
 
 
-def _depth_path(c, g):
+def _depth_path(c, g, img=None):
+    """The connected depth map; otherwise the depth pass made from the card's own picture (only while that is still the picture it was made from)."""
     import node_angle as A
     d = A.depth_nodes(c, g)
-    return d[-1].path if d else ""
+    if d:
+        return d[-1].path
+    dz = getattr(g, "dof", None) or {}
+    zp, zs = dz.get("zdepth"), dz.get("zsrc")
+    if zp and zs and os.path.exists(zp) and (img is None or img == zs):
+        return zp
+    return ""
+
+
+def A_has_depth(c, g):
+    import node_angle as A
+    return bool(A.depth_nodes(c, g))
 
 
 def open_dialog(g):
     c = g.canvas
-    d = DofDialog(c.window(), _depth_path(c, g), getattr(g, "dof", None))
+    cur = latest_sharp(g)
+    own = bool(cur) and not A_has_depth(c, g)
+
+    def show_depth_node(path):                                          # the z-pass also lands on the canvas as its own picture, so it can be looked at and used elsewhere
+        from PySide6.QtCore import QPointF
+        n = c.add_image(path, QPointF(g.pos().x() - 380, g.pos().y() + 40), None, "Depth pass (z)")
+        if n is not None:
+            n.site = True
+            n.depth = True
+        c.touch()
+    d = DofDialog(c.window(), _depth_path(c, g, cur or None), getattr(g, "dof", None), pic_path=(cur if own else ""), on_depth=show_depth_node)
     lv = None
     try:
         import node_live
@@ -533,7 +630,7 @@ def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
     elif dof.get("metres") and not own:
         zfoc = float(dof["metres"])
     elif dof.get("focus") is not None:
-        zfoc = zn * math.exp((1.0 - dof["focus"] / 255.0) * math.log(zf / zn))
+        zfoc = zf * 1.6 if dof["focus"] <= 2 else zn * math.exp((1.0 - dof["focus"] / 255.0) * math.log(zf / zn))
     else:
         zfoc = float(np.median(z[H // 3: 2 * H // 3, W // 3: 2 * W // 3]))        # no spot chosen: the middle of the picture
     inv = 1.0 / z
@@ -601,7 +698,7 @@ def install(GenNode):
                 return
             cur, notes = value, []
             if dof and dof.get("lens") not in (None, "deep"):
-                dp = _depth_path(self.canvas, self)
+                dp = _depth_path(self.canvas, self, value)
                 out = apply_blur(value, dp, dof, mm=dof.get("mm") or shot_mm(self.canvas, self))
                 if out:
                     orig(self, out)
@@ -628,10 +725,7 @@ def reapply(g):
     """Run the depth of field and Lens FX again on the card's latest sharp picture with the current settings: no new generation, no credits."""
     dof = getattr(g, "dof", None) or {}
     src = ""
-    for p in [getattr(g, "path", "")] + list(reversed(getattr(g, "history", []) or [])):
-        if isinstance(p, str) and os.path.exists(p) and p.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) and not p.endswith(("_dof.png", "_fx.png")):
-            src = p
-            break
+    src = latest_sharp(g)
     if not src:
         return False
     g._reapply = True

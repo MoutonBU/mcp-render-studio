@@ -9,7 +9,7 @@ import math
 import os
 
 from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QCheckBox, QFileDialog, QHBoxLayout, QPushButton
+from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QPushButton
 
 import cloud_client
 import node_angle as A
@@ -95,7 +95,7 @@ def label_names(node):
     return out
 
 
-def object_sheet(c, key, ref_path, names, prog):
+def object_sheet(c, key, ref_path, names, prog, out=False):
     """Crops of the objects of the finished reference (the labelled ones first, then every other significant piece: any kind of room), laid out on one captioned sheet. Returns (file path or '', the names on it)."""
     import hashlib
     import json
@@ -103,15 +103,15 @@ def object_sheet(c, key, ref_path, names, prog):
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFont, QImage, QPainter
     only = bool(names)                                                    # you labelled objects: the sheet holds just those (and the bed), as before. No labels at all: every significant object
-    ck = ("objs4:" if only else "objs3:") + A.memory_key([ref_path]) + hashlib.sha1("|".join(names).encode()).hexdigest()[:8]
+    ck = ("objs4:" if only else "objs3:") + ("ext:" if out else "") + A.memory_key([ref_path]) + hashlib.sha1("|".join(names).encode()).hexdigest()[:8]
     raw = A.load_memory(ck)
     if not raw:
         prog("Finding the furniture, fittings and objects in the reference...")
         try:
             if only:
-                raw = A.ask(key, BOX_SYSTEM_LABELLED, "Names: " + ", ".join(names), 900, [c._png_of(ref_path)[0]], low=False).strip()
+                raw = A.ask(key, EXT_BOX_SYSTEM_LABELLED if out else BOX_SYSTEM_LABELLED, "Names: " + ", ".join(names), 900, [c._png_of(ref_path)[0]], low=False).strip()
             else:
-                raw = A.ask(key, BOX_SYSTEM, "Names that must be included if visible: (none)", 1800, [A.small(c._png_of(ref_path)[0], 1600)], low=False).strip()
+                raw = A.ask(key, EXT_BOX_SYSTEM if out else BOX_SYSTEM, "Names that must be included if visible: (none)", 1800, [A.small(c._png_of(ref_path)[0], 1600)], low=False).strip()
         except RuntimeError:
             raw = ""
     items = []
@@ -223,7 +223,7 @@ def second_step(c, g, value):
         names = ", ".join(two.get("names") or []) or "the furniture and fittings that appear on the sheet"
         g.status.setText("Step 2 of 2: swapping in the real objects...")
         g._two_done = True
-        if not c._start_batch(g, two["w"], [_Pic(value), _Pic(two["sheet"])], TWO_RULE % names, [""]):
+        if not c._start_batch(g, two["w"], [_Pic(value), _Pic(two["sheet"])], (ext(TWO_RULE) if two.get("out") else TWO_RULE) % names, [""]):
             g._two_done = False
     QTimer.singleShot(1200, go)
 
@@ -255,7 +255,7 @@ def verify_and_fix(c, g, value):
             pics.append(A.small(c._png_of(ctx["sheet"])[0], 1400) if ctx.get("sheet") and os.path.exists(ctx["sheet"]) else A.small(c._png_of(ctx["ref"])[0], 400))
             if ctx.get("shot") and os.path.exists(ctx["shot"]):
                 pics.append(A.small(c._png_of(ctx["shot"])[0], 1400))
-            return A.ask(key, VERIFY_SYSTEM, "Objects to check include: " + (", ".join(ctx.get("names") or []) or "all main furniture and fittings") + ".", 1200, pics, low=False)
+            return A.ask(key, ext(VERIFY_SYSTEM) if ctx.get("out") else VERIFY_SYSTEM, "Objects to check include: " + (", ".join(ctx.get("names") or []) or ("all main plants, structures and fittings" if ctx.get("out") else "all main furniture and fittings")) + ".", 1200, pics, low=False)
         th = _Work(work, c)
 
         def done(res, err):
@@ -278,10 +278,10 @@ def verify_and_fix(c, g, value):
             g._fixing = True
             if layout and ctx.get("shot") and os.path.exists(ctx["shot"]):          # the angle is wrong: repaint the 3D shot again, taking only the look from the picture and the reference
                 order = [_Pic(ctx["shot"]), _Pic(value), _Pic(ctx["ref"])] + ([_Pic(ctx["sheet"])] if ctx.get("sheet") and os.path.exists(ctx["sheet"]) else [])
-                prompt = FIX_LAYOUT_RULE % ("; ".join(layout), ("\nAlso fix: " + "; ".join(issues)) if issues else "")
+                prompt = (ext(FIX_LAYOUT_RULE) if ctx.get("out") else FIX_LAYOUT_RULE) % ("; ".join(layout), ("\nAlso fix: " + "; ".join(issues)) if issues else "")
             else:
                 order = [_Pic(value), _Pic(ctx["ref"])] + ([_Pic(ctx["sheet"])] if ctx.get("sheet") and os.path.exists(ctx["sheet"]) else [])
-                prompt = FIX_RULE % "\n".join("- " + x for x in issues)
+                prompt = (ext(FIX_RULE) if ctx.get("out") else FIX_RULE) % "\n".join("- " + x for x in issues)
             if not c._start_batch(g, ctx["w"], order, prompt, [""]):
                 g._fixing = False
         th.done.connect(done)
@@ -320,25 +320,116 @@ def is_strict(g):
         return False
 
 
-def rule_text(dep, proj, nref, sheet=False, lock=False):
-    t = _rule_text(dep, proj, nref, sheet)
+# ------------------------------------------------------------------ Exterior mode: the same method for the outside of a building and its site
+EXT_MEMORY_SYSTEM = ("You study ONE finished exterior render (a building and its surroundings) and write an exact inventory of the site, so the same place can be painted from another camera position with every detail unchanged. "
+                     "First name the site's own frame from what is visible: the sides of the building (for example 'street side', 'garden side', 'pool side', 'left of the entrance') and the compass or sun side if the shadows show it. "
+                     "Then list EVERYTHING that stands in the picture, one per line, anchored to that frame (which side, how far from the building in metres, beside what): "
+                     "BUILDING: every wall material and finish (brick or stone type, bond, colour, joint; render and its texture; cladding, board width and direction; timber, steel, concrete), roof (sheet profile, tile, slate, colour, pitch, fascia, gutters, downpipes, chimneys, flues), "
+                     "windows and doors (frame colour and material, glass tint, how much it reflects, curtains or blinds seen behind), balconies, balustrades, pergolas, steps, lights and fittings. "
+                     "PLANTS: every tree, shrub, hedge, grass, groundcover and potted plant: kind (species if you can tell), height and spread, shape, leaf colour and texture, where it stands, how many, and how they are grouped. "
+                     "GROUND: lawn, paving (material, colour, pattern, joint width, edging), gravel, decking, soil, kerbs, driveways, paths, steps, drains. "
+                     "BOUNDARIES AND STRUCTURES: walls, fences, gates, retaining walls, carports, sheds, pools and water, outdoor furniture, braai or fire, vehicles, bins, signs, lamps. "
+                     "BEYOND THE SITE: neighbouring buildings, roads, trees, hills, mountains, sea, horizon height, sky and clouds. "
+                     "LIGHT: sun direction and height, colour temperature, how hard the shadows are, the time of day and the weather. "
+                     "Be exhaustive and factual. Do not invent anything that is not visible.")
+
+EXT_RULE = ("Make ONE photorealistic exterior architectural photograph.\n"
+            "PICTURE 1 is the NEW SHOT: a plain 3D view of the building and site from the new camera position. It is a LOCKED LAYOUT: keep its camera position, lens, framing, perspective, building volumes, roof lines, windows, doors, ground levels, walls and every opening exactly. "
+            "Nothing may be moved, added to the architecture or reshaped.\n"
+            "CROPPING IS INTENDED: whatever runs off the edge of picture 1 (a wing of the house, a tree, a wall, the paving) must run off the edge of the result in exactly the same way. "
+            "Never shrink, move, re-frame or zoom out to fit more of the building into the picture, and never show more of any object than picture 1 shows. The reference and the object sheet show things whole only so that you can see their design; the result shows just the part that picture 1 shows, at picture 1's size.\n"
+            "%(depth)s"
+            "%(proj)s"
+            "%(sheet)s"
+            "The plain flat colours and untextured surfaces in picture 1 (flat green ground, grey blocks, white volumes) are only placeholders from the modelling software: never copy their colour or plain look. Draw the real material, plant, surface or object from the reference in its place.\n"
+            "PICTURE %(ref)s is the FINISHED REFERENCE render of the same site (the approved look). Copy from it everything that belongs to the place: every wall, roof, window, door and fitting material at its true scale (brick size, board width, tile or sheet profile, joint width, grain and weathering), "
+            "every plant with its kind, height, spread, colour and leaf texture, the lawn, paving and gravel with their pattern and edging, boundary walls and fences, outdoor furniture, vehicles, the neighbours, hills, sea and horizon, the sky, and the lighting: sun direction, shadow length and hardness, colour temperature, time of day and weather. "
+            "A plant, object or structure appears in the new view ONLY if it physically stands inside what picture 1 shows; then it keeps its design, size and details and its place relative to the building. "
+            "Anything that stands behind the camera or outside the frame is left out entirely, even if it is a main feature of the reference (a tree, pool, car or wall the new camera cannot see must not be drawn). "
+            "If something is only partly in frame, show only that part. Plants keep their exact kind, height, density and grouping, only turned to the new viewing direction, and the same planting continues across the whole site. "
+            "Do not add extra furniture, plants, cars or objects that are not in the reference or in the inventory. Do not copy the composition of the reference, only what stands on the site.\n"
+            "GLASS: windows and glass doors are real glass. Show the sky and surroundings reflected in them as the light and the camera angle would give, with the interior seen faintly through them at its true depth (curtains, furniture, room light), never as a flat painted panel. "
+            "A balustrade, pool fence or shopfront of glass is see-through, with what lies behind it drawn at its own distance.\n"
+            "LIGHT AND SHADOW: every shadow falls in the same direction and at the same length as in the reference, on the ground, walls and plants; the sky, the light colour and the exposure match, and the whole set of views of this site must read as ONE place photographed by one photographer on one day.\n"
+            "SCALE AND GROUND: every object stands on the ground at the distance picture 1 gives it, with believable contact shadows. Surface texture gets finer and hazier with distance, as in a real photograph, and the far view (hills, sea, sky) softens with atmospheric haze.\n"
+            "If picture 1 carries red labels or notes (for example 'tree', 'car', 'gate'), each names the object that stands exactly there: draw that object from the reference, in its design, at that spot, and do not draw the labels. "
+            "Where the new view shows a part of the site the reference never showed (another side of the house, the far garden, the street), complete it with what would sensibly be there: "
+            "the same materials, planting style, paving, colours and light as the rest of the site, plain and consistent, nothing dramatic or new in character.\n"
+            "No people, no text, no watermark. Photorealistic architectural photography.")
+
+EXT_PLAN_SYSTEM = ("You plan ONE new camera view of a building and its site that already has a finished reference render. You get: the NEW SHOT (a plain 3D view from the new camera position, possibly with red labels), optionally its depth map, "
+                   "the finished reference render(s), and the written inventory of the reference site. First work out where the new camera stands and which way it looks, relative to the site frame of the reference "
+                   "(for example 'standing in the garden, 20 m from the house, looking at the garden side, the street on the left'). Then write six short lists. "
+                   "IN FRAME: every part of the building, plant group, paving area, boundary and object that really stands inside this view, and where. Only things the 3D shot's geometry or labels support, or that the inventory places in that part of the site. "
+                   "CUT BY THE FRAME: every item that picture 1 shows only in part (it runs off an edge), and which part is cut off; these must stay cut in the result, never shrunk to fit. "
+                   "LEFT OUT: things from the reference that stand behind the camera or outside this frame, and so must NOT appear (be specific: for example 'the pool, the lemon tree and the car are behind the camera'). "
+                   "UNSEEN SURFACES: the parts of the building, ground, boundary and surroundings that this view shows but the reference does not, and how to finish them from the site's own materials, planting and style (plain, nothing new in character). "
+                   "SKY, LIGHT AND SHADOWS: where the sun is relative to this camera, which way every shadow falls in this view, what the sky and the far view (hills, sea, neighbours) look like in this direction, and what reflects in the glass. "
+                   "CLOSE-UP / OTHER SIDE: for a close-up, name the object and the exact material, grain, joint, plant leaf and finish it must show at this size, taken from the reference; for a view of another side, say which parts come from the inventory or the earlier views and which are completed in the site's own style. "
+                   "Be brief, concrete and factual.")
+
+EXT_DEPTH_PART = ("PICTURE 2 is the DEPTH MAP of picture 1, made from the same 3D model and camera: white is NEAR, black is FAR, the sky is black. It is not a reference and its grey look must never appear. "
+                  "Use it to get the depth order, scale and overlap exactly right: a nearer surface, wall, hedge or tree hides what is behind it and stays solid, objects get smaller and hazier with distance, "
+                  "and every plant, car and piece of furniture stands on the ground at the distance the depth map gives. Never show anything through a solid wall or fence, and never invent gaps in a nearer surface.\n")
+
+EXT_PROJ_PART = ("PICTURE %(n)d is the FINISHED REFERENCE PROJECTED onto the 3D site, seen from the new camera: it shows exactly WHERE everything the reference photo saw lands in the new view (the walls, roof, windows, plants, paving, fences, vehicles), "
+                 "with their true colours and patterns. Where the 3D model only has rough volumes the projection is stretched or smeared, and flat grey means the reference never saw that spot. "
+                 "Use it as the strong guide for position, size and appearance: every object in it must appear in the new photograph at that place, redrawn as a real, correctly shaped object, never stretched, and the grey gaps completed in the site's own style. "
+                 "Its smeared look must never appear in the result.\n")
+
+EXT_SHEET_PART = ("PICTURE %(n)d is an OBJECT SHEET: close crops of the exact objects of the finished reference (plants, trees, paving, cladding, outdoor furniture, vehicles, fittings), each captioned with its name. "
+                  "The plain flat colours and blocks in picture 1 are only untextured placeholders, so never copy their colour, material or plain shape. "
+                  "Wherever picture 1 shows a label or a placeholder with one of these names, draw THAT object from the sheet: the identical design, shape, species, material, colour and finish, scaled and turned to the new viewpoint. "
+                  "The sheet shows each object whole: in the result draw only the part that picture 1 shows, cut off by the frame exactly as picture 1 cuts it, and never shrink or move an object to fit it in. The sheet's own layout and captions must never appear in the result.\n")
+
+EXT_BOX_SYSTEM = ("You find the objects of an exterior scene (a building and its site) in a finished render. "
+                  "List the distinct significant things a person would notice: trees, shrub groups, hedges, lawn areas, planted beds, paving, decking, gravel, boundary walls and fences, gates, pergolas, carports, outdoor furniture, braai, pool, vehicles, lamps, signs, and the main wall, roof and glazing finishes of the building. "
+                  "Biggest and most important first, at most 12, one entry per item (the most complete one). The names you are given MUST be included if they are visible. "
+                  "For each give a tight bounding box [x0, y0, x1, y1] in thousandths of the picture width and height (0 to 1000, origin top left). "
+                  "Answer with ONLY a JSON array like [{\"name\": \"tree\", \"box\": [100, 100, 500, 800]}], no other text.")
+
+EXT_BOX_SYSTEM_LABELLED = ("You find named objects in an exterior picture. For each name given, return the tight bounding box of that one object (the biggest or most complete one) as [x0, y0, x1, y1] in thousandths of the picture width and height "
+                           "(0 to 1000, origin top left). If an object is not visible, leave it out. Answer with ONLY a JSON object, name to box, no other text.")
+
+EXT_STRICT_RULE = ("Edit picture 1 into a photorealistic exterior photograph. Keep the composition of picture 1 EXACTLY: the same camera position, the same distance to every object, the same angle, framing and field of view. "
+                   "Every wall, roof line, window, edge, plant position and ground level stays at the same position and the same size in the frame. Do not zoom out, step back, move, rotate, crop or add anything.\n"
+                   "Only change the surfaces: the plain flat colours and blocks are stand-ins; keep only their position, footprint and size, and replace each with the real material, plant or object%(sheet)s. "
+                   "Red labels in picture 1 name the object that stands exactly there; draw that object there and never draw the labels. "
+                   "Windows and glass doors are real glass with the sky reflected and the interior faintly seen through. Shadows fall in the same direction as the reference, the light colour and sky match it. "
+                   "Give the walls, roof, ground and surroundings the materials, colours and light described below. Anything picture 1 does not show is not drawn. No people, no text. Photorealistic architectural photography.\n")
+
+EXT_STRICT_PROJ = ("Picture 2 is the finished reference projected onto the site, seen from this same camera: every object in it (plants, walls, paving, vehicles, furniture) stands exactly where picture 2 shows it and MUST appear in the result at that place, "
+                   "with its design and colours from picture 2 and picture 3, redrawn sharp and correctly shaped. Flat grey in picture 2 means the reference never saw that spot: complete it in the site's own style. Never remove, move or add an object. Picture 2's smeared look must not appear.\n")
+
+EXT_LOCK_LOOK = ("There is NO reference photograph in this request, on purpose, so that nothing can pull the framing away from picture 1. The look of the site comes only from the object sheet, the site inventory and the notes below: "
+                 "all wall, roof and glazing materials, plants and their kinds, paving, boundaries, outdoor furniture, vehicles, the surroundings, the sky, and the sun direction, shadows, colour and time of day. "
+                 "Anything that stands outside what picture 1 shows is left out; if something is only partly in frame, show only that part.\n")
+
+
+def ext(t):
+    """Wording of the room checks and fixes turned to an exterior scene."""
+    return t.replace("interior", "exterior").replace("a room", "a building and its site").replace("the room's", "the site's").replace("the same room", "the same site").replace("room", "site").replace("furniture", "objects and plants")
+
+
+def rule_text(dep, proj, nref, sheet=False, lock=False, out=False):
+    t = _rule_text(dep, proj, nref, sheet, out)
     if lock:
-        a = t.find("PICTURE ")
         a = t.find("is the FINISHED REFERENCE render")
         a = t.rfind("PICTURE ", 0, a)
         b = t.find("Do not add extra furniture")
         if a > 0 and b > a:
-            t = t[:a] + LOCK_LOOK + t[b:]
+            t = t[:a] + (EXT_LOCK_LOOK if out else LOCK_LOOK) + t[b:]
     return t
 
 
-def _rule_text(dep, proj, nref, sheet=False):
+def _rule_text(dep, proj, nref, sheet=False, out=False):
     pn = 2 + (1 if dep else 0)
     sn = pn + (1 if proj else 0)
     first = sn + (1 if sheet else 0)
     ref_no = first if nref <= 1 else "%d to %d" % (first, first + nref - 1)
-    return ROOM_RULE % {"depth": DEPTH_PART if dep else "", "proj": (PROJ_PART % {"n": pn}) if proj else "",
-                        "sheet": (SHEET_PART % {"n": sn}) if sheet else "", "ref": ref_no}
+    rule, dpart, ppart, spart = (EXT_RULE, EXT_DEPTH_PART, EXT_PROJ_PART, EXT_SHEET_PART) if out else (ROOM_RULE, DEPTH_PART, PROJ_PART, SHEET_PART)
+    return rule % {"depth": dpart if dep else "", "proj": (ppart % {"n": pn}) if proj else "",
+                   "sheet": (spart % {"n": sn}) if sheet else "", "ref": ref_no}
 
 
 def depth_pic(c, g):
@@ -382,30 +473,52 @@ class RoomAngleNode(GenNode):
     single_input = False
     swapped = False
     ref_path = ""
+    outdoor = False
+
+    def _mode_changed(self, i=0):
+        """Interior / Exterior: the texts, the inventory, the plan and the object sheet follow. The preset text in the box is rewritten for the new mode (a text you edited is kept)."""
+        self.outdoor = bool(self.mode_cb.currentIndex() == 1)
+        box = self.prompt.toPlainText().strip()
+        if not box or box == getattr(self, "_auto", None) or box.startswith(("Make ONE photorealistic interior photograph", "Make ONE photorealistic exterior architectural photograph", "Edit picture 1 into a photorealistic")):
+            self.prompt.setPlainText("")
+            self._auto = ""
+        self.view_btn.setText("Site viewer..." if self.outdoor else "Room viewer...")
+        self.view_btn.setToolTip("Open the Site viewer: walk round the site, take the new shot and its depth map; they arrive ready to wire into this card." if self.outdoor else "Open the Room viewer: walk round the 3D model, take the new shot and its depth map; they arrive on this card ready to run.")
+        self.read_btn.setToolTip(("On: the assistant first writes down every plant, wall, roof and glazing material, paving and boundary of the reference site, with its position and detail, so it stays the same in the new view. " if self.outdoor else "") + self.read_btn.toolTip())
+        try:
+            self.canvas.touch()
+            self.update_roles()
+        except Exception:
+            pass
 
     def build_panel(self):
         self.prompt.setPlaceholderText("Optional: anything to change or keep (for example: turn the lamps on, keep the curtains closed).")
+        self.mode_cb = QComboBox()
+        self.mode_cb.addItems(["Interior", "Exterior"])
+        self.mode_cb.setToolTip("Interior: a room (furniture, fabrics, light through windows). Exterior: a building and its site (walls, roof, plants, paving, boundaries, neighbours, sky, sun and shadows, reflections in glass). The prompts, the written inventory, the shot plan and the object sheet all change with it; the Exterior 'viewer' button opens the Site viewer.")
+        self.mode_cb.currentIndexChanged.connect(self._mode_changed)
+        self.row.insertWidget(0, self.mode_cb)
         self.ref_btn = QPushButton("Reference...")
         self.ref_btn.setToolTip("Pick the finished render of the room that is the reference (look, furniture, materials, folds). Or connect it as a picture instead. Press again to clear it.")
         self.ref_btn.clicked.connect(self._pick_ref)
-        self.row.insertWidget(0, self.ref_btn)
+        self.row.insertWidget(1, self.ref_btn)
         self.swap_btn = QPushButton("Swap")
         self.swap_btn.setToolTip("Swap which picture is the reference and which is the new shot.")
         self.swap_btn.clicked.connect(self._swap)
-        self.row.insertWidget(1, self.swap_btn)
+        self.row.insertWidget(2, self.swap_btn)
         self.view_btn = QPushButton("Room viewer...")
         self.view_btn.setToolTip("Open the Room viewer: walk round the 3D model, take the new shot and its depth map; they arrive on this card ready to run.")
-        self.view_btn.clicked.connect(lambda: A.open_room_viewer(self.canvas))
-        self.row.insertWidget(2, self.view_btn)
+        self.view_btn.clicked.connect(lambda: (A.open_site_viewer(self.canvas) if self.outdoor else A.open_room_viewer(self.canvas)))
+        self.row.insertWidget(3, self.view_btn)
         import node_dof
         node_dof.attach(self)
         self.edit_cb = QCheckBox("Edit")
         self.edit_cb.setToolTip("Edit this image further: with this ticked, double-click the result to open the markup editor (select objects with SAM 3, pins, boxes, circles, drawing). Say what to change on each, and a Mark & Edit card is made next to this one, ready to apply.")
-        self.row.insertWidget(3, self.edit_cb)
+        self.row.insertWidget(4, self.edit_cb)
         self.chain_btn = QPushButton("Use result as reference")
         self.chain_btn.setToolTip("For a first and last frame: after this card has made a picture, press this, then move the camera in the Room viewer and run again. The next picture copies the details (folds, cushions, curtains) from this result, so both frames match exactly and the video model has nothing to drift or smear.")
         self.chain_btn.clicked.connect(self._chain)
-        self.row.insertWidget(4, self.chain_btn)
+        self.row.insertWidget(5, self.chain_btn)
         self.row2 = QHBoxLayout()
         self.read_btn = QCheckBox("Read the reference first")
         self.read_btn.setChecked(True)
@@ -435,14 +548,14 @@ class RoomAngleNode(GenNode):
         self.row2.addStretch(1)
 
     def empty_text(self):
-        return "Reference + new shot + depth map,\nthen press New angle"
+        return ("Reference + new shot + depth map\n(exterior), then press New angle" if self.outdoor else "Reference + new shot + depth map,\nthen press New angle")
 
     def run_label(self):
         return "New angle"
 
     def auto_prompt(self):
         refs, new = room_roles(self.canvas, self)
-        return rule_text(depth_pic(self.canvas, self), proj_pic(self.canvas, self), len(refs[:5]))
+        return rule_text(depth_pic(self.canvas, self), proj_pic(self.canvas, self), len(refs[:5]), out=bool(getattr(self, "outdoor", False)))
 
     def new_angle(self):
         """Preset: the full room prompt goes into the box (readable, editable) and the shot is made."""
@@ -495,10 +608,15 @@ class RoomAngleNode(GenNode):
             self.status.setText("1 New shot: %s  ·  2 Depth: %s  ·  3 Reference: %s" % (new.title if hasattr(new, "title") else "picture", d.title if d else "none", os.path.basename(refs[0].path) if len(refs) == 1 else "%d pictures" % len(refs)))
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), auto=getattr(self, "_auto", ""), model=self.model.currentText(), swapped=self.swapped, ref_path=self.ref_path, read_first=self.read_btn.isChecked(), fix=self.fix_cb.isChecked(), lock2=self.lock_cb.isChecked(), two2=self.two_cb.isChecked(), sheet2=self.sheet_cb.isChecked(), iopts=self.image_opts())
+        return dict(outdoor=self.outdoor, prompt=self.prompt.toPlainText(), auto=getattr(self, "_auto", ""), model=self.model.currentText(), swapped=self.swapped, ref_path=self.ref_path, read_first=self.read_btn.isChecked(), fix=self.fix_cb.isChecked(), lock2=self.lock_cb.isChecked(), two2=self.two_cb.isChecked(), sheet2=self.sheet_cb.isChecked(), iopts=self.image_opts())
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
+        self.mode_cb.blockSignals(True)
+        self.outdoor = bool(d.get("outdoor", False))
+        self.mode_cb.setCurrentIndex(1 if self.outdoor else 0)
+        self.mode_cb.blockSignals(False)
+        self.view_btn.setText("Site viewer..." if self.outdoor else "Room viewer...")
         if d.get("auto"):
             self._auto = d["auto"]
         self.swapped = bool(d.get("swapped", False))
@@ -563,6 +681,7 @@ def run_roomangle(c, g):
         return False
     dep = depth_pic(c, g)
     proj = proj_pic(c, g)
+    out = bool(getattr(g, "outdoor", False))
     box = g.prompt.toPlainText().strip() if g.kind == "roomangle" else ""
     if g.kind == "roomangle" and not box:                              # the preset text is written into the box, so it can be read and edited
         box = g.auto_prompt()
@@ -570,7 +689,7 @@ def run_roomangle(c, g):
         g.prompt.setPlainText(box)
     custom = ""
     extra = box
-    if box.startswith(("Make ONE photorealistic interior photograph", "Edit picture 1 into a photorealistic")):                                  # the preset text is in the box
+    if box.startswith(("Make ONE photorealistic interior photograph", "Make ONE photorealistic exterior architectural photograph", "Edit picture 1 into a photorealistic")):                                  # the preset text is in the box
         if box == getattr(g, "_auto", None) or box.startswith("Edit picture 1 into a photorealistic") or "REPAINTING picture 1" in box[:160]:
             extra = ""                                                  # untouched (or the short Seedream preset left from an older version): rebuilt fresh for the pictures that are connected now
         else:
@@ -578,7 +697,7 @@ def run_roomangle(c, g):
     rb = getattr(g, "read_btn", None)
     read_first = rb.isChecked() if rb is not None else True
     ref_png = c._png_of(refs[0].path)[0]
-    mkey = "room:" + A.memory_key([r.path for r in refs])
+    mkey = ("site:" if out else "room:") + A.memory_key([r.path for r in refs])
     memory = A.load_memory(mkey)
     # the room's library of earlier approved views: they carry the details that were invented for the other sides, so the whole room stays one place
     vkey = mkey + ":views"
@@ -604,7 +723,7 @@ def run_roomangle(c, g):
         if read_first and not mem:
             prog("Writing down every piece of furniture and its details...")
             try:
-                mem = A.ask(key, ROOM_MEMORY_SYSTEM, "Write the room inventory of this finished render.", 5000, [A.small(c._png_of(r.path)[0], 1600) for r in refs[:3]], low=False).strip()
+                mem = A.ask(key, EXT_MEMORY_SYSTEM if out else ROOM_MEMORY_SYSTEM, "Write the %s inventory of this finished render." % ("site" if out else "room"), 5000, [A.small(c._png_of(r.path)[0], 1600) for r in refs[:3]], low=False).strip()
             except RuntimeError:
                 mem = ""
             if mem:
@@ -617,7 +736,7 @@ def run_roomangle(c, g):
                 prog("Planning what the new view shows and what stays out of it...")
                 try:
                     pics = [A.small(shot_png, 1200)] + ([A.small(dep_png, 800)] if dep_png else []) + [A.small(c._png_of(r.path)[0], 1200) for r in refs[:3]]
-                    plan = A.ask(key, PLAN_SYSTEM, "Pictures in order: the new shot" + (", its depth map" if dep_png else "") + ", then the reference render(s).\nROOM INVENTORY:\n" + (mem or "(none)"), 2000, pics, low=False).strip()
+                    plan = A.ask(key, EXT_PLAN_SYSTEM if out else PLAN_SYSTEM, "Pictures in order: the new shot" + (", its depth map" if dep_png else "") + ", then the reference render(s).\n" + ("SITE" if out else "ROOM") + " INVENTORY:\n" + (mem or "(none)"), 2000, pics, low=False).strip()
                 except RuntimeError:
                     plan = ""
                 if plan:
@@ -627,8 +746,8 @@ def run_roomangle(c, g):
             sb = getattr(g, "sheet_cb", None)
             if sb is not None and not sb.isChecked():
                 raise RuntimeError("sheet off")
-            nm_ = [] if proj else label_names(new) + [x for x in ("bed",) if x not in label_names(new)]      # with a projection every object of the reference counts (vanity, chair, plant), not only the labelled ones
-            sheet, sheet_names = object_sheet(c, key, refs[0].path, nm_, prog)
+            nm_ = [] if (proj or out) else label_names(new) + [x for x in ("bed",) if x not in label_names(new)]      # with a projection every object of the reference counts (vanity, chair, plant), not only the labelled ones
+            sheet, sheet_names = object_sheet(c, key, refs[0].path, nm_, prog, out)
         except Exception:
             sheet, sheet_names = "", []
         g._sheet_names = sheet_names
@@ -661,15 +780,15 @@ def run_roomangle(c, g):
             if proj:
                 order = [new, proj, SimpleNamespace(path=sheet)]
                 nview_ = 0
-                prompt = STRICT_RULE % {"sheet": " shown on picture 3, the object sheet whose captions name each object (design, shape, material, colour and details exactly as shown)"}
+                prompt = (EXT_STRICT_RULE if out else STRICT_RULE) % {"sheet": " shown on picture 3, the object sheet whose captions name each object (design, shape, material, colour and details exactly as shown)"}
                 prompt = prompt.replace("Anything picture 1 does not show is not drawn.", "Anything outside the frame of picture 1 is not drawn.").replace("Red labels in picture 1 name", "Red labels in picture 1 (if any) name")
-                prompt += STRICT_PROJ
+                prompt += EXT_STRICT_PROJ if out else STRICT_PROJ
             else:
                 order = [new, SimpleNamespace(path=sheet)]
                 nview_ = 0
-                prompt = STRICT_RULE % {"sheet": " shown on picture 2, the object sheet whose captions name each object (design, shape, material, colour and details exactly as shown)"}
+                prompt = (EXT_STRICT_RULE if out else STRICT_RULE) % {"sheet": " shown on picture 2, the object sheet whose captions name each object (design, shape, material, colour and details exactly as shown)"}
             if mem:
-                prompt += "ROOM DESCRIPTION (materials, colours, light, view outside):\n" + mem[:1800] + "\n"
+                prompt += ("SITE DESCRIPTION (materials, plants, ground, surroundings, light):\n" if out else "ROOM DESCRIPTION (materials, colours, light, view outside):\n") + mem[:1800] + "\n"
             if g._sheet_names:
                 prompt += "Objects on the sheet: " + ", ".join(g._sheet_names) + ".\n"
             dofs = node_dof.sentence(getattr(g, "dof", None), post=True)
@@ -678,17 +797,17 @@ def run_roomangle(c, g):
             if extra:
                 prompt += A.USER_RULE + extra + "\n"
             if g.kind == "roomangle":
-                g._auto = STRICT_RULE % {"sheet": " shown on picture 2"}
+                g._auto = (EXT_STRICT_RULE if out else STRICT_RULE) % {"sheet": " shown on picture 2"}
                 g.prompt.setPlainText(g._auto)
             g.last_prompt = prompt
             g.prompt.setToolTip("Prompt used for the last picture:\n\n" + prompt)
-            g._fix_ctx = dict(ref=refs[0].path, sheet=sheet, shot=new.path, w=w, key=key, names=list(getattr(g, "_sheet_names", []) or []))
+            g._fix_ctx = dict(out=out, ref=refs[0].path, sheet=sheet, shot=new.path, w=w, key=key, names=list(getattr(g, "_sheet_names", []) or []))
             g._fixing = False
             c._start_batch(g, w, order, prompt, [""])
             return
-        prompt = custom or rule_text(dep, proj, len(order) - 1 - (1 if dep else 0) - (1 if proj else 0) - (1 if sheet else 0), bool(sheet), lock)
+        prompt = custom or rule_text(dep, proj, len(order) - 1 - (1 if dep else 0) - (1 if proj else 0) - (1 if sheet else 0), bool(sheet), lock, out)
         if mem:
-            prompt += "\nINVENTORY OF THE REFERENCE ROOM (fixed and authoritative; reproduce each item, in the new view, with these exact details):\n" + mem
+            prompt += ("\nINVENTORY OF THE REFERENCE SITE (fixed and authoritative; reproduce each item, in the new view, with these exact details):\n" if out else "\nINVENTORY OF THE REFERENCE ROOM (fixed and authoritative; reproduce each item, in the new view, with these exact details):\n") + mem
         # no lens-look text any more: the Room shot already has its perspective, and a description of a "wide lens" made the model redraw the framing
         dofs = node_dof.sentence(getattr(g, "dof", None), post=True)
         if dofs:
@@ -702,13 +821,13 @@ def run_roomangle(c, g):
         if custom and sheet:
             prompt += "\n" + SHEET_PART % {"n": 2 + (1 if dep else 0) + (1 if proj else 0)}
         if not custom and g.kind == "roomangle":
-            g._auto = prompt.split("\nINVENTORY OF THE REFERENCE ROOM")[0].split("\nDEPTH OF FIELD")[0].split("\nSHOT PLAN")[0]
+            g._auto = prompt.split("\nINVENTORY OF THE REFERENCE SITE")[0].split("\nINVENTORY OF THE REFERENCE ROOM")[0].split("\nDEPTH OF FIELD")[0].split("\nSHOT PLAN")[0]
             g.prompt.setPlainText(g._auto)
         g.last_prompt = prompt
         g.prompt.setToolTip("Prompt used for the last picture:\n\n" + prompt)
-        g._fix_ctx = dict(ref=refs[0].path, sheet=sheet_all, shot=new.path, w=w, key=key, names=list(getattr(g, "_sheet_names", []) or []))
+        g._fix_ctx = dict(out=out, ref=refs[0].path, sheet=sheet_all, shot=new.path, w=w, key=key, names=list(getattr(g, "_sheet_names", []) or []))
         g._fixing = False
-        g._two = dict(sheet=sheet_all, w=w, names=list(getattr(g, "_sheet_names", []) or [])) if two else None
+        g._two = dict(out=out, sheet=sheet_all, w=w, names=list(getattr(g, "_sheet_names", []) or [])) if two else None
         if two:
             g.status.setText("Step 1 of 2: getting the camera angle...")
         c._start_batch(g, w, order, prompt, [""])
@@ -738,7 +857,7 @@ def install():
     NodeCanvas.TOOLS["roomangle"] = (RoomAngleNode, "Match Angle (Room)")
     RUNNERS["roomangle"] = run_roomangle
     COSTERS["roomangle"] = _cost
-    EXTRA_ENTRIES.append(("roomangle", "Match angle (room)", "Interior version: the new shot, its depth map and your finished reference render give the same furniture, folds and materials from a new camera angle", ("image",)))
+    EXTRA_ENTRIES.append(("roomangle", "Match angle (room / exterior)", "Interior or Exterior (switch on the card): the new shot, its depth map and your finished reference render give the same furniture, plants, materials and light from a new camera angle", ("image",)))
     _rg = NodeCanvas._run_gen
 
     def _run_gen(self, g):
