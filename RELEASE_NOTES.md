@@ -1,3 +1,6 @@
+## 1.0.440
+- Photo match: fixed a crash when opening the IFC / 3D model. The model is now drawn in the program's main thread (before it was drawn in a background thread, which can bring down the whole program on some machines), and a bad value can no longer reach the ground grid. If anything still goes wrong the steps are written to the run log ("PHOTO MATCH: ...") and a crash report goes to photo_match_crash.log in the MOT_Studio_Render folder.
+
 ## 1.0.439
 - Photo match: new "Blend into the photo (AI makes the house real)" button. It saves the picture, puts it on the canvas and makes an Image Generator card next to it with the picture connected, a prompt written (keep the house exactly, match the light and shadows, remove any outline) and a Seedream model chosen when there is one. Press Generate: one request.
   - The result keeps your original photo exactly everywhere except round the house (its shape grown a little so its shadows and the ground it touches can change), with a soft edge. The AI's own picture stays in the card's history (arrows); the one with your photo kept is shown.

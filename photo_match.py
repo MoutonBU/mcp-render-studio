@@ -18,10 +18,31 @@ import cv2
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout, QWidget, QButtonGroup)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout, QWidget, QButtonGroup)
 
 import viewer3d as V
 import zbuf as Z
+
+def log(t):
+    try:
+        print("--- PHOTO MATCH: %s" % t, flush=True)
+    except Exception:
+        pass
+
+
+def watch_crashes():
+    """If the program dies without a message (a crash inside a library), the native stack is written to photo_match_crash.log in the program's data folder."""
+    try:
+        import faulthandler
+        import update_core
+        f = open(os.path.join(update_core._user_data_dir(), "photo_match_crash.log"), "a")
+        f.write("\n=== %s\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
+        f.flush()
+        faulthandler.enable(file=f, all_threads=True)
+        return f
+    except Exception:
+        return None
+
 
 PREVIEW_W = 960
 MASK_W = 1600
@@ -278,7 +299,6 @@ class PhotoMatch(QDialog):
         self._soup_t = None
         self._drag = None
         self._stroke = False
-        self.rendered.connect(self._got_render)
         self.saved.connect(self._saved)
 
         root = QHBoxLayout(self)
@@ -554,7 +574,12 @@ class PhotoMatch(QDialog):
                 self.say(str(err or "Could not read that model.")[:400])
                 return
             mesh, info, tex = res
-            self.set_model(mesh, os.path.basename(fp), info, tex)
+            log("model read: %s" % os.path.basename(fp))
+            try:
+                self.set_model(mesh, os.path.basename(fp), info, tex)
+            except Exception as ex:
+                log("set_model failed: %r" % ex)
+                self.say("Could not use that model: %s" % str(ex)[:300])
         th.done.connect(fin)
         th.finished.connect(th.deleteLater)
         self.c._threads.append(th)
@@ -629,40 +654,23 @@ class PhotoMatch(QDialog):
         self.timer.start()
 
     def start_render(self):
-        if self.soup is None or self.photo is None:
+        if self.soup is None or self.photo is None or self._busy:
             self.view.update()
             return
-        if self._busy:
-            self._dirty = True
-            return
         self._busy = True
-        self._dirty = False
-        cam = self.cam.copy()
-        soup = self.placed_soup()
-        h, w = self.photo.shape[:2]
-        W = PREVIEW_W
-        H = int(round(W * h / float(w)))
-        unlit = self.unlit
-
-        def work():
-            try:
-                with _RENDER_LOCK:
-                    out = render_model(soup, cam, W, H, unlit)
-            except Exception as ex:
-                out = ex
-            self.rendered.emit((out, cam))
-        threading.Thread(target=work, daemon=True).start()
-
-    def _got_render(self, res):
-        self._busy = False
-        out, cam = res
-        if isinstance(out, Exception):
-            self.say("Could not draw the model: %s" % str(out)[:200])
-        else:
-            self.overlay = out
+        try:
+            h, w = self.photo.shape[:2]
+            W = PREVIEW_W
+            H = int(round(W * h / float(w)))
+            log("drawing the model %dx%d" % (W, H))
+            self.overlay = render_model(self.placed_soup(), self.cam.copy(), W, H, self.unlit)
+            log("drawn")
             self.recompose()
-        if self._dirty:
-            self.start_render()
+        except Exception as ex:
+            log("could not draw: %r" % ex)
+            self.say("Could not draw the model: %s" % str(ex)[:200])
+        finally:
+            self._busy = False
 
     def recompose(self, *_):
         if self.photo is None:
@@ -719,7 +727,7 @@ class PhotoMatch(QDialog):
         for k in range(-n, n + 1):
             for line in (np.stack([np.full_like(t, cx + k * step), cy + t, np.zeros_like(t)], 1), np.stack([cx + t, np.full_like(t, cy + k * step), np.zeros_like(t)], 1)):
                 u, v, z = project(self.cam, line, w, h)
-                ok = z > 0.3
+                ok = (z > 0.3) & np.isfinite(u) & np.isfinite(v) & (np.abs(u) < 1e6) & (np.abs(v) < 1e6)
                 poly, prev = [], False
                 for i in range(len(t)):
                     if ok[i]:
@@ -958,28 +966,28 @@ class PhotoMatch(QDialog):
         place = self.place()
         corners = list(self.corners)
 
-        def work():
-            try:
-                with _RENDER_LOCK:
-                    model, cov = render_model(soup, cam, W, H, unlit, ss=2 if W <= 1800 else 1)
-                ph = cv2.resize(photo, (W, H), interpolation=cv2.INTER_AREA if w > W else cv2.INTER_CUBIC)
-                er = cv2.GaussianBlur(cv2.resize(mask, (W, H), interpolation=cv2.INTER_CUBIC), (0, 0), 1.0)
-                out, a = compose(ph, model, cov, np.clip(er, 0, 1), op)
-                import mot_studio_render as M
-                os.makedirs(M.OUT_DIR, exist_ok=True)
-                stamp = time.strftime("%Y%m%d_%H%M%S")
-                base = os.path.join(M.OUT_DIR, "photomatch_%s" % stamp)
-                cv2.imwrite(base + ".png", cv2.cvtColor(out, cv2.COLOR_RGB2BGR))
-                rgba = np.dstack([cv2.cvtColor(model, cv2.COLOR_RGB2BGR), (a * 255).astype(np.uint8)])
-                cv2.imwrite(base + "_model.png", rgba)
-                cv2.imwrite(base + "_house.png", (np.clip(cov * (1.0 - np.clip(er, 0, 1)), 0, 1) * 255).astype(np.uint8))
-                with open(base + ".json", "w") as jf:
-                    json.dump(dict(photo=self.photo_path, model=self.model_name, camera=[cam.x, cam.y, cam.z, cam.heading, cam.pitch, cam.roll, cam.fov], model_place=list(place),
-                                   stand=dict(width=self.sw.value(), depth=self.sd.value(), corners=corners)), jf)
-                self.saved.emit((base + ".png", send, None, blend))
-            except Exception as ex:
-                self.saved.emit(("", send, str(ex), blend))
-        threading.Thread(target=work, daemon=True).start()
+        QApplication.processEvents()
+        try:
+            log("saving at %dx%d" % (W, H))
+            model, cov = render_model(soup, cam, W, H, unlit, ss=2 if W <= 1800 else 1)
+            ph = cv2.resize(photo, (W, H), interpolation=cv2.INTER_AREA if w > W else cv2.INTER_CUBIC)
+            er = np.clip(cv2.GaussianBlur(cv2.resize(mask, (W, H), interpolation=cv2.INTER_CUBIC), (0, 0), 1.0), 0, 1)
+            out, a = compose(ph, model, cov, er, op)
+            import mot_studio_render as M
+            os.makedirs(M.OUT_DIR, exist_ok=True)
+            stamp = time.strftime("%Y%m%d_%H%M%S")
+            base = os.path.join(M.OUT_DIR, "photomatch_%s" % stamp)
+            cv2.imwrite(base + ".png", cv2.cvtColor(out, cv2.COLOR_RGB2BGR))
+            rgba = np.dstack([cv2.cvtColor(model, cv2.COLOR_RGB2BGR), (a * 255).astype(np.uint8)])
+            cv2.imwrite(base + "_model.png", rgba)
+            cv2.imwrite(base + "_house.png", (np.clip(cov * (1.0 - er), 0, 1) * 255).astype(np.uint8))
+            with open(base + ".json", "w") as jf:
+                json.dump(dict(photo=self.photo_path, model=self.model_name, camera=[cam.x, cam.y, cam.z, cam.heading, cam.pitch, cam.roll, cam.fov], model_place=list(place),
+                               stand=dict(width=self.sw.value(), depth=self.sd.value(), corners=corners)), jf)
+            self.saved.emit((base + ".png", send, None, blend))
+        except Exception as ex:
+            log("save failed: %r" % ex)
+            self.saved.emit(("", send, str(ex), blend))
 
     saved = Signal(object)
 
@@ -1055,6 +1063,8 @@ def paste_back(result_path, pb):
 
 def open_dialog(c):
     d = getattr(c, "_photo_match", None)
+    if d is None:
+        c._pm_crash = watch_crashes()
     if d is None or not d.isVisible():
         d = PhotoMatch(c)
         c._photo_match = d
