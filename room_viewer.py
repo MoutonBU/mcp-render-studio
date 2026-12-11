@@ -51,6 +51,42 @@ def lrender(parts, cam, lens, W, H, **kw):
     return out
 
 
+def coplanar_rank(V, F, C):
+    """For triangles that lie exactly in the same plane but have different colours (the layers of an IFC wall, a finish on a slab) a small rank, by colour, so the same one always wins:
+    on the card the two fight for the pixel and the winner flips with every step of the camera, which shows as flashing. Everything else gets 0."""
+    n = len(F)
+    rank = np.zeros(n, np.float32)
+    if n < 2:
+        return rank
+    try:
+        P = V[F]
+        nr = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+        ln = np.linalg.norm(nr, axis=1)
+        ok = ln > 1e-12
+        nr[ok] /= ln[ok, None]
+        sg = np.where(nr[:, 0] > 1e-6, 1.0, np.where(nr[:, 0] < -1e-6, -1.0, np.where(nr[:, 1] > 1e-6, 1.0, np.where(nr[:, 1] < -1e-6, -1.0, np.where(nr[:, 2] >= 0, 1.0, -1.0)))))
+        nr *= sg[:, None]
+        d = (nr * P[:, 0]).sum(axis=1)
+        key = np.stack([np.round(nr[:, 0] * 400), np.round(nr[:, 1] * 400), np.round(nr[:, 2] * 400), np.round(d * 1000)], axis=1).astype(np.int64)
+        _u, pid = np.unique(key[ok], axis=0, return_inverse=True)
+        pid = pid.reshape(-1)
+        Cc = np.asarray(C)
+        ck = ((Cc[:, 0].astype(np.int64) << 24) | (Cc[:, 1].astype(np.int64) << 16) | (Cc[:, 2].astype(np.int64) << 8) | Cc[:, 3].astype(np.int64))[ok]
+        idx = np.where(ok)[0]
+        o = np.lexsort((ck, pid))
+        ps, cs = pid[o], ck[o]
+        first = np.ones(len(o), bool)
+        first[1:] = ps[1:] != ps[:-1]
+        newc = first | np.concatenate([[True], cs[1:] != cs[:-1]])
+        cum = np.cumsum(newc)
+        base = np.maximum.accumulate(np.where(first, cum, 0))
+        rk = np.minimum(cum - base, 15).astype(np.float32)                # 0 for the first colour of a plane, 1, 2... for the others
+        rank[idx[o]] = rk
+    except Exception:
+        return np.zeros(n, np.float32)
+    return rank
+
+
 def below(soup, zc):
     """The soup without the triangles that lie entirely above height zc (roof and ceilings), so the rooms can be seen from above."""
     Vt, F, C = soup
@@ -394,11 +430,15 @@ class RoomView(_Nav, QWidget):
 _VS = """#version 330 core
 layout(location=0) in vec3 pos;
 layout(location=1) in vec4 col;
+layout(location=2) in float rk;
 uniform mat4 mvp;
 out vec3 wp;
 out vec4 vc;
 out float vz;
-void main(){ wp = pos; vc = col; gl_Position = mvp * vec4(pos, 1.0); vz = gl_Position.w; }
+void main(){
+    wp = pos; vc = col; gl_Position = mvp * vec4(pos, 1.0); vz = gl_Position.w;
+    gl_Position.z -= rk * 4.0e-6 * gl_Position.w;          // surfaces that lie exactly on top of each other (IFC layers) always rank the same way instead of flickering as the camera moves
+}
 """
 _FS = """#version 330 core
 in vec3 wp;
@@ -462,9 +502,9 @@ void main(){
         if (zs <= 0.0) continue;
         float dz = z0 - zs;                                 // positive: the neighbour is nearer to the camera, so it can block light
         float bias = 0.06 + 0.01 * z0;
-        if (dz > bias) occ += clamp(rad * 0.6 / max(dz, 0.001), 0.0, 1.0) * (1.0 - t * 0.35);
+        if (dz > bias && dz < rad * 1.6) occ += (1.0 - dz / (rad * 1.6)) * (1.0 - t * 0.35);     // only close neighbours count (creases and corners): a far wall behind a near edge casts no dark halo that shimmers as you move
     }
-    float ao = clamp(1.0 - strength * occ / float(N) * 0.75, 0.55, 1.0);
+    float ao = clamp(1.0 - strength * occ / float(N) * 0.9, 0.6, 1.0);
     o = vec4(c.rgb * ao, 1.0);
 }
 """
@@ -479,9 +519,11 @@ class _Batch:
         self.vbo.create()
         self.cbo = QOpenGLBuffer(QOpenGLBuffer.Type.VertexBuffer)
         self.cbo.create()
+        self.rbo = QOpenGLBuffer(QOpenGLBuffer.Type.VertexBuffer)
+        self.rbo.create()
         self.count = 0
 
-    def fill(self, prog, pos, col):
+    def fill(self, prog, pos, col, rank=None):
         self.count = 0
         if not len(pos):
             return
@@ -495,6 +537,12 @@ class _Batch:
         prog.enableAttributeArray(1)
         prog.setAttributeBuffer(1, 0x1401, 0, 4, 4)                                           # GL_UNSIGNED_BYTE (Qt normalises it to 0..1)
         self.cbo.release()
+        rk = np.zeros(len(pos), np.float32) if rank is None else np.ascontiguousarray(rank, dtype=np.float32)
+        self.rbo.bind()
+        self.rbo.allocate(rk.tobytes(), rk.nbytes)
+        prog.enableAttributeArray(2)
+        prog.setAttributeBuffer(2, 0x1406, 0, 1, 4)                                           # the tie-break rank of the triangle (0 for most)
+        self.rbo.release()
         self.vao.release()
         self.count = int(len(pos))
 
@@ -579,13 +627,16 @@ class GLRoomView(_Nav, QOpenGLWidget):
         if C_.ndim == 2 and C_.shape[1] == 3:
             C_ = np.concatenate([C_, np.full((len(C_), 1), 255, np.uint8)], axis=1)
         see = C_[:, 3] < 250
+        V64 = np.asarray(V_, dtype=np.float64)
+        self.origin = tuple(float(x) for x in (V64.min(axis=0) + V64.max(axis=0)) / 2.0)        # positions go to the card relative to the middle of the model: float32 keeps its fine detail near the camera even when the IFC sits far from the origin
+        rank = coplanar_rank(V64, F_, C_)
         for batch, m in ((self.solid, ~see), (self.glass, see)):
             if not m.any():
                 batch.count = 0
                 continue
-            pos = np.ascontiguousarray(V_[F_[m]].reshape(-1, 3), dtype=np.float32)            # three corners per triangle
+            pos = np.ascontiguousarray((V64[F_[m]] - np.array(self.origin)).reshape(-1, 3), dtype=np.float32)            # three corners per triangle
             col = np.ascontiguousarray(np.repeat(C_[m], 3, axis=0))
-            batch.fill(self.prog, pos, col)
+            batch.fill(self.prog, pos, col, np.repeat(rank[m], 3))
         self.count = self.solid.count + self.glass.count
 
     def _matrix(self, TX, TY):
@@ -595,10 +646,11 @@ class GLRoomView(_Nav, QOpenGLWidget):
         fw = (math.sin(h) * math.cos(a), math.cos(h) * math.cos(a), math.sin(a))
         rt = (math.cos(h), -math.sin(h), 0.0)
         up = (-math.sin(h) * math.sin(a), -math.cos(h) * math.sin(a), math.cos(a))
-        near, far = 0.05, getattr(self, "far", 3000.0)
+        near, far = 0.1, getattr(self, "far", 3000.0)
         fx = 1.0 / TX
         fy = 1.0 / TY
-        eye = (e.x, e.y, e.z)
+        ox, oy, oz = getattr(self, "origin", (0.0, 0.0, 0.0))
+        eye = (e.x - ox, e.y - oy, e.z - oz)
         d = lambda v: -(v[0] * eye[0] + v[1] * eye[1] + v[2] * eye[2])
         A, B = (far + near) / (near - far), 2.0 * far * near / (near - far)
         rows = [[fx * rt[0], fx * rt[1], fx * rt[2], fx * d(rt)],
