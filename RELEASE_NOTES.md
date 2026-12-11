@@ -1,3 +1,7 @@
+## 1.0.464
+- **MOT Forge (stage 1):** the 3D workspace now has its own MOT window, not Blender's. 3ds Max style menus, toolbar, four views and Create / Modify panel, with a Houdini style shelf and node network, and the MOT logo. Add shapes (box, sphere, cylinder, cone, torus, plane), click to select, Move / Rotate / Scale by dragging, change size, position and colour in Modify. Simple mode (on by default) shows hints for beginners.
+- Open it from the + menu on the canvas ("MOT Forge (3D)...") or from the Room viewer. Nodes, USD, lights and rendering come in the next steps; Blender will run hidden as the engine.
+
 ## 1.0.463
 
 - NEW (work in progress): **Studio 3D**, a Blender add-on called MOT Fusion that mixes 3ds Max and Houdini in one simple panel. Start it from the Room viewer (Model section > Studio 3D) or the + menu. It needs Blender 4.2 or newer (free, blender.org); the program finds it, or asks for blender.exe once.

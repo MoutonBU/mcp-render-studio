@@ -1714,9 +1714,8 @@ def node_icon_name(n):
 
 
 def _open_studio(win):
-    from PySide6.QtWidgets import QMessageBox
-    import fusion_bridge
-    QMessageBox.information(win, "Studio 3D", fusion_bridge.launch_with_dialog(win))
+    import forge_window
+    forge_window.open_forge(win)
 
 
 def entry_style(title):
@@ -2310,7 +2309,7 @@ class NodeCanvas(QGraphicsView):
         m.addAction("Search nodes (Space)", self.spotlight)
         import card_icons
         card_icons.menu_action(m, self)
-        m.addAction(QIcon(entry_tile("Room viewer", 28)), "Studio 3D (Blender)...", lambda: _open_studio(self.window()))
+        m.addAction(QIcon(entry_tile("Room viewer", 28)), "MOT Forge (3D)...", lambda: _open_studio(self.window()))
         m.addSeparator()
         m.addAction("Upload picture...", self.add_images_dialog)
         m.addAction("Paste picture (Ctrl+V)", self.paste)
