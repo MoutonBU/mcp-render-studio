@@ -1,3 +1,9 @@
+## 1.0.461
+
+- A new set of clear line icons for every card and generator (upscalers, camera angles, variations, crop, adjust, expand, remove background, neural enhancer, video timeline, mark and edit, area upscale, video frame, redo region, prompt agent, site and room viewer, match angle, text, list, note, capture, upload and more). Each card now has its own icon: no two share one any more.
+- The icon also shows in front of each card's name on the canvas.
+- Next: icon buttons with tooltips for the controls inside the cards.
+
 ## 1.0.460
 
 - Room viewer: crisper, cleaner look. Each section is now a card with its own icon and a fold-out chevron; buttons carry icons (open, floor, overview, reset, box, save, pin, take shot); gold primary buttons for Open model and Take shot; even spacing and field heights. Same tools, same names.

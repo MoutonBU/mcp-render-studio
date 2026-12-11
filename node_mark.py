@@ -1172,7 +1172,6 @@ _dof.install(GenNode)
 COSTERS.update({"mark": lambda c, g: _img_cost(c, g, runs=1), "aup": node_media.cost_upscale, "lastframe": lambda c, g: "Free"})
 NodeCanvas.TOOLS.update({"mark": (MarkNode, "Mark & Edit"), "aup": (AreaUpscaleNode, "Area Upscale"), "lastframe": (FrameNode, "Video Frame")})
 RUNNERS.update({"mark": run_mark, "aup": run_aup, "lastframe": run_frame})
-ENTRY_STYLE.update({"Mark & edit": ("edit", "Image"), "Area upscale": ("search", "Image"), "Video frame": ("play", "Video")})
 EXTRA_ENTRIES.extend([("mark", "Mark & edit", "Point at objects, say what to change, one edit does it all", ("image", "text")),
                       ("aup", "Area upscale", "Upscale only a selected part of a picture", ("image",)),
                       ("lastframe", "Video frame", "Last or first frame of a video, to continue a clip", ("video",))])

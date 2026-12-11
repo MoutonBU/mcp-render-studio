@@ -512,7 +512,6 @@ def redo_from(c, src):
 COSTERS["redo"] = lambda c, g: _img_cost(c, g, runs=1)
 NodeCanvas.TOOLS["redo"] = (RegionNode, "Redo Region")
 RUNNERS["redo"] = run_redo
-ENTRY_STYLE["Redo region"] = ("edit", "Image")
 EXTRA_ENTRIES.append(("redo", "Redo region", "Re-draw only a boxed part of a picture; the rest stays identical", ("image", "text")))
 import node_canvas as _NC  # noqa: E402
 _NC.MENU_HOOKS.append(menu_hook)

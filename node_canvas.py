@@ -469,6 +469,11 @@ class Node(QGraphicsItem):
             p.drawEllipse(QPointF(11, -15), 4.5, 4.5)
             tgo = 16
             p.setPen(QColor(c["sub"]))
+        ico = node_icon_name(self)
+        if ico:                                                 # the card's own icon in front of its name
+            pm_ = look.icon_pixmap(ico, accent(), 14, 3)
+            p.drawPixmap(QRectF(4 + tgo, -22, 14, 14), pm_, QRectF(0, 0, pm_.width(), pm_.height()))
+            tgo += 19
         p.drawText(QRectF(4 + tgo, -24, self.w - 8 - cw - tgo, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, fm.elidedText(self.title, Qt.TextElideMode.ElideRight, int(self.w - 8 - cw - tgo)))
         if self.has_out:
             draw_port(p, QPointF(self.w + 30, 26), self.out_type, c, True, 0)
@@ -1674,14 +1679,32 @@ class TextNode(Node):
 
 # ---------------------------------------------------------------- add-node list: coloured icon tiles like Magnific
 CAT_COL = {"Image": "#d4a373", "Video": "#8fb3a6", "Text": "#a99fc4", "Audio": "#8aa5c4", "Utilities": "#c9b36e"}
-ENTRY_STYLE = {                       # title -> (icon, category)
-    "Image generator": ("image", "Image"), "Image upscaler": ("search", "Image"), "Camera angles": ("eye", "Image"), "Assistant": ("star", "Text"),
-    "Video generator": ("play", "Video"), "Video combiner": ("layers", "Video"), "Video upscaler": ("search", "Video"), "Variations": ("layers", "Image"),
-    "Crop": ("ruler", "Image"), "Adjust": ("settings", "Image"), "Expand image": ("plan", "Image"), "Remove background": ("glass", "Image"),
-    "Neural enhancer": ("star", "Image"),
-    "Text": ("edit", "Text"), "List": ("clipboard", "Utilities"), "Sticky note": ("board", "Utilities"), "Upload picture": ("import", "Image"), "Capture screen": ("eye", "Image"), "Capture area": ("viewfinder", "Image"),
-    "Upload video": ("import", "Video"), "Upload audio": ("import", "Audio"), "Media (my renders)": ("folder", "Image"), "Paste picture": ("copy", "Image"),
+ENTRY_STYLE = {                       # title -> (icon, category): one clear icon per card
+    "Image generator": ("image", "Image"), "Image upscaler": ("upscale", "Image"), "Camera angles": ("camera", "Image"), "Assistant": ("chat", "Text"),
+    "Video generator": ("play", "Video"), "Video combiner": ("combine", "Video"), "Video upscaler": ("vupscale", "Video"), "Variations": ("grid", "Image"),
+    "Crop": ("crop", "Image"), "Adjust": ("sliders", "Image"), "Expand image": ("expand", "Image"), "Remove background": ("cutout", "Image"),
+    "Neural enhancer": ("chip", "Image"), "Video timeline": ("tracks", "Video"), "Mark & edit": ("target", "Image"), "Area upscale": ("zoomin", "Image"),
+    "Video frame": ("lastframe", "Video"), "Redo region": ("redo", "Image"), "Prompt agent": ("bot", "Text"), "Site viewer": ("site", "Utilities"),
+    "Room viewer": ("roomview", "Utilities"), "Match angle": ("match", "Image"), "Match angle (room / exterior)": ("match", "Image"),
+    "Text": ("text", "Text"), "List": ("list", "Utilities"), "Sticky note": ("note", "Utilities"), "Upload picture": ("import", "Image"), "Capture screen": ("monitor", "Image"), "Capture area": ("viewfinder", "Image"),
+    "Upload video": ("film", "Video"), "Upload audio": ("sound", "Audio"), "Media (my renders)": ("folder", "Image"), "Paste picture": ("clipboard", "Image"),
 }
+KIND_TITLE = {"gen": "Image generator", "upscale": "Image upscaler", "camera": "Camera angles", "assistant": "Assistant", "video": "Video generator", "combine": "Video combiner",
+              "vupscale": "Video upscaler", "variations": "Variations", "crop": "Crop", "adjust": "Adjust", "expand": "Expand image", "removebg": "Remove background",
+              "rtx": "Neural enhancer", "timeline": "Video timeline", "mark": "Mark & edit", "aup": "Area upscale", "lastframe": "Video frame", "redo": "Redo region",
+              "agent": "Prompt agent", "siteview": "Site viewer", "roomview": "Room viewer", "angle": "Match angle", "roomangle": "Match angle (room / exterior)",
+              "list": "List", "note": "Sticky note", "text": "Text", "afile": "Upload audio", "vfile": "Upload video"}
+
+
+def node_icon_name(n):
+    """The icon of a card, from its kind (or, failing that, its title)."""
+    t = KIND_TITLE.get(getattr(n, "kind", "") or getattr(n, "mode", ""))
+    if t is None:
+        for k in ENTRY_STYLE:
+            if str(n.title).startswith(k):
+                t = k
+                break
+    return ENTRY_STYLE[t][0] if t in ENTRY_STYLE else None
 
 
 def entry_style(title):

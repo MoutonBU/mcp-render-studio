@@ -486,5 +486,4 @@ def add_voice_button(g, kind):
 NodeCanvas.TOOLS.update({"agent": (AgentNode, "Prompt Agent")})
 RUNNERS.update({"agent": run_agent})
 COSTERS.update({"agent": lambda c, g: "Free (this computer)"})
-ENTRY_STYLE.update({"Prompt agent": ("star", "Text")})
 EXTRA_ENTRIES.extend([("agent", "Prompt agent", "Gemma / Qwen on this computer writes the prompt from a few words or your voice", ("text",))])

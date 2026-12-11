@@ -266,6 +266,38 @@ def icon_svg(name, color="#eceef0", stroke=1.8):
             'stroke-width="%s" stroke-linecap="round" stroke-linejoin="round">%s</svg>' % (color, stroke, body))
 
 
+ICON_SVG.update({
+    "upscale": '<path d="M14 4h6v6M20 4l-7 7"/><path d="M10 20H4v-6M4 20l7-7"/>',
+    "vupscale": '<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M12 15.5v-7M8.8 11.5 12 8.3l3.2 3.2"/>',
+    "camera": '<path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.4"/>',
+    "grid": '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+    "crop": '<path d="M7 3v14h14"/><path d="M3 7h14v14"/>',
+    "sliders": '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.3"/><circle cx="8" cy="17" r="2.3"/>',
+    "expand": '<rect x="8" y="8" width="8" height="8" rx="1.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6"/><path d="m10.6 4.4 1.4-1.6 1.4 1.6M10.6 19.6l1.4 1.6 1.4-1.6M4.4 10.6 2.8 12l1.6 1.4M19.6 10.6l1.6 1.4-1.6 1.4"/>',
+    "cutout": '<circle cx="12" cy="12" r="8.5" stroke-dasharray="2.6 2.4"/><circle cx="12" cy="10" r="2.4"/><path d="M7.6 17.4c.8-2.3 2.4-3.4 4.4-3.4s3.6 1.1 4.4 3.4"/>',
+    "chip": '<rect x="7" y="7" width="10" height="10" rx="1.6"/><path d="M10 3.5V7M14 3.5V7M10 17v3.5M14 17v3.5M3.5 10H7M3.5 14H7M17 10h3.5M17 14h3.5"/><path d="M10.2 12h3.6"/>',
+    "tracks": '<rect x="3" y="6" width="9" height="4.2" rx="1.2"/><rect x="14" y="6" width="7" height="4.2" rx="1.2"/><rect x="3" y="13.8" width="5" height="4.2" rx="1.2"/><rect x="10" y="13.8" width="11" height="4.2" rx="1.2"/>',
+    "target": '<circle cx="11" cy="11" r="6.2"/><circle cx="11" cy="11" r="1.6"/><path d="M11 2.8v2.4M11 16.8v2.4M2.8 11h2.4M16.8 11h2.4"/><path d="m15.8 15.8 4.7 4.7"/>',
+    "zoomin": '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.9-4.9M10.5 7.8v5.4M7.8 10.5h5.4"/>',
+    "lastframe": '<rect x="3" y="5" width="14" height="14" rx="2"/><path d="M21 8.5v7"/><path d="m8.2 9.2 4 2.8-4 2.8z"/>',
+    "redo": '<rect x="3.5" y="3.5" width="17" height="17" rx="2.5" stroke-dasharray="3.2 2.6"/><path d="M15.4 10A4 4 0 1 0 15.8 13.6"/><path d="M15.8 6.9V10.2h-3.3"/>',
+    "bot": '<rect x="5" y="8.5" width="14" height="11" rx="3.2"/><path d="M12 4.5v4M9.2 13.2h.01M14.8 13.2h.01M9.6 16.4h4.8"/><circle cx="12" cy="3.4" r="1"/><path d="M3 13v3M21 13v3"/>',
+    "site": '<path d="M2.5 20.5h19"/><path d="M5 20.5V12l5-2.8v11.3"/><path d="M10 20.5V8.5l9 3.5v8.5"/><path d="M13 15h2.2M13 18h2.2M7 14.5h.01M7 17.5h.01"/>',
+    "roomview": '<path d="M3 8 12 4l9 4v8l-9 4-9-4z"/><path d="M3 8l9 4 9-4M12 12v8"/><circle cx="12" cy="12" r="1.3"/>',
+    "match": '<rect x="3" y="5.5" width="12" height="9" rx="1.6"/><rect x="9" y="9.5" width="12" height="9" rx="1.6"/>',
+    "monitor": '<rect x="3" y="4" width="18" height="12.5" rx="2"/><path d="M8 20.5h8M12 16.5v4"/>',
+    "combine": '<rect x="3" y="7" width="7.5" height="10" rx="1.6"/><rect x="13.5" y="7" width="7.5" height="10" rx="1.6"/><path d="M10.5 12h3"/>',
+    "text": '<path d="M5 6.5V5h14v1.5M12 5v14M9 19h6"/>',
+    "list": '<path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="M4.2 6.5h.01M4.2 12h.01M4.2 17.5h.01"/>',
+    "note": '<path d="M5 4h14a1 1 0 0 1 1 1v9l-6 6H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M14 20v-5a1 1 0 0 1 1-1h5"/>',
+    "sound": '<path d="M4 10v4h3.5L12 18V6L7.5 10z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+    "dof": '<circle cx="9" cy="12" r="5.5"/><circle cx="9" cy="12" r="1.8"/><path d="M17.5 7.5v9M20.5 9.5v5"/>',
+    "lensfx": '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.4"/><path d="M5.5 5.5l3 3M18.5 5.5l-3 3"/><path d="M16 4.2l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z"/>',
+    "fit": '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="8" y="8.5" width="8" height="7" rx="1"/>',
+    "film_cut": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',
+})
+
+
 _ICON_CACHE = {}
 
 
