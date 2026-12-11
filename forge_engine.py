@@ -26,6 +26,7 @@ class Engine(QObject):
         self._id = 0
         self._busy = None               # (id, key, callback)
         self._wait = []                 # [(key, msg, callback)]
+        self._was_ready = False
         self._line.connect(self._on_line)
 
     def available(self):
@@ -52,6 +53,7 @@ class Engine(QObject):
             if sys.platform == "win32":
                 kw["creationflags"] = 0x08000000        # no console window
             self._set("starting")
+            self._was_ready = False
             self.proc = subprocess.Popen([exe, "-b", "--factory-startup", "--python", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                          text=True, bufsize=1, env=env, **kw)
         except Exception as e:
@@ -79,6 +81,13 @@ class Engine(QObject):
         except Exception:
             return
         if m.get("closed"):
+            if not self._was_ready and self.proc is not None:       # an engine from an in-program update that cannot even start: go back to the one from the installer
+                try:
+                    import engine_update
+                    if fusion_bridge.find_blender(self.settings) == engine_update.user_engine():
+                        os.remove(os.path.join(engine_update.user_core(), "ok.txt"))
+                except Exception:
+                    pass
             if self.state != "off":
                 self._set("off")
             cb = self._busy
@@ -87,6 +96,7 @@ class Engine(QObject):
                 cb[2]({"ok": False, "error": "The 3D engine stopped."})
             return
         if m.get("ready"):
+            self._was_ready = True
             self._set("ready")
             self._pump()
             return

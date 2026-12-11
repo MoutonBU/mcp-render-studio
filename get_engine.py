@@ -17,6 +17,18 @@ def url(ver):
     return "https://download.blender.org/release/Blender%s/blender-%s-windows-x64.zip" % (major, ver)
 
 
+def unpack(zp, dest, version=""):
+    """unzip the engine download into `dest`, rename and tidy it. True when dest/mot_engine.exe exists afterwards"""
+    parent = os.path.dirname(dest)
+    shutil.rmtree(dest, ignore_errors=True)
+    os.makedirs(dest)
+    with zipfile.ZipFile(zp) as z:
+        top = {n.split("/")[0] for n in z.namelist() if "/" in n}
+        z.extractall(parent)
+    src = os.path.join(parent, sorted(top)[0])
+    return _tidy(src, dest, version)
+
+
 def main():
     if os.path.exists(os.path.join(DEST, "mot_engine.exe")):
         print("engine already there:", DEST)
@@ -25,13 +37,16 @@ def main():
     u = url(VERSION)
     print("downloading", u)
     urllib.request.urlretrieve(u, zp)
-    shutil.rmtree(DEST, ignore_errors=True)
-    os.makedirs(DEST)
-    with zipfile.ZipFile(zp) as z:
-        top = {n.split("/")[0] for n in z.namelist() if "/" in n}
-        z.extractall(os.path.join(HERE, "engine"))
+    ok = unpack(zp, DEST, VERSION)
     os.remove(zp)
-    src = os.path.join(HERE, "engine", sorted(top)[0])
+    if not ok:
+        print("blender.exe missing after unpacking")
+        return 1
+    print("engine ready:", DEST)
+    return 0
+
+
+def _tidy(src, DEST, version=""):
     for name in os.listdir(src):                        # the zip holds one folder: move its content to engine/core
         shutil.move(os.path.join(src, name), os.path.join(DEST, name))
     shutil.rmtree(src, ignore_errors=True)
@@ -46,11 +61,11 @@ def main():
             pass
     for d in glob_dirs(DEST, ("locale", "studiolights")):          # not needed when Blender runs in the background
         shutil.rmtree(d, ignore_errors=True)
-    if not os.path.exists(os.path.join(DEST, "mot_engine.exe")):
-        print("blender.exe missing after unpacking")
-        return 1
-    print("engine ready:", DEST)
-    return 0
+    try:
+        open(os.path.join(DEST, "version.txt"), "w").write(version)
+    except OSError:
+        pass
+    return os.path.exists(os.path.join(DEST, "mot_engine.exe"))
 
 
 def glob_dirs(root, names):

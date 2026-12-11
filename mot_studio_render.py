@@ -2634,10 +2634,36 @@ class MainWindow(QMainWindow):
                     QMessageBox.information(self, APP_NAME, "Version %s is available (you have %s). Click the red update button at the bottom." % (UC.vtext(res["ver"]), UC.vtext(cur)))
                 else:
                     self._offer_update(res)
-            elif manual:
-                self.toast("You have the latest version (%s)." % UC.vtext(cur))
+            else:
+                if manual:
+                    self.toast("You have the latest version (%s)." % UC.vtext(cur))
+                self._engine_hook(manual)
         th.done.connect(done)
         th.start()
+
+    def _engine_hook(self, manual):
+        """the 3D engine of MOT Forge updates with the same Update: look for a newer one (once a day on its own, always when asked)"""
+        import threading
+        import time as _t
+        import engine_update as EU
+        if not manual and _t.time() - float(SETTINGS.get("engine_check_ts", 0)) < 86400:
+            return
+        SETTINGS["engine_check_ts"] = _t.time()
+        box = {}
+        threading.Thread(target=lambda: box.update(res=EU.newer_available(), done=True), daemon=True).start()
+        tm = QTimer(self)
+
+        def poll():
+            if not box.get("done"):
+                return
+            tm.stop()
+            tm.deleteLater()
+            if box.get("res"):
+                EU.run_dialog(self, quiet=True)
+            elif manual:
+                self.toast("The 3D engine is up to date (%s)." % (EU.installed_version() or "built in"))
+        tm.timeout.connect(poll)
+        tm.start(500)
 
     def _offer_update(self, res):
         if getattr(self, "_offered", None) == res["ver"]:

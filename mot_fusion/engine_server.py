@@ -59,11 +59,93 @@ def make_mesh(sp, name):
     return me
 
 
+def add_auto(ob, m, objs):
+    """a modifier found by the catalog (new in the engine): its Blender type id is in m["bl"], settings are keyed by the property names"""
+    mod = ob.modifiers.new(name=m["name"], type=m["bl"])
+    for k, v in m.get("params", {}).items():
+        try:
+            pr = mod.bl_rna.properties[k]
+            if pr.type == "POINTER":
+                v = objs.get(v)
+                if v is None:
+                    continue
+            elif pr.subtype in ("ANGLE", "EULER") or getattr(pr, "unit", "") == "ROTATION":
+                v = [math.radians(x) for x in v] if isinstance(v, (list, tuple)) else math.radians(float(v))
+            elif isinstance(v, list):
+                v = tuple(v)
+            setattr(mod, k, v)
+        except Exception:
+            pass
+    return mod
+
+
+SKIP_TYPES = {"NODES", "CLOTH", "COLLISION", "DYNAMIC_PAINT", "EXPLODE", "FLUID", "OCEAN", "PARTICLE_INSTANCE", "PARTICLE_SYSTEM", "SOFT_BODY", "SURFACE", "HOOK", "ARMATURE", "LATTICE", "CURVE",
+              "MESH_CACHE", "MESH_SEQUENCE_CACHE", "USD_MESH_CACHE", "MESH_DEFORM", "SURFACE_DEFORM", "CORRECTIVE_SMOOTH_BIND", "SKIN", "MULTIRES", "VOLUME_DISPLACE", "VOLUME_TO_MESH", "WARP", "UV_PROJECT",
+              "UV_WARP", "DATA_TRANSFER", "NORMAL_EDIT", "WEIGHTED_NORMAL", "VERTEX_WEIGHT_EDIT", "VERTEX_WEIGHT_MIX", "VERTEX_WEIGHT_PROXIMITY", "LAPLACIANDEFORM", "MESH_TO_VOLUME", "GREASE_PENCIL"}
+SKIP_PROPS = {"name", "type", "persistent_uid", "show_viewport", "show_render", "show_in_editmode", "show_on_cage", "show_expanded", "use_pin_to_last", "is_override_data", "is_active", "is_override_data"}
+
+
+def cmd_catalog(msg):
+    """list every modifier this engine can add to a mesh, with its settings, so the Modifier List always matches the engine in use"""
+    known = {v[0] for v in maxmods.MAX.values()}
+    wipe()
+    me = bpy.data.meshes.new("cat")
+    me.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [], [(0, 1, 2, 3)])
+    ob = bpy.data.objects.new("cat", me)
+    bpy.context.scene.collection.objects.link(ob)
+    items = bpy.types.Modifier.bl_rna.properties["type"].enum_items
+    out = {}
+    for it in items:
+        t = it.identifier
+        if t in SKIP_TYPES or t in known:
+            continue
+        try:
+            mod = ob.modifiers.new(name="t", type=t)
+        except Exception:
+            continue
+        if mod is None:
+            continue
+        specs = []
+        for pr in mod.bl_rna.properties:
+            k = pr.identifier
+            if k in SKIP_PROPS or pr.is_readonly or pr.is_hidden or k.startswith(("show_", "is_")):
+                continue
+            d = {"key": k, "label": pr.name or k, "attr": k, "deg": False, "items": None, "step": None, "lo": None, "hi": None}
+            try:
+                val = getattr(mod, k)
+                if pr.type == "FLOAT" and pr.array_length == 0:
+                    ang = pr.subtype == "ANGLE"
+                    d.update(type="float", default=math.degrees(val) if ang else float(val), deg=ang, lo=math.degrees(pr.hard_min) if ang else pr.hard_min, hi=math.degrees(pr.hard_max) if ang else pr.hard_max, step=0.1)
+                elif pr.type == "FLOAT" and pr.array_length == 3:
+                    ang = pr.subtype in ("EULER", "ANGLE")
+                    d.update(type="vec", default=[math.degrees(x) if ang else float(x) for x in val], deg=ang, lo=-1000.0, hi=1000.0)
+                elif pr.type == "INT" and pr.array_length == 0:
+                    d.update(type="int", default=int(val), lo=pr.hard_min, hi=pr.hard_max)
+                elif pr.type == "BOOLEAN" and pr.array_length == 0:
+                    d.update(type="bool", default=bool(val))
+                elif pr.type == "ENUM" and not pr.is_enum_flag:
+                    d.update(type="enum", default=str(val), items=[e.identifier for e in pr.enum_items])
+                elif pr.type == "POINTER" and pr.fixed_type is not None and pr.fixed_type.identifier == "Object":
+                    d.update(type="object", default="")
+                else:
+                    continue
+            except Exception:
+                continue
+            specs.append(d)
+        label = mod.bl_rna.name.replace(" Modifier", "")
+        out[label] = {"bl": t, "doc": it.description or label, "params": specs}
+        ob.modifiers.remove(mod)
+    return {"catalog": out, "engine": bpy.app.version_string}
+
+
 def add_mods(ob, sp, objs):
     for m in sp.get("mods", []):
         if not m.get("on", True):
             continue
         name, vals = m["name"], m.get("params", {})
+        if m["type"] == "auto":
+            add_auto(ob, m, objs)
+            continue
         if m["type"] == "max":
             spec = {p["key"]: p for p in params.MODS[name][1]}
             other = objs.get(vals.get("object")) if name == "Boolean" else None
@@ -312,6 +394,8 @@ def handle(msg):
         return {"blender": bpy.app.version_string}
     if c == "geometry":
         return cmd_geometry(msg)
+    if c == "catalog":
+        return cmd_catalog(msg)
     if c == "usd_export":
         return cmd_usd_export(msg)
     if c == "render":

@@ -1,3 +1,9 @@
+## 1.0.467
+- **The 3D engine updates itself.** The suite's Update (and Forge: Help > Update the 3D engine) looks for a newer engine once a day, downloads it, runs it through a test of every modifier and node, and only switches to it when all pass. If anything fails, the current engine stays. No new installer needed.
+- **New modifiers appear by themselves.** Forge asks the engine which modifiers it has and lists any beyond the hand-made ones under Modifiers > More modifiers, with their settings. Added: Screw, Wireframe, Shrinkwrap, Build, Corrective Smooth, Laplacian Smooth.
+- Fixed: the Edge Split modifier did not work.
+- Help > Licences in Forge.
+
 ## 1.0.466
 - **MOT Forge (stage 2): the 3D engine is built in.** It comes inside the installer and runs hidden in the background, so there is nothing to download or install. Needs the full installer (a bigger download, about 450 MB).
 - **Modifier List** (Max style): Bend, Taper, Twist, Stretch, Noise, Push, Shell, TurboSmooth, Symmetry, Array, Chamfer, Relax, Optimize, Spherify, Cylindrify, Wave, Boolean, Edge Split, Weld, Triangulate, Remesh. Each has its own settings, a stack you can reorder, switch off or remove.

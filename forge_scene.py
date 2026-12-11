@@ -138,10 +138,9 @@ class Obj:
         out = []
         for m in self.mods:
             if m.get("on", True):
-                for k in ("Instance", "object"):
-                    n = m.get("params", {}).get(k)
-                    if n:
-                        out.append(n)
+                for v in m.get("params", {}).values():
+                    if isinstance(v, str) and v:
+                        out.append(v)
         return out
 
     def base_geo(self):

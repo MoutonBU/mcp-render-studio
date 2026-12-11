@@ -23,7 +23,7 @@ MAX = {
     "Skin": ("SKIN", {}, "Turns a line of edges into a solid skin"),
     "Boolean": ("BOOLEAN", {"operation": "DIFFERENCE"}, "Cuts with another object (select it too)"),
     "FFD (Lattice)": ("LATTICE", {"_lattice": True}, "Free-form deformation on a lattice box"),
-    "Edge Split (Smooth Normals)": ("EDGE_SPLIT", {}, "Hard edges where the angle is sharp"),
+    "Edge Split": ("EDGE_SPLIT", {}, "Hard edges where the angle is sharp"),
     "Weld": ("WELD", {"merge_threshold": 0.001}, "Joins vertices that lie together"),
     "Triangulate": ("TRIANGULATE", {}, "Splits every face into triangles"),
     "Remesh": ("REMESH", {}, "Rebuilds the surface evenly"),

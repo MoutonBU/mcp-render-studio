@@ -19,6 +19,7 @@ import look
 import forge_scene as FS
 from forge_scene import PRIMS, Obj, Scene, PR
 import forge_engine
+import engine_update
 
 GOLD = "#d9c27a"
 QSS = """
@@ -367,11 +368,11 @@ class Network(QGraphicsView):
                 self.g.addLine(x, y + 13, x + 22, y + 13, QPen(QColor("#7b838f"), 1.5))
                 x += 22
                 on = m.get("on", True)
-                fill = "#4a6b52" if m["type"] == "max" else "#5a4a78"
+                fill = {"max": "#4a6b52", "auto": "#6b5a3a"}.get(m["type"], "#5a4a78")
                 if not on:
                     fill = "#3a3e46"
                 w = max(80, 14 + 7 * len(m["name"]))
-                self.g.addItem(NodeItem(x, y, w, m["name"], fill, "#8fb39a" if m["type"] == "max" else "#8a6fab", "#e9ecef" if on else "#7b838f", lambda oo=o: self.win.select(oo)))
+                self.g.addItem(NodeItem(x, y, w, m["name"], fill, {"max": "#8fb39a", "auto": "#b39a6f"}.get(m["type"], "#8a6fab"), "#e9ecef" if on else "#7b838f", lambda oo=o: self.win.select(oo)))
                 x += w
             y += 36
         self.g.setSceneRect(self.g.itemsBoundingRect().adjusted(-6, -6, 30, 6))
@@ -455,6 +456,7 @@ class ForgeWindow(QMainWindow):
         self.simple = bool(look.SETTINGS.get("forge_simple", True))
         self.engine = forge_engine.Engine(look.SETTINGS)
         self.engine.state_changed.connect(self._engine_state)
+        self.auto, self._cat_stamp = engine_update.load_catalog()          # modifiers the engine in use offers beyond the hand-made ones
         self._geo_timer = QTimer(self)
         self._geo_timer.setSingleShot(True)
         self._geo_timer.timeout.connect(self._geo_sync)
@@ -465,6 +467,7 @@ class ForgeWindow(QMainWindow):
         t = QTimer(self)
         t.timeout.connect(self._usd_check)
         t.start(3000)
+        QTimer.singleShot(2500, self._ensure_catalog)
 
     # ------------------------------------------------------------ building the window
     def _build(self):
@@ -587,11 +590,9 @@ class ForgeWindow(QMainWindow):
         add("&Tools", [("Select", lambda: self.set_tool("select"), "Q"), ("Move", lambda: self.set_tool("move"), "W"), ("Rotate", lambda: self.set_tool("rotate"), "E"), ("Scale", lambda: self.set_tool("scale"), "R")])
         add("&Views", [("Four views", lambda: self.set_layout("quad")), ("Perspective only", lambda: self.set_layout("one")), None, ("Reset views", self.reset_views, "Home")])
         add("&Create", [(k, (lambda kk=k: self.add_shape(kk))) for k in list(PRIMS) + list(FS.LIGHT_KINDS)])
-        mm = self._mbar.addMenu("&Modifiers")
-        mm.setToolTipsVisible(True)
-        for n, (doc, _p) in PR.MODS.items():
-            a = mm.addAction(n, lambda nn=n: self.add_mod("max", nn))
-            a.setToolTip(doc)
+        self._mods_menu = self._mbar.addMenu("&Modifiers")
+        self._mods_menu.setToolTipsVisible(True)
+        self._fill_mods(self._mods_menu)
         pm = self._mbar.addMenu("&Procedural")
         pm.setToolTipsVisible(True)
         for n, (doc, _p) in PR.NODES.items():
@@ -599,7 +600,42 @@ class ForgeWindow(QMainWindow):
             a.setToolTip(doc)
         add("&USD", [("Import USD...", self.import_usd), ("Export USD...", self.export_usd), ("Reload changed USD", self.reload_usd)])
         add("&Rendering", [("Render picture...", self.render_dialog, "F9")])
-        add("&Help", [("How to start", self.show_help)])
+        add("&Help", [("How to start", self.show_help), None, ("Update the 3D engine...", self.update_engine), ("Licences", self.show_licences)])
+
+    def _fill_mods(self, m):
+        m.clear()
+        for n, (doc, _p) in PR.MODS.items():
+            m.addAction(n, lambda nn=n: self.add_mod("max", nn)).setToolTip(doc)
+        if self.auto:
+            sub = m.addMenu("More modifiers (from the engine)")
+            sub.setToolTipsVisible(True)
+            for n, d in sorted(self.auto.items()):
+                sub.addAction(n, lambda nn=n: self.add_mod("auto", nn)).setToolTip(d.get("doc", ""))
+
+    def _mod_specs(self, m):
+        if m["type"] == "auto":
+            return self.auto.get(m["name"], {}).get("params", [])
+        return (PR.MODS if m["type"] == "max" else PR.NODES)[m["name"]][1]
+
+    def _ensure_catalog(self):
+        """ask the engine which modifiers it has; done again whenever the engine changes, so new ones appear by themselves"""
+        if not self.engine.available() or (self.auto and self._cat_stamp == engine_update.stamp()):
+            return
+
+        def got(r):
+            if r.get("ok") and r.get("catalog") is not None:
+                self.auto = r["catalog"]
+                engine_update.save_catalog(self.auto)
+                self._cat_stamp = engine_update.stamp()
+                self._fill_mods(self._mods_menu)
+        self.engine.request({"cmd": "catalog"}, got, key="catalog")
+
+    def update_engine(self):
+        engine_update.run_dialog(self)
+
+    def show_licences(self):
+        QMessageBox.information(self, "Licences", "MOT Forge uses a free, open-source 3D engine in the background. It is licensed under the GNU General Public Licence (GPL), "
+                                "which allows it to be shipped with this program. The licence text is in the engine folder (engine\\core\\license) of the installation.")
 
     def show_help(self):
         QMessageBox.information(self, "MOT Forge", "1. Pick a shape on the right (Create) and it appears in the views.\n2. Click a shape to select it, then use Move, Rotate or Scale on the toolbar and drag.\n"
@@ -1080,9 +1116,7 @@ class ForgeWindow(QMainWindow):
     def _mod_menu(self):
         m = QMenu(self)
         m.setToolTipsVisible(True)
-        for n, (doc, _p) in PR.MODS.items():
-            a = m.addAction(n, lambda nn=n: self.add_mod("max", nn))
-            a.setToolTip(doc)
+        self._fill_mods(m)
         m.exec(self.m_add.mapToGlobal(self.m_add.rect().bottomLeft()))
 
     def add_mod(self, typ, name):
@@ -1090,7 +1124,7 @@ class ForgeWindow(QMainWindow):
         if o is None or not o.is_mesh:
             self.statusBar().showMessage("Select a shape first, then add the %s." % name, 5000)
             return
-        spec = (PR.MODS if typ == "max" else PR.NODES)[name][1]
+        spec = self.auto[name]["params"] if typ == "auto" else (PR.MODS if typ == "max" else PR.NODES)[name][1]
         params = PR.defaults(spec)
         for k in ("Instance", "object"):
             if k in params and not params[k]:
@@ -1098,7 +1132,10 @@ class ForgeWindow(QMainWindow):
                 params[k] = other
                 if not other:
                     self.statusBar().showMessage("%s needs a second shape to work with. Add one, then choose it in Modify." % name, 7000)
-        o.mods.append({"type": typ, "name": name, "on": True, "params": params})
+        mod = {"type": typ, "name": name, "on": True, "params": params}
+        if typ == "auto":
+            mod["bl"] = self.auto[name]["bl"]
+        o.mods.append(mod)
         self._stack_obj = None
         self.cmd_tabs.setCurrentIndex(1)
         self.refresh()
@@ -1144,7 +1181,7 @@ class ForgeWindow(QMainWindow):
             cb.toggled.connect(lambda v, mm=m: self._mod_on(mm, v))
             head.addWidget(cb)
             nm = QLabel(m["name"])
-            nm.setStyleSheet("font-weight:600; color:%s;" % ("#8fb39a" if m["type"] == "max" else "#b59cd6"))
+            nm.setStyleSheet("font-weight:600; color:%s;" % ({"max": "#8fb39a", "auto": "#d6b58f"}.get(m["type"], "#b59cd6")))
             head.addWidget(nm, 1)
             for txt, what in (("▲", "up"), ("▼", "down"), ("✕", "del")):
                 b = QPushButton(txt)
@@ -1153,8 +1190,7 @@ class ForgeWindow(QMainWindow):
                 b.clicked.connect(lambda _=0, ii=i, w=what: self._mod_action(o, ii, w))
                 head.addWidget(b)
             fl.addLayout(head)
-            specs = (PR.MODS if m["type"] == "max" else PR.NODES)[m["name"]][1]
-            for sp in specs:
+            for sp in self._mod_specs(m):
                 val = m["params"].get(sp["key"], sp["default"])
                 fl.addWidget(param_row(sp, val, lambda v, mm=m, k=sp["key"]: self._mod_param(mm, k, v), others))
             self.stack_lay.addWidget(fr)

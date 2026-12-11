@@ -20,6 +20,13 @@ def _data_dir():
 
 def bundled_engine():
     """The 3D engine that comes inside the installer (engine/core next to the program), hidden. '' when this install does not carry it."""
+    try:
+        import engine_update
+        u = engine_update.user_engine()
+        if u:
+            return u                    # an engine installed by an in-program update (it passed its self-test)
+    except Exception:
+        pass
     names = ("mot_engine.exe", "blender.exe", "blender")
     for base in (os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else "", _HERE, getattr(sys, "_MEIPASS", "")):
         for n in names:
