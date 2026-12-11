@@ -287,6 +287,12 @@ class Node(QGraphicsItem):
         self._sample_rect = None
         self.grip = Grip(self)
         self.corners = Corners(self)
+        try:
+            from PySide6.QtCore import QTimer
+            import card_icons
+            QTimer.singleShot(0, lambda n=self: card_icons.apply(n))        # once the card has built its controls
+        except Exception:
+            pass
 
     MIN_W, MIN_H = 160, 100
 
@@ -2296,6 +2302,8 @@ class NodeCanvas(QGraphicsView):
     def _add_menu(self):
         m = QMenu(self)
         m.addAction("Search nodes (Space)", self.spotlight)
+        import card_icons
+        card_icons.menu_action(m, self)
         m.addSeparator()
         m.addAction("Upload picture...", self.add_images_dialog)
         m.addAction("Paste picture (Ctrl+V)", self.paste)
@@ -2372,6 +2380,9 @@ class NodeCanvas(QGraphicsView):
         else:
             self.spotlight(pos)                               # right-click on empty canvas: the node list, like Magnific
             return
+        m.addSeparator()
+        import card_icons
+        card_icons.menu_action(m, self)
         for h in MENU_HOOKS:
             try:
                 h(self, m, it)

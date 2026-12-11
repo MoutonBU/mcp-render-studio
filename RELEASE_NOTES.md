@@ -1,3 +1,8 @@
+## 1.0.462
+
+- Icons on the controls inside the cards: the image generator (Generate, Write prompt, Detail 2x, Web search, Cut out, Upscale, Depth of field, Lens effects...), the video generator, the video upscaler, Match angle (room / exterior) and Match angle (Reference, Swap, Room viewer, Lock camera, Object sheet, Check and fix...), Mark & edit and more.
+- New switch "Icons only on cards" (in the + menu and the card right-click menu): the words move into the tooltip and only the icon shows, for a calmer, smaller card. Off by default; the words stay for Generate, Depth of field and Lens effects because they change while you work.
+
 ## 1.0.461
 
 - A new set of clear line icons for every card and generator (upscalers, camera angles, variations, crop, adjust, expand, remove background, neural enhancer, video timeline, mark and edit, area upscale, video frame, redo region, prompt agent, site and room viewer, match angle, text, list, note, capture, upload and more). Each card now has its own icon: no two share one any more.
