@@ -10,7 +10,7 @@ from PySide6.QtCore import QPointF, QRectF, QTimer, Qt
 from PySide6.QtGui import QColor, QImage, QMatrix4x4, QOpenGLFunctions, QPainter, QPen, QSurfaceFormat, QVector3D
 from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLFramebufferObject, QOpenGLFramebufferObjectFormat, QOpenGLShader, QOpenGLShaderProgram, QOpenGLVertexArrayObject
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QFrame, QGridLayout, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget)
 
 import site_guide as S
 import numpy as np
@@ -785,37 +785,91 @@ class _Sink:
     def addLayout(self, *a, **k): pass
 
 
-class _Section(QWidget):
-    """A titled block of controls that folds shut."""
-    def __init__(self, title, open_=True):
+def _chev(open_, color="#9b968a", size=12, scale=3):
+    """A small crisp chevron (down when open, right when closed)."""
+    from PySide6.QtGui import QPixmap, QPainter, QPen, QColor
+    from PySide6.QtCore import QPointF
+    pm = QPixmap(size * scale, size * scale)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor(color))
+    pen.setWidthF(1.6 * scale)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    k = scale
+    if open_:
+        p.drawPolyline([QPointF(3 * k, 4.5 * k), QPointF(6 * k, 7.5 * k), QPointF(9 * k, 4.5 * k)])
+    else:
+        p.drawPolyline([QPointF(4.5 * k, 3 * k), QPointF(7.5 * k, 6 * k), QPointF(4.5 * k, 9 * k)])
+    p.end()
+    pm.setDevicePixelRatio(float(scale))
+    return pm
+
+
+class _Section(QFrame):
+    """A card with an icon, a title and a chevron; click the header to fold it."""
+    def __init__(self, title, icon="cube", open_=True):
         super().__init__()
-        from PySide6.QtWidgets import QToolButton, QFrame, QGridLayout
+        import look
+        self.setObjectName("rvsec")
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
-        self.head = QToolButton()
-        self.head.setText(title)
-        self.head.setCheckable(True)
-        self.head.setChecked(open_)
-        self.head.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.head.setArrowType(Qt.ArrowType.DownArrow if open_ else Qt.ArrowType.RightArrow)
-        from PySide6.QtWidgets import QSizePolicy
-        self.head.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.head.setStyleSheet("QToolButton{border:none;border-bottom:1px solid #3a3f47;text-align:left;font-weight:700;color:#e3d9b0;padding:7px 4px;}QToolButton:hover{color:#ffffff;}")
-        self.head.setMinimumWidth(10)
+        self.head = QFrame()
+        self.head.setObjectName("rvhead")
+        self.head.setCursor(Qt.CursorShape.PointingHandCursor)
+        h = QHBoxLayout(self.head)
+        h.setContentsMargins(12, 9, 12, 9)
+        h.setSpacing(9)
+        self.ic = QLabel()
+        self.ic.setPixmap(look.icon_pixmap(icon, "#d9c27a", 18))
+        self.ic.setFixedSize(20, 20)
+        self.tt = QLabel(title)
+        self.tt.setObjectName("rvtitle")
+        self.ch = QLabel()
+        self.ch.setFixedSize(14, 14)
+        h.addWidget(self.ic)
+        h.addWidget(self.tt, 1)
+        h.addWidget(self.ch)
         self.body = QFrame()
+        self.body.setObjectName("rvbody")
         self.grid = QGridLayout(self.body)
-        self.grid.setContentsMargins(6, 8, 6, 10)
+        self.grid.setContentsMargins(12, 4, 12, 12)
         self.grid.setHorizontalSpacing(8)
-        self.grid.setVerticalSpacing(7)
-        self.body.setVisible(open_)
-        self.head.toggled.connect(self._tog)
+        self.grid.setVerticalSpacing(8)
+        self._open = open_
+        self._sync()
+        self.head.mousePressEvent = lambda e: self.set_open(not self._open)
         v.addWidget(self.head)
         v.addWidget(self.body)
 
-    def _tog(self, on):
-        self.body.setVisible(on)
-        self.head.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)
+    def set_open(self, on):
+        self._open = bool(on)
+        self._sync()
+
+    def _sync(self):
+        self.body.setVisible(self._open)
+        self.ch.setPixmap(_chev(self._open))
+
+
+RV_QSS = """
+QFrame#rvsec{background:#161512;border:1px solid #2a2721;border-radius:10px;}
+QFrame#rvhead{background:transparent;border:none;}
+QFrame#rvhead:hover QLabel#rvtitle{color:#ffffff;}
+QLabel#rvtitle{color:#e6dcb2;font-size:13px;font-weight:700;background:transparent;}
+QFrame#rvbody{background:transparent;border:none;}
+QFrame#rvbody QLabel{color:#9b968a;background:transparent;}
+QFrame#rvbody QLabel#rvfov{color:#d9c27a;font-weight:600;}
+QFrame#rvbody QPushButton{background:#201e19;border:1px solid #302c24;border-radius:7px;padding:5px 10px;min-height:20px;color:#eceef0;}
+QFrame#rvbody QPushButton:hover{background:#2b2618;border:1px solid #b39a55;color:#fff6dc;}
+QFrame#rvbody QPushButton#rvprimary{background:#b39a55;border:1px solid #b39a55;color:#1a1608;font-weight:700;border-radius:8px;padding:8px 12px;min-height:22px;}
+QFrame#rvbody QPushButton#rvprimary:hover{background:#e0cf94;border:1px solid #e0cf94;color:#1a1608;}
+QPushButton#rvshot{background:#d9c27a;border:none;color:#1b1608;font-weight:800;font-size:15px;border-radius:10px;padding:12px 18px;min-height:26px;}
+QPushButton#rvshot:hover{background:#ecd994;}
+QPushButton#rvshot:pressed{background:#b39a55;}
+"""
 
 
 class RoomViewer(QDialog):
@@ -1084,7 +1138,7 @@ class RoomViewer(QDialog):
         panel = QWidget()
         pv = QVBoxLayout(panel)
         pv.setContentsMargins(0, 0, 6, 0)
-        pv.setSpacing(2)
+        pv.setSpacing(10)
 
         def L(t, tip=""):
             q = QLabel(t)
@@ -1101,21 +1155,21 @@ class RoomViewer(QDialog):
                 w.setMinimumContentsLength(8)
             return w
         # 1 model
-        sm = _Section("1  Model", True)
+        sm = _Section("Model", "cube", True)
         g = sm.grid
-        self.open_btn.setStyleSheet("font-weight:700;padding:8px 10px;")
+        self.open_btn.setObjectName("rvprimary")
         g.addWidget(self.open_btn, 0, 0, 1, 2)
         g.addWidget(L("Up axis"), 1, 0)
         g.addWidget(fit(self.up_box), 1, 1)
         self.name_lab.setWordWrap(True)
         g.addWidget(self.name_lab, 2, 0, 1, 2)
         pv.addWidget(sm)
-        sb = _Section("No 3D model? Make one from a picture", False)
+        sb = _Section("No 3D model? Make one from a picture", "image", False)
         for i, bt in enumerate((self.block_btn, self.img_btn, self.gen_btn)):
             sb.grid.addWidget(bt, i, 0)
         pv.addWidget(sb)
         # 2 walk
-        sw = _Section("2  Walk and lens", True)
+        sw = _Section("Walk and lens", "compass", True)
         g = sw.grid
         g.addWidget(L("Lens"), 0, 0)
         g.addWidget(fit(self.lens), 0, 1)
@@ -1127,10 +1181,10 @@ class RoomViewer(QDialog):
         g.addWidget(self.gpu_cb, 3, 0, 1, 3)
         pv.addWidget(sw)
         # 3 camera
-        sc = _Section("3  Camera (V-Ray style)", True)
+        sc = _Section("Camera  (V-Ray style)", "viewfinder", True)
         g = sc.grid
         g.addWidget(L("Film"), 0, 0)
-        g.addWidget(fit(self.film), 0, 1)
+        g.addWidget(fit(self.film, 88), 0, 1)
         g.addWidget(L("Distortion"), 0, 2)
         g.addWidget(fit(self.dist_sp), 0, 3)
         g.addWidget(L("Shift H"), 1, 0)
@@ -1144,14 +1198,14 @@ class RoomViewer(QDialog):
         g.addWidget(self.cam_reset, 3, 3)
         pv.addWidget(sc)
         # 4 what to show
-        ss = _Section("4  What to show", True)
+        ss = _Section("What to show", "layers", True)
         g = ss.grid
-        g.addWidget(self.cut_cb, 0, 0, 1, 2)
-        g.addWidget(fit(self.cut), 0, 2)
-        g.addWidget(self.clay_cb, 1, 0, 1, 3)
+        g.addWidget(self.cut_cb, 0, 0, 1, 3)
+        g.addWidget(fit(self.cut, 92), 0, 3)
+        g.addWidget(self.clay_cb, 1, 0, 1, 4)
         g.addWidget(L("Picture size"), 2, 0)
-        g.addWidget(fit(self.size_box), 2, 1, 1, 2)
-        g.addWidget(self.box_cb, 3, 0, 1, 3)
+        g.addWidget(fit(self.size_box), 2, 1, 1, 3)
+        g.addWidget(self.box_cb, 3, 0, 1, 4)
         for i, nm in enumerate(("x", "y", "up")):
             g.addWidget(L(nm + " from"), 4 + i, 0)
             g.addWidget(fit(self.bx[2 * i], 60), 4 + i, 1)
@@ -1161,7 +1215,7 @@ class RoomViewer(QDialog):
         g.addWidget(self.box_me, 7, 2, 1, 2)
         pv.addWidget(ss)
         # 5 match the reference
-        sr = _Section("5  Match the reference photo", False)
+        sr = _Section("Match the reference photo", "pin", False)
         g = sr.grid
         g.addWidget(self.ov_cb, 0, 0, 1, 3)
         g.addWidget(L("See-through"), 1, 0)
@@ -1172,7 +1226,7 @@ class RoomViewer(QDialog):
         g.addWidget(self.lock_lbl, 3, 0, 1, 3)
         pv.addWidget(sr)
         # 6 views and output
-        so = _Section("6  Views and output", True)
+        so = _Section("Views and output", "export", True)
         g = so.grid
         g.addWidget(L("Saved views"), 0, 0)
         g.addWidget(fit(self.marks_box), 0, 1)
@@ -1198,14 +1252,29 @@ class RoomViewer(QDialog):
         side = QVBoxLayout()
         side.setSpacing(8)
         side.addWidget(sa, 1)
-        self.shot_btn.setStyleSheet("font-weight:700;font-size:15px;padding:12px 18px;color:#1b1b1b;background:#d9c27a;border:none;border-radius:6px;")
-        self.shot_btn.setMinimumHeight(44)
+        self.shot_btn.setObjectName("rvshot")
+        self.shot_btn.setStyleSheet("")
+        self.shot_btn.setMinimumHeight(48)
         side.addWidget(self.shot_btn)
         wrap = QWidget()
         wrap.setLayout(side)
-        wrap.setFixedWidth(420)
+        wrap.setFixedWidth(410)
         main.addWidget(wrap)
         lay.addLayout(main, 1)
+        from PySide6.QtCore import QSize
+        import look
+        for bt, nm, dark in ((self.open_btn, "import", True), (self.block_btn, "room", False), (self.img_btn, "image", False), (self.gen_btn, "cube", False),
+                             (self.floor_btn, "floor", False), (self.over_btn, "eye", False), (self.cam_reset, "refresh", False),
+                             (self.box_me, "cube", False), (self.mark_btn, "save", False), (self.lock_btn, "pin", False),
+                             (self.lock_clr, "close", False), (self.shot_btn, "viewfinder", True)):
+            bt.setIcon(look.make_icon(nm, "#1a1608" if dark else "#d9c27a", 18 if bt is self.shot_btn else 16))
+            bt.setIconSize(QSize(20, 20) if bt is self.shot_btn else QSize(16, 16))
+        self.fov_lbl.setObjectName("rvfov")
+        self.fov_lbl.setStyleSheet("")
+        self.lock_lbl.setStyleSheet("color:#d9c27a;")
+        _q = look.light_qss(RV_QSS) if look.light() else RV_QSS
+        panel.setStyleSheet(_q)
+        wrap.setStyleSheet(_q)
         self._sections = (sm, sb, sw, sc, ss, sr, so)
 
     # ---- the canvas side

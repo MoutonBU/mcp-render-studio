@@ -1,3 +1,7 @@
+## 1.0.460
+
+- Room viewer: crisper, cleaner look. Each section is now a card with its own icon and a fold-out chevron; buttons carry icons (open, floor, overview, reset, box, save, pin, take shot); gold primary buttons for Open model and Take shot; even spacing and field heights. Same tools, same names.
+
 ## 1.0.459
 
 - Room viewer: tidier, friendlier layout. The picture now has the whole left side; the controls sit in one panel on the right in folding sections (Model, Walk and lens, Camera, What to show, Match the reference photo, Views and output). Take shot is a big button that stays in reach at the bottom of the panel. The "make a model from a picture" tools are tucked into their own section. Nothing was removed or renamed.
