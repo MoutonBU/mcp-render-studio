@@ -1163,6 +1163,10 @@ class RoomViewer(QDialog):
         g.addWidget(fit(self.up_box), 1, 1)
         self.name_lab.setWordWrap(True)
         g.addWidget(self.name_lab, 2, 0, 1, 2)
+        self.studio_btn = QPushButton("Studio 3D (Blender)...")
+        self.studio_btn.setToolTip("Opens Blender with the Fusion panel: 3ds Max style Create and Modify, Houdini style procedural nodes, and USD assets. Save what you make as USD, GLB or OBJ and open it here.")
+        self.studio_btn.clicked.connect(lambda: self.status.setText(__import__("fusion_bridge").launch_with_dialog(self)))
+        g.addWidget(self.studio_btn, 3, 0, 1, 2)
         pv.addWidget(sm)
         sb = _Section("No 3D model? Make one from a picture", "image", False)
         for i, bt in enumerate((self.block_btn, self.img_btn, self.gen_btn)):
@@ -1263,7 +1267,7 @@ class RoomViewer(QDialog):
         lay.addLayout(main, 1)
         from PySide6.QtCore import QSize
         import look
-        for bt, nm, dark in ((self.open_btn, "import", True), (self.block_btn, "room", False), (self.img_btn, "image", False), (self.gen_btn, "cube", False),
+        for bt, nm, dark in ((self.open_btn, "import", True), (self.studio_btn, "cube", False), (self.block_btn, "room", False), (self.img_btn, "image", False), (self.gen_btn, "cube", False),
                              (self.floor_btn, "floor", False), (self.over_btn, "eye", False), (self.cam_reset, "refresh", False),
                              (self.box_me, "cube", False), (self.mark_btn, "save", False), (self.lock_btn, "pin", False),
                              (self.lock_clr, "close", False), (self.shot_btn, "viewfinder", True)):
@@ -1316,17 +1320,23 @@ class RoomViewer(QDialog):
 
     # ---- model
     def open_model(self):
-        fp, _ = QFileDialog.getOpenFileName(self, "Open the 3D model of the room", os.path.expanduser("~"), "3D models (*.ifc *.glb *.gltf *.obj *.3ds *.stl *.ply);;All files (*.*)")
+        fp, _ = QFileDialog.getOpenFileName(self, "Open the 3D model of the room", os.path.expanduser("~"), "3D models (*.ifc *.glb *.gltf *.obj *.3ds *.stl *.ply *.usd *.usda *.usdc *.usdz *.blend);;All files (*.*)")
         if not fp:
             return
         self.status.setText("Reading the model (an IFC of a whole house can take a minute)...")
         self.open_btn.setEnabled(False)
         yup = self.up_box.currentIndex() == 1
         def read(prog):
-            if os.path.splitext(fp)[1].lower() in (".glb", ".gltf"):
+            path_ = fp
+            if os.path.splitext(fp)[1].lower() in (".usd", ".usda", ".usdc", ".usdz", ".blend"):
+                import fusion_bridge
+                import look
+                prog("Reading it through Blender (this can take a moment)...")
+                path_ = fusion_bridge.convert_to_glb(fp, look.SETTINGS)             # a hidden Blender turns it into a GLB, which the viewer reads with colours
+            if os.path.splitext(path_)[1].lower() in (".glb", ".gltf"):
                 try:
                     import gen3d
-                    soup, info = gen3d.load_colored(fp)
+                    soup, info = gen3d.load_colored(path_)
                     return soup, info, True
                 except Exception:
                     pass                                                  # trimesh could not read it: the program's own reader

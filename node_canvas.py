@@ -1713,6 +1713,12 @@ def node_icon_name(n):
     return ENTRY_STYLE[t][0] if t in ENTRY_STYLE else None
 
 
+def _open_studio(win):
+    from PySide6.QtWidgets import QMessageBox
+    import fusion_bridge
+    QMessageBox.information(win, "Studio 3D", fusion_bridge.launch_with_dialog(win))
+
+
 def entry_style(title):
     return ENTRY_STYLE.get(title) or ("cube", "Utilities")
 
@@ -2304,6 +2310,7 @@ class NodeCanvas(QGraphicsView):
         m.addAction("Search nodes (Space)", self.spotlight)
         import card_icons
         card_icons.menu_action(m, self)
+        m.addAction(QIcon(entry_tile("Room viewer", 28)), "Studio 3D (Blender)...", lambda: _open_studio(self.window()))
         m.addSeparator()
         m.addAction("Upload picture...", self.add_images_dialog)
         m.addAction("Paste picture (Ctrl+V)", self.paste)

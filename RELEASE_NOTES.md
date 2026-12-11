@@ -1,3 +1,13 @@
+## 1.0.463
+
+- NEW (work in progress): **Studio 3D**, a Blender add-on called MOT Fusion that mixes 3ds Max and Houdini in one simple panel. Start it from the Room viewer (Model section > Studio 3D) or the + menu. It needs Blender 4.2 or newer (free, blender.org); the program finds it, or asks for blender.exe once.
+  - Create: Max style primitives, lights and camera.
+  - Modify: a Max style Modifier List (Bend, Taper, Twist, Noise, Shell, TurboSmooth, Symmetry, Array, Chamfer, FFD, Boolean and more) with the stack and its settings in one place.
+  - Procedural: Houdini style nodes you stack like a network: Scatter, Copy to Points, PolyExtrude, Subdivide, Mountain, Array, Transform, Resample, Blast by Normal. Each shows its settings by name.
+  - USD: a library folder, Make asset from the selection, Place, and Reload when a USD changed on disk (so edits made in another USD program come back).
+  - Press Q in the 3D view for the Fusion pie menu.
+- The Room viewer now opens USD, USDZ and .blend files (a hidden Blender converts them).
+
 ## 1.0.462
 
 - Icons on the controls inside the cards: the image generator (Generate, Write prompt, Detail 2x, Web search, Cut out, Upscale, Depth of field, Lens effects...), the video generator, the video upscaler, Match angle (room / exterior) and Match angle (Reference, Swap, Room viewer, Lock camera, Object sheet, Check and fix...), Mark & edit and more.
