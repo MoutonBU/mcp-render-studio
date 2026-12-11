@@ -778,6 +778,46 @@ class GLRoomView(_Nav, QOpenGLWidget):
         p.end()
 
 
+class _Sink:
+    """Swallows the old row layouts: the widgets are kept as attributes and placed by RoomViewer._arrange."""
+    def addWidget(self, *a, **k): pass
+    def addStretch(self, *a, **k): pass
+    def addLayout(self, *a, **k): pass
+
+
+class _Section(QWidget):
+    """A titled block of controls that folds shut."""
+    def __init__(self, title, open_=True):
+        super().__init__()
+        from PySide6.QtWidgets import QToolButton, QFrame, QGridLayout
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        self.head = QToolButton()
+        self.head.setText(title)
+        self.head.setCheckable(True)
+        self.head.setChecked(open_)
+        self.head.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.head.setArrowType(Qt.ArrowType.DownArrow if open_ else Qt.ArrowType.RightArrow)
+        from PySide6.QtWidgets import QSizePolicy
+        self.head.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.head.setStyleSheet("QToolButton{border:none;border-bottom:1px solid #3a3f47;text-align:left;font-weight:700;color:#e3d9b0;padding:7px 4px;}QToolButton:hover{color:#ffffff;}")
+        self.head.setMinimumWidth(10)
+        self.body = QFrame()
+        self.grid = QGridLayout(self.body)
+        self.grid.setContentsMargins(6, 8, 6, 10)
+        self.grid.setHorizontalSpacing(8)
+        self.grid.setVerticalSpacing(7)
+        self.body.setVisible(open_)
+        self.head.toggled.connect(self._tog)
+        v.addWidget(self.head)
+        v.addWidget(self.body)
+
+    def _tog(self, on):
+        self.body.setVisible(on)
+        self.head.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)
+
+
 class RoomViewer(QDialog):
     def __init__(self, canvas):
         super().__init__(canvas.window())
@@ -796,7 +836,7 @@ class RoomViewer(QDialog):
         self._cut_key = None
         self._parts_cache = None
         lay = QVBoxLayout(self)
-        top = QHBoxLayout()
+        top = _Sink()
         self.open_btn = QPushButton("Open 3D model (IFC, GLB, OBJ, 3DS...)")
         self.open_btn.setToolTip("ArchiCAD: File > Save as > IFC, or Wavefront OBJ, or use the glTF add-on. IFC and glTF are read with their units; OBJ in millimetres is detected and scaled.")
         self.open_btn.clicked.connect(self.open_model)
@@ -820,10 +860,10 @@ class RoomViewer(QDialog):
         top.addWidget(self.gen_btn)
         top.addWidget(self.up_box)
         top.addWidget(self.name_lab, 1)
-        lay.addLayout(top)
+        pass
         self.view = self._make_view()
-        lay.addWidget(self.view, 1)
-        r1 = QHBoxLayout()
+        pass
+        r1 = _Sink()
         r1.addWidget(QLabel("Lens"))
         self.lens = QComboBox()
         self.lens.setEditable(True)
@@ -855,8 +895,8 @@ class RoomViewer(QDialog):
         self.gpu_cb.toggled.connect(self._set_gpu)
         r1.addWidget(self.gpu_cb)
         r1.addStretch(1)
-        lay.addLayout(r1)
-        rc = QHBoxLayout()                                                       # the camera, the way V-Ray's Physical Camera has it
+        pass
+        rc = _Sink()                                                       # the camera, the way V-Ray's Physical Camera has it
         rc.addWidget(QLabel("Camera"))
 
         def cspin(label, lo, hi, val, step, dec, tip, suf=""):
@@ -889,8 +929,8 @@ class RoomViewer(QDialog):
         self.fov_lbl.setStyleSheet("color:#c9b36a;")
         rc.addWidget(self.fov_lbl)
         rc.addStretch(1)
-        lay.addLayout(rc)
-        r2 = QHBoxLayout()
+        pass
+        r2 = _Sink()
         self.cut_cb = QCheckBox("Hide roof and ceilings above")
         self.cut_cb.setToolTip("Leaves out every surface that lies completely above this height, so from the overview you look into the rooms. Untick before taking an eye-level shot inside a room.")
         self.cut_cb.toggled.connect(self.changed)
@@ -912,8 +952,8 @@ class RoomViewer(QDialog):
         self.size_box.currentTextChanged.connect(self.changed)
         r2.addWidget(self.size_box)
         r2.addStretch(1)
-        lay.addLayout(r2)
-        r2b = QHBoxLayout()
+        pass
+        r2b = _Sink()
         self.box_cb = QCheckBox("Cut to a box")
         self.box_cb.setToolTip("Hides everything outside a box, so with a whole house loaded you only see (and draw) the room you want: faster and easier to move and aim. The box outline is drawn in yellow. Walls that run through the box are cut exactly at it.")
         self.box_cb.toggled.connect(self._box_toggled)
@@ -940,11 +980,11 @@ class RoomViewer(QDialog):
         r2b.addWidget(self.box_size)
         r2b.addWidget(self.box_me)
         r2b.addStretch(1)
-        lay.addLayout(r2b)
-        r3 = QHBoxLayout()
+        pass
+        r3 = _Sink()
         r3.addWidget(QLabel("Saved views"))
         self.marks_box = QComboBox()
-        self.marks_box.setMinimumWidth(160)
+        pass
         self.marks_box.activated.connect(self.go_mark)
         r3.addWidget(self.marks_box)
         self.mark_btn = QPushButton("Save this view")
@@ -952,12 +992,12 @@ class RoomViewer(QDialog):
         r3.addWidget(self.mark_btn)
         r3.addWidget(QLabel("   Reference picture"))
         self.ref_box = QComboBox()
-        self.ref_box.setMinimumWidth(190)
+        pass
         self.ref_box.setToolTip("Your finished render of this room: it is connected to the Match Angle card as the reference, so the shot is painted with its furniture, materials and light.")
         r3.addWidget(self.ref_box)
         r3.addWidget(QLabel("  Send to"))
         self.to_box = QComboBox()
-        self.to_box.setMinimumWidth(190)
+        pass
         r3.addWidget(self.to_box)
         self.depth_cb = QCheckBox("Depth map")
         self.depth_cb.setChecked(True)
@@ -984,8 +1024,8 @@ class RoomViewer(QDialog):
             q_.valueChanged.connect(self._dz_changed)
         self.dz_fixed.toggled.connect(self._dz_changed)
         r3.addStretch(1)
-        lay.addLayout(r3)
-        r5 = QHBoxLayout()
+        pass
+        r5 = _Sink()
         self.ov_cb = QCheckBox("Match reference photo")
         self.ov_cb.setToolTip("Shows the finished reference picture faintly over the 3D view. Walk the camera (and set the lens) until the walls, windows and ceiling line up with the photo, then press Lock camera. After that every new shot also gets the reference projected onto the 3D room, so the bed, painting, mirror and plant land exactly where they really stand.")
         self.ov_cb.toggled.connect(self.ov_toggled)
@@ -1009,8 +1049,8 @@ class RoomViewer(QDialog):
         self.lock_lbl.setStyleSheet("color:#d9c27a;")
         r5.addWidget(self.lock_lbl)
         r5.addStretch(1)
-        lay.addLayout(r5)
-        r4 = QHBoxLayout()
+        pass
+        r4 = _Sink()
         self.shot_btn = QPushButton("Take shot")
         self.shot_btn.setStyleSheet("font-weight:700;padding:6px 18px;")
         self.shot_btn.clicked.connect(self.take_shot)
@@ -1018,11 +1058,155 @@ class RoomViewer(QDialog):
         self.help.setStyleSheet("color:#9aa3ad;")
         r4.addWidget(self.shot_btn)
         r4.addWidget(self.help, 1)
-        lay.addLayout(r4)
+        pass
         self.status = QLabel("")
         self.status.setWordWrap(True)
-        lay.addWidget(self.status)
+        pass
+        self._arrange(lay)
         self.refresh_targets()
+
+    def _arrange(self, lay):
+        """Picture on the left; the controls grouped in folding sections on the right; Take shot always in reach."""
+        from PySide6.QtWidgets import QScrollArea, QFrame, QSizePolicy
+        self.resize(1400, 820)
+        lay.setContentsMargins(10, 10, 10, 10)
+        lay.setSpacing(8)
+        main = QHBoxLayout()
+        main.setSpacing(12)
+        left = QVBoxLayout()
+        left.addWidget(self.view, 1)
+        self.help.setWordWrap(True)
+        self.help.setStyleSheet("color:#8c95a0;")
+        left.addWidget(self.help)
+        self.status.setWordWrap(True)
+        left.addWidget(self.status)
+        main.addLayout(left, 1)
+        panel = QWidget()
+        pv = QVBoxLayout(panel)
+        pv.setContentsMargins(0, 0, 6, 0)
+        pv.setSpacing(2)
+
+        def L(t, tip=""):
+            q = QLabel(t)
+            q.setStyleSheet("color:#aeb6bf;")
+            if tip:
+                q.setToolTip(tip)
+            return q
+
+        def fit(w, mn=70):
+            w.setMinimumWidth(mn)
+            w.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            if isinstance(w, QComboBox):
+                w.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+                w.setMinimumContentsLength(8)
+            return w
+        # 1 model
+        sm = _Section("1  Model", True)
+        g = sm.grid
+        self.open_btn.setStyleSheet("font-weight:700;padding:8px 10px;")
+        g.addWidget(self.open_btn, 0, 0, 1, 2)
+        g.addWidget(L("Up axis"), 1, 0)
+        g.addWidget(fit(self.up_box), 1, 1)
+        self.name_lab.setWordWrap(True)
+        g.addWidget(self.name_lab, 2, 0, 1, 2)
+        pv.addWidget(sm)
+        sb = _Section("No 3D model? Make one from a picture", False)
+        for i, bt in enumerate((self.block_btn, self.img_btn, self.gen_btn)):
+            sb.grid.addWidget(bt, i, 0)
+        pv.addWidget(sb)
+        # 2 walk
+        sw = _Section("2  Walk and lens", True)
+        g = sw.grid
+        g.addWidget(L("Lens"), 0, 0)
+        g.addWidget(fit(self.lens), 0, 1)
+        g.addWidget(L("mm"), 0, 2)
+        g.addWidget(L("Eye height"), 1, 0)
+        g.addWidget(fit(self.eh), 1, 1, 1, 2)
+        g.addWidget(self.floor_btn, 2, 0, 1, 2)
+        g.addWidget(self.over_btn, 2, 2)
+        g.addWidget(self.gpu_cb, 3, 0, 1, 3)
+        pv.addWidget(sw)
+        # 3 camera
+        sc = _Section("3  Camera (V-Ray style)", True)
+        g = sc.grid
+        g.addWidget(L("Film"), 0, 0)
+        g.addWidget(fit(self.film), 0, 1)
+        g.addWidget(L("Distortion"), 0, 2)
+        g.addWidget(fit(self.dist_sp), 0, 3)
+        g.addWidget(L("Shift H"), 1, 0)
+        g.addWidget(fit(self.shx), 1, 1)
+        g.addWidget(L("Shift V"), 1, 2)
+        g.addWidget(fit(self.shy), 1, 3)
+        g.addWidget(L("Vignetting"), 2, 0)
+        g.addWidget(fit(self.vig), 2, 1)
+        g.addWidget(self.straight_cb, 2, 2, 1, 2)
+        g.addWidget(self.fov_lbl, 3, 0, 1, 3)
+        g.addWidget(self.cam_reset, 3, 3)
+        pv.addWidget(sc)
+        # 4 what to show
+        ss = _Section("4  What to show", True)
+        g = ss.grid
+        g.addWidget(self.cut_cb, 0, 0, 1, 2)
+        g.addWidget(fit(self.cut), 0, 2)
+        g.addWidget(self.clay_cb, 1, 0, 1, 3)
+        g.addWidget(L("Picture size"), 2, 0)
+        g.addWidget(fit(self.size_box), 2, 1, 1, 2)
+        g.addWidget(self.box_cb, 3, 0, 1, 3)
+        for i, nm in enumerate(("x", "y", "up")):
+            g.addWidget(L(nm + " from"), 4 + i, 0)
+            g.addWidget(fit(self.bx[2 * i], 60), 4 + i, 1)
+            g.addWidget(L("to"), 4 + i, 2)
+            g.addWidget(fit(self.bx[2 * i + 1], 60), 4 + i, 3)
+        g.addWidget(fit(self.box_size), 7, 0, 1, 2)
+        g.addWidget(self.box_me, 7, 2, 1, 2)
+        pv.addWidget(ss)
+        # 5 match the reference
+        sr = _Section("5  Match the reference photo", False)
+        g = sr.grid
+        g.addWidget(self.ov_cb, 0, 0, 1, 3)
+        g.addWidget(L("See-through"), 1, 0)
+        self.ov_op.setFixedWidth(16777215)
+        g.addWidget(self.ov_op, 1, 1, 1, 2)
+        g.addWidget(self.lock_btn, 2, 0, 1, 2)
+        g.addWidget(self.lock_clr, 2, 2)
+        g.addWidget(self.lock_lbl, 3, 0, 1, 3)
+        pv.addWidget(sr)
+        # 6 views and output
+        so = _Section("6  Views and output", True)
+        g = so.grid
+        g.addWidget(L("Saved views"), 0, 0)
+        g.addWidget(fit(self.marks_box), 0, 1)
+        g.addWidget(self.mark_btn, 0, 2)
+        g.addWidget(L("Reference"), 1, 0)
+        g.addWidget(fit(self.ref_box), 1, 1, 1, 2)
+        g.addWidget(L("Send to"), 2, 0)
+        g.addWidget(fit(self.to_box), 2, 1, 1, 2)
+        g.addWidget(self.depth_cb, 3, 0, 1, 2)
+        g.addWidget(self.fuse_cb, 3, 2)
+        g.addWidget(self.dz_fixed, 4, 0)
+        g.addWidget(fit(self.dz_near, 60), 4, 1)
+        g.addWidget(fit(self.dz_far, 60), 4, 2)
+        pv.addWidget(so)
+        pv.addStretch(1)
+        for w in panel.findChildren(QDoubleSpinBox):
+            w.setMinimumWidth(60)
+        sa = QScrollArea()
+        sa.setWidgetResizable(True)
+        sa.setFrameShape(QFrame.Shape.NoFrame)
+        sa.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        sa.setWidget(panel)
+        side = QVBoxLayout()
+        side.setSpacing(8)
+        side.addWidget(sa, 1)
+        self.shot_btn.setStyleSheet("font-weight:700;font-size:15px;padding:12px 18px;color:#1b1b1b;background:#d9c27a;border:none;border-radius:6px;")
+        self.shot_btn.setMinimumHeight(44)
+        side.addWidget(self.shot_btn)
+        wrap = QWidget()
+        wrap.setLayout(side)
+        wrap.setFixedWidth(420)
+        main.addWidget(wrap)
+        lay.addLayout(main, 1)
+        self._sections = (sm, sb, sw, sc, ss, sr, so)
 
     # ---- the canvas side
     def refresh_targets(self):

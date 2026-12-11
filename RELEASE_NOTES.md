@@ -1,3 +1,7 @@
+## 1.0.459
+
+- Room viewer: tidier, friendlier layout. The picture now has the whole left side; the controls sit in one panel on the right in folding sections (Model, Walk and lens, Camera, What to show, Match the reference photo, Views and output). Take shot is a big button that stays in reach at the bottom of the panel. The "make a model from a picture" tools are tucked into their own section. Nothing was removed or renamed.
+
 ## 1.0.458
 - Room viewer (and every Match angle view that uses it): fixed the flashing and shimmering while you walk or look around an IFC model. Found by going through your screen recording frame by frame: walls flipped between white and grey, dashed seams ran down flat walls and a stippled dark streak jumped around beside near walls. Three causes: (1) IFC layers that lie exactly on top of each other (a wall and its finish) fought for the same pixels, and the winner changed with every step; they now always rank the same way. (2) The soft corner shadow (ambient occlusion) let a far wall behind a near edge cast a dark halo that shimmered; it now only darkens real creases and corners. (3) Depth precision: the camera's near plane is 10 cm instead of 5 cm and the model is sent to the graphics card relative to its own middle, so an IFC far from the origin keeps its detail.
 
