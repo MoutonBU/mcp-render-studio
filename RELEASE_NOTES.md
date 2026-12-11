@@ -1,19 +1,26 @@
+## 1.0.466
+- **MOT Forge (stage 2): the 3D engine is built in.** It comes inside the installer and runs hidden in the background, so there is nothing to download or install. Needs the full installer (a bigger download, about 450 MB).
+- **Modifier List** (Max style): Bend, Taper, Twist, Stretch, Noise, Push, Shell, TurboSmooth, Symmetry, Array, Chamfer, Relax, Optimize, Spherify, Cylindrify, Wave, Boolean, Edge Split, Weld, Triangulate, Remesh. Each has its own settings, a stack you can reorder, switch off or remove.
+- **Procedural nodes** (Houdini style): Scatter, Copy to Points, PolyExtrude, Subdivide, Mountain, Array, Transform, Blast by Normal. The Network tab shows every shape as a chain of nodes.
+- **USD:** make an asset from any shape, keep a library folder, place assets, import and export USD, and reload a USD shape when its file changes on disk.
+- **Lights and cameras:** Sun, Light, Spot, Camera. **Render:** a finished picture by path tracing (Draft, Good, Final), saved in the Gallery folder. Save and open scenes (.motf). Spreadsheet and USD Stage tabs.
+
 ## 1.0.465
 - **MOT Studio suite:** the Home page now has two tabs at the top: **MOT Studio AI** (Workspace, Render, Models, Cloud, Director's Cut, Gallery, as before) and **MOT Forge** (the 3D program). Click MOT Forge and its window opens; the "Open MOT Forge" button opens it again. The program is now called MOT Studio in its title bar and banner.
 
 ## 1.0.464
-- **MOT Forge (stage 1):** the 3D workspace now has its own MOT window, not Blender's. 3ds Max style menus, toolbar, four views and Create / Modify panel, with a Houdini style shelf and node network, and the MOT logo. Add shapes (box, sphere, cylinder, cone, torus, plane), click to select, Move / Rotate / Scale by dragging, change size, position and colour in Modify. Simple mode (on by default) shows hints for beginners.
-- Open it from the + menu on the canvas ("MOT Forge (3D)...") or from the Room viewer. Nodes, USD, lights and rendering come in the next steps; Blender will run hidden as the engine.
+- **MOT Forge (stage 1):** the 3D workspace now has its own MOT window, not the 3D engine's. 3ds Max style menus, toolbar, four views and Create / Modify panel, with a Houdini style shelf and node network, and the MOT logo. Add shapes (box, sphere, cylinder, cone, torus, plane), click to select, Move / Rotate / Scale by dragging, change size, position and colour in Modify. Simple mode (on by default) shows hints for beginners.
+- Open it from the + menu on the canvas ("MOT Forge (3D)...") or from the Room viewer. Nodes, USD, lights and rendering come in the next steps; the 3D engine will run hidden as the engine.
 
 ## 1.0.463
 
-- NEW (work in progress): **Studio 3D**, a Blender add-on called MOT Fusion that mixes 3ds Max and Houdini in one simple panel. Start it from the Room viewer (Model section > Studio 3D) or the + menu. It needs Blender 4.2 or newer (free, blender.org); the program finds it, or asks for blender.exe once.
+- NEW (work in progress): **Studio 3D**, a the 3D engine add-on called MOT Fusion that mixes 3ds Max and Houdini in one simple panel. Start it from the Room viewer (Model section > Studio 3D) or the + menu. It needs the 3D engine 4.2 or newer (free, blender.org); the program finds it, or asks for blender.exe once.
   - Create: Max style primitives, lights and camera.
   - Modify: a Max style Modifier List (Bend, Taper, Twist, Noise, Shell, TurboSmooth, Symmetry, Array, Chamfer, FFD, Boolean and more) with the stack and its settings in one place.
   - Procedural: Houdini style nodes you stack like a network: Scatter, Copy to Points, PolyExtrude, Subdivide, Mountain, Array, Transform, Resample, Blast by Normal. Each shows its settings by name.
   - USD: a library folder, Make asset from the selection, Place, and Reload when a USD changed on disk (so edits made in another USD program come back).
   - Press Q in the 3D view for the Fusion pie menu.
-- The Room viewer now opens USD, USDZ and .blend files (a hidden Blender converts them).
+- The Room viewer now opens USD, USDZ and .blend files (a hidden the 3D engine converts them).
 
 ## 1.0.462
 

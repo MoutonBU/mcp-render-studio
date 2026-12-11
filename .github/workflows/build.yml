@@ -66,6 +66,16 @@ jobs:
             ~\AppData\Local\pyinstaller
           key: pyi-${{ runner.os }}-${{ hashFiles('requirements.txt', 'mot_studio_render.spec') }}
           restore-keys: pyi-${{ runner.os }}-
+      - name: Cache the 3D engine
+        if: env.KIND == 'full'
+        uses: actions/cache@v4
+        with:
+          path: engine
+          key: engine-${{ runner.os }}-${{ hashFiles('get_engine.py') }}
+      - name: Fetch the 3D engine (runs hidden inside MOT Forge)
+        if: env.KIND == 'full'
+        shell: bash
+        run: python get_engine.py
       - if: env.KIND == 'full'
         run: pyinstaller --noconfirm mot_studio_render.spec
       - if: env.KIND == 'full'

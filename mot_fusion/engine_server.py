@@ -1,0 +1,345 @@
+"""The hidden engine of MOT Forge: Blender in the background, reading one JSON command per line on stdin and answering one line per command on stdout.
+Every answer line starts with 'MOTJ ' so Blender's own chatter is ignored. Geometry goes back as base64 float32 / int32 arrays.
+Run as:  blender -b --factory-startup --python engine_server.py"""
+import base64
+import json
+import math
+import os
+import sys
+import traceback
+
+import bpy
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+from mot_fusion import maxmods, proc, usdtools, params          # noqa: E402
+
+OUT = sys.__stdout__
+
+
+def say(obj):
+    OUT.write("MOTJ " + json.dumps(obj) + "\n")
+    OUT.flush()
+
+
+def enc(a, dt):
+    return base64.b64encode(np.ascontiguousarray(a, dtype=dt).tobytes()).decode("ascii")
+
+
+# ------------------------------------------------------------------ scene building
+def wipe():
+    for ob in list(bpy.data.objects):
+        bpy.data.objects.remove(ob, do_unlink=True)
+    for coll in (bpy.data.meshes, bpy.data.lattices, bpy.data.lights, bpy.data.cameras, bpy.data.materials):
+        for d in list(coll):
+            if d.users == 0:
+                coll.remove(d)
+
+
+def set_attr(mod, spec, value):
+    attr = spec["attr"]
+    if spec.get("deg"):
+        value = math.radians(float(value))
+    if attr.startswith("tex:"):
+        setattr(mod.texture, attr[4:], float(value))
+        return
+    if "." in attr:
+        a, i = attr.rsplit(".", 1)
+        getattr(mod, a)[int(i)] = value
+        return
+    setattr(mod, attr, value)
+
+
+def make_mesh(sp, name):
+    v = np.asarray(sp["base"]["v"], float) * np.asarray(sp["size"], float)
+    me = bpy.data.meshes.new(name)
+    me.from_pydata([tuple(x) for x in v], [], [tuple(f) for f in sp["base"]["f"]])
+    me.update()
+    return me
+
+
+def add_mods(ob, sp, objs):
+    for m in sp.get("mods", []):
+        if not m.get("on", True):
+            continue
+        name, vals = m["name"], m.get("params", {})
+        if m["type"] == "max":
+            spec = {p["key"]: p for p in params.MODS[name][1]}
+            other = objs.get(vals.get("object")) if name == "Boolean" else None
+            if name == "Boolean" and other is None:
+                continue
+            mod = maxmods.add_max_modifier(ob, name, other)
+            for k, v in vals.items():
+                if k == "object" or k not in spec:
+                    continue
+                try:
+                    set_attr(mod, spec[k], v)
+                except Exception:
+                    pass
+            if name == "TurboSmooth":
+                mod.render_levels = mod.levels
+            if name == "Remesh":
+                mod.mode = "VOXEL"
+        else:
+            spec = {p["key"]: p for p in params.NODES[name][1]}
+            inst = objs.get(vals.get("Instance")) if "Instance" in vals else None
+            if "Instance" in vals and inst is None:
+                continue
+            mod = proc.add_node(ob, name, inst)
+            ids = {n: i for n, i in proc.sockets(mod)}
+            for k, v in vals.items():
+                if k == "Instance" or k not in ids or k not in spec:
+                    continue
+                if spec[k].get("deg"):
+                    v = [math.radians(x) for x in v] if isinstance(v, (list, tuple)) else math.radians(float(v))
+                try:
+                    proc.set_input(mod, ids[k], tuple(v) if isinstance(v, list) else v)
+                except Exception:
+                    pass
+
+
+def material_for(color):
+    key = "MOT_%02x%02x%02x" % tuple(int(c) for c in color[:3])
+    m = bpy.data.materials.get(key)
+    if m is None:
+        m = bpy.data.materials.new(key)
+        m.use_nodes = True
+        b = m.node_tree.nodes.get("Principled BSDF")
+        if b is not None:
+            b.inputs["Base Color"].default_value = (color[0] / 255.0, color[1] / 255.0, color[2] / 255.0, 1.0)
+            b.inputs["Roughness"].default_value = 0.55
+    return m
+
+
+def build(specs, want_render=False):
+    """Creates every shape of the request. Returns {name: object}. Positions are NOT applied for geometry requests: the window moves shapes itself."""
+    wipe()
+    objs = {}
+    for sp in specs:
+        if sp.get("usd"):
+            continue
+        ob = bpy.data.objects.new(sp["name"], make_mesh(sp, sp["name"]))
+        bpy.context.scene.collection.objects.link(ob)
+        objs[sp["name"]] = ob
+    for sp in specs:
+        if sp.get("usd"):
+            col = usdtools.import_usd(sp["src"], "usd_" + sp["name"])
+            meshes = [o for o in col.objects if o.type == "MESH"]
+            if meshes:
+                for o in col.objects:
+                    o.select_set(False)
+                for o in meshes:
+                    o.select_set(True)
+                bpy.context.view_layer.objects.active = meshes[0]
+                if len(meshes) > 1:
+                    bpy.ops.object.join()
+                ob = bpy.context.view_layer.objects.active
+                bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+                ob.name = sp["name"]
+                objs[sp["name"]] = ob
+    for sp in specs:
+        ob = objs.get(sp["name"])
+        if ob is not None and not sp.get("usd"):
+            add_mods(ob, sp, objs)
+        elif ob is not None:
+            add_mods(ob, sp, objs)
+    return objs
+
+
+def collect(ob, dg):
+    """The finished geometry of one shape (modifiers and procedural copies included) as arrays in the shape's own space."""
+    V, T, E = [], [], []
+    base = 0
+    for inst in dg.object_instances:
+        host = inst.parent.original if inst.is_instance and inst.parent is not None else (inst.object.original if inst.object else None)
+        if host is not ob:
+            continue
+        ev = inst.object
+        if ev.type != "MESH":
+            continue
+        me = ev.to_mesh()
+        try:
+            n = len(me.vertices)
+            if n == 0:
+                continue
+            co = np.empty(n * 3, np.float32)
+            me.vertices.foreach_get("co", co)
+            co = co.reshape(-1, 3)
+            M = np.array(inst.matrix_world, np.float64)
+            if inst.is_instance:
+                co = co @ M[:3, :3].T + M[:3, 3]
+            me.calc_loop_triangles()
+            t = np.empty(len(me.loop_triangles) * 3, np.int32)
+            me.loop_triangles.foreach_get("vertices", t)
+            e = np.empty(len(me.edges) * 2, np.int32)
+            me.edges.foreach_get("vertices", e)
+            V.append(co)
+            T.append(t.reshape(-1, 3) + base)
+            E.append(e.reshape(-1, 2) + base)
+            base += n
+        finally:
+            ev.to_mesh_clear()
+    if not V:
+        return np.zeros((0, 3), np.float32), np.zeros((0, 3), np.int32), np.zeros((0, 2), np.int32)
+    return np.concatenate(V), np.concatenate(T), np.concatenate(E)
+
+
+def cmd_geometry(msg):
+    objs = build(msg["specs"])
+    dg = bpy.context.evaluated_depsgraph_get()
+    out = {}
+    for name in msg["want"]:
+        ob = objs.get(name)
+        if ob is None:
+            out[name] = {"error": "missing"}
+            continue
+        V, T, E = collect(ob, dg)
+        out[name] = {"nv": len(V), "v": enc(V, np.float32), "t": enc(T, np.int32), "e": enc(E, np.int32)}
+    return {"geo": out}
+
+
+# ------------------------------------------------------------------ USD
+def cmd_usd_export(msg):
+    objs = build(msg["specs"])
+    for o in bpy.data.objects:
+        o.select_set(False)
+    names = msg["names"]
+    sel = [objs[n] for n in names if n in objs]
+    if not sel:
+        raise RuntimeError("Nothing to export")
+    for o in sel:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = sel[0]
+    os.makedirs(os.path.dirname(os.path.abspath(msg["path"])), exist_ok=True)
+    usdtools.export_selected(msg["path"])
+    return {"path": msg["path"], "exists": os.path.exists(msg["path"])}
+
+
+# ------------------------------------------------------------------ rendering
+def look_at(ob, pos, target):
+    from mathutils import Vector
+    d = Vector(target) - Vector(pos)
+    ob.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
+
+
+def cmd_render(msg):
+    specs = msg["specs"]
+    objs = build(specs)
+    sc = bpy.context.scene
+    for sp in specs:
+        ob = objs.get(sp["name"])
+        if ob is None:
+            continue
+        ob.location = sp["pos"]
+        ob.rotation_euler = (0, 0, math.radians(sp["rot"]))
+        if not sp.get("visible", True):
+            ob.hide_render = True
+        ob.data.materials.clear()
+        ob.data.materials.append(material_for(sp["color"]))
+    cam = None
+    has_sun = False
+    for lt in msg.get("lights", []):
+        k = lt["kind"]
+        pr = lt["params"]
+        if k == "Camera":
+            cd = bpy.data.cameras.new("cam")
+            cd.lens = pr["lens"]
+            cam = bpy.data.objects.new("cam", cd)
+            sc.collection.objects.link(cam)
+            cam.location = lt["pos"]
+            look_at(cam, lt["pos"], (pr["tx"], pr["ty"], pr["tz"]))
+            continue
+        typ = {"Sun": "SUN", "Light": "POINT", "Spot": "SPOT"}[k]
+        ld = bpy.data.lights.new(k, typ)
+        ld.energy = pr["energy"]
+        ob = bpy.data.objects.new(k, ld)
+        sc.collection.objects.link(ob)
+        ob.location = lt["pos"]
+        if k == "Sun":
+            has_sun = True
+            ld.energy = pr["energy"]
+            ob.rotation_euler = (math.radians(90 - pr["height"]), 0, math.radians(pr["direction"] + 90))
+        elif k == "Light":
+            ld.shadow_soft_size = pr["radius"]
+        else:
+            ld.spot_size = math.radians(pr["angle"])
+            look_at(ob, lt["pos"], (pr["tx"], pr["ty"], pr["tz"]))
+    if not msg.get("lights"):
+        ld = bpy.data.lights.new("sun", "SUN")
+        ld.energy = 3.0
+        ob = bpy.data.objects.new("sun", ld)
+        sc.collection.objects.link(ob)
+        ob.rotation_euler = (math.radians(50), 0, math.radians(135))
+    if cam is None:
+        v = msg["view"]
+        cd = bpy.data.cameras.new("cam")
+        cd.lens = 41.0
+        cam = bpy.data.objects.new("cam", cd)
+        sc.collection.objects.link(cam)
+        cam.location = v["eye"]
+        look_at(cam, v["eye"], v["ctr"])
+    sc.camera = cam
+    w = bpy.data.worlds.new("w")
+    w.use_nodes = True
+    bg = w.node_tree.nodes.get("Background")
+    bg.inputs["Color"].default_value = (0.62, 0.70, 0.80, 1.0)
+    bg.inputs["Strength"].default_value = 0.9
+    sc.world = w
+    r = sc.render
+    r.engine = "CYCLES"
+    sc.cycles.device = "CPU"
+    sc.cycles.samples = int(msg.get("samples", 64))
+    try:
+        sc.cycles.use_denoising = True
+    except Exception:
+        pass
+    r.resolution_x, r.resolution_y = int(msg["w"]), int(msg["h"])
+    r.resolution_percentage = 100
+    r.image_settings.file_format = "PNG"
+    r.filepath = msg["path"]
+    try:
+        sc.view_settings.view_transform = "Standard"
+    except Exception:
+        pass
+    bpy.ops.render.render(write_still=True)
+    return {"path": msg["path"], "exists": os.path.exists(msg["path"])}
+
+
+def handle(msg):
+    c = msg["cmd"]
+    if c == "hello":
+        return {"blender": bpy.app.version_string}
+    if c == "geometry":
+        return cmd_geometry(msg)
+    if c == "usd_export":
+        return cmd_usd_export(msg)
+    if c == "render":
+        return cmd_render(msg)
+    if c == "quit":
+        say({"id": msg.get("id"), "ok": True})
+        sys.exit(0)
+    raise RuntimeError("unknown command " + c)
+
+
+def main():
+    say({"id": 0, "ok": True, "ready": True, "blender": bpy.app.version_string})
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except Exception:
+            continue
+        try:
+            r = handle(msg)
+            r.update({"id": msg.get("id"), "ok": True})
+            say(r)
+        except SystemExit:
+            raise
+        except Exception as e:
+            say({"id": msg.get("id"), "ok": False, "error": "%s: %s" % (type(e).__name__, e), "trace": traceback.format_exc()[-600:]})
+
+
+main()

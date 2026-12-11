@@ -1331,8 +1331,8 @@ class RoomViewer(QDialog):
             if os.path.splitext(fp)[1].lower() in (".usd", ".usda", ".usdc", ".usdz", ".blend"):
                 import fusion_bridge
                 import look
-                prog("Reading it through Blender (this can take a moment)...")
-                path_ = fusion_bridge.convert_to_glb(fp, look.SETTINGS)             # a hidden Blender turns it into a GLB, which the viewer reads with colours
+                prog("Reading it with the 3D engine (this can take a moment)...")
+                path_ = fusion_bridge.convert_to_glb(fp, look.SETTINGS)             # the 3D engine turns it into a GLB, which the viewer reads with colours
             if os.path.splitext(path_)[1].lower() in (".glb", ".gltf"):
                 try:
                     import gen3d

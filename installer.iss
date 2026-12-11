@@ -24,6 +24,7 @@ RestartApplications=no
 PrivilegesRequired=lowest
 [Files]
 Source: "dist\MOT_Studio_Render\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "engine\core\*"; DestDir: "{app}\engine\core"; Flags: recursesubdirs ignoreversion
 [Icons]
 Name: "{group}\MOT Studio Render"; Filename: "{app}\MOT_Studio_Render.exe"
 Name: "{autodesktop}\MOT Studio Render"; Filename: "{app}\MOT_Studio_Render.exe"
