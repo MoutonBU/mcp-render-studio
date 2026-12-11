@@ -107,7 +107,11 @@ class Obj:
         self.rot = 0.0
         self.size = np.array([2.0, 2.0, 2.0])
         self.color = QColor(COLORS[sum(map(ord, name)) % len(COLORS)])
-        self.visible = True
+        self.visible = True                 # the display / render flag (eye): shown in the views and in the render
+        self.disp = None                    # which node of the chain carries the display flag: None = the last one, -1 = the shape itself, else the index in mods
+        self.bypass = False                 # bypass flag of the shape node: the whole chain is skipped
+        self.locked = False                 # freeze flag of the shape node: position and size cannot be changed
+        self.template = 0                   # 0 = off, 1 = template (ghost, cannot be picked), 2 = selectable template; a template is not rendered
         self.mods = []                      # {"type": "max"|"node", "name", "on", "params"}
         self.params = PR.defaults(PR.LIGHTS[kind]) if kind in LIGHT_KINDS else {}
         self.src, self.mtime = "", 0.0       # USD file
@@ -121,11 +125,23 @@ class Obj:
     def is_mesh(self):
         return self.kind in PRIMS or self.kind == "USD"
 
+    def disp_index(self):
+        """index (in mods) of the node that is displayed and rendered; -1 is the shape itself"""
+        n = len(self.mods)
+        return n - 1 if self.disp is None or self.disp >= n else self.disp
+
+    def active_mods(self):
+        """the nodes that really make the shape: none when bypassed, and nothing after the display node"""
+        return [] if self.bypass else self.mods[: self.disp_index() + 1]
+
     def needs_engine(self):
-        return self.kind == "USD" or any(m.get("on", True) for m in self.mods)
+        return self.kind == "USD" or any(m.get("on", True) for m in self.active_mods())
+
+    def rendered(self):
+        return self.visible and self.template == 0
 
     def spec(self):
-        d = {"name": self.name, "size": [float(x) for x in self.size], "mods": [dict(m) for m in self.mods]}
+        d = {"name": self.name, "size": [float(x) for x in self.size], "mods": [dict(m) for m in self.active_mods()]}
         if self.kind == "USD":
             d["usd"] = True
             d["src"] = self.src
@@ -136,7 +152,7 @@ class Obj:
 
     def refs(self):
         out = []
-        for m in self.mods:
+        for m in self.active_mods():
             if m.get("on", True):
                 for v in m.get("params", {}).values():
                     if isinstance(v, str) and v:
@@ -213,7 +229,8 @@ class Scene:
     # ---- saving
     def to_dict(self):
         return {"version": 1, "objects": [{"kind": o.kind, "name": o.name, "pos": list(map(float, o.pos)), "rot": float(o.rot), "size": list(map(float, o.size)), "color": o.color.name(),
-                                           "visible": o.visible, "mods": o.mods, "params": o.params, "src": o.src} for o in self.objs]}
+                                           "visible": o.visible, "mods": o.mods, "params": o.params, "src": o.src,
+                                           "disp": o.disp, "bypass": o.bypass, "locked": o.locked, "template": o.template} for o in self.objs]}
 
     def load_dict(self, d):
         self.objs, self.sel, self.count = [], None, {}
@@ -223,6 +240,7 @@ class Scene:
             o = Obj(r["kind"], r["name"])
             o.pos, o.rot, o.size = np.array(r["pos"], float), float(r["rot"]), np.array(r["size"], float)
             o.color, o.visible, o.mods, o.params, o.src = QColor(r["color"]), r.get("visible", True), r.get("mods", []), r.get("params", o.params), r.get("src", "")
+            o.disp, o.bypass, o.locked, o.template = r.get("disp"), r.get("bypass", False), r.get("locked", False), r.get("template", 0)
             if o.src and os.path.exists(o.src):
                 o.mtime = os.path.getmtime(o.src)
             self.objs.append(o)

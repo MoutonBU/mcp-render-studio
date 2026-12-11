@@ -1,3 +1,9 @@
+## 1.0.468
+- **Houdini style nodes in the Network.** Every shape and every modifier is a node with a cube, a flag strip and a halo. Move the pointer over a node and a wheel of flags opens: **Display / Render** (eye, blue), **Template** (pink; click again for a selectable template), **Bypass** (yellow), **Information** and **Freeze (lock)**.
+- The display flag moves along the chain: click it on an earlier node to see and render the shape as it was at that step. Click it on the node that already has it to hide the shape.
+- Template shapes show as a ghost and are not rendered. Frozen nodes and shapes cannot be changed. Bypassed nodes are skipped.
+- Nodes are in columns, one per shape, pan with a drag and zoom with the wheel.
+
 ## 1.0.467
 - **The 3D engine updates itself.** The suite's Update (and Forge: Help > Update the 3D engine) looks for a newer engine once a day, downloads it, runs it through a test of every modifier and node, and only switches to it when all pass. If anything fails, the current engine stays. No new installer needed.
 - **New modifiers appear by themselves.** Forge asks the engine which modifiers it has and lists any beyond the hand-made ones under Modifiers > More modifiers, with their settings. Added: Screw, Wireframe, Shrinkwrap, Build, Corrective Smooth, Laplacian Smooth.

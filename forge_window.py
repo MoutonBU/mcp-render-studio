@@ -9,10 +9,10 @@ import time
 
 import numpy as np
 from PySide6.QtCore import Qt, QPointF, QLineF, QRectF, Signal, QTimer
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QBrush, QPolygonF, QPixmap, QFont
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QBrush, QPolygonF, QPixmap, QFont, QPainterPath
 from PySide6.QtWidgets import (QMenuBar, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton, QToolButton, QTabBar, QTabWidget, QStackedWidget,
                                QSlider, QDoubleSpinBox, QSpinBox, QLineEdit, QColorDialog, QFrame, QSplitter, QStatusBar, QScrollArea, QGraphicsView, QGraphicsScene,
-                               QGraphicsRectItem, QGraphicsSimpleTextItem, QButtonGroup, QMessageBox, QMenu, QComboBox, QCheckBox, QFileDialog, QListWidget, QDialog,
+                               QGraphicsObject, QGraphicsSimpleTextItem, QButtonGroup, QMessageBox, QMenu, QComboBox, QCheckBox, QFileDialog, QListWidget, QDialog,
                                QTableWidget, QTableWidgetItem, QProgressDialog, QAbstractItemView)
 
 import look
@@ -144,14 +144,14 @@ class ForgeView(QWidget):
         p.fillRect(self.rect(), QColor("#3b3f46"))
         self._grid(p)
         meshes = [o for o in self.sc.objs if o.is_mesh and o.visible]
-        data = []
+        data, ghosts = [], []
         for o in meshes:
             V, T, E = o.geom()
             if len(V) == 0:
                 continue
             W = o.world(V)
             S, D = self.project(W)
-            data.append((o, W, S, D, T, E))
+            (ghosts if o.template else data).append((o, W, S, D, T, E))
         filled_data, line_data, budget = [], [], self.SHADE_LIMIT
         for d in sorted(data, key=lambda d: len(d[4])):       # the lightest shapes are drawn filled, a very heavy one (thousands of copies) as lines
             if self.shade and len(d[4]) <= budget:
@@ -160,11 +160,14 @@ class ForgeView(QWidget):
             else:
                 line_data.append(d)
         filled = bool(filled_data)
+        for _o, _W, S, _D, _T, E in ghosts:                  # template shapes: a pale ghost
+            p.setPen(QPen(QColor("#8c95a3"), 0.8, Qt.PenStyle.DotLine))
+            p.drawLines(self._lines(S, E, 12000))
         if filled_data:
             self._draw_filled(p, filled_data)
         if line_data:
             self._draw_lines(p, line_data)
-        for o, _W, S, _D, _T, E in data:                     # the selected shape's outline in gold
+        for o, _W, S, _D, _T, E in data + ghosts:            # the selected shape's outline in gold
             if o is self.sc.sel and len(E):
                 p.setPen(QPen(QColor(GOLD), 1.3))
                 p.drawLines(self._lines(S, E, 20000))
@@ -257,7 +260,7 @@ class ForgeView(QWidget):
         pt = np.array([pos.x(), pos.y()])
         best, bd = None, 1e18
         for o in self.sc.objs:
-            if not o.visible:
+            if not o.visible or o.template == 1:
                 continue
             if o.is_light:
                 S, D = self.project(o.pos[None, :])
@@ -298,6 +301,8 @@ class ForgeView(QWidget):
         d = e.position() - p0
         self._drag = (e.position(), btn)
         o = self.sc.sel
+        if o is not None and o.locked and btn == Qt.MouseButton.LeftButton:
+            o = None                                           # frozen: it can be selected but not moved
         t = self.tool_of()
         if btn == Qt.MouseButton.RightButton and self.kind == "Perspective":
             self.az -= d.x() * 0.5
@@ -325,18 +330,215 @@ class ForgeView(QWidget):
 
 
 # ---------------------------------------------------------------- the node network (Houdini style): every shape is a chain of nodes
-class NodeItem(QGraphicsRectItem):
-    def __init__(self, x, y, w, text, fill, line, textcol, on_click):
-        super().__init__(x, y, w, 26)
-        self.on_click = on_click
-        self.setBrush(QColor(fill))
-        self.setPen(QPen(QColor(line), 1.3))
-        t = QGraphicsSimpleTextItem(text, self)
-        t.setBrush(QColor(textcol))
-        t.setPos(x + 8, y + 5)
+NODE_W, NODE_H, RING_IN, RING_OUT = 158, 44, 52, 80
+# (flag, hint, first angle, sweep): the wheel round a node, angles counter-clockwise from three o'clock like in Houdini
+SEGMENTS = (("display", "Display / Render", 20, 60), ("template", "Template", -80, 60), ("bypass", "Bypass", 100, 60), ("info", "Information", 160, 40), ("lock", "Freeze (lock)", 200, 60))
+SEG_COL = {"display": "#00b0ff", "template": "#e07be0", "bypass": "#e8c030", "info": "#9aa0a8", "lock": "#6fd0e8"}
+TYPE_COL = {"shape": ("#4a6aa5", "#9b72d6"), "max": ("#4a8a5c", "#8fd0a0"), "node": ("#6a4aa5", "#c08fe0"), "auto": ("#a5774a", "#e0b080"), "light": ("#a58a3a", "#e0d080")}
+
+
+def _sector(a0, sweep):
+    p = QPainterPath()
+    ro, ri = QRectF(-RING_OUT, -RING_OUT, 2 * RING_OUT, 2 * RING_OUT), QRectF(-RING_IN, -RING_IN, 2 * RING_IN, 2 * RING_IN)
+    p.arcMoveTo(ro, a0)
+    p.arcTo(ro, a0, sweep)
+    p.arcTo(ri, a0 + sweep, -sweep)
+    p.closeSubpath()
+    return p
+
+
+class HNode(QGraphicsObject):
+    """one node in the network, drawn like a Houdini node: a flag strip with the node's cube, a halo, and a wheel of flags when the pointer is over it"""
+
+    def __init__(self, net, o, idx, label, kind):
+        super().__init__()
+        self.net, self.o, self.idx, self.label, self.kind = net, o, idx, label, kind     # idx: -1 = the shape itself, else the index in o.mods
+        self.hot, self.seg = False, None
+        self.setAcceptHoverEvents(True)
+        self.setZValue(1)
+        t = QGraphicsSimpleTextItem(label, self)
+        t.setBrush(QColor("#ffffff"))
+        t.setPos(RING_OUT + 6, -9)
+        self.mod = o.mods[idx] if idx >= 0 else None
+
+    def boundingRect(self):
+        return QRectF(-RING_OUT - 4, -RING_OUT - 30, 2 * RING_OUT + 8, 2 * RING_OUT + 34)
+
+    def chip(self):
+        return QRectF(-NODE_W / 2, -NODE_H / 2, NODE_W, NODE_H)
+
+    def shape(self):
+        p = QPainterPath()
+        if self.hot:
+            p.addEllipse(QRectF(-RING_OUT, -RING_OUT, 2 * RING_OUT, 2 * RING_OUT))
+        p.addRect(self.chip())
+        return p
+
+    # ---- flag state
+    def state(self, flag):
+        o, m = self.o, self.mod
+        isdisp = o.disp_index() == self.idx
+        if flag == "display":
+            return isdisp and o.visible
+        if flag == "template":
+            return isdisp and o.template > 0
+        if flag == "bypass":
+            return o.bypass if m is None else not m.get("on", True)
+        if flag == "lock":
+            return o.locked if m is None else bool(m.get("lock"))
+        return False
+
+    def seg_at(self, pos):
+        if self.chip().contains(pos):
+            return None
+        r = math.hypot(pos.x(), pos.y())
+        if not (RING_IN - 6 <= r <= RING_OUT + 4):
+            return None
+        ang = math.degrees(math.atan2(-pos.y(), pos.x()))
+        for key, _h, a0, sw in SEGMENTS:
+            lo = a0 % 360
+            if (ang % 360 - lo) % 360 <= sw:
+                return key
+        return None
+
+    # ---- painting
+    def paint(self, p, _opt, _w=None):
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        o = self.o
+        sel = o is self.net.win.sc.sel
+        c1, c2 = TYPE_COL[self.kind]
+        if not self.hot:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(c1))
+            p.drawEllipse(QPointF(0, 0), 52, 52)
+            p.setBrush(QColor(c2))
+            p.drawEllipse(QPointF(0, 0), 38, 38)
+        else:
+            for key, hint, a0, sw in SEGMENTS:
+                on = self.state(key)
+                col = QColor(SEG_COL[key])
+                fill = QColor(col)
+                fill.setAlpha(120 if (on or self.seg == key) else 38)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(fill)
+                path = _sector(a0, sw)
+                p.drawPath(path)
+                arc = QPainterPath()
+                ro = QRectF(-RING_OUT, -RING_OUT, 2 * RING_OUT, 2 * RING_OUT)
+                arc.arcMoveTo(ro, a0)
+                arc.arcTo(ro, a0, sw)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.setPen(QPen(col if on else QColor("#767a80"), 3))
+                p.drawPath(arc)
+                mid = math.radians(a0 + sw / 2)
+                cx, cy = math.cos(mid) * (RING_IN + RING_OUT) / 2, -math.sin(mid) * (RING_IN + RING_OUT) / 2
+                self._icon(p, key, cx, cy, col if (on or self.seg == key) else QColor("#c8ccd2"))
+            if self.seg:
+                hint = next(h for k, h, _a, _s in SEGMENTS if k == self.seg)
+                f = QFont(p.font())
+                f.setPointSizeF(9)
+                p.setFont(f)
+                tw = p.fontMetrics().horizontalAdvance(hint) + 16
+                r = QRectF(-tw / 2 - 30, -RING_OUT - 22, tw, 24)
+                p.setPen(QPen(QColor("#d8d8d8"), 1))
+                p.setBrush(QColor("#111111"))
+                p.drawRoundedRect(r, 5, 5)
+                p.setPen(QColor("#ffffff"))
+                p.drawText(r, Qt.AlignmentFlag.AlignCenter, hint)
+        # the node itself
+        ch = self.chip()
+        p.setBrush(QColor("#d3d3d3") if not self.state("bypass") else QColor("#fff6c8"))
+        p.setPen(QPen(QColor("#ffd400"), 2.4) if sel else QPen(QColor("#555555"), 1))
+        p.drawRoundedRect(ch, 5, 5)
+        p.setPen(QPen(QColor("#9d9d9d"), 1))
+        for dx in (-NODE_W / 2 + 24, -NODE_W / 2 + 46, NODE_W / 2 - 46, NODE_W / 2 - 24):
+            p.drawLine(QPointF(dx, ch.top() + 2), QPointF(dx, ch.bottom() - 2))
+        left = QRectF(ch.left() + 2, ch.top() + 2, 22, NODE_H - 4)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#f1c40f") if self.state("bypass") else QColor("#e2dcbc"))
+        p.drawRoundedRect(left, 3, 3)
+        tpl = QRectF(ch.right() - 46, ch.top() + 2, 22, NODE_H - 4)
+        p.setBrush(QColor("#e07be0") if self.state("template") else QColor("#cfcfcf"))
+        p.drawRect(tpl)
+        dsp = QRectF(ch.right() - 24, ch.top() + 2, 22, NODE_H - 4)
+        p.setBrush(QColor("#00b0ff") if self.state("display") else QColor("#cfcfcf"))
+        p.drawRoundedRect(dsp, 3, 3)
+        self._cube(p, QColor(c1) if not self.state("bypass") else QColor("#b0a878"))
+        if self.state("lock"):
+            self._icon(p, "lock", ch.left() + 35, 0, QColor("#2aa0c0"), 6)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#c9c9c9"))
+        p.drawEllipse(QPointF(0, -NODE_H / 2 - 1), 5, 5)
+        p.drawEllipse(QPointF(0, NODE_H / 2 + 1), 5, 5)
+
+    def _cube(self, p, col):
+        top = QPolygonF([QPointF(0, -13), QPointF(13, -6), QPointF(0, 1), QPointF(-13, -6)])
+        left = QPolygonF([QPointF(-13, -6), QPointF(0, 1), QPointF(0, 15), QPointF(-13, 8)])
+        right = QPolygonF([QPointF(13, -6), QPointF(0, 1), QPointF(0, 15), QPointF(13, 8)])
+        p.setPen(QPen(QColor("#444444"), 1))
+        for poly, k in ((top, 1.25), (left, 0.8), (right, 1.0)):
+            p.setBrush(QColor(min(255, int(col.red() * k)), min(255, int(col.green() * k)), min(255, int(col.blue() * k))))
+            p.drawPolygon(poly)
+
+    def _icon(self, p, key, x, y, col, s=9):
+        p.save()
+        p.translate(x, y)
+        pen = QPen(col, 2)
+        p.setPen(pen)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        if key == "display":                        # the eye
+            e = QPainterPath()
+            e.moveTo(-s, 0)
+            e.quadTo(0, -s, s, 0)
+            e.quadTo(0, s, -s, 0)
+            p.drawPath(e)
+            p.setBrush(col)
+            p.drawEllipse(QPointF(0, 0), s * 0.32, s * 0.32)
+        elif key == "bypass":                       # the down arrow
+            p.setBrush(col)
+            p.drawPolygon(QPolygonF([QPointF(-s * 0.7, -s * 0.1), QPointF(s * 0.7, -s * 0.1), QPointF(0, s * 0.8)]))
+            p.drawLine(QPointF(0, -s * 0.9), QPointF(0, -s * 0.1))
+        elif key == "info":
+            f = QFont(p.font())
+            f.setBold(True)
+            f.setPointSizeF(12)
+            p.setFont(f)
+            p.drawText(QRectF(-s, -s, 2 * s, 2 * s), Qt.AlignmentFlag.AlignCenter, "i")
+        elif key == "template":                     # the T
+            p.drawLine(QPointF(-s * 0.7, -s * 0.6), QPointF(s * 0.7, -s * 0.6))
+            p.drawLine(QPointF(0, -s * 0.6), QPointF(0, s * 0.8))
+        else:                                       # the snowflake
+            for a in (0, 60, 120):
+                d = math.radians(a)
+                p.drawLine(QPointF(-math.cos(d) * s * 0.8, -math.sin(d) * s * 0.8), QPointF(math.cos(d) * s * 0.8, math.sin(d) * s * 0.8))
+        p.restore()
+
+    # ---- pointer
+    def hoverEnterEvent(self, e):
+        self.hot = True
+        self.setZValue(10)
+        self.prepareGeometryChange()
+        self.update()
+
+    def hoverMoveEvent(self, e):
+        s = self.seg_at(e.pos())
+        if s != self.seg:
+            self.seg = s
+            self.update()
+
+    def hoverLeaveEvent(self, e):
+        self.hot, self.seg = False, None
+        self.setZValue(1)
+        self.prepareGeometryChange()
+        self.update()
 
     def mousePressEvent(self, e):
-        self.on_click()
+        s = self.seg_at(e.pos())
+        if s:
+            self.net.win.node_flag(self.o, self.idx, s)
+        else:
+            self.net.win.select(self.o)
+        e.accept()
 
 
 class Network(QGraphicsView):
@@ -346,8 +548,14 @@ class Network(QGraphicsView):
         self.g = QGraphicsScene(self)
         self.setScene(self.g)
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
-        self.setBackgroundBrush(QColor("#1c1e22"))
+        self.setBackgroundBrush(QColor("#1f1f1f"))
         self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
+        self.scale(0.7, 0.7)
+
+    def wheelEvent(self, e):
+        k = 1.15 if e.angleDelta().y() > 0 else 1 / 1.15
+        self.scale(k, k)
 
     def rebuild(self):
         self.g.clear()
@@ -356,26 +564,20 @@ class Network(QGraphicsView):
             t = self.g.addSimpleText("Empty. Add a shape from the Create tab and it appears here as a node.")
             t.setBrush(QColor("#6f7681"))
             return
-        y = 8
-        for o in sc.objs:
-            x = 10
-            col = ("#d9c27a", "#fff", "#1b1710") if o is sc.sel else (("#4a5b78", "#6f86ab", "#e9ecef") if o.is_mesh else ("#6b5a2e", "#a58a45", "#f0e6c0"))
-            label = o.name if o.kind != "USD" else o.name + " (USD)"
-            w = max(96, 14 + 7 * len(label))
-            self.g.addItem(NodeItem(x, y, w, label, col[0], col[1], col[2], lambda oo=o: self.win.select(oo)))
-            x += w
-            for m in o.mods:
-                self.g.addLine(x, y + 13, x + 22, y + 13, QPen(QColor("#7b838f"), 1.5))
-                x += 22
-                on = m.get("on", True)
-                fill = {"max": "#4a6b52", "auto": "#6b5a3a"}.get(m["type"], "#5a4a78")
-                if not on:
-                    fill = "#3a3e46"
-                w = max(80, 14 + 7 * len(m["name"]))
-                self.g.addItem(NodeItem(x, y, w, m["name"], fill, {"max": "#8fb39a", "auto": "#b39a6f"}.get(m["type"], "#8a6fab"), "#e9ecef" if on else "#7b838f", lambda oo=o: self.win.select(oo)))
-                x += w
-            y += 36
-        self.g.setSceneRect(self.g.itemsBoundingRect().adjusted(-6, -6, 30, 6))
+        for col, o in enumerate(sc.objs):
+            x, y = col * 270, 0
+            nodes = [(-1, o.name + (" (USD)" if o.kind == "USD" else ""), "shape" if o.is_mesh else "light")]
+            nodes += [(i, m["name"], m["type"] if m["type"] in ("max", "auto") else "node") for i, m in enumerate(o.mods)]
+            prev = None
+            for idx, label, kind in nodes:
+                hn = HNode(self, o, idx, label, kind)
+                hn.setPos(x, y)
+                if prev is not None:
+                    self.g.addLine(x, y - NODE_H / 2 - 1, x, prev + NODE_H / 2 + 1, QPen(QColor("#9a9a9a"), 2))
+                self.g.addItem(hn)
+                prev = y
+                y += 100
+        self.g.setSceneRect(self.g.itemsBoundingRect().adjusted(-30, -30, 30, 30))
 
 
 def param_row(spec, value, on_change, other_names=()):
@@ -510,7 +712,7 @@ class ForgeWindow(QMainWindow):
         self.stage.horizontalHeader().setStretchLastSection(True)
         self.bottom.addTab(self.stage, "USD Stage")
         left.addWidget(self.bottom)
-        left.setSizes([560, 190])
+        left.setSizes([500, 280])
         main.addWidget(left)
         main.addWidget(self._command_panel())
         main.setSizes([1060, 300])
@@ -1180,7 +1382,7 @@ class ForgeWindow(QMainWindow):
             cb.setToolTip("Switch this on or off")
             cb.toggled.connect(lambda v, mm=m: self._mod_on(mm, v))
             head.addWidget(cb)
-            nm = QLabel(m["name"])
+            nm = QLabel(m["name"] + ("  (frozen)" if m.get("lock") else ""))
             nm.setStyleSheet("font-weight:600; color:%s;" % ({"max": "#8fb39a", "auto": "#d6b58f"}.get(m["type"], "#b59cd6")))
             head.addWidget(nm, 1)
             for txt, what in (("▲", "up"), ("▼", "down"), ("✕", "del")):
@@ -1192,8 +1394,53 @@ class ForgeWindow(QMainWindow):
             fl.addLayout(head)
             for sp in self._mod_specs(m):
                 val = m["params"].get(sp["key"], sp["default"])
-                fl.addWidget(param_row(sp, val, lambda v, mm=m, k=sp["key"]: self._mod_param(mm, k, v), others))
+                row = param_row(sp, val, lambda v, mm=m, k=sp["key"]: self._mod_param(mm, k, v), others)
+                row.setEnabled(not m.get("lock"))                     # a frozen node cannot be changed
+                fl.addWidget(row)
             self.stack_lay.addWidget(fr)
+
+    def node_flag(self, o, idx, flag):
+        """a flag of a node was clicked: idx -1 is the shape's own node, otherwise the index of the modifier or node"""
+        m = o.mods[idx] if idx >= 0 else None
+        if flag == "info":
+            self._node_info(o, m)
+            return
+        if flag == "bypass":
+            if m is None:
+                o.bypass = not o.bypass
+            else:
+                m["on"] = not m.get("on", True)
+        elif flag == "lock":
+            if m is None:
+                o.locked = not o.locked
+            else:
+                m["lock"] = not m.get("lock", False)
+        elif flag == "display":
+            if o.disp_index() == idx:
+                o.visible = not o.visible                  # clicking the node that already carries the flag shows or hides the whole shape
+            else:
+                o.disp, o.visible = idx, True              # the flag moves: this node is what is shown and rendered
+        elif flag == "template":
+            o.template = (o.template + 1) % 3              # off, template (ghost), selectable template
+            self.statusBar().showMessage(("Template off", "Template: shown as a ghost, cannot be picked, not rendered", "Selectable template: shown as a ghost, can be picked, not rendered")[o.template], 5000)
+        self._stack_obj = None
+        self.sc.sel = o
+        self.refresh()
+        self._geo_dirty()
+
+    def _node_info(self, o, m):
+        V, T, _E = o.geom()
+        lines = ["Shape: %s (%s)" % (o.name, o.kind)]
+        if m is None:
+            lines += ["Size: %.2f x %.2f x %.2f" % tuple(o.size), "Position: %.2f, %.2f, %.2f" % tuple(o.pos), "Nodes on it: %d" % len(o.mods)]
+        else:
+            lines += ["Node: %s (%s)" % (m["name"], {"max": "modifier", "auto": "modifier from the engine"}.get(m["type"], "procedural node"))]
+            lines += ["%s: %s" % (k, v) for k, v in m.get("params", {}).items()]
+        lines += ["", "What comes out of the shape now: %d points, %d triangles" % (len(V), len(T))]
+        flags = [n for n, on in (("hidden", not o.visible), ("bypassed", o.bypass), ("frozen", o.locked), ("template", o.template)) if on]
+        if flags:
+            lines.append("Flags: " + ", ".join(flags))
+        QMessageBox.information(self, "Information", "\n".join(lines))
 
     def _mod_param(self, m, k, v):
         m["params"][k] = v
@@ -1373,7 +1620,7 @@ class ForgeWindow(QMainWindow):
         for o in self.sc.objs:
             if o.is_mesh:
                 sp = o.spec()
-                sp.update({"pos": [float(x) for x in o.pos], "rot": float(o.rot), "color": [o.color.red(), o.color.green(), o.color.blue()], "visible": o.visible})
+                sp.update({"pos": [float(x) for x in o.pos], "rot": float(o.rot), "color": [o.color.red(), o.color.green(), o.color.blue()], "visible": o.rendered()})
                 specs.append(sp)
             elif o.visible:
                 lights.append({"kind": o.kind, "pos": [float(x) for x in o.pos], "params": dict(o.params)})
@@ -1464,7 +1711,7 @@ class ForgeWindow(QMainWindow):
             self.m_vis.setEnabled(o is not None)
             vals = {"px": o.pos[0], "py": o.pos[1], "pz": o.pos[2], "rot": o.rot, "sx": o.size[0], "sy": o.size[1], "sz": o.size[2]} if o else {}
             for k, s in self.spins.items():
-                s.setEnabled(o is not None)
+                s.setEnabled(o is not None and not o.locked)
                 s.setValue(float(vals.get(k, 0.0)))
                 self.spin_rows[k].setVisible(o is not None and (o.is_mesh or k in ("px", "py", "pz", "rot")))
             self.m_empty.setVisible(o is None)
