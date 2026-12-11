@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QF
 import site_guide as S
 import numpy as np
 
+import lens as LN
 import viewer3d as V
 import zbuf as Z
 from node_canvas import _Work
@@ -24,9 +25,30 @@ LENSES = ("12", "14", "16", "18", "24", "28", "35", "50", "85", "135")          
 HELP = "Alt + drag = orbit (left), pan (middle), zoom (right).  Drag = look round.  H = whole model.  W A S D = walk (Shift = faster).  Q / E = down / up.  Mouse wheel = forward / back.  Right-drag = slide sideways and up."
 
 
-def hfov(mm):
-    """Horizontal field of view of a lens of this focal length on a 36 mm wide sensor."""
-    return math.degrees(2.0 * math.atan(18.0 / max(8.0, mm)))
+def hfov(mm, film=36.0):
+    """Horizontal field of view of a lens of this focal length on a film gate this wide (V-Ray's default is 36 mm)."""
+    return math.degrees(2.0 * math.atan((film / 2.0) / max(4.0, mm)))
+
+
+def lrender(parts, cam, lens, W, H, **kw):
+    """Z.render through a V-Ray style lens: the pinhole view that holds the picture (wider when the lens shifts or bends it) is drawn, then remapped into W x H.
+    A lens with no shift, distortion or vignetting is the plain render. Depth pictures are remapped without blending and without vignetting."""
+    if lens is None or lens.plain():
+        return Z.render(parts, cam, W, H, **kw)
+    ss = kw.get("ss", 1)
+    depth = kw.get("mode", "color") == "depth"
+    hf, Ws, Hs, _TX, _TY = lens.source(W, H)
+    c2 = V.Camera(cam.target, cam.yaw, cam.pitch, cam.dist, hf)
+    img = Z.render(parts, c2, Ws, Hs, **kw)
+    if img is None:
+        return None
+    out = LN.warp_qimage(lens, img, W, H, nearest=depth, vignette=not depth)
+    if depth and getattr(Z, "LAST_SOLID", None) is not None:
+        try:
+            Z.LAST_SOLID = lens.warp(Z.LAST_SOLID, W, H, nearest=True, vignette=False)
+        except Exception:
+            Z.LAST_SOLID = None
+    return out
 
 
 def below(soup, zc):
@@ -124,12 +146,24 @@ class Eye:
 
     def __init__(self):
         self.x, self.y, self.z, self.heading, self.pitch, self.mm = 0.0, 0.0, 1.5, 0.0, 0.0, 24.0
+        self.lens = LN.Lens()                                          # the V-Ray style camera: film gate, shift, distortion, vignetting, straight verticals
 
-    def camera(self):
+    def view_pitch(self):
+        """How far the camera really tilts: with 'straight verticals' it stays level and the film shifts instead."""
+        return 0.0 if getattr(self.lens, "straight", False) else self.pitch
+
+    def lens_now(self):
+        """The lens as it is used right now (focal length from the lens box, the tilt turned into a film shift when verticals are kept straight)."""
+        l = self.lens.copy()
+        l.mm = self.mm
+        return l.with_pitch(self.pitch)
+
+    def camera(self, fov=None):
         """The same view as an orbit Camera the renderer understands: a target one metre ahead of the eye."""
-        h, a = math.radians(self.heading), math.radians(self.pitch)
+        vp = self.view_pitch()
+        h, a = math.radians(self.heading), math.radians(vp)
         fwd = (math.sin(h) * math.cos(a), math.cos(h) * math.cos(a), math.sin(a))
-        cam = V.Camera((self.x + fwd[0], self.y + fwd[1], self.z + fwd[2]), self.heading + 180.0, -self.pitch, 1.0, hfov(self.mm))
+        cam = V.Camera((self.x + fwd[0], self.y + fwd[1], self.z + fwd[2]), self.heading + 180.0, -vp, 1.0, fov if fov is not None else hfov(self.mm, self.lens.film))
         return cam
 
     def move(self, fwd=0.0, right=0.0, up=0.0):
@@ -181,12 +215,18 @@ class _Nav:
         if not b:
             return
         e = o.eye
-        h, a = math.radians(e.heading), math.radians(e.pitch)
+        h, a = math.radians(e.heading), math.radians(e.view_pitch())
         fw = (math.sin(h) * math.cos(a), math.cos(h) * math.cos(a), math.sin(a))
         rt = (math.cos(h), -math.sin(h), 0.0)
         up = (-math.sin(h) * math.sin(a), -math.cos(h) * math.sin(a), math.cos(a))
-        f = (r.width() / 2.0) / math.tan(math.radians(hfov(e.mm)) / 2.0)
+        ln_ = e.lens_now()
+        H_W = r.height() / max(1.0, r.width())
+        hw_ = r.width() / 2.0
         cx, cy = r.center().x(), r.center().y()
+
+        def scr(q):                                                   # camera-space point to the picture, through the lens (shift and distortion included)
+            u_, v_ = ln_.project(q[0] / q[2], q[1] / q[2], H_W)
+            return QPointF(cx + u_ * hw_, cy - v_ * hw_)
 
         def cam(q):
             d = (q[0] - e.x, q[1] - e.y, q[2] - e.z)
@@ -207,7 +247,7 @@ class _Nav:
             elif B[2] < 0.05:
                 t = (0.05 - B[2]) / (A[2] - B[2])
                 B = tuple(B[k] + (A[k] - B[k]) * t for k in range(3))
-            p.drawLine(QPointF(cx + f * A[0] / A[2], cy - f * A[1] / A[2]), QPointF(cx + f * B[0] / B[2], cy - f * B[1] / B[2]))
+            p.drawLine(scr(A), scr(B))
         p.restore()
 
     def _overlay(self, p, r):
@@ -394,11 +434,21 @@ uniform vec2 px;
 uniform float fpx;
 uniform float rad;
 uniform float strength;
+uniform vec4 lensA;      // tx0, TX, TY, hw (picture height / width)
+uniform vec4 lensB;      // shift x, shift y, distortion, vignetting
 out vec4 o;
 float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 void main(){
-    vec4 c = texture(colTex, uv);
-    float z0 = texture(zTex, uv).r;
+    // the V-Ray style lens: from the finished picture back to the pinhole view that was drawn (shift, distortion), and the corner light fall-off
+    float a = (uv.x * 2.0 - 1.0) + 2.0 * lensB.x;
+    float b = ((uv.y * 2.0 - 1.0) * lensA.w) + 2.0 * lensB.y;
+    float sk = 1.0 / (1.0 - lensB.z * (a * a + b * b));
+    float tx = lensA.x * a * sk, ty = lensA.x * b * sk;
+    vec2 suv = clamp(vec2(tx / lensA.y * 0.5 + 0.5, ty / lensA.z * 0.5 + 0.5), vec2(0.0), vec2(1.0));
+    float vg = mix(1.0, 1.0 / pow(1.0 + tx * tx + ty * ty, 2.0), lensB.w);
+    vec4 c = texture(colTex, suv);
+    c.rgb *= vg;
+    float z0 = texture(zTex, suv).r;
     if (z0 <= 0.0 || strength <= 0.0) { o = vec4(c.rgb, 1.0); return; }
     float rpx = clamp(rad * fpx / z0, 3.0, 70.0);
     float ang = ign(gl_FragCoord.xy) * 6.2831853;
@@ -408,7 +458,7 @@ void main(){
         float t = (float(i) + 0.5) / float(N);
         float a = ang + float(i) * 2.399963;
         vec2 d = vec2(cos(a), sin(a)) * rpx * sqrt(t);
-        float zs = texture(zTex, uv + d * px).r;
+        float zs = texture(zTex, suv + d * px).r;
         if (zs <= 0.0) continue;
         float dz = z0 - zs;                                 // positive: the neighbour is nearer to the camera, so it can block light
         float bias = 0.06 + 0.01 * z0;
@@ -538,15 +588,16 @@ class GLRoomView(_Nav, QOpenGLWidget):
             batch.fill(self.prog, pos, col)
         self.count = self.solid.count + self.glass.count
 
-    def _matrix(self, aspect):
+    def _matrix(self, TX, TY):
+        """TX, TY: half width and height of the pinhole view that is drawn, as tangents (the lens decides: wider when it shifts or bends the picture)."""
         e = self.o.eye
-        h, a = math.radians(e.heading), math.radians(e.pitch)
+        h, a = math.radians(e.heading), math.radians(e.view_pitch())
         fw = (math.sin(h) * math.cos(a), math.cos(h) * math.cos(a), math.sin(a))
         rt = (math.cos(h), -math.sin(h), 0.0)
         up = (-math.sin(h) * math.sin(a), -math.cos(h) * math.sin(a), math.cos(a))
         near, far = 0.05, getattr(self, "far", 3000.0)
-        fx = 1.0 / math.tan(math.radians(hfov(e.mm)) / 2.0)
-        fy = fx * aspect
+        fx = 1.0 / TX
+        fy = 1.0 / TY
         eye = (e.x, e.y, e.z)
         d = lambda v: -(v[0] * eye[0] + v[1] * eye[1] + v[2] * eye[2])
         A, B = (far + near) / (near - far), 2.0 * far * near / (near - far)
@@ -592,12 +643,14 @@ class GLRoomView(_Nav, QOpenGLWidget):
                 f.glClear(0x4000 | 0x100)                                                          # colour | depth
                 if self.count and r.width() > 8 and r.height() > 8:
                     w, h = int(r.width() * dpr), int(r.height() * dpr)
-                    self._fbos(w, h)
-                    mvp = self._matrix(r.width() / max(1.0, r.height()))
+                    ln_ = self.o.eye.lens_now()
+                    _hf, ws, hs, TX, TY = ln_.source(w, h)                                         # the pinhole view that holds the picture: as big as the picture, wider when the lens shifts or bends it
+                    self._fbos(ws, hs)
+                    mvp = self._matrix(TX, TY)
                     sun = QVector3D(*[float(x_) for x_ in Z.SUN])
                     # 1. the scene: solid surfaces, then glass blended over them
                     self.fbo_ms.bind()
-                    f.glViewport(0, 0, w, h)
+                    f.glViewport(0, 0, ws, hs)
                     f.glClearColor(Z.SKY[0] / 255.0, Z.SKY[1] / 255.0, Z.SKY[2] / 255.0, 1.0)
                     f.glClear(0x4000 | 0x100)
                     f.glEnable(0xB71)                                                              # depth test
@@ -623,7 +676,7 @@ class GLRoomView(_Nav, QOpenGLWidget):
                     ao = float(getattr(self.o, "ao_strength", 1.0))
                     if ao > 0:
                         self.fbo_z.bind()
-                        f.glViewport(0, 0, w, h)
+                        f.glViewport(0, 0, ws, hs)
                         f.glClearColor(0.0, 0.0, 0.0, 0.0)
                         f.glClear(0x4000 | 0x100)
                         f.glEnable(0xB71)
@@ -649,8 +702,10 @@ class GLRoomView(_Nav, QOpenGLWidget):
                     f.glActiveTexture(0x84C0)
                     f.glUniform1i(Q_.uniformLocation("colTex"), 0)
                     f.glUniform1i(Q_.uniformLocation("zTex"), 1)
-                    f.glUniform2f(Q_.uniformLocation("px"), 1.0 / w, 1.0 / h)
-                    f.glUniform1f(Q_.uniformLocation("fpx"), (w / 2.0) / math.tan(math.radians(hfov(self.o.eye.mm)) / 2.0))
+                    f.glUniform2f(Q_.uniformLocation("px"), 1.0 / ws, 1.0 / hs)
+                    f.glUniform1f(Q_.uniformLocation("fpx"), (ws / 2.0) / TX)
+                    f.glUniform4f(Q_.uniformLocation("lensA"), float(ln_.tx0()), float(TX), float(TY), float(h) / float(w))
+                    f.glUniform4f(Q_.uniformLocation("lensB"), float(ln_.shx), float(ln_.shy), float(ln_._kk(float(h) / float(w))), float(ln_.vig))
                     f.glUniform1f(Q_.uniformLocation("rad"), 0.6)
                     f.glUniform1f(Q_.uniformLocation("strength"), ao)
                     self.empty.bind()
@@ -749,6 +804,40 @@ class RoomViewer(QDialog):
         r1.addWidget(self.gpu_cb)
         r1.addStretch(1)
         lay.addLayout(r1)
+        rc = QHBoxLayout()                                                       # the camera, the way V-Ray's Physical Camera has it
+        rc.addWidget(QLabel("Camera"))
+
+        def cspin(label, lo, hi, val, step, dec, tip, suf=""):
+            rc.addWidget(QLabel(label))
+            b = QDoubleSpinBox()
+            b.setRange(lo, hi)
+            b.setSingleStep(step)
+            b.setDecimals(dec)
+            b.setValue(val)
+            if suf:
+                b.setSuffix(suf)
+            b.setToolTip(tip)
+            b.valueChanged.connect(self._lens_ui)
+            rc.addWidget(b)
+            return b
+        self.film = cspin("Film", 8, 120, 36.0, 1.0, 1, "Film gate: the width of the sensor or film, in mm. 36 = full frame (V-Ray's default); 23.5 = APS-C; 24 x 36 negative = 36. With the focal length it sets the field of view: the same lens sees a narrower view on a smaller film.", " mm")
+        self.shx = cspin("Shift H", -1.0, 1.0, 0.0, 0.02, 2, "Horizontal lens shift, as a fraction of the film width (V-Ray: horizontal shift). Slides the picture sideways without turning the camera, so walls stay parallel.")
+        self.shy = cspin("Shift V", -1.0, 1.0, 0.0, 0.02, 2, "Vertical lens shift, as a fraction of the film width (V-Ray: vertical shift). Raises or lowers the frame without tilting the camera: stand level, shift up to take in the top of a building and every vertical stays vertical (architectural two-point perspective).")
+        self.dist_sp = cspin("Distortion", -1.0, 1.0, 0.0, 0.02, 2, "Lens distortion (V-Ray: distortion). Positive = barrel (straight lines bow outward, as on cheap wide lenses and fisheye-ish looks), negative = pincushion. 0 = a perfect rectilinear lens. Wide lenses already stretch things near the edges by perspective alone, with no distortion set.")
+        self.vig = cspin("Vignetting", 0.0, 1.0, 0.0, 0.05, 2, "Light falls off towards the corners (V-Ray: vignetting; the real cos^4 law at 1.0). Stronger on wide lenses.")
+        self.straight_cb = QCheckBox("Straight verticals")
+        self.straight_cb.setToolTip("The camera stays level when you look up or down and the film shifts instead (V-Ray: vertical shift / guess vertical tilt). Walls keep parallel edges like an architectural photograph.")
+        self.straight_cb.toggled.connect(self._lens_ui)
+        rc.addWidget(self.straight_cb)
+        self.cam_reset = QPushButton("Reset camera")
+        self.cam_reset.setToolTip("Film 36 mm, no shift, no distortion, no vignetting, tilting camera.")
+        self.cam_reset.clicked.connect(self._cam_reset)
+        rc.addWidget(self.cam_reset)
+        self.fov_lbl = QLabel("")
+        self.fov_lbl.setStyleSheet("color:#c9b36a;")
+        rc.addWidget(self.fov_lbl)
+        rc.addStretch(1)
+        lay.addLayout(rc)
         r2 = QHBoxLayout()
         self.cut_cb = QCheckBox("Hide roof and ceilings above")
         self.cut_cb.setToolTip("Leaves out every surface that lies completely above this height, so from the overview you look into the rooms. Untick before taking an eye-level shot inside a room.")
@@ -1338,7 +1427,36 @@ class RoomViewer(QDialog):
             self.eye.mm = max(8.0, min(200.0, float(t)))
         except Exception:
             return
+        self._fov_label()
         self.changed()
+
+    def _lens_ui(self, *_):
+        """The camera row: film, shift, distortion, vignetting, straight verticals."""
+        L = self.eye.lens
+        L.film, L.shx, L.shy, L.k, L.vig, L.straight = self.film.value(), self.shx.value(), self.shy.value(), self.dist_sp.value(), self.vig.value(), self.straight_cb.isChecked()
+        self._fov_label()
+        self.changed()
+
+    def _fov_label(self):
+        try:
+            W, H = self.shot_size()
+            L = self.eye.lens_now()
+            self.fov_lbl.setText("  Field of view %.0f\u00b0 x %.0f\u00b0" % (L.hfov(), L.vfov(W, H)))
+        except Exception:
+            pass
+
+    def _cam_reset(self):
+        for b in (self.film, self.shx, self.shy, self.dist_sp, self.vig, self.straight_cb):
+            b.blockSignals(True)
+        self.film.setValue(36.0)
+        self.shx.setValue(0.0)
+        self.shy.setValue(0.0)
+        self.dist_sp.setValue(0.0)
+        self.vig.setValue(0.0)
+        self.straight_cb.setChecked(False)
+        for b in (self.film, self.shx, self.shy, self.dist_sp, self.vig, self.straight_cb):
+            b.blockSignals(False)
+        self._lens_ui()
 
     def stand(self):
         if self.mesh is None:
@@ -1520,6 +1638,7 @@ class RoomViewer(QDialog):
         pw = 480
         ph = int(round(pw * H / float(W)))
         cam = self.eye.camera()
+        lens = self.eye.lens_now()
         parts = self._parts()
         state = list(self.eye.state())
         dnode = None
@@ -1532,8 +1651,8 @@ class RoomViewer(QDialog):
         rng_ = self.depth_rng()
 
         def work_live(prog):
-            col = Z.render(parts, cam, pw, ph, lit=not self.unlit)
-            dep = Z.render(parts, cam, pw, ph, mode="depth", rng=rng_) if want_d else None
+            col = lrender(parts, cam, lens, pw, ph, lit=not self.unlit)
+            dep = lrender(parts, cam, lens, pw, ph, mode="depth", rng=rng_) if want_d else None
             return col, dep
         th = _Work(work_live, self.c)
 
@@ -1566,10 +1685,11 @@ class RoomViewer(QDialog):
         pw = 560
         ph = int(round(pw * H / float(W)))
         cam = self.eye.camera()
+        lens = self.eye.lens_now()
         parts = self._parts()
 
         def work(prog):
-            return Z.render(parts, cam, pw, ph, lit=not self.unlit)
+            return lrender(parts, cam, lens, pw, ph, lit=not self.unlit)
         th = _Work(work, self.c)
 
         def fin(res, err):
@@ -1597,6 +1717,7 @@ class RoomViewer(QDialog):
         c = self.c
         W, H = self.shot_size()
         cam = self.eye.camera()
+        lens = self.eye.lens_now()
         parts = self._parts()
         want_depth = self.depth_cb.isChecked()
         want_fuse = self.fuse_cb.isChecked()
@@ -1618,13 +1739,13 @@ class RoomViewer(QDialog):
             self.status.setText("Drawing the shot at %d x %d (a big model takes a while)..." % (W, H))
 
         def work(prog):
-            img = Z.render(parts, cam, W, H, ss=2 if W <= 1600 else 1, lit=not self.unlit)
+            img = lrender(parts, cam, lens, W, H, ss=2 if W <= 1600 else 1, lit=not self.unlit)
             fp = os.path.join(folder, "room_shot_%03d.png" % n)
             img.save(fp, "PNG")
             try:
                 import json
                 with open(fp[:-4] + ".cam.json", "w") as jf:             # where this shot was taken from: the picture made from it is then known to the next shot
-                    json.dump({"state": cam_state}, jf)
+                    json.dump({"state": cam_state, "lens": lens.to_dict()}, jf)
             except Exception:
                 pass
             dp = None
@@ -1633,7 +1754,7 @@ class RoomViewer(QDialog):
                 prog("Making the depth map...")
                 dw = min(W, 1280)
                 dh = int(round(dw * H / float(W)))
-                di = Z.render(parts, cam, dw, dh, mode="depth", rng=rng_shot)
+                di = lrender(parts, cam, lens, dw, dh, mode="depth", rng=rng_shot)
                 rng_used = Z.LAST_RANGE
                 if dw != W:
                     di = di.scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
@@ -1653,7 +1774,7 @@ class RoomViewer(QDialog):
                     pass
                 if Z.LAST_RANGE:                                  # the glass pass: depth and presence of the see-through surfaces (windows, glass), so the depth of field can treat glass like V-Ray's refraction alpha
                     try:
-                        gi = Z.render(parts, cam, dw, dh, mode="depth", glass=True)
+                        gi = lrender(parts, cam, lens, dw, dh, mode="depth", glass=True)
                         gp = os.path.join(folder, "room_glass_%03d.png" % n)
                         if gi is not None:
                             if dw != W:
@@ -1686,10 +1807,16 @@ class RoomViewer(QDialog):
                         for suf in ("_fx.png", "_dof.png"):
                             if _lp.endswith(suf) and os.path.exists(_lp[:-len(suf)] + ".png"):
                                 _lp = _lp[:-len(suf)] + ".png"
+                    _pc, _pw, _ph = cam, pw, ph                    # with a shifted or bent lens the new view is drawn as the wider pinhole view, then remapped like the shot itself
+                    if not lens.plain():
+                        _hf, _pw, _ph, _tx, _ty = lens.source(pw, ph)
+                        _pc = V.Camera(cam.target, cam.yaw, cam.pitch, cam.dist, _hf)
+                        if want_fuse:
+                            prog("The fused room is skipped while the lens is shifted or bent.")
                     try:                                          # first: the picture's own depth moves the finished picture to the new camera (furniture stays where it is)
                         _mo = {}
-                        _fz = {"rng": rng_used} if want_fuse else None
-                        pi, share = Z.project_warp(parts, cam, e2.camera(), _lp, pw, ph, map_out=_mo, fuse=_fz)
+                        _fz = {"rng": rng_used} if (want_fuse and lens.plain()) else None
+                        pi, share = Z.project_warp(parts, _pc, e2.camera(), _lp, _pw, _ph, map_out=_mo if lens.plain() else None, fuse=_fz)
                         if _fz is not None:
                             if _fz.get("error"):
                                 prog("Fused room could not be made (%s). The normal projection is used." % _fz["error"])
@@ -1710,7 +1837,9 @@ class RoomViewer(QDialog):
                             pass
                         prog("Moved the reference to the new camera (%d%% of the view comes straight from it)..." % round(100 * share))
                     except Exception:
-                        pi = Z.project(parts, cam, e2.camera(), QImage(_lp), pw, ph)   # fallback: through the model's own depth
+                        pi = Z.project(parts, _pc, e2.camera(), QImage(_lp), _pw, _ph)   # fallback: through the model's own depth
+                    if not lens.plain():
+                        pi = LN.warp_qimage(lens, pi, pw, ph, nearest=False, vignette=False)
                     if pw != W:
                         pi = pi.scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
                     pp = os.path.join(folder, "room_proj_%03d.png" % n)
