@@ -382,7 +382,7 @@ class MainWindow(QMainWindow):
     adm_ready = Signal()
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(APP_NAME)
+        self.setWindowTitle("MOT Studio")
         self.setWindowIcon(look.app_icon())
         self.setObjectName("rsMain")
         self._icons = []            # (label, name, colour, size) re-drawn when the look changes
@@ -729,7 +729,7 @@ class MainWindow(QMainWindow):
         self.logo_lab = QLabel()
         self.logo_lab.setAlignment(Qt.AlignmentFlag.AlignCenter)
         mid.addWidget(self.logo_lab)
-        t = QLabel("MOT STUDIO RENDER")
+        t = QLabel("MOT STUDIO")
         f = QFont(t.font())
         f.setBold(True)
         f.setPointSizeF(10.5)
@@ -895,6 +895,87 @@ class MainWindow(QMainWindow):
         b.clicked.connect(lambda _=False: self.show_page(target))
         return b
 
+    def _suite_tabs(self):
+        """MOT Studio suite: two programs side by side. MOT Studio AI is everything that was here (workspace, render, models, cloud, director's cut, gallery); MOT Forge is the 3D program."""
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        self.suite_btns = {}
+        for key, title, sub in (("ai", "MOT Studio AI", "Workspace, Render, Models, Cloud, Director's Cut, Gallery"), ("forge", "MOT Forge", "3D modelling: shapes, nodes and USD")):
+            b = QPushButton("%s\n%s" % (title, sub))
+            b.setCheckable(True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setMinimumHeight(64)
+            b.setStyleSheet("QPushButton{text-align:left;padding:8px 18px;border-radius:12px;border:1px solid #2a2721;background:#121110;color:#b8bec6;font-size:12px;}"
+                            "QPushButton:hover{background:#1e1c18;color:#eceef0;}QPushButton:checked{background:#2a2721;border:1px solid #c9b36e;color:#e0cf94;font-weight:700;}")
+            b.clicked.connect(lambda _=False, k=key: self._suite_set(k, True))
+            self.suite_btns[key] = b
+            row.addWidget(b, 1)
+        return row
+
+    def _suite_set(self, key, user):
+        key = key if key in ("ai", "forge") else "ai"
+        SETTINGS["suite_tab"] = key
+        for k, b in self.suite_btns.items():
+            b.setChecked(k == key)
+        self.suite_stack.setCurrentIndex(0 if key == "ai" else 1)
+        if user:
+            try:
+                save_settings()
+            except Exception:
+                pass
+            if key == "forge":
+                self.open_forge()
+
+    def open_forge(self):
+        try:
+            import forge_window
+            forge_window.open_forge(self)
+        except Exception as e:
+            self.toast("MOT Forge could not open: %s" % e)
+
+    def _forge_panel(self):
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setContentsMargins(0, 8, 0, 0)
+        h.setSpacing(28)
+        lg = QLabel()
+        try:
+            import forge_window
+            lp = forge_window.logo_path()
+            if lp:
+                lg.setPixmap(QPixmap(lp).scaledToHeight(150, Qt.TransformationMode.SmoothTransformation))
+        except Exception:
+            pass
+        lg.setAlignment(Qt.AlignmentFlag.AlignTop)
+        lg.setFixedWidth(140)
+        lg.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        h.addWidget(lg, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        col = QVBoxLayout()
+        col.setSpacing(10)
+        t = QLabel("MOT Forge")
+        t.setStyleSheet("font-size:24px;font-weight:700;color:#e0cf94;")
+        col.addWidget(t)
+        d = QLabel("The 3D program of MOT Studio. Build shapes, move and change them in four views, and grow them with nodes and USD assets. "
+                   "It opens in its own window so you have the whole screen.<br><br>"
+                   "<b>Now:</b> shapes, four views, move / rotate / scale, size and colour.<br>"
+                   "<b>Coming:</b> modifiers, procedural nodes, USD library, lights and rendering.")
+        d.setWordWrap(True)
+        d.setStyleSheet("color:#b8bec6;font-size:13px;")
+        d.setMinimumWidth(460)
+        d.setMaximumWidth(560)
+        col.addWidget(d)
+        b = QPushButton("Open MOT Forge")
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.setMinimumHeight(44)
+        b.setMaximumWidth(260)
+        b.setStyleSheet("QPushButton{background:#c9b36e;color:#1b1710;border:0;border-radius:10px;font-weight:700;font-size:14px;}QPushButton:hover{background:#e0cf94;}")
+        b.clicked.connect(lambda _=False: self.open_forge())
+        col.addWidget(b)
+        col.addStretch(1)
+        h.addLayout(col)
+        h.addStretch(1)
+        return w
+
     def _build_home(self):
         w = QWidget()
         outer = QVBoxLayout(w)
@@ -910,6 +991,17 @@ class MainWindow(QMainWindow):
         v = QVBoxLayout(inner)
         self._dp(v, 36, 24, 36, 24)
         v.setSpacing(16)
+        v.addLayout(self._suite_tabs())
+        self.suite_stack = QStackedWidget()
+        v.addWidget(self.suite_stack, 1)
+        ai = QWidget()
+        av = QVBoxLayout(ai)
+        av.setContentsMargins(0, 0, 0, 0)
+        av.setSpacing(16)
+        self.suite_stack.addWidget(ai)
+        self.suite_stack.addWidget(self._forge_panel())
+        self._suite_set(SETTINGS.get("suite_tab", "ai"), False)
+        v = av
         g = QGridLayout()
         g.setSpacing(24)
         tiles = (("Workspace", "Nodes on an endless canvas: pictures, generators and wires between them. Chain edits, like a flow chart.", "plan", "#c9b36e", lambda: self.show_page(self.nodes_page)),

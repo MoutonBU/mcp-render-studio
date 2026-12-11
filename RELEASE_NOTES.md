@@ -1,3 +1,6 @@
+## 1.0.465
+- **MOT Studio suite:** the Home page now has two tabs at the top: **MOT Studio AI** (Workspace, Render, Models, Cloud, Director's Cut, Gallery, as before) and **MOT Forge** (the 3D program). Click MOT Forge and its window opens; the "Open MOT Forge" button opens it again. The program is now called MOT Studio in its title bar and banner.
+
 ## 1.0.464
 - **MOT Forge (stage 1):** the 3D workspace now has its own MOT window, not Blender's. 3ds Max style menus, toolbar, four views and Create / Modify panel, with a Houdini style shelf and node network, and the MOT logo. Add shapes (box, sphere, cylinder, cone, torus, plane), click to select, Move / Rotate / Scale by dragging, change size, position and colour in Modify. Simple mode (on by default) shows hints for beginners.
 - Open it from the + menu on the canvas ("MOT Forge (3D)...") or from the Room viewer. Nodes, USD, lights and rendering come in the next steps; Blender will run hidden as the engine.
