@@ -63,6 +63,7 @@ DEPTH_PART = ("PICTURE 2 is the DEPTH MAP of picture 1, made from the same 3D mo
 PROJ_PART = ("PICTURE %(n)d is the FINISHED REFERENCE PROJECTED onto the 3D room, seen from the new camera: it shows exactly WHERE everything the reference photo saw lands in the new view (the bed and its linen, painting, mirror, vanity, plant, curtains, lamps), "
              "with their true colours and patterns. Where the 3D model only has rough boxes the projection is stretched or smeared, and flat grey means the reference never saw that spot. "
              "Use it as the strong guide for position, size and appearance: every object in it must appear in the new photograph at that place, redrawn as a real, correctly shaped object, never stretched, and the grey gaps completed in the room's own style. "
+             "Fixtures and rooms the projection shows (a sink and tap on a counter, a glass wine room with its racks, a stair, a door) must come out in the result at that place and size: never leave one out and never replace such a wall or corner with an invented one. Grey gaps are completed from the other reference pictures and picture 1's own geometry, in the same materials. "
              "Its smeared look must never appear in the result. If the reference is the FIRST FRAME of a video, this is the same moment seen from a camera that moved: every fold of the bed linen, cushion, curtain, plant leaf, lamp and decoration must stay exactly as in the projection, never redrawn differently, never moved, never added or removed.\n")
 
 
@@ -447,7 +448,7 @@ def room_roles(c, g):
     from node_media import _Pic
     if own:
         new = shots[-1] if shots else (ins[-1] if ins else None)
-        refs = [_Pic(own)]
+        refs = [_Pic(own)] + [n for n in ins if n is not new and not getattr(n, "room_shot", False) and os.path.abspath(n.path) != os.path.abspath(own)]     # more photos of the room (the lounge, another corner) are references too
     elif shots:
         new = shots[-1]
         refs = [n for n in ins if n is not new and not getattr(n, "room_shot", False)]

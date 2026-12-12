@@ -1,3 +1,8 @@
+## 1.0.483
+- Match Angle (Room): more than one reference photo. Connect extra photos of the room (the lounge, another corner) to the card as well as the main reference. Each one's camera is found (from its saved Lock or by matching your earlier shots), it is moved to the new camera, and it fills the grey gaps of the projection. If an extra photo's camera cannot be found, it is used for its look only (the status says how to line it up and Lock it).
+- The new-angle prompt now says sinks, taps, glass wine rooms, stairs and doors shown by the projection must appear at that place, and grey gaps are completed from the other references.
+- No double credits: a run is only repeated on Comfy when OpenRouter refused BEFORE making anything (no key, no credit, unknown model, refused, busy). After a timeout, lost connection, "no picture" or a half-made video it is never sent again.
+
 ## 1.0.482
 - Match Angle (Room): the program now finds the camera a reference photo was taken from by itself. On every New angle it draws the 3D room small from the claimed camera and from your earlier shots, compares each with the photo (edges), and uses the one that matches. If none match, the photo is used for its look only. A wrong "Lock camera" can no longer make the new angle come out as the photo.
 

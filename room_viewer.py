@@ -193,7 +193,21 @@ def _qimg_bgr(im):
     return np.ascontiguousarray(a[:, :, ::-1])
 
 
-def check_ref_camera(parts, photo_path, lock_state, folder, unlit, prog):
+def fill_grey(base, extra):
+    """Where the first projection is flat grey (the first photo never saw that spot) the next photo's projection is put in."""
+    a = _qimg_bgr(base)
+    b = _qimg_bgr(extra)
+    if a.shape != b.shape:
+        return base, 0.0
+    hole = (a[:, :, 0] == 128) & (a[:, :, 1] == 128) & (a[:, :, 2] == 128)
+    got = ~((b[:, :, 0] == 128) & (b[:, :, 1] == 128) & (b[:, :, 2] == 128))
+    m = hole & got
+    a[m] = b[m]
+    rgb = np.ascontiguousarray(a[:, :, ::-1])
+    return QImage(rgb.data, rgb.shape[1], rgb.shape[0], 3 * rgb.shape[1], QImage.Format.Format_RGB888).copy(), float(m.mean())
+
+
+def check_ref_camera(parts, photo_path, lock_state, folder, unlit, prog, lock_thr=0.3):
     """Where was this photo really taken? The 3D room is drawn small from the claimed camera and from the cameras of the earlier shots, and compared with the photo by its structure (edges).
     Returns the best camera state, or None when none of them looks like the photo (then the photo is only used for its look)."""
     try:
@@ -224,7 +238,7 @@ def check_ref_camera(parts, photo_path, lock_state, folder, unlit, prog):
                 ls = sc
             if sc > bs:
                 best, bs = st, sc
-        if ls is not None and ls >= 0.3:
+        if ls is not None and ls >= lock_thr:
             return tuple(lock_state), ls
         if best is not None and bs >= 0.33:
             return best, bs
@@ -2122,6 +2136,14 @@ class RoomViewer(QDialog):
             except Exception:
                 lock = None
         cam_state = list(self.eye.state())
+        extras = []                                                # more photos of the room connected to the card: each fills what the first one never saw
+        if sync_card is not None:
+            try:
+                import node_roomangle as _RA
+                _prim = os.path.abspath(self._ref_path() or "")
+                extras = [r.path for r in _RA.room_roles(c, sync_card)[0] if getattr(r, "path", "") and os.path.abspath(r.path) != _prim][:3]
+            except Exception:
+                extras = []
         self._unknown_ref = bool(self._ref_path() and lock is None)       # a photo from outside whose camera is not known: it is used for the look only, not moved
         try:                                                      # is the camera exactly where the reference picture was taken? Then the "new" angle is the old one
             self._same_ref = bool(lock and len(lock["state"]) == len(cam_state) and all(abs(float(a) - float(b)) < 1e-3 for a, b in zip(lock["state"], cam_state)))
@@ -2196,7 +2218,7 @@ class RoomViewer(QDialog):
             _rp = self._ref_path()
             if _rp and not (lock_ and lock_.get("src") == "result"):                  # is the photo really where its camera says? (a wrong camera gives a "new" angle that is the photo itself)
                 prog("Finding the camera the reference photo was taken from...")
-                _st, _sc = check_ref_camera(parts, _rp, lock_["state"] if lock_ else None, folder, self.unlit, prog)
+                _st, _sc = check_ref_camera(parts, _rp, lock_["state"] if lock_ else None, folder, self.unlit, prog, 0.2 if (lock_ and lock_.get("src") == "aligned") else 0.3)
                 if _st is None:
                     prog("The reference photo does not match any known camera, so it is used for its look only.")
                     lock_ = None
@@ -2230,8 +2252,37 @@ class RoomViewer(QDialog):
                             prog("The fused room is skipped while the lens is shifted or bent.")
                     try:                                          # first: the picture's own depth moves the finished picture to the new camera (furniture stays where it is)
                         _mo = {}
-                        _fz = {"rng": rng_used} if (want_fuse and lens.plain()) else None
+                        _fz = {"rng": rng_used} if (want_fuse and lens.plain() and not extras) else None
                         pi, share = Z.project_warp(parts, _pc, e2.camera(), _lp, _pw, _ph, map_out=_mo if lens.plain() else None, fuse=_fz)
+                        for _xp in extras:                                        # the other photos: find each one's camera, move it to the new camera, put it in where the first left grey
+                            try:
+                                _xl = None
+                                try:
+                                    import json as _j2
+                                    with open(self._lock_file(_xp)) as _jf:
+                                        _xd = _j2.load(_jf)
+                                    if self._lock_trusted(_xd, _xp):
+                                        _xl = _xd["state"]
+                                except Exception:
+                                    _xl = None
+                                prog("Finding the camera of the extra photo %s..." % os.path.basename(_xp)[:30])
+                                _xs, _xsc = check_ref_camera(parts, _xp, _xl, folder, self.unlit, prog, 0.2)
+                                if _xs is None:
+                                    prog("The extra photo %s does not match any known camera: used for its look only. To use it for the layout, pick it as Reference in the Room viewer, tick Match reference photo, line it up and press Lock." % os.path.basename(_xp)[:30])
+                                    continue
+                                _e3 = Eye()
+                                _e3.put(_xs)
+                                _pxp = _xp
+                                for _ in range(3):
+                                    for suf in ("_fx.png", "_dof.png"):
+                                        if _pxp.endswith(suf) and os.path.exists(_pxp[:-len(suf)] + ".png"):
+                                            _pxp = _pxp[:-len(suf)] + ".png"
+                                _p2, _sh2 = Z.project_warp(parts, _pc, _e3.camera(), _pxp, _pw, _ph)
+                                pi, _add = fill_grey(pi, _p2)
+                                share = min(1.0, share + _add)
+                                prog("The extra photo filled %d%% more of the view." % round(100 * _add))
+                            except Exception as _ex:
+                                prog("The extra photo could not be used (%s)." % str(_ex)[:60])
                         if _fz is not None:
                             if _fz.get("error"):
                                 prog("Fused room could not be made (%s). The normal projection is used." % _fz["error"])

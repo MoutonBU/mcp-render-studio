@@ -628,7 +628,16 @@ def _tier_num(r):
 # ---------------------------------------------------------------- the rest: upscaling, background removal, the assistant
 def can_fall_back(key, ex=None):
     """True when a real Comfy key is saved: whatever OpenRouter cannot do (or refuses, or has no credit for) is then done on Comfy."""
-    return bool(key) and not is_sentinel(key)
+    if not (bool(key) and not is_sentinel(key)):
+        return False
+    if ex is None:
+        return True
+    # Only when OpenRouter refused BEFORE making anything (no key, no credit, unknown model, refused, busy): then nothing was charged and Comfy may do it.
+    # Never after a timeout, a lost connection, "finished but no picture" or a video that failed part-way: OpenRouter may already have charged, and a second try would pay twice.
+    t = str(ex).lower()
+    if any(w in t for w in ("could not reach", "took too long", "no picture", "did not start", "stopped", "could not download", "video ")):
+        return False
+    return any(w in t for w in ("did not accept the key", "no credit", "does not know", "refused", "is busy", "failed on openrouter", "no openrouter key", "no key"))
 
 
 def _pick(*ids):
