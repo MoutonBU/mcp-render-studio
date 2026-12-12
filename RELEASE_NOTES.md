@@ -1,3 +1,6 @@
+## 1.0.480
+- Match Angle (Room): when the Room viewer's camera is exactly where the reference picture was taken, New angle now says so and waits (the new shot would be the same angle). Press New angle again within 90 seconds to make it anyway.
+
 ## 1.0.479
 - Every picture on the canvas now has a "DoF / FX" button (shown on hover next to Draw and SAM 3): it opens the Depth of Field / Lens FX card for that picture, with Glass marking.
 - Edits sent to an Image Generator from the markup window now keep the picture's own resolution (the size tier nearest to it) instead of the card's default 2K.

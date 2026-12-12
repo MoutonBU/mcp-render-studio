@@ -2046,6 +2046,10 @@ class RoomViewer(QDialog):
             except Exception:
                 lock = None
         cam_state = list(self.eye.state())
+        try:                                                      # is the camera exactly where the reference picture was taken? Then the "new" angle is the old one
+            self._same_ref = bool(lock and len(lock["state"]) == len(cam_state) and all(abs(float(a) - float(b)) < 1e-3 for a, b in zip(lock["state"], cam_state)))
+        except Exception:
+            self._same_ref = False
         n = len([x for x in os.listdir(S.cache_dir("captures")) if x.startswith("room_shot_") and x.endswith(".png")]) + 1
         folder = S.cache_dir("captures")
         self._shot_busy = True

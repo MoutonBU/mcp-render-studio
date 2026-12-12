@@ -7,6 +7,7 @@ The reference can be chosen inside the card ("Reference...") or connected as a p
 piece of furniture and its details (linen folds, cushions, curtain drape) so they stay the same in the new view."""
 import math
 import os
+import time
 
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QPushButton
@@ -667,6 +668,10 @@ def live_sync(c, g):
         g._live_busy = False
         if not ok:
             g.status.setText("The live shot could not be taken: %s" % (err or "no picture")[:160])
+            return
+        if getattr(d, "_same_ref", False) and time.time() - getattr(g, "_same_ok", 0) > 90:
+            g._same_ok = time.time()
+            g.status.setText("The Room viewer's camera is exactly where the reference was taken, so this shot is the SAME angle as the reference. Move or turn the camera in the Room viewer, then press New angle. (Press New angle again within 90 s to make this same angle anyway.)")
             return
         g._live_fresh = True
         c.run_node(g)                                                 # now the run itself starts, with the fresh shot and depth map
