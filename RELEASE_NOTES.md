@@ -1,3 +1,7 @@
+## 1.0.481
+- Match Angle (Room): fixed "new angle gives the reference back". A photo from outside the program (e.g. from Downloads) was "locked" to whatever camera was current, so the program believed it was taken from there and moved it to the new camera by nothing. Now a photo's camera counts only if the program made the picture itself or you lined it up under the photo overlay and then pressed Lock. Otherwise the photo is used for the look only and the new angle comes from the 3D shot. Old wrong locks are ignored.
+- Lock camera to the photo now asks you to tick the overlay and line up first.
+
 ## 1.0.480
 - Match Angle (Room): when the Room viewer's camera is exactly where the reference picture was taken, New angle now says so and waits (the new shot would be the same angle). Press New angle again within 90 seconds to make it anyway.
 

@@ -1678,6 +1678,17 @@ class RoomViewer(QDialog):
         p = getattr(n, "path", "") if n is not None else ""
         return p if p and os.path.exists(p) else ""
 
+    def _lock_trusted(self, d, path):
+        """Is the camera written for this picture really where it was taken? Yes for a picture the program made itself, and for one the user lined up under the overlay. A photo from outside that was only 'locked' at whatever camera was current is NOT trusted: moving it to a new camera would then change nothing."""
+        try:
+            if d.get("src") in ("result", "aligned"):
+                return True
+            if "src" not in d:
+                return "mot studio render" in os.path.normpath(path).lower().replace("_", " ")      # older files: only the program's own pictures
+        except Exception:
+            pass
+        return False
+
     def _lock_file(self, path):
         import node_angle as A
         return os.path.join(S.cache_dir("captures"), "refcam_%s.json" % A.memory_key([path]))
@@ -1699,6 +1710,8 @@ class RoomViewer(QDialog):
                 import json
                 with open(self._lock_file(p)) as f:
                     d = json.load(f)
+                if not self._lock_trusted(d, p):
+                    raise ValueError("untrusted")
                 self.ref_lock = dict(state=tuple(d["state"]), path=p)
                 self.eye.put(self.ref_lock["state"])
                 self.changed()
@@ -1715,10 +1728,13 @@ class RoomViewer(QDialog):
             self.status.setText("Pick the Reference picture first.")
             return
         import json
+        if not self.ov_on:
+            self.status.setText("First tick the photo overlay and line the 3D room up with the photo (walk, turn, lens). Locking without that tells the program the photo was taken from here, and then the new angle comes out the same as the photo.")
+            return
         self.ref_lock = dict(state=tuple(self.eye.state()), path=p)
         try:
             with open(self._lock_file(p), "w") as f:
-                json.dump({"state": list(self.eye.state())}, f)
+                json.dump({"state": list(self.eye.state()), "src": "aligned"}, f)
         except Exception:
             pass
         self._lock_text()
@@ -2042,10 +2058,15 @@ class RoomViewer(QDialog):
             try:
                 import json
                 with open(self._lock_file(self._ref_path())) as jf:
-                    lock = dict(state=tuple(json.load(jf)["state"]), path=self._ref_path())
+                    _d = json.load(jf)
+                if self._lock_trusted(_d, self._ref_path()):
+                    lock = dict(state=tuple(_d["state"]), path=self._ref_path())
+                else:
+                    lock = None
             except Exception:
                 lock = None
         cam_state = list(self.eye.state())
+        self._unknown_ref = bool(self._ref_path() and lock is None)       # a photo from outside whose camera is not known: it is used for the look only, not moved
         try:                                                      # is the camera exactly where the reference picture was taken? Then the "new" angle is the old one
             self._same_ref = bool(lock and len(lock["state"]) == len(cam_state) and all(abs(float(a) - float(b)) < 1e-3 for a, b in zip(lock["state"], cam_state)))
         except Exception:

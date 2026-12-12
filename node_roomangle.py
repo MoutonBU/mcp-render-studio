@@ -675,6 +675,11 @@ def live_sync(c, g):
             return
         g._live_fresh = True
         c.run_node(g)                                                 # now the run itself starts, with the fresh shot and depth map
+        if getattr(d, "_unknown_ref", False):
+            try:
+                g.status.setText("This photo's camera is not known (it did not come from the program), so it is used for the look only and the new angle comes from the 3D shot.")
+            except Exception:
+                pass
     try:
         g._live_busy = True
         d.take_shot(sync_card=g, then=after)
@@ -933,7 +938,7 @@ def install():
                             st = json.load(f)["state"]
                         import room_viewer as RV
                         with open(os.path.join(RV.S.cache_dir("captures"), "refcam_%s.json" % A.memory_key([value])), "w") as f:
-                            json.dump({"state": st}, f)
+                            json.dump({"state": st, "src": "result"}, f)
                         break
         except Exception:
             pass
