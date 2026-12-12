@@ -100,6 +100,18 @@ def prim(kind):
     return _CACHE[kind]
 
 
+PRESETS = {"Matte": {"rough": 0.6, "metal": 0.0, "glass": 0.0, "glow": 0.0}, "Glossy": {"rough": 0.12, "metal": 0.0, "glass": 0.0, "glow": 0.0},
+           "Metal": {"rough": 0.25, "metal": 1.0, "glass": 0.0, "glow": 0.0}, "Glass": {"rough": 0.03, "metal": 0.0, "glass": 1.0, "glow": 0.0},
+           "Glow": {"rough": 0.5, "metal": 0.0, "glass": 0.0, "glow": 6.0}}
+
+
+def default_mat(kind):
+    m = dict(PRESETS["Matte"], preset="Matte", tex="", tex_scale=1.0)
+    if kind == "USD":
+        m["preset"] = "Own"                      # an imported model keeps its own surfaces until you pick one
+    return m
+
+
 class Obj:
     def __init__(self, kind, name):
         self.kind, self.name = kind, name
@@ -115,6 +127,8 @@ class Obj:
         self.mods = []                      # {"type": "max"|"node", "name", "on", "params"}
         self.params = PR.defaults(PR.LIGHTS[kind]) if kind in LIGHT_KINDS else {}
         self.src, self.mtime = "", 0.0       # USD file
+        self.mat = default_mat(kind)
+        self.up = "Y"                        # imported OBJ / PLY / STL: which axis the file calls up
         self.polys = None                    # for each triangle of geo, the polygon it belongs to
         self.geo, self.geo_sig = None, None  # what the engine made of this shape: (V, T, E) in the shape's own space
 
@@ -146,6 +160,7 @@ class Obj:
         if self.kind == "USD":
             d["usd"] = True
             d["src"] = self.src
+            d["up"] = self.up
         else:
             v, f, _t, _e = prim(self.kind)
             d["base"] = {"v": v.tolist(), "f": [list(x) for x in f]}
@@ -231,7 +246,7 @@ class Scene:
     def to_dict(self):
         return {"version": 1, "objects": [{"kind": o.kind, "name": o.name, "pos": list(map(float, o.pos)), "rot": float(o.rot), "size": list(map(float, o.size)), "color": o.color.name(),
                                            "visible": o.visible, "mods": o.mods, "params": o.params, "src": o.src,
-                                           "disp": o.disp, "bypass": o.bypass, "locked": o.locked, "template": o.template} for o in self.objs]}
+                                           "mat": o.mat, "up": o.up, "disp": o.disp, "bypass": o.bypass, "locked": o.locked, "template": o.template} for o in self.objs]}
 
     def load_dict(self, d):
         self.objs, self.sel, self.count = [], None, {}
@@ -241,6 +256,8 @@ class Scene:
             o = Obj(r["kind"], r["name"])
             o.pos, o.rot, o.size = np.array(r["pos"], float), float(r["rot"]), np.array(r["size"], float)
             o.color, o.visible, o.mods, o.params, o.src = QColor(r["color"]), r.get("visible", True), r.get("mods", []), r.get("params", o.params), r.get("src", "")
+            o.mat = dict(o.mat, **r.get("mat", {}))
+            o.up = r.get("up", "Y")
             o.disp, o.bypass, o.locked, o.template = r.get("disp"), r.get("bypass", False), r.get("locked", False), r.get("template", 0)
             if o.src and os.path.exists(o.src):
                 o.mtime = os.path.getmtime(o.src)

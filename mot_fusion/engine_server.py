@@ -288,17 +288,72 @@ def add_mods(ob, sp, objs):
                     pass
 
 
-def material_for(color):
-    key = "MOT_%02x%02x%02x" % tuple(int(c) for c in color[:3])
+def material_for(color, mat=None):
+    """a surface: colour plus roughness, metallic, glass, glow and an optional picture (mapped in a box shape, so it needs no UV layout)"""
+    import hashlib
+    mat = mat or {}
+    key = "MOT_%02x%02x%02x_%s" % (int(color[0]), int(color[1]), int(color[2]), hashlib.md5(json.dumps(mat, sort_keys=True).encode()).hexdigest()[:8])
     m = bpy.data.materials.get(key)
     if m is None:
         m = bpy.data.materials.new(key)
         m.use_nodes = True
-        b = m.node_tree.nodes.get("Principled BSDF")
+        nt = m.node_tree
+        b = nt.nodes.get("Principled BSDF")
         if b is not None:
-            b.inputs["Base Color"].default_value = (color[0] / 255.0, color[1] / 255.0, color[2] / 255.0, 1.0)
-            b.inputs["Roughness"].default_value = 0.55
+            col = (color[0] / 255.0, color[1] / 255.0, color[2] / 255.0, 1.0)
+            b.inputs["Base Color"].default_value = col
+            b.inputs["Roughness"].default_value = float(mat.get("rough", 0.55))
+            b.inputs["Metallic"].default_value = float(mat.get("metal", 0.0))
+            for k, v in (("Transmission Weight", float(mat.get("glass", 0.0))), ("Emission Strength", float(mat.get("glow", 0.0)))):
+                try:
+                    b.inputs[k].default_value = v
+                except Exception:
+                    pass
+            try:
+                b.inputs["Emission Color"].default_value = col
+            except Exception:
+                pass
+            tex = mat.get("tex", "")
+            if tex and os.path.exists(tex):
+                try:
+                    tc = nt.nodes.new("ShaderNodeTexCoord")
+                    mp = nt.nodes.new("ShaderNodeMapping")
+                    s = 1.0 / max(0.01, float(mat.get("tex_scale", 1.0)))
+                    mp.inputs["Scale"].default_value = (s, s, s)
+                    im = nt.nodes.new("ShaderNodeTexImage")
+                    im.image = bpy.data.images.load(tex)
+                    im.projection = "BOX"
+                    im.projection_blend = 0.2
+                    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+                    nt.links.new(mp.outputs["Vector"], im.inputs["Vector"])
+                    nt.links.new(im.outputs["Color"], b.inputs["Base Color"])
+                except Exception:
+                    pass
     return m
+
+
+MODEL_EXT = (".obj", ".fbx", ".glb", ".gltf", ".stl", ".ply", ".usd", ".usda", ".usdc", ".usdz")
+
+
+def import_model(path, name, up="Y"):
+    """reads a model file (ArchiCAD export: OBJ, FBX, glTF; also STL, PLY, USD) and returns its objects"""
+    ext = os.path.splitext(path)[1].lower()
+    before = set(bpy.data.objects)
+    if ext.startswith(".usd"):
+        col = usdtools.import_usd(path, "usd_" + name)
+        return [o for o in col.objects]
+    ops = {".obj": ("wm", "obj_import"), ".fbx": ("wm", "fbx_import"), ".stl": ("wm", "stl_import"), ".ply": ("wm", "ply_import"), ".glb": ("wm", "gltf_import"), ".gltf": ("wm", "gltf_import")}
+    group, op = ops[ext]
+    fn = getattr(getattr(bpy.ops, group), op, None)
+    if fn is None and ext == ".fbx":
+        fn = bpy.ops.import_scene.fbx
+    if fn is None and ext in (".glb", ".gltf"):
+        fn = bpy.ops.import_scene.gltf
+    kw = {"filepath": path}
+    if up == "Z" and ext in (".obj", ".ply", ".stl"):           # a file whose vertical axis is Z (CAD style) instead of Y
+        kw.update(forward_axis="Y", up_axis="Z")
+    fn(**kw)
+    return list(set(bpy.data.objects) - before)
 
 
 def build(specs, want_render=False):
@@ -313,10 +368,13 @@ def build(specs, want_render=False):
         objs[sp["name"]] = ob
     for sp in specs:
         if sp.get("usd"):
-            col = usdtools.import_usd(sp["src"], "usd_" + sp["name"])
-            meshes = [o for o in col.objects if o.type == "MESH"]
+            objs_in = import_model(sp["src"], sp["name"], sp.get("up", "Y"))
+            for o in objs_in:                            # the importers put objects in the active collection; bring them into the scene
+                if o.name not in bpy.context.scene.collection.all_objects:
+                    bpy.context.scene.collection.objects.link(o)
+            meshes = [o for o in objs_in if o.type == "MESH"]
             if meshes:
-                for o in col.objects:
+                for o in bpy.context.scene.objects:
                     o.select_set(False)
                 for o in meshes:
                     o.select_set(True)
@@ -325,6 +383,10 @@ def build(specs, want_render=False):
                     bpy.ops.object.join()
                 ob = bpy.context.view_layer.objects.active
                 bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+                dims = max(ob.dimensions) if len(ob.dimensions) else 0
+                f = 0.001 if dims > 1000 else 1.0                  # a model saved in millimetres is brought to metres
+                ob.scale = [float(s) * f for s in sp.get("size", [1, 1, 1])]
+                bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
                 ob.name = sp["name"]
                 objs[sp["name"]] = ob
     for sp in specs:
@@ -434,8 +496,9 @@ def cmd_render(msg):
         ob.rotation_euler = (0, 0, math.radians(sp["rot"]))
         if not sp.get("visible", True):
             ob.hide_render = True
-        ob.data.materials.clear()
-        ob.data.materials.append(material_for(sp["color"]))
+        if not sp.get("own_mats"):                       # an imported model keeps the surfaces it came with
+            ob.data.materials.clear()
+            ob.data.materials.append(material_for(sp["color"], sp.get("mat")))
     cam = None
     has_sun = False
     for lt in msg.get("lights", []):

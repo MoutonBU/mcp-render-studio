@@ -1,3 +1,7 @@
+## 1.0.471
+- **Import models, for example from ArchiCAD.** File > Import model reads OBJ, FBX, glTF (GLB), STL, PLY and USD. In ArchiCAD use File > Save As (or Publish) and choose OBJ, FBX or glTF. A model saved in millimetres is brought to metres by itself. If an OBJ lies on its side, switch "Model is saved upright on" in Modify. The surfaces and colours that came with the model are kept in the render until you pick a material.
+- **Materials.** Every shape has a material for the render: Matte, Glossy, Metal, Glass or Glow, with Roughness, Metallic, Glass and Glow settings, and an optional picture (wood, concrete, brick) wrapped round the shape. Saved with the scene.
+
 ## 1.0.470
 - **Wire nodes together by dragging.** A node that needs another shape (Scatter, Copy to Points, Boolean) has an orange input dot at the top right. Drag from the bottom dot of any shape to that dot to connect them; click the dot to unplug. The wire is drawn between them. The shape list in Modify stays in step.
 

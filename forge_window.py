@@ -758,7 +758,7 @@ class Network(QGraphicsView):
             return
         for col, o in enumerate(sc.objs):
             x, y = col * 270, 0
-            nodes = [(-1, o.name + (" (USD)" if o.kind == "USD" else ""), "shape" if o.is_mesh else "light")]
+            nodes = [(-1, o.name + (" (model)" if o.kind == "USD" else ""), "shape" if o.is_mesh else "light")]
             nodes += [(i, m["name"], m["type"] if m["type"] in ("max", "auto", "edit") else "node") for i, m in enumerate(o.mods)]
             prev = None
             for idx, label, kind in nodes:
@@ -998,7 +998,7 @@ class ForgeWindow(QMainWindow):
                         a.setShortcut(it[2])
             return m
         add("&File", [("New scene", self.new_scene, "Ctrl+N"), ("Open scene...", self.open_scene, "Ctrl+O"), ("Save scene", self.save_scene, "Ctrl+S"), ("Save scene as...", lambda: self.save_scene(True)), None,
-                      ("Import USD...", self.import_usd), ("Export USD...", self.export_usd), None, ("Close", self.close)])
+                      ("Import model (ArchiCAD OBJ, FBX, glTF, USD)...", self.import_usd), ("Export USD...", self.export_usd), None, ("Close", self.close)])
         add("&Edit", [("Delete", self.delete_sel, "Del"), ("Duplicate", self.duplicate_sel, "Ctrl+D"), None, ("Select none", self.select_none, "Ctrl+Shift+A")])
         add("&Tools", [("Select", lambda: self.set_tool("select"), "Q"), ("Move", lambda: self.set_tool("move"), "W"), ("Rotate", lambda: self.set_tool("rotate"), "E"), ("Scale", lambda: self.set_tool("scale"), "R")])
         add("&Views", [("Four views", lambda: self.set_layout("quad")), ("Perspective only", lambda: self.set_layout("one")), None, ("Reset views", self.reset_views, "Home")])
@@ -1240,6 +1240,19 @@ class ForgeWindow(QMainWindow):
         self.m_color = QPushButton("Colour...")
         self.m_color.clicked.connect(self._pick_color)
         self.mlay.addWidget(self.m_color)
+        self.up_row = QWidget()
+        ur = QHBoxLayout(self.up_row)
+        ur.setContentsMargins(0, 0, 0, 0)
+        l = QLabel("Model is saved upright on")
+        l.setObjectName("ttl")
+        self.up_box = QComboBox()
+        self.up_box.addItems(["Y (most programs)", "Z (CAD, if it lies on its side)"])
+        self.up_box.setToolTip("If an imported OBJ lies on its side, switch this.")
+        self.up_box.currentIndexChanged.connect(self._set_up)
+        ur.addWidget(l, 1)
+        ur.addWidget(self.up_box, 1)
+        self.mlay.addWidget(self.up_row)
+        self._mat_widgets()
         self.m_add = QPushButton("Modifier List  (bend, taper, shell...)")
         self.m_add.setIcon(look.make_icon("add", "#dfe3e8", 14))
         self.m_add.clicked.connect(self._mod_menu)
@@ -1259,6 +1272,121 @@ class ForgeWindow(QMainWindow):
         self.mlay.addStretch(1)
         sa.setWidget(m)
         return sa
+
+    def _mat_widgets(self):
+        self.mat_host = QFrame()
+        self.mat_host.setObjectName("mod")
+        ml = QVBoxLayout(self.mat_host)
+        ml.setContentsMargins(8, 6, 8, 8)
+        ml.setSpacing(4)
+        t = QLabel("Material (used in the render)")
+        t.setStyleSheet("font-weight:600;")
+        ml.addWidget(t)
+        self.mat_preset = QComboBox()
+        self.mat_preset.currentTextChanged.connect(self._mat_preset)
+        ml.addWidget(self.mat_preset)
+        self.mat_spins = {}
+        for key, lab_, hi in (("rough", "Roughness", 1.0), ("metal", "Metallic", 1.0), ("glass", "Glass", 1.0), ("glow", "Glow", 100.0)):
+            r = QHBoxLayout()
+            l = QLabel(lab_)
+            l.setObjectName("ttl")
+            s = QDoubleSpinBox()
+            s.setRange(0, hi)
+            s.setDecimals(2)
+            s.setSingleStep(0.1)
+            s.valueChanged.connect(lambda v, k=key: self._mat_set(k, v))
+            self.mat_spins[key] = s
+            r.addWidget(l, 1)
+            r.addWidget(s, 1)
+            ml.addLayout(r)
+        r = QHBoxLayout()
+        self.mat_tex_btn = QPushButton("Picture...")
+        self.mat_tex_btn.setToolTip("A picture on the surface (wood, concrete, brick). It is wrapped round the shape like a box.")
+        self.mat_tex_btn.clicked.connect(self._mat_tex)
+        r.addWidget(self.mat_tex_btn, 1)
+        b = QPushButton("No picture")
+        b.setObjectName("small")
+        b.clicked.connect(lambda: self._mat_set("tex", ""))
+        r.addWidget(b)
+        ml.addLayout(r)
+        r = QHBoxLayout()
+        l = QLabel("Picture size (m)")
+        l.setObjectName("ttl")
+        s = QDoubleSpinBox()
+        s.setRange(0.05, 100)
+        s.setDecimals(2)
+        s.valueChanged.connect(lambda v: self._mat_set("tex_scale", v))
+        self.mat_tex_scale = s
+        r.addWidget(l, 1)
+        r.addWidget(s, 1)
+        ml.addLayout(r)
+        self.mlay.addWidget(self.mat_host)
+
+    def _set_up(self, i):
+        o = self.sc.sel
+        if o is None or self._syncing or o.kind != "USD":
+            return
+        o.up = "Z" if i == 1 else "Y"
+        o.geo_sig = None
+        self._geo_dirty()
+
+    def _mat_sync(self):
+        o = self.sc.sel
+        self.up_row.setVisible(o is not None and o.kind == "USD" and os.path.splitext(o.src)[1].lower() in (".obj", ".ply", ".stl"))
+        if o is not None and o.kind == "USD":
+            self.up_box.blockSignals(True)
+            self.up_box.setCurrentIndex(1 if o.up == "Z" else 0)
+            self.up_box.blockSignals(False)
+        self.mat_host.setVisible(o is not None and o.is_mesh)
+        if o is None or not o.is_mesh:
+            return
+        self.mat_preset.blockSignals(True)
+        self.mat_preset.clear()
+        self.mat_preset.addItems((["Own (as imported)"] if o.kind == "USD" else []) + list(FS.PRESETS) + ["Custom"])
+        pr = o.mat.get("preset", "Matte")
+        self.mat_preset.setCurrentText("Own (as imported)" if pr == "Own" else pr)
+        self.mat_preset.blockSignals(False)
+        for k, s in self.mat_spins.items():
+            s.setValue(float(o.mat.get(k, 0)))
+            s.setEnabled(pr != "Own")
+        self.mat_tex_scale.setValue(float(o.mat.get("tex_scale", 1.0)))
+        self.m_color.setEnabled(pr != "Own")
+        self.mat_tex_btn.setText("Picture: " + os.path.basename(o.mat["tex"]) if o.mat.get("tex") else "Picture...")
+
+    def _mat_preset(self, txt):
+        o = self.sc.sel
+        if o is None or self._syncing or not txt:
+            return
+        if txt.startswith("Own"):
+            o.mat["preset"] = "Own"
+        elif txt in FS.PRESETS:
+            o.mat.update(FS.PRESETS[txt], preset=txt)
+        else:
+            o.mat["preset"] = "Custom"
+        self._syncing = True
+        self._mat_sync()
+        self._syncing = False
+
+    def _mat_set(self, k, v):
+        o = self.sc.sel
+        if o is None or self._syncing:
+            return
+        o.mat[k] = v
+        if k in ("rough", "metal", "glass", "glow") and o.mat.get("preset") not in ("Custom",):
+            o.mat["preset"] = "Custom"
+            self._syncing = True
+            self._mat_sync()
+            self._syncing = False
+        elif k == "tex":
+            self._mat_sync()
+
+    def _mat_tex(self):
+        o = self.sc.sel
+        if o is None:
+            return
+        fp, _ = QFileDialog.getOpenFileName(self, "Picture for the surface", os.path.expanduser("~"), "Pictures (*.png *.jpg *.jpeg *.bmp *.tif *.tiff)")
+        if fp:
+            self._mat_set("tex", fp)
 
     def _tab_nodes(self):
         c = QWidget()
@@ -1911,11 +2039,19 @@ class ForgeWindow(QMainWindow):
         self._place_usd(os.path.join(self.usd_lib.text().strip(), fname))
 
     def import_usd(self):
-        fp, _ = QFileDialog.getOpenFileName(self, "Import USD", self.usd_lib.text() or os.path.expanduser("~"), "USD (*.usd *.usda *.usdc *.usdz)")
+        fp, _ = QFileDialog.getOpenFileName(self, "Import a model", self.usd_lib.text() or os.path.expanduser("~"),
+                                            "Models (*.obj *.fbx *.glb *.gltf *.stl *.ply *.usd *.usda *.usdc *.usdz);;All files (*)")
         if fp:
             self._place_usd(fp)
 
     def _place_usd(self, path):
+        ext = os.path.splitext(path)[1].lower()
+        if ext in (".ifc", ".dae", ".3ds", ".skp", ".pln", ".pla", ".dwg", ".dxf"):
+            QMessageBox.information(self, "Import a model", "MOT Forge reads OBJ, FBX, glTF (GLB), STL, PLY and USD.\n\nIn ArchiCAD use File > Save As (or Publish) and choose OBJ, FBX or glTF, then import that file here.")
+            return
+        if ext not in (".obj", ".fbx", ".glb", ".gltf", ".stl", ".ply", ".usd", ".usda", ".usdc", ".usdz"):
+            QMessageBox.information(self, "Import a model", "That file type is not supported. Use OBJ, FBX, glTF (GLB), STL, PLY or USD.")
+            return
         if not os.path.exists(path) or not self._need_engine():
             return
         self.sc.count["USD"] = self.sc.count.get("USD", 0) + 1
@@ -2022,7 +2158,7 @@ class ForgeWindow(QMainWindow):
         for o in self.sc.objs:
             if o.is_mesh:
                 sp = o.spec()
-                sp.update({"pos": [float(x) for x in o.pos], "rot": float(o.rot), "color": [o.color.red(), o.color.green(), o.color.blue()], "visible": o.rendered()})
+                sp.update({"pos": [float(x) for x in o.pos], "rot": float(o.rot), "color": [o.color.red(), o.color.green(), o.color.blue()], "visible": o.rendered(), "mat": o.mat, "own_mats": o.mat.get("preset") == "Own"})
                 specs.append(sp)
             elif o.visible:
                 lights.append({"kind": o.kind, "pos": [float(x) for x in o.pos], "params": dict(o.params)})
@@ -2119,6 +2255,7 @@ class ForgeWindow(QMainWindow):
                 s.setEnabled(o is not None and not o.locked)
                 s.setValue(float(vals.get(k, 0.0)))
                 self.spin_rows[k].setVisible(o is not None and (o.is_mesh or k in ("px", "py", "pz", "rot")))
+            self._mat_sync()
             self.m_empty.setVisible(o is None)
             self.m_add.setVisible(o is not None and o.is_mesh)
             self.m_color.setVisible(o is not None and o.is_mesh)
