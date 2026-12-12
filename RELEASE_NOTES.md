@@ -1,3 +1,6 @@
+## 1.0.473
+- Fixed: pressing New angle (Room angle card) no longer freezes the program. With a live shot connected, the full size shot, depth map and glass pass were drawn on the main window's own thread, which could take a minute or more on a big model. They are now drawn in the background (the card's status shows it), and the run starts by itself when they are ready.
+
 ## 1.0.472
 - **Graphics card viewport.** The Perspective view is now drawn by your graphics card: smooth, filled shapes, even with thousands of scattered copies. If a computer cannot do it, Forge quietly draws the old way. Views > Use the graphics card turns it off.
 - **Live preview** (button on the toolbar, or F10). The Perspective view turns into a real path-traced picture of your scene, with materials, lights and shadows. It starts rough and gets cleaner in steps while you wait, and restarts when you change the scene or move the view. It runs in its own engine, so editing never waits for it.

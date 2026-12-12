@@ -656,12 +656,27 @@ def live_sync(c, g):
     to = d.to_box.currentData()
     if to is not None and to in c.nodes and to is not g:
         return True                                                   # the viewer is aimed at another card
-    g.status.setText("Taking the live shot from the Room viewer's camera...")
-    try:
-        return bool(d.take_shot(sync_card=g)) or True
-    except Exception as ex:
-        g.status.setText("The live shot could not be taken: %s" % str(ex)[:120])
+    if getattr(g, "_live_fresh", False):                              # the shot was just drawn in the background: carry on with the run
+        g._live_fresh = False
+        return True
+    if getattr(g, "_live_busy", False):
         return False
+    g.status.setText("Taking the live shot from the Room viewer's camera (the program stays usable while it draws)...")
+
+    def after(ok, err):
+        g._live_busy = False
+        if not ok:
+            g.status.setText("The live shot could not be taken: %s" % (err or "no picture")[:160])
+            return
+        g._live_fresh = True
+        c.run_node(g)                                                 # now the run itself starts, with the fresh shot and depth map
+    try:
+        g._live_busy = True
+        d.take_shot(sync_card=g, then=after)
+    except Exception as ex:
+        g._live_busy = False
+        g.status.setText("The live shot could not be taken: %s" % str(ex)[:120])
+    return False
 
 
 def run_roomangle(c, g):

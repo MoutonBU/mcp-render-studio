@@ -2022,7 +2022,7 @@ class RoomViewer(QDialog):
         th.start()
 
     # ---- the shot
-    def take_shot(self, sync_card=None):
+    def take_shot(self, sync_card=None, then=None):
         if not sync_card:                                          # the button's clicked(bool) signal passes False here: that is "no card", the normal Take shot
             sync_card = None
         if self.mesh is None:
@@ -2162,12 +2162,21 @@ class RoomViewer(QDialog):
                 except Exception as ex:
                     prog("Projection failed (%s). Going on without it." % str(ex)[:80])
             return fp, dp, pp
-        if sync_card is not None:                                          # Run was pressed on the card: draw the full size shot from the live camera right now and put it in the live card
-            try:
-                res = work(lambda *_: None)
-            finally:
+        if sync_card is not None:                                          # Run was pressed on the card: draw the full size shot from the live camera and put it in the live card (in the background, so the program stays alive)
+            th = _Work(work, c)
+            th.progress.connect(lambda t: sync_card.status.setText(t))
+
+            def fin_live(res, err):
                 self._shot_busy = False
-            return self._update_live(res, n, sync_card)
+                c._threads = [t for t in c._threads if t.isRunning()]
+                ok = bool(res) and not err and bool(self._update_live(res, n, sync_card))
+                if then is not None:
+                    then(ok, str(err or ""))
+            th.done.connect(fin_live)
+            th.finished.connect(th.deleteLater)
+            c._threads.append(th)
+            th.start()
+            return True
         th = _Work(work, c)
         th.progress.connect(self.status.setText)
 
