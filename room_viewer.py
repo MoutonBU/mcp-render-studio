@@ -177,6 +177,62 @@ def floor_under(soup, x, y, z, reach=2.0):
     return max(kk for kk, aa in tot.items() if aa >= 0.6 * top) * 0.05
 
 
+def _edge_map(a):
+    import cv2
+    g = cv2.cvtColor(cv2.resize(a, (320, 180), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32)
+    g = cv2.GaussianBlur(g, (0, 0), 1.5)
+    m = np.sqrt(cv2.Sobel(g, cv2.CV_32F, 1, 0) ** 2 + cv2.Sobel(g, cv2.CV_32F, 0, 1) ** 2)
+    m = cv2.GaussianBlur(m, (0, 0), 3)
+    return (m - m.mean()) / (m.std() + 1e-6)
+
+
+def _qimg_bgr(im):
+    im = im.convertToFormat(QImage.Format.Format_RGB888)
+    w, h = im.width(), im.height()
+    a = np.frombuffer(im.constBits(), np.uint8, count=im.bytesPerLine() * h).reshape(h, im.bytesPerLine())[:, :w * 3].reshape(h, w, 3)
+    return np.ascontiguousarray(a[:, :, ::-1])
+
+
+def check_ref_camera(parts, photo_path, lock_state, folder, unlit, prog):
+    """Where was this photo really taken? The 3D room is drawn small from the claimed camera and from the cameras of the earlier shots, and compared with the photo by its structure (edges).
+    Returns the best camera state, or None when none of them looks like the photo (then the photo is only used for its look)."""
+    try:
+        import json
+        ph = _qimg_bgr(QImage(photo_path))
+        pe = _edge_map(ph)
+        cands = []
+        if lock_state is not None:
+            cands.append(tuple(round(float(v), 4) for v in lock_state))
+        files = sorted([f for f in os.listdir(folder) if f.startswith("room_shot_") and f.endswith(".cam.json")], reverse=True)
+        for f in files:
+            try:
+                with open(os.path.join(folder, f)) as jf:
+                    st = tuple(round(float(v), 4) for v in json.load(jf)["state"])
+            except Exception:
+                continue
+            if st not in cands:
+                cands.append(st)
+            if len(cands) >= 9:
+                break
+        best, bs, ls = None, -1.0, None
+        for i, st in enumerate(cands):
+            e = Eye()
+            e.put(st)
+            im = lrender(parts, e.camera(), e.lens_now(), 480, 270, ss=1, lit=not unlit)
+            sc = float((_edge_map(_qimg_bgr(im)) * pe).mean())
+            if i == 0 and lock_state is not None:
+                ls = sc
+            if sc > bs:
+                best, bs = st, sc
+        if ls is not None and ls >= 0.3:
+            return tuple(lock_state), ls
+        if best is not None and bs >= 0.33:
+            return best, bs
+        return None, bs
+    except Exception:
+        return tuple(lock_state) if lock_state is not None else None, 1.0
+
+
 class Eye:
     """The walking camera: where the eye is, which way it looks (compass heading, degrees) and how far up or down (pitch)."""
 
@@ -2060,7 +2116,7 @@ class RoomViewer(QDialog):
                 with open(self._lock_file(self._ref_path())) as jf:
                     _d = json.load(jf)
                 if self._lock_trusted(_d, self._ref_path()):
-                    lock = dict(state=tuple(_d["state"]), path=self._ref_path())
+                    lock = dict(state=tuple(_d["state"]), path=self._ref_path(), src=_d.get("src"))
                 else:
                     lock = None
             except Exception:
@@ -2079,6 +2135,7 @@ class RoomViewer(QDialog):
             self.status.setText("Drawing the shot at %d x %d (a big model takes a while)..." % (W, H))
 
         def work(prog):
+            nonlocal lock
             img = lrender(parts, cam, lens, W, H, ss=2 if W <= 1600 else 1, lit=not self.unlit)
             fp = os.path.join(folder, "room_shot_%03d.png" % n)
             img.save(fp, "PNG")
@@ -2135,7 +2192,25 @@ class RoomViewer(QDialog):
                     except Exception:
                         pass
             pp = None
-            if lock:
+            lock_ = lock
+            _rp = self._ref_path()
+            if _rp and not (lock_ and lock_.get("src") == "result"):                  # is the photo really where its camera says? (a wrong camera gives a "new" angle that is the photo itself)
+                prog("Finding the camera the reference photo was taken from...")
+                _st, _sc = check_ref_camera(parts, _rp, lock_["state"] if lock_ else None, folder, self.unlit, prog)
+                if _st is None:
+                    prog("The reference photo does not match any known camera, so it is used for its look only.")
+                    lock_ = None
+                else:
+                    if not lock_ or tuple(round(float(v), 4) for v in lock_["state"]) != tuple(round(float(v), 4) for v in _st):
+                        prog("The reference photo was taken from another camera: found it from an earlier shot (match %d%%)." % round(100 * _sc))
+                    lock_ = dict(state=tuple(_st), path=_rp, src="aligned")
+            try:
+                self._unknown_ref = bool(_rp and not lock_)
+                self._same_ref = bool(lock_ and len(lock_["state"]) == len(cam_state) and all(abs(float(a) - float(b)) < 1e-3 for a, b in zip(lock_["state"], cam_state)))
+            except Exception:
+                pass
+            if lock_:
+                lock = lock_
                 try:
                     prog("Projecting the reference onto the room...")
                     e2 = Eye()
