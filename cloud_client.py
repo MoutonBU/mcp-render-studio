@@ -236,6 +236,26 @@ def comfy_is_cheaper(key, model_id, body, or_usd, tag):
         return False
 
 
+def _comfy_twin(names_to_ids, name):
+    """A model that runs on the Comfy credits and is the same one (or the nearest) as an OpenRouter-only model: {shown name: id} in, the shown name out, or None."""
+    toks = lambda t: set(re.findall(r"[a-z0-9.]+", re.sub(r"\(openrouter\)", "", str(t).lower())))
+    want = toks(name)
+    best, bs = None, 0.0
+    for n, i in names_to_ids.items():
+        if str(i).startswith("openrouter/") or "(openrouter)" in n.lower():
+            continue
+        have = toks(n)
+        sc = len(want & have) / float(len(want | have) or 1)
+        if sc > bs:
+            best, bs = n, sc
+    return best if bs >= 0.5 else None
+
+
+def _comfy_ready(key):
+    import openrouter
+    return bool(key) and not openrouter.is_sentinel(key)
+
+
 def generate(key, model_id, prompt, images_png, seed, size, progress=None, opts=None):
     """Returns a list of PNG/JPEG bytes. Raises CloudError with a plain message."""
     if not (prompt or "").strip():
@@ -257,6 +277,15 @@ def generate(key, model_id, prompt, images_png, seed, size, progress=None, opts=
             out = openrouter.generate(openrouter.key(), oid, prompt, images_png, seed, size, progress, opts)
             return fit_tier(out, opts, model_id)
         except openrouter.ORError as ex:
+            if openrouter.can_fall_back(key, ex) and model_id.startswith("openrouter/"):
+                from cloud_models import IMAGE_MODELS
+                nm = next((n for n, v in IMAGE_MODELS.items() if v[0] == model_id), "")
+                tw = _comfy_twin({n: v[0] for n, v in IMAGE_MODELS.items()}, nm) if nm else None
+                if tw:
+                    if progress:
+                        progress("OpenRouter could not do this one (%s): using %s on your Comfy credits." % (str(ex)[:60], tw))
+                    return generate(key, IMAGE_MODELS[tw][0], prompt, images_png, seed, size, progress, opts)
+                raise CloudError(str(ex))
             if openrouter.can_fall_back(key, ex):
                 if progress:
                     progress("OpenRouter could not do this one (%s): using Comfy instead..." % str(ex)[:80])       # Comfy has it
@@ -265,6 +294,15 @@ def generate(key, model_id, prompt, images_png, seed, size, progress=None, opts=
     elif where == "none":
         raise CloudError("Editable layers (SVG) and search grounding only run on Comfy. Add your Comfy API key under Cloud account, or untick them.")
     elif model_id.startswith("openrouter/"):
+        if not openrouter.has_key() and _comfy_ready(key):             # no OpenRouter key: the same model on the Comfy credits, or the nearest one
+            from cloud_models import IMAGE_MODELS
+            nm = next((n for n, v in IMAGE_MODELS.items() if v[0] == model_id), "")
+            tw = _comfy_twin({n: v[0] for n, v in IMAGE_MODELS.items()}, nm) if nm else None
+            if tw:
+                if progress:
+                    progress("No OpenRouter key: using %s on your Comfy credits instead." % tw)
+                return generate(key, IMAGE_MODELS[tw][0], prompt, images_png, seed, size, progress, opts)
+            raise CloudError("This model only runs through OpenRouter and there is no OpenRouter key. Pick the same model without (OpenRouter) in its name to use your Comfy credits, or add an OpenRouter key under Cloud account.")
         raise CloudError("This model runs through OpenRouter: add your OpenRouter key under Cloud account (and keep 'Use OpenRouter first' ticked).")
     elif openrouter.is_sentinel(key):
         raise CloudError(openrouter.NEED_COMFY)
@@ -524,12 +562,25 @@ def video(key, model_name, prompt, first=None, last=None, refs=None, duration=5,
             return vid, None
         except openrouter.ORError as ex:
             real = openrouter.can_fall_back(key, ex) and not str(spec.get("id", "")).startswith("openrouter/")
+            if not real and str(spec.get("id", "")).startswith("openrouter/") and openrouter.can_fall_back(key, ex):
+                tw = _comfy_twin({n: v.get("id", "") for n, v in VIDEO_MODELS.items()}, model_name)       # OpenRouter is out of credit or refused: the same model on the Comfy credits
+                if tw:
+                    if progress:
+                        progress("OpenRouter could not do this one (%s): using %s on your Comfy credits." % (str(ex)[:60], tw))
+                    return video(key, tw, prompt, first, last, refs, duration, ratio, resolution, progress, stopped, vids, auds, sound)
             if real:
                 if progress:
                     progress("OpenRouter could not do this one (%s): using Comfy instead..." % str(ex)[:80])
             else:
                 raise CloudError(str(ex))
     elif str(spec.get("id", "")).startswith("openrouter/"):
+        if not openrouter.has_key() and _comfy_ready(key):             # no OpenRouter key: the same model on the Comfy credits, or the nearest one
+            tw = _comfy_twin({n: v.get("id", "") for n, v in VIDEO_MODELS.items()}, model_name)
+            if tw:
+                if progress:
+                    progress("No OpenRouter key: using %s on your Comfy credits instead." % tw)
+                return video(key, tw, prompt, first, last, refs, duration, ratio, resolution, progress, stopped, vids, auds, sound)
+            raise CloudError("This video model only runs through OpenRouter and there is no OpenRouter key. Pick a model without (OpenRouter) in its name (Seedance, Veo, Kling...) to use your Comfy credits, or add an OpenRouter key under Cloud account.")
         raise CloudError("This model runs through OpenRouter: add your OpenRouter key under Cloud account (and keep 'Use OpenRouter first' ticked).")
     elif openrouter.is_sentinel(key):
         raise CloudError(openrouter.NEED_COMFY)

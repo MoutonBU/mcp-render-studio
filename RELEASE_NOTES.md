@@ -1,3 +1,6 @@
+## 1.0.475
+- Image and video cards: with no OpenRouter key (or OpenRouter out of credit), a model that only exists on OpenRouter now switches by itself to the same model, or the nearest one, on your Comfy credits and says so in the card ("No OpenRouter key: using ... on your Comfy credits instead"). Models both services have already did this. When there is no matching Comfy model (for example HappyWan), the card says so plainly and names what to pick.
+
 ## 1.0.474
 - New Move tool in Mark & Edit (and when you mark a picture on the canvas): click an object (the whole of it is selected), or drag a box round it, then drag it to where it should go. A cyan dashed box shows the new place. Several objects can move at once, each with its own extra text ("change to concrete finishes"). Apply sends the marked picture plus a rough collage showing every object at its new place, and the AI redraws the picture with the gap filled in behind it and correct perspective, shadows and reflections.
 - The selections look like frosted glass with rounded edges (white outline, soft fill, corner handles, a dark "Move Selected area" label), and the moved object shows as a second glass box at its new place.
