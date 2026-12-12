@@ -610,6 +610,9 @@ class ImageNode(Node):
     def _pen_rect(self):
         return QRectF(self.w - 104 - 90, 8, 82, 26)       # normal drawing
 
+    def _fx_rect(self):
+        return QRectF(self.w - 104, 38, 96, 26)           # depth of field and Lens FX for this picture
+
     def _auto_rect(self):
         return QRectF(self.w - 104 - 90 - 112, 8, 104, 26)  # Room shot: name every object from the moved reference
 
@@ -622,7 +625,7 @@ class ImageNode(Node):
             f.setPixelSize(12)
             f.setBold(True)
             p.setFont(f)
-            btns = [(self._pen_rect(), "\u270E  Draw", False), (self._mark_rect(), "\u2726  SAM 3", True)]
+            btns = [(self._pen_rect(), "\u270E  Draw", False), (self._mark_rect(), "\u2726  SAM 3", True), (self._fx_rect(), "\u25D0  DoF / FX", False)]
             if getattr(self, "room_shot", False):
                 btns.insert(0, (self._auto_rect(), "\u25CE  Auto-mark", False))
             for r, label, gold in btns:
@@ -642,6 +645,11 @@ class ImageNode(Node):
             if self._pen_rect().contains(e.pos()):
                 e.accept()
                 QTimer.singleShot(0, lambda: self.canvas.draw_pens(self))
+                return
+            if self._fx_rect().contains(e.pos()):
+                e.accept()
+                import node_photofx
+                QTimer.singleShot(0, lambda: node_photofx.fx_from(self.canvas, self))
                 return
             if getattr(self, "room_shot", False) and self._auto_rect().contains(e.pos()):
                 e.accept()
@@ -2535,6 +2543,15 @@ class NodeCanvas(QGraphicsView):
             g = self.add_tool("gen", n.pos() + QPointF(n.w + 160, 0))
             self.connect_nodes(n, g)
         g.fill_models(self.win.model_names(), model)
+        try:                                                  # the edit keeps the picture's own resolution (the size you were working at), not the card's default
+            qi = QImage(getattr(n, "orig_path", "") or n.path)
+            mp = qi.width() * qi.height() / 1e6
+            tiers = {"0.5K": 0.25, "1K": 1.0, "1.5K": 2.0, "2K": 4.0, "3K": 9.0, "4K": 16.0}
+            best = min((t for t in tiers if g.tier.findText(t) >= 0), key=lambda t: abs(tiers[t] - mp), default="")
+            if best:
+                g.tier.setCurrentIndex(g.tier.findText(best))
+        except Exception:
+            pass
         self.touch()
         QTimer.singleShot(250, lambda: self.run_node(g))
 

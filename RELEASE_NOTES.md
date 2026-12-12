@@ -1,3 +1,7 @@
+## 1.0.479
+- Every picture on the canvas now has a "DoF / FX" button (shown on hover next to Draw and SAM 3): it opens the Depth of Field / Lens FX card for that picture, with Glass marking.
+- Edits sent to an Image Generator from the markup window now keep the picture's own resolution (the size tier nearest to it) instead of the card's default 2K.
+
 ## 1.0.478
 - The moved box now has dotted lines from the corners of the old place to the corners of the new one, like in the reference video.
 - Scale and turn: the corners of the selected box scale it (the object is told to become that much smaller or bigger), the round handle above it turns it (snaps to 15 degrees; the object is told to turn the same way). The rough collage sent to the AI follows the same size and turn. The "Moved" button on the right resets all three.
