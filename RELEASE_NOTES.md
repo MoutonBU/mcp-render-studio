@@ -1,3 +1,6 @@
+## 1.0.476
+- Fixed: Match Angle (Room) did not take on the new angle. With a live Room shot the shot and its depth map were refreshed on Run, but the "Room projection" (the reference laid onto the room) stayed from an earlier shot, so it showed the old angle and the model copied that (card showed Room shot 66 with Room projection 64). The projection is now remade for every new shot (or disconnected when none can be made), and a projection or depth map that belongs to an older shot is left out of the run with a message. This holds for every image model, since the wrong picture was being sent to all of them.
+
 ## 1.0.475
 - Image and video cards: with no OpenRouter key (or OpenRouter out of credit), a model that only exists on OpenRouter now switches by itself to the same model, or the nearest one, on your Comfy credits and says so in the card ("No OpenRouter key: using ... on your Comfy credits instead"). Models both services have already did this. When there is no matching Comfy model (for example HappyWan), the card says so plainly and names what to pick.
 

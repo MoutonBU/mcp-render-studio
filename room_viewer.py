@@ -2221,6 +2221,22 @@ class RoomViewer(QDialog):
                 old[0].title = "Room depth %d" % n
             else:
                 A.add_site_depth(self.c, card, dp, "Room depth %d" % n)
+        pp = res[2] if len(res) > 2 else None
+        old_p = [x for x in self.c.wires if x.dst is card and getattr(x.src, "room_proj", False)]
+        if pp:                                                    # the reference projected onto THIS shot: the old projection (an earlier shot) must never stay connected
+            if old_p:
+                old_p[0].src.set_picture(pp)
+                old_p[0].src.title = "Room projection %d" % n
+            else:
+                base = card.pos()
+                pn = self.c.add_image(pp, QPointF(base.x() - 380, base.y() + 560), None, "Room projection %d" % n)
+                if pn is not None:
+                    pn.room_proj = True
+                    self.c.connect_nodes(pn, card)
+        else:
+            for x in old_p:
+                self.c.wires.remove(x)
+                self.c.scene().removeItem(x)
         self.c.touch()
         return True
 

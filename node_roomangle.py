@@ -696,6 +696,18 @@ def run_roomangle(c, g):
         return False
     dep = depth_pic(c, g)
     proj = proj_pic(c, g)
+    import re as _re
+    _num = lambda p, pre: (lambda m: int(m.group(1)) if m else None)(_re.search(pre + r"_(\d+)", os.path.basename(getattr(p, "path", "") or "")))
+    _sn = _num(new, "room_shot")
+    stale = []
+    if proj is not None and _sn is not None and _num(proj, "room_proj") not in (None, _sn):    # the projection belongs to an earlier shot: it shows the OLD angle and the model would copy that
+        stale.append("projection")
+        proj = None
+    if dep is not None and _sn is not None and _num(dep, "room_depth") not in (None, _sn):
+        stale.append("depth map")
+        dep = None
+    if stale:
+        g.status.setText("The %s on this card belongs to an older shot and is left out. Press Run again after the Room viewer has taken the new shot." % " and ".join(stale))
     out = bool(getattr(g, "outdoor", False))
     box = g.prompt.toPlainText().strip() if g.kind == "roomangle" else ""
     if g.kind == "roomangle" and not box:                              # the preset text is written into the box, so it can be read and edited
