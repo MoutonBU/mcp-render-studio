@@ -3490,10 +3490,10 @@ class NodeCanvas(QGraphicsView):
                 refs = {}
                 extra = [_NS(path=o0.orig_path), o0]                  # picture 1: the clean original (it is the one edited), picture 2: the marked copy
                 for i, mk in enumerate(o0.pic_marks):
-                    rp = mk.get("ref") or ""
-                    if rp and os.path.exists(rp) and len(extra) < 10:
-                        extra.append(_NS(path=rp))
-                        refs[i] = len(extra)
+                    for rp in node_mark.refs_of(mk):
+                        if os.path.exists(rp) and len(extra) < 10:
+                            extra.append(_NS(path=rp))
+                            refs.setdefault(i, []).append(len(extra))
                 cno = 0
                 col = node_mark.moves_collage(QImage(o0.orig_path), o0.pic_marks)
                 if col is not None:                                   # objects that were moved: a rough collage with them at their new places goes along as a position guide

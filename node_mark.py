@@ -5,7 +5,7 @@ import time
 from types import SimpleNamespace
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap, QPolygonF
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QGraphicsPixmapItem, QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
@@ -28,6 +28,70 @@ def _mask_bbox(path):
     if not len(xs):
         return None
     return (xs.min() / float(w), ys.min() / float(h), (xs.max() + 1) / float(w), (ys.max() + 1) / float(h))
+
+
+def refs_of(m):
+    """Every reference picture attached to a mark (the one from the row's button, then the ones added with the + in the popover)."""
+    out = [m["ref"]] if m.get("ref") else []
+    return out + [r for r in (m.get("refs") or []) if r and r not in out]
+
+
+def _glass_box(p, r, u, strong=True, back=False):
+    """A frosted glass box with rounded edges and a thin white outline (the look of the area selections in the reference video)."""
+    rad = max(6 * u, min(min(r.width(), r.height()) * 0.2, 46 * u))
+    if back:
+        p.setPen(QPen(QColor(255, 255, 255, 95), 1.6 * u))
+        p.setBrush(QColor(255, 255, 255, 16))
+        p.drawRoundedRect(r.translated(15 * u, -15 * u), rad, rad)
+    p.setPen(QPen(QColor(255, 255, 255, 235 if strong else 175), 2.2 * u))
+    p.setBrush(QColor(255, 255, 255, 52 if strong else 30))
+    p.drawRoundedRect(r, rad, rad)
+
+
+def _glass_pill(p, x, y, text, u):
+    f = QFont(p.font())
+    f.setBold(False)
+    f.setPixelSize(max(9, int(13 * u)))
+    p.setFont(f)
+    tw = QFontMetricsF(f).horizontalAdvance(text)
+    h = 26 * u
+    r = QRectF(x, y, tw + 46 * u, h)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(24, 24, 24, 238))
+    p.drawRoundedRect(r, h / 2, h / 2)
+    p.setPen(QColor("#ffffff"))
+    p.drawText(QRectF(x + 14 * u, y, tw + 6 * u, h), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
+    p.setPen(QColor("#c9c9c9"))
+    p.drawText(QRectF(r.right() - 26 * u, y, 20 * u, h), Qt.AlignmentFlag.AlignCenter, "\u00d7")
+
+
+def _glass_mark(p, W, H, i, m, sel, u):
+    bb = mark_bbox(m)
+    if not bb:
+        return
+    if m.get("kind") == "region":
+        import node_marksam
+        node_marksam.paint_region(p, W, H, m, QColor(255, 255, 255))
+    src = QRectF(bb[0] * W, bb[1] * H, (bb[2] - bb[0]) * W, (bb[3] - bb[1]) * H)
+    mr = move_rect(m)
+    cur = src
+    p.save()
+    _glass_box(p, src, u, strong=not mr)
+    if mr:
+        dst = QRectF(mr[0] * W, mr[1] * H, (mr[2] - mr[0]) * W, (mr[3] - mr[1]) * H)
+        _glass_box(p, dst, u, strong=True, back=True)
+        cur = dst
+        _glass_pill(p, dst.left(), dst.bottom() + 8 * u, "%d  \u2725 Move Selected area" % (i + 1), u)
+    else:
+        lab = m.get("label") if m.get("label") and m.get("label") != "selected object" else "Selected area"
+        _glass_pill(p, src.left(), src.bottom() + 8 * u, "%d  %s" % (i + 1, lab), u)
+    if i == sel:
+        hs = 8 * u
+        p.setPen(QPen(QColor(0, 0, 0, 70), 1.0 * u))
+        p.setBrush(QColor("#ffffff"))
+        for cx, cy in ((cur.left(), cur.top()), (cur.right(), cur.top()), (cur.left(), cur.bottom()), (cur.right(), cur.bottom())):
+            p.drawRoundedRect(QRectF(cx - hs / 2, cy - hs / 2, hs, hs), 1.5 * u, 1.5 * u)
+    p.restore()
 
 
 def mark_bbox(m):
@@ -88,7 +152,7 @@ def moves_collage(img, marks):
 
 
 # ------------------------------------------------------------------ drawing marks (the same code paints the node, the dialog and the picture sent to the model)
-def draw_marks(p, W, H, marks, sel=-1, numbers=True):
+def draw_marks(p, W, H, marks, sel=-1, numbers=True, glass=False):
     """marks: dicts with kind pin|arrow|box|circle|draw|region and coordinates 0..1 of the picture. W, H: size of the area they are painted on."""
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     u = max(W, H) / 1000.0
@@ -99,6 +163,9 @@ def draw_marks(p, W, H, marks, sel=-1, numbers=True):
     f.setPixelSize(int(rad * 1.25))
     p.setFont(f)
     for i, m in enumerate(marks):
+        if glass and m.get("kind") in ("region", "box", "circle", "pin"):
+            _glass_mark(p, W, H, i, m, sel, u)
+            continue
         col = QColor("#ffd84d" if i == sel else MARK_COL)
         x1, y1 = m["x"] * W, m["y"] * H
         if m.get("kind") == "region":
@@ -196,6 +263,10 @@ class MarkView(QGraphicsView):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self.fit()
+        try:
+            self.dlg._sync_pop()
+        except Exception:
+            pass
 
     def _norm(self, e):
         pt = self.mapToScene(e.position().toPoint())
@@ -289,6 +360,9 @@ class MarkDialog(QDialog):
         left.addLayout(bar)
         self.view = MarkView(self)
         left.addWidget(self.view, 1)
+        self._pop_for, self._pop_off = None, False
+        if not region:
+            self._build_pop()
         lay.addLayout(left, 3)
         right = QVBoxLayout()
         self.rows_host = QWidget()
@@ -329,7 +403,7 @@ class MarkDialog(QDialog):
             self.gen_combo.addItems(gen_models)
             self.gen_combo.setToolTip("The AI model that makes the new picture from your marks")
             gl.addWidget(self.gen_combo, 1)
-            gb = QPushButton("Generate")
+            gb = self.gen_btn = QPushButton("Generate")
             gb.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
             gb.setToolTip("Done, and send the marked picture straight to an Image Generator with this model and generate")
             gb.clicked.connect(self._generate)
@@ -411,6 +485,7 @@ class MarkDialog(QDialog):
         self.tool = k
         for kk, b in self.tools.items():
             b.setChecked(kk == k)
+        self._sync_pop()
 
     def redraw(self, extra=None):
         base = self.img
@@ -418,7 +493,7 @@ class MarkDialog(QDialog):
             base = base.scaled(1800, 1800, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
         out = base.convertToFormat(QImage.Format.Format_RGB32)
         p = QPainter(out)
-        draw_marks(p, out.width(), out.height(), self.marks + ([extra] if extra else []), self.sel if not extra else -1, numbers=not self.region)
+        draw_marks(p, out.width(), out.height(), self.marks + ([extra] if extra else []), self.sel if not extra else -1, numbers=not self.region, glass=not self.region)
         if self._cands and self.tool in ("select", "move"):
             try:
                 import fastsam
@@ -433,6 +508,149 @@ class MarkDialog(QDialog):
                 pass
         p.end()
         self.view.show_image(out)
+        self._sync_pop()
+
+    # ---- the small describe box that floats under the selected area: what to change, references (+), move, delete
+    def _build_pop(self):
+        from PySide6.QtWidgets import QFrame
+        self.pop = QFrame(self.view.viewport())
+        self.pop.setObjectName("pop")
+        self.pop.setStyleSheet("QFrame#pop{background:#1b1b1b;border-radius:16px;}QLineEdit{background:transparent;border:none;color:#f2f2f2;padding:4px;font-size:13px;}"
+                               "QToolButton,QPushButton{background:#2b2b2b;color:#f2f2f2;border:none;border-radius:15px;padding:0;font-size:14px;}QToolButton:hover,QPushButton:hover{background:#3a3a3a;}"
+                               "QToolButton:checked{background:#f2f2f2;color:#111;}")
+        v = QVBoxLayout(self.pop)
+        v.setContentsMargins(10, 8, 10, 8)
+        v.setSpacing(6)
+        top = QHBoxLayout()
+        self.pop_move = QToolButton()
+        self.pop_move.setText("\u2725")
+        self.pop_move.setCheckable(True)
+        self.pop_move.setFixedSize(30, 30)
+        self.pop_move.setToolTip("Move: drag the area to where it should go (a selected area can also just be dragged)")
+        self.pop_move.clicked.connect(lambda: self.set_tool("move"))
+        top.addWidget(self.pop_move)
+        self.pop_del = QToolButton()
+        self.pop_del.setText("\U0001F5D1")
+        self.pop_del.setFixedSize(30, 30)
+        self.pop_del.setToolTip("Remove this selection")
+        self.pop_del.clicked.connect(lambda: self.remove(self.sel))
+        top.addWidget(self.pop_del)
+        top.addStretch(1)
+        v.addLayout(top)
+        row = QHBoxLayout()
+        self.pop_edit = QLineEdit()
+        self.pop_edit.setPlaceholderText("What do you want to change?")
+        self.pop_edit.setMinimumWidth(230)
+        self.pop_edit.textChanged.connect(self._pop_text)
+        self.pop_edit.returnPressed.connect(self._pop_done)
+        row.addWidget(self.pop_edit, 1)
+        go = QPushButton("\u2192")
+        go.setFixedSize(30, 30)
+        go.setStyleSheet("QPushButton{background:#f2f2f2;color:#111;border-radius:15px;font-weight:700;}")
+        go.setToolTip("Done with this one")
+        go.clicked.connect(self._pop_done)
+        row.addWidget(go)
+        v.addLayout(row)
+        self.pop_refs = QHBoxLayout()
+        self.pop_refs.setSpacing(6)
+        v.addLayout(self.pop_refs)
+        self.pop.hide()
+
+    def _pop_text(self, t):
+        if 0 <= self.sel < len(self.marks):
+            self.marks[self.sel]["text"] = t
+            if self.sel < len(self._rows):
+                e = self._rows[self.sel].edit
+                if e.text() != t:
+                    e.blockSignals(True)
+                    e.setText(t)
+                    e.blockSignals(False)
+
+    def _pop_done(self):
+        self._pop_off = True
+        self.pop.hide()
+
+    def _pop_add_ref(self):
+        fs, _ = QFileDialog.getOpenFileNames(self, "Reference pictures: what it should change into", os.path.expanduser("~"), "Pictures (*.png *.jpg *.jpeg *.webp *.bmp)")
+        if fs and 0 <= self.sel < len(self.marks):
+            m = self.marks[self.sel]
+            m["refs"] = (m.get("refs") or []) + [f for f in fs if f not in refs_of(m)]
+            self.rebuild_rows()
+            self._pop_for = None
+            self.redraw()
+
+    def _pop_del_ref(self, path):
+        m = self.marks[self.sel]
+        if m.get("ref") == path:
+            m["ref"] = ""
+        m["refs"] = [r for r in (m.get("refs") or []) if r != path]
+        self.rebuild_rows()
+        self._pop_for = None
+        self.redraw()
+
+    def _sync_pop(self):
+        if getattr(self, "pop", None) is None:
+            return
+        m = self.marks[self.sel] if 0 <= self.sel < len(self.marks) else None
+        if m is None or m.get("kind") not in ("region", "box", "circle", "pin") or not mark_bbox(m):
+            self.pop.hide()
+            return
+        fresh = self._pop_for is not id(m)
+        if fresh:
+            self._pop_for, self._pop_off = id(m), False
+            if self.pop_edit.text() != (m.get("text") or ""):
+                self.pop_edit.blockSignals(True)
+                self.pop_edit.setText(m.get("text") or "")
+                self.pop_edit.blockSignals(False)
+            while self.pop_refs.count():
+                it = self.pop_refs.takeAt(0)
+                if it.widget():
+                    it.widget().deleteLater()
+            for rp in refs_of(m):
+                b = QToolButton()
+                b.setFixedSize(46, 46)
+                pm = QPixmap(rp)
+                if not pm.isNull():
+                    b.setIcon(pm.scaled(44, 44, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation))
+                    b.setIconSize(b.size())
+                b.setToolTip("Reference: %s (click to remove)" % os.path.basename(rp))
+                b.clicked.connect(lambda _=False, rp=rp: self._pop_del_ref(rp))
+                self.pop_refs.addWidget(b)
+                b.show()
+            plus = QToolButton()
+            plus.setText("+")
+            plus.setFixedSize(46, 46)
+            plus.setStyleSheet("QToolButton{background:#2b2b2b;color:#f2f2f2;border-radius:12px;font-size:22px;}QToolButton:hover{background:#3a3a3a;}")
+            plus.setToolTip("Add reference pictures: what this area should change into (a different dining set, a material, a plant...)")
+            plus.clicked.connect(self._pop_add_ref)
+            self.pop_refs.addWidget(plus)
+            plus.show()
+            self.pop_refs.addStretch(1)
+        self.pop_move.setChecked(self.tool == "move")
+        if self._pop_off or self._dragging_now():
+            self.pop.hide()
+            return
+        self.pop.layout().activate()
+        self.pop.adjustSize()
+        bb = mark_bbox(m)
+        mr = move_rect(m)
+        if mr:
+            bb = mr
+        sr = self.view.scene().sceneRect()
+        pt = self.view.mapFromScene(QPointF(bb[0] * sr.width(), bb[3] * sr.height()))
+        vp = self.view.viewport().rect()
+        x = max(6, min(pt.x(), vp.width() - self.pop.width() - 6))
+        y = pt.y() + 40
+        if y + self.pop.height() > vp.height() - 4:
+            y = max(4, self.view.mapFromScene(QPointF(bb[0] * sr.width(), bb[1] * sr.height())).y() - self.pop.height() - 8)
+        self.pop.move(int(x), int(y))
+        self.pop.show()
+        self.pop.raise_()
+        if fresh and not m.get("text"):
+            QTimer.singleShot(0, self.pop_edit.setFocus)
+
+    def _dragging_now(self):
+        return self.view._start is not None
 
     def _hit(self, a):
         """(index of the mark under the point, True when the point is on its cyan destination box), or (None, False)."""
@@ -472,11 +690,11 @@ class MarkDialog(QDialog):
         return True
 
     def preview_drag(self, a, b):
-        if self.tool == "move" and not self.region:
-            if self._mv_i is None:
-                self._mv_i, self._mv_add = self._hit(a)
-                if self._mv_i is None:
-                    self._mv_i = -1
+        if not self.region and self.tool != "draw":
+            if self._mv_i is None:                                     # pressing on the selected area (or on its cyan box) and dragging moves it, whatever the tool
+                i, add = self._hit(a)
+                ok = i is not None and (self.tool == "move" or i == self.sel or add)
+                self._mv_i, self._mv_add = (i, add) if ok else (-1, False)
             if self._mv_i >= 0:
                 m = self.marks[self._mv_i]
                 keep = (m.get("move"), m.get("bb"))
@@ -488,8 +706,9 @@ class MarkDialog(QDialog):
                 if m["bb"] is None:
                     m.pop("bb", None)
                 return
-            self.redraw(dict(kind="box", x=a.x(), y=a.y(), x2=b.x(), y2=b.y()))
-            return
+            if self.tool == "move":
+                self.redraw(dict(kind="box", x=a.x(), y=a.y(), x2=b.x(), y2=b.y()))
+                return
         if self.tool in ("pin", "select"):
             return
         if self.tool == "draw":
@@ -502,12 +721,19 @@ class MarkDialog(QDialog):
 
     def finish_drag(self, a, b):
         far = math.hypot(b.x() - a.x(), b.y() - a.y()) > 0.01
+        gi, gadd = self._mv_i, self._mv_add
+        self._mv_i, self._mv_add = None, False
+        if not self.region and self.tool != "move" and gi is not None and gi >= 0 and far and self._move_to(gi, a, b, gadd):
+            self.sel = gi
+            self.sam_msg.setText("Moved. Drag again to adjust.")
+            self.rebuild_rows()
+            self.redraw()
+            return
         if self.tool == "select" and not self.region:
             self.start_select(a)
             return
         if self.tool == "move" and not self.region:
-            i, add = (self._mv_i, self._mv_add) if self._mv_i is not None else self._hit(a)
-            self._mv_i, self._mv_add = None, False
+            i, add = (gi, gadd) if gi is not None else self._hit(a)
             if i is not None and i >= 0:
                 self.sel = i
                 if far and self._move_to(i, a, b, add):
@@ -680,6 +906,8 @@ class MarkDialog(QDialog):
             row = MarkRow(self, i, m)
             self.rows.insertWidget(self.rows.count() - 1, row)
             self._rows.append(row)
+        if getattr(self, "gen_btn", None) is not None:
+            self.gen_btn.setText("Apply %d change%s" % (len(self.marks), "" if len(self.marks) == 1 else "s") if self.marks else "Generate")
 
     def select(self, i):
         self.sel = i
@@ -705,7 +933,7 @@ class MarkRow(QWidget):
         top.addWidget(x)
         v.addLayout(top)
         if m.get("move"):
-            mvb = QPushButton("Moves to the cyan box: drag it again, or reset")
+            mvb = QPushButton("Moved: click to put it back")
             mvb.setStyleSheet("color:#27d3ff;")
             mvb.clicked.connect(lambda: (m.pop("move", None), dlg.redraw(), dlg.rebuild_rows()))
             v.addWidget(mvb)
@@ -833,7 +1061,7 @@ class MarkNode(SourceOverlay, GenNode):
         return "Apply edits"
 
     def overlay(self, p, r):
-        draw_marks(p, r.width(), r.height(), self.marks)
+        draw_marks(p, r.width(), r.height(), self.marks, glass=True)
 
     def open_marks(self):
         sp = self.source_path()
@@ -875,12 +1103,13 @@ def mark_prompt(marks, own, texts, ref_numbers, clean=0, collage_no=0):
     for i, m in enumerate(marks):
         t = (m.get("text") or "").strip()
         r = ref_numbers.get(i)
+        rs = r if isinstance(r, (list, tuple)) else ([r] if r else [])
         if m.get("move"):
             t = ("MOVE the object marked %d (red) to the cyan box marked %d> (same object, same size, shape, material and design; if the cyan box has another size, scale it to fit). "
                  "Where it stood, rebuild what is naturally behind it (floor, wall, skirting, shadows). At its new place give it correct perspective, a contact shadow and fitting reflections." % (i + 1, i + 1)) + (" Then also: " + t if t else "")
         elif not t:
-            t = "improve this object"
-        lines.append("%d. %s%s" % (i + 1, t, " (use picture %d as the reference for this change)" % r if r else ""))
+            t = ("replace it with what the reference picture%s show%s, same position, scale, perspective and lighting" % (("s", "") if len(rs) > 1 else ("", "s"))) if rs else "improve this object"
+        lines.append("%d. %s%s" % (i + 1, t, (" (use picture%s %s as the reference%s for this change)" % ("s" if len(rs) > 1 else "", " and ".join(str(x) for x in rs), "s" if len(rs) > 1 else "")) if rs else ""))
     if clean == 2:
         intro = ("Picture 2 is the original architectural image. Picture 1 is the same image with red numbered markers (pins, arrows, boxes, circles, outlines) and red-tinted selected areas that show which object or surface each instruction below is about; a tinted area is the exact extent of the object, so change all of it and nothing outside it. "
                  "Edit picture 2 (the clean original) and carry out each numbered instruction on the marked object only:\n")
@@ -925,10 +1154,10 @@ def run_mark(c, g):
         cno = len(ordered)
     refs = {}
     for i, m in enumerate(g.marks):
-        rp = m.get("ref") or ""
-        if rp and os.path.exists(rp) and len(ordered) < 10:
-            ordered.append(SimpleNamespace(path=rp))
-            refs[i] = len(ordered)
+        for rp in refs_of(m):
+            if os.path.exists(rp) and len(ordered) < 10:
+                ordered.append(SimpleNamespace(path=rp))
+                refs.setdefault(i, []).append(len(ordered))
     return c._start_batch(g, w, ordered, mark_prompt(g.marks, g.prompt.toPlainText().strip(), texts, refs, collage_no=cno), [""])
 
 

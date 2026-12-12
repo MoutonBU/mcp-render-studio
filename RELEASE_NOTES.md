@@ -1,5 +1,8 @@
 ## 1.0.474
 - New Move tool in Mark & Edit (and when you mark a picture on the canvas): click an object (the whole of it is selected), or drag a box round it, then drag it to where it should go. A cyan dashed box shows the new place. Several objects can move at once, each with its own extra text ("change to concrete finishes"). Apply sends the marked picture plus a rough collage showing every object at its new place, and the AI redraws the picture with the gap filled in behind it and correct perspective, shadows and reflections.
+- The selections look like frosted glass with rounded edges (white outline, soft fill, corner handles, a dark "Move Selected area" label), and the moved object shows as a second glass box at its new place.
+- A small box floats under the selected area: type what to change, press + to attach reference pictures (several allowed, shown as thumbnails; with no text the AI is told to replace it with what the pictures show), the arrow means done, the bin removes it. The button at the bottom reads "Apply N changes".
+- Drag a selected area (or its glass box) with any tool and it is taken as a move, no need to switch tool first.
 - Video cards: new "Move objects" button. One picture connected: mark and drag the objects, and the motion ("the table glides to the left...") is written into the prompt with the camera locked. Two pictures connected (before and after the move): the clip glides the objects from one picture to the other.
 
 ## 1.0.473
