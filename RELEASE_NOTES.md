@@ -1,3 +1,8 @@
+## 1.0.478
+- The moved box now has dotted lines from the corners of the old place to the corners of the new one, like in the reference video.
+- Scale and turn: the corners of the selected box scale it (the object is told to become that much smaller or bigger), the round handle above it turns it (snaps to 15 degrees; the object is told to turn the same way). The rough collage sent to the AI follows the same size and turn. The "Moved" button on the right resets all three.
+- Any selected object (a chair, a plant) can also just get a text, for example "change the colour to ...", with or without moving it.
+
 ## 1.0.477
 - New card "Depth of Field / Lens FX" for any picture you put on the canvas (a photo, a render, a Room shot): no AI, no credits. Connect the picture (or right-click it > Depth of field / Lens FX for this picture...), press DoF, and the depth is worked out from the picture itself; choose the lens, click where the focus should be, add Lens FX (bloom, glare, flare). The sharp picture stays in the card's history next to the blurred one.
 - Glass: press Glass... and click the windows and glass doors. The blur then looks through them (what is behind the glass decides the blur), the Glass slider sets how much the pane itself counts, and Frost softens what is seen through it.

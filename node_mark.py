@@ -5,7 +5,7 @@ import time
 from types import SimpleNamespace
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPixmap, QPolygonF
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPixmap, QPolygonF, QTransform
 from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QGraphicsPixmapItem, QGraphicsScene, QGraphicsView, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
@@ -73,24 +73,42 @@ def _glass_mark(p, W, H, i, m, sel, u):
         import node_marksam
         node_marksam.paint_region(p, W, H, m, QColor(255, 255, 255))
     src = QRectF(bb[0] * W, bb[1] * H, (bb[2] - bb[0]) * W, (bb[3] - bb[1]) * H)
-    mr = move_rect(m)
-    cur = src
+    g = dest_geom(m)
+    ar = _ar(m)
     p.save()
-    _glass_box(p, src, u, strong=not mr)
-    if mr:
-        dst = QRectF(mr[0] * W, mr[1] * H, (mr[2] - mr[0]) * W, (mr[3] - mr[1]) * H)
-        _glass_box(p, dst, u, strong=True, back=True)
-        cur = dst
-        _glass_pill(p, dst.left(), dst.bottom() + 8 * u, "%d  \u2725 Move Selected area" % (i + 1), u)
+    _glass_box(p, src, u, strong=not g)
+    if g:
+        pts = [QPointF(x * W, y * H) for x, y in geom_points(g, ar)[0]]
+        dot = QPen(QColor(255, 255, 255, 190), 1.7 * u)                           # dotted lines from the corners of the old place to the corners of the new one
+        dot.setDashPattern([1.2, 3.2])
+        dot.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(dot)
+        for a, b in zip((src.topLeft(), src.topRight(), src.bottomRight(), src.bottomLeft()), pts):
+            p.drawLine(a, b)
+        p.save()
+        p.translate(g[0] / ar * W, g[1] * H)
+        p.rotate(g[4])
+        w_, h_ = g[2] * 2 / ar * W, g[3] * 2 * H
+        _glass_box(p, QRectF(-w_ / 2, -h_ / 2, w_, h_), u, strong=True, back=True)
+        p.restore()
+        mr = move_rect(m)
+        _glass_pill(p, mr[0] * W, mr[3] * H + 8 * u, "%d  \u2725 Move Selected area" % (i + 1), u)
     else:
         lab = m.get("label") if m.get("label") and m.get("label") != "selected object" else "Selected area"
         _glass_pill(p, src.left(), src.bottom() + 8 * u, "%d  %s" % (i + 1, lab), u)
     if i == sel:
+        cg = cur_geom(m, ar)
+        cp, hnd = geom_points(cg, ar)
         hs = 8 * u
+        top = QPointF((cp[0][0] + cp[1][0]) / 2 * W, (cp[0][1] + cp[1][1]) / 2 * H)
+        hp = QPointF(hnd[0] * W, hnd[1] * H)
+        p.setPen(QPen(QColor(255, 255, 255, 170), 1.4 * u))
+        p.drawLine(top, hp)
         p.setPen(QPen(QColor(0, 0, 0, 70), 1.0 * u))
         p.setBrush(QColor("#ffffff"))
-        for cx, cy in ((cur.left(), cur.top()), (cur.right(), cur.top()), (cur.left(), cur.bottom()), (cur.right(), cur.bottom())):
-            p.drawRoundedRect(QRectF(cx - hs / 2, cy - hs / 2, hs, hs), 1.5 * u, 1.5 * u)
+        for x, y in cp:
+            p.drawRoundedRect(QRectF(x * W - hs / 2, y * H - hs / 2, hs, hs), 1.5 * u, 1.5 * u)
+        p.drawEllipse(hp, hs * 0.85, hs * 0.85)
     p.restore()
 
 
@@ -110,13 +128,54 @@ def mark_bbox(m):
     return None
 
 
-def move_rect(m):
-    """The destination box of a moved mark, in 0..1 (may reach outside the picture a little), or None."""
+def _ar(m):
+    return float(m.get("ar") or 1.5)
+
+
+def dest_geom(m):
+    """(centre x, centre y, half width, half height, turn in degrees clockwise) of where a moved object goes, in a space where the picture is as high as 1 and as wide as its aspect ratio (so a turn is a true turn). None when it does not move."""
     bb = mark_bbox(m) if m.get("move") else None
     if not bb:
         return None
-    dx, dy = m["move"]
-    return (bb[0] + dx, bb[1] + dy, bb[2] + dx, bb[3] + dy)
+    ar, sc = _ar(m), float(m.get("scale") or 1.0)
+    return (((bb[0] + bb[2]) / 2 + m["move"][0]) * ar, (bb[1] + bb[3]) / 2 + m["move"][1], (bb[2] - bb[0]) * ar / 2 * sc, (bb[3] - bb[1]) / 2 * sc, float(m.get("rot") or 0.0))
+
+
+def cur_geom(m, ar=None):
+    """The geometry the handles sit on: the destination when it moves, else the marked area itself."""
+    g = dest_geom(m)
+    if g:
+        return g
+    bb = mark_bbox(m)
+    ar = ar or _ar(m)
+    return (((bb[0] + bb[2]) / 2) * ar, (bb[1] + bb[3]) / 2, (bb[2] - bb[0]) * ar / 2, (bb[3] - bb[1]) / 2, 0.0)
+
+
+ROT_OFF = 0.045                                                                  # the turn handle sits this far (picture heights) above the box
+
+
+def geom_points(g, ar):
+    """The four corners (top left, top right, bottom right, bottom left) in 0..1 of the picture, and the turn handle."""
+    cx, cy, hw, hh, rot = g
+    a = math.radians(rot)
+    ca, sa = math.cos(a), math.sin(a)
+    pts = [((cx + dx * ca - dy * sa) / ar, cy + dx * sa + dy * ca) for dx, dy in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))]
+    hnd = ((cx + (hh + ROT_OFF) * sa) / ar, cy - (hh + ROT_OFF) * ca)
+    return pts, hnd
+
+
+def dest_poly(m):
+    g = dest_geom(m)
+    return geom_points(g, _ar(m))[0] if g else None
+
+
+def move_rect(m):
+    """The box (0..1) that takes in the destination of a moved mark, or None."""
+    pts = dest_poly(m)
+    if not pts:
+        return None
+    xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+    return (min(xs), min(ys), max(xs), max(ys))
 
 
 def move_words(m):
@@ -137,6 +196,7 @@ def moves_collage(img, marks):
     W, H = img.width(), img.height()
     out = img.convertToFormat(QImage.Format.Format_RGB32)
     p = QPainter(out)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
     for m in mv:
         b = mark_bbox(m)
         x1, y1 = int(b[0] * W), int(b[1] * H)
@@ -146,7 +206,16 @@ def moves_collage(img, marks):
         if m.get("kind") == "region" and mp and os.path.exists(mp):
             mk = QImage(mp).scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).copy(x1, y1, w, h)
             piece.setAlphaChannel(mk.convertToFormat(QImage.Format.Format_Grayscale8))
-        p.drawImage(x1 + int(m["move"][0] * W), y1 + int(m["move"][1] * H), piece)
+        g = dest_geom(m)
+        sc = float(m.get("scale") or 1.0)
+        tr = QTransform()
+        tr.translate(g[0] / _ar(m) * W, g[1] * H)
+        tr.rotate(g[4])
+        tr.scale(sc, sc)
+        tr.translate(-w / 2.0, -h / 2.0)
+        p.setTransform(tr)
+        p.drawImage(0, 0, piece)
+        p.resetTransform()
     p.end()
     return out
 
@@ -205,7 +274,7 @@ def draw_marks(p, W, H, marks, sel=-1, numbers=True, glass=False):
             fillc = QColor(MOVE_COL)
             fillc.setAlpha(46)
             p.setBrush(fillc)
-            p.drawRoundedRect(QRectF(mr[0] * W, mr[1] * H, (mr[2] - mr[0]) * W, (mr[3] - mr[1]) * H), 4 * u, 4 * u)
+            p.drawPolygon(QPolygonF([QPointF(x * W, y * H) for x, y in dest_poly(m)]))
             ca, cb = QPointF((bb[0] + bb[2]) / 2 * W, (bb[1] + bb[3]) / 2 * H), QPointF((mr[0] + mr[2]) / 2 * W, (mr[1] + mr[3]) / 2 * H)
             p.setPen(QPen(QColor(MOVE_COL), lw))
             p.drawLine(ca, cb)
@@ -317,7 +386,7 @@ class MarkDialog(QDialog):
         self._gen_models = gen_models
         self.canvas, self.img_path = canvas, img_path
         self._sam_cache, self._sam_busy, self._pts, self._worker = {}, False, [], None
-        self._mv_i, self._mv_add, self._mask_img = None, False, {}
+        self._mv_i, self._mv_add, self._mask_img, self._hd = None, False, {}, None
         self.setWindowTitle("Select the area" if region else "Mark the picture")
         self.resize(1180, 760)
         self.img, self.region = img, region
@@ -684,13 +753,57 @@ class MarkDialog(QDialog):
         if not bb:
             return False
         m["bb"] = [float(v) for v in bb]
+        m["ar"] = self.img.width() / float(self.img.height())
         old = m.get("move") or [0.0, 0.0]
         d = [b.x() - a.x(), b.y() - a.y()]
         m["move"] = [old[0] + d[0], old[1] + d[1]] if add else d
         return True
 
+    def _handle_at(self, a):
+        """('rot', None) or ('scale', corner) when the point is on a handle of the selected area."""
+        if not (0 <= self.sel < len(self.marks)):
+            return None
+        m = self.marks[self.sel]
+        if m.get("kind") not in ("region", "box", "circle", "pin") or not mark_bbox(m):
+            return None
+        ar = self.img.width() / float(self.img.height())
+        pts, hnd = geom_points(cur_geom(m, ar), ar)
+        near = lambda q: math.hypot((q[0] - a.x()) * ar, q[1] - a.y()) < 0.028
+        if near(hnd):
+            return "rot", None
+        for k, q in enumerate(pts):
+            if near(q):
+                return "scale", k
+        return None
+
+    def _handle_drag(self, kind, b):
+        m = self.marks[self.sel]
+        ar = self.img.width() / float(self.img.height())
+        bb = mark_bbox(m)
+        m["bb"] = [float(v) for v in bb]
+        m["ar"] = ar
+        if not m.get("move"):
+            m["move"] = [0.0, 0.0]
+        cx, cy = dest_geom(m)[:2]
+        ux, uy = b.x() * ar - cx, b.y() - cy
+        if kind == "rot":
+            r = math.degrees(math.atan2(uy, ux)) + 90.0
+            r = (r + 180.0) % 360.0 - 180.0
+            m["rot"] = round(r / 15.0) * 15.0 if abs(r - round(r / 15.0) * 15.0) < 3.0 else r
+        else:
+            hyp0 = math.hypot((bb[2] - bb[0]) * ar / 2, (bb[3] - bb[1]) / 2) or 1e-6
+            m["scale"] = max(0.1, min(6.0, math.hypot(ux, uy) / hyp0))
+
     def preview_drag(self, a, b):
         if not self.region and self.tool != "draw":
+            if self._mv_i is None:
+                hd = self._handle_at(a)
+                if hd:
+                    self._hd, self._mv_i = hd[0], -2
+            if self._mv_i == -2:
+                self._handle_drag(self._hd, b)
+                self.redraw()
+                return
             if self._mv_i is None:                                     # pressing on the selected area (or on its cyan box) and dragging moves it, whatever the tool
                 i, add = self._hit(a)
                 ok = i is not None and (self.tool == "move" or i == self.sel or add)
@@ -723,6 +836,13 @@ class MarkDialog(QDialog):
         far = math.hypot(b.x() - a.x(), b.y() - a.y()) > 0.01
         gi, gadd = self._mv_i, self._mv_add
         self._mv_i, self._mv_add = None, False
+        if gi == -2 and not self.region:
+            self._handle_drag(self._hd, b)
+            self._hd = None
+            self.sam_msg.setText("Corner = scale, round handle = turn. Drag the box itself to move it.")
+            self.rebuild_rows()
+            self.redraw()
+            return
         if not self.region and self.tool != "move" and gi is not None and gi >= 0 and far and self._move_to(gi, a, b, gadd):
             self.sel = gi
             self.sam_msg.setText("Moved. Drag again to adjust.")
@@ -935,7 +1055,7 @@ class MarkRow(QWidget):
         if m.get("move"):
             mvb = QPushButton("Moved: click to put it back")
             mvb.setStyleSheet("color:#27d3ff;")
-            mvb.clicked.connect(lambda: (m.pop("move", None), dlg.redraw(), dlg.rebuild_rows()))
+            mvb.clicked.connect(lambda: ([m.pop(k, None) for k in ("move", "scale", "rot")], dlg.redraw(), dlg.rebuild_rows()))
             v.addWidget(mvb)
         self.preset = QComboBox()
         self.preset.addItems(["What should happen?", "Change the colour...", "Change the material...", "Replace with the reference picture", "Replace with a different one (describe)", "Remove it", "Make it lighter", "Make it darker", "Make it cleaner and newer", "Keep exactly, only fix the light"])
@@ -1105,8 +1225,13 @@ def mark_prompt(marks, own, texts, ref_numbers, clean=0, collage_no=0):
         r = ref_numbers.get(i)
         rs = r if isinstance(r, (list, tuple)) else ([r] if r else [])
         if m.get("move"):
-            t = ("MOVE the object marked %d (red) to the cyan box marked %d> (same object, same size, shape, material and design; if the cyan box has another size, scale it to fit). "
-                 "Where it stood, rebuild what is naturally behind it (floor, wall, skirting, shadows). At its new place give it correct perspective, a contact shadow and fitting reflections." % (i + 1, i + 1)) + (" Then also: " + t if t else "")
+            tw = ""
+            if abs(float(m.get("scale") or 1.0) - 1.0) > 0.04:
+                tw += " The cyan box is %d%% of the size of the object's old place: make the object that much %s." % (round(float(m["scale"]) * 100), "smaller" if m["scale"] < 1 else "bigger")
+            if abs(float(m.get("rot") or 0.0)) > 3:
+                tw += " The cyan box is turned %d degrees %s: turn the object the same way (a turn on its own spot, seen from the camera)." % (round(abs(m["rot"])), "clockwise" if m["rot"] > 0 else "anticlockwise")
+            t = ("MOVE the object marked %d (red) to the cyan box marked %d> (same object, shape, material and design; its size follows the cyan box)." % (i + 1, i + 1)) + tw + (" "
+                 "Where it stood, rebuild what is naturally behind it (floor, wall, skirting, shadows). At its new place give it correct perspective, a contact shadow and fitting reflections.") + (" Then also: " + t if t else "")
         elif not t:
             t = ("replace it with what the reference picture%s show%s, same position, scale, perspective and lighting" % (("s", "") if len(rs) > 1 else ("", "s"))) if rs else "improve this object"
         lines.append("%d. %s%s" % (i + 1, t, (" (use picture%s %s as the reference%s for this change)" % ("s" if len(rs) > 1 else "", " and ".join(str(x) for x in rs), "s" if len(rs) > 1 else "")) if rs else ""))
