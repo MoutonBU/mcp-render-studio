@@ -1,3 +1,6 @@
+## 1.0.470
+- **Wire nodes together by dragging.** A node that needs another shape (Scatter, Copy to Points, Boolean) has an orange input dot at the top right. Drag from the bottom dot of any shape to that dot to connect them; click the dot to unplug. The wire is drawn between them. The shape list in Modify stays in step.
+
 ## 1.0.469
 - **Edit Poly** (3ds Max style). Modifiers > Edit Poly, then choose Point, Edge or Face. Click in a view to pick (Shift adds), then Extrude, Inset, Bevel, Subdivide, Flip, Weld, Scale, Move or Delete (the Delete key works too). With the Move tool, drag a picked selection straight in the view.
 - Every step is kept in the Edit Poly node, so you can Undo last, Clear, switch the node off with Bypass, or put modifiers after it. Saved with the scene.

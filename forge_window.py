@@ -479,11 +479,29 @@ class HNode(QGraphicsObject):
     def chip(self):
         return QRectF(-NODE_W / 2, -NODE_H / 2, NODE_W, NODE_H)
 
+    # the second input of a node that works with another shape (Scatter, Copy to Points, Boolean...): drag a wire from the shape's bottom dot to it
+    PIN_OUT, PIN_IN = QPointF(0, NODE_H / 2 + 1), QPointF(30, -NODE_H / 2 - 1)
+
+    def pin_key(self):
+        if self.mod is None:
+            return None
+        return next((sp["key"] for sp in self.net.win._mod_specs(self.mod) if sp["type"] == "object"), None)
+
+    def pin_at(self, pos):
+        if math.hypot(pos.x() - self.PIN_OUT.x(), pos.y() - self.PIN_OUT.y()) < 9:
+            return "out"
+        if self.pin_key() and math.hypot(pos.x() - self.PIN_IN.x(), pos.y() - self.PIN_IN.y()) < 9:
+            return "in"
+        return None
+
     def shape(self):
         p = QPainterPath()
         if self.hot:
             p.addEllipse(QRectF(-RING_OUT, -RING_OUT, 2 * RING_OUT, 2 * RING_OUT))
         p.addRect(self.chip())
+        p.addEllipse(self.PIN_OUT, 9, 9)
+        if self.pin_key():
+            p.addEllipse(self.PIN_IN, 9, 9)
         return p
 
     # ---- flag state
@@ -581,7 +599,13 @@ class HNode(QGraphicsObject):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor("#c9c9c9"))
         p.drawEllipse(QPointF(0, -NODE_H / 2 - 1), 5, 5)
-        p.drawEllipse(QPointF(0, NODE_H / 2 + 1), 5, 5)
+        p.drawEllipse(self.PIN_OUT, 5, 5)
+        k = self.pin_key()
+        if k:
+            linked = bool(self.mod["params"].get(k))
+            p.setPen(QPen(QColor("#ff9a3c"), 1.6))
+            p.setBrush(QColor("#ff9a3c") if linked else QColor("#1f1f1f"))
+            p.drawEllipse(self.PIN_IN, 5, 5)
 
     def _cube(self, p, col):
         top = QPolygonF([QPointF(0, -13), QPointF(13, -6), QPointF(0, 1), QPointF(-13, -6)])
@@ -645,11 +669,34 @@ class HNode(QGraphicsObject):
         self.update()
 
     def mousePressEvent(self, e):
+        pin = self.pin_at(e.pos())
+        if pin == "out":
+            self.net.start_wire(self, e.scenePos())
+            e.accept()
+            return
+        if pin == "in":
+            self._pin_click = True
+            e.accept()
+            return
         s = self.seg_at(e.pos())
         if s:
             self.net.win.node_flag(self.o, self.idx, s)
         else:
             self.net.win.select(self.o)
+        e.accept()
+
+    def mouseMoveEvent(self, e):
+        if self.net.wire_from is self:
+            self.net.move_wire(e.scenePos())
+        e.accept()
+
+    def mouseReleaseEvent(self, e):
+        if self.net.wire_from is self:
+            self.net.end_wire(e.scenePos())
+        elif getattr(self, "_pin_click", False):
+            self._pin_click = False
+            if self.pin_at(e.pos()) == "in":
+                self.net.win.connect_ref(self.o, self.idx, "")                 # a click on a wired input unplugs it
         e.accept()
 
 
@@ -664,13 +711,46 @@ class Network(QGraphicsView):
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.scale(0.7, 0.7)
+        self.wire_from, self.wire_item = None, None
+        self.nodepos = {}
 
     def wheelEvent(self, e):
         k = 1.15 if e.angleDelta().y() > 0 else 1 / 1.15
         self.scale(k, k)
 
+    # ---- wires dragged between nodes
+    def start_wire(self, node, scene_pos):
+        self.wire_from = node
+        self.wire_item = self.g.addPath(QPainterPath(), QPen(QColor("#ff9a3c"), 2.4))
+        self.wire_item.setZValue(20)
+        self.move_wire(scene_pos)
+
+    def _curve(self, a, b):
+        p = QPainterPath(a)
+        dy = max(30, abs(b.y() - a.y()) * 0.5)
+        p.cubicTo(QPointF(a.x(), a.y() + dy), QPointF(b.x(), b.y() - dy), b)
+        return p
+
+    def move_wire(self, scene_pos):
+        if self.wire_item is not None:
+            self.wire_item.setPath(self._curve(self.wire_from.mapToScene(HNode.PIN_OUT), scene_pos))
+
+    def end_wire(self, scene_pos):
+        src = self.wire_from
+        self.wire_from = None
+        if self.wire_item is not None:
+            self.g.removeItem(self.wire_item)
+            self.wire_item = None
+        for it in self.g.items(scene_pos):
+            if isinstance(it, HNode) and it is not src and it.pin_key() and it.pin_at(it.mapFromScene(scene_pos)) == "in":
+                self.win.connect_ref(it.o, it.idx, src.o.name)
+                return
+        self.win.statusBar().showMessage("Drop the wire on the orange input dot of a node that needs another shape (Scatter, Copy to Points, Boolean).", 6000)
+
     def rebuild(self):
         self.g.clear()
+        self.wire_from, self.wire_item = None, None
+        self.nodepos = {}
         sc = self.win.sc
         if not sc.objs:
             t = self.g.addSimpleText("Empty. Add a shape from the Create tab and it appears here as a node.")
@@ -684,11 +764,25 @@ class Network(QGraphicsView):
             for idx, label, kind in nodes:
                 hn = HNode(self, o, idx, label, kind)
                 hn.setPos(x, y)
+                self.nodepos[(o.name, idx)] = QPointF(x, y)
                 if prev is not None:
                     self.g.addLine(x, y - NODE_H / 2 - 1, x, prev + NODE_H / 2 + 1, QPen(QColor("#9a9a9a"), 2))
                 self.g.addItem(hn)
                 prev = y
                 y += 100
+        for o in sc.objs:                                   # the wires: from the bottom of the source shape's chain to the input it feeds
+            for i, m in enumerate(o.mods):
+                k = next((sp["key"] for sp in self.win._mod_specs(m) if sp["type"] == "object"), None)
+                src = sc.by_name(m.get("params", {}).get(k, "")) if k else None
+                if src is None or (o.name, i) not in self.nodepos:
+                    continue
+                last = len(src.mods) - 1
+                a = self.nodepos.get((src.name, last))
+                if a is None:
+                    continue
+                path = self._curve(QPointF(a.x(), a.y() + NODE_H / 2 + 1), QPointF(self.nodepos[(o.name, i)].x() + HNode.PIN_IN.x(), self.nodepos[(o.name, i)].y() + HNode.PIN_IN.y()))
+                it = self.g.addPath(path, QPen(QColor("#ff9a3c"), 2))
+                it.setZValue(0.5)
         self.g.setSceneRect(self.g.itemsBoundingRect().adjusted(-30, -30, 30, 30))
 
 
@@ -1719,6 +1813,22 @@ class ForgeWindow(QMainWindow):
         self.sc.sel = o
         self.refresh()
         self._geo_dirty()
+
+    def connect_ref(self, o, idx, name):
+        """a wire was dropped on (or unplugged from) the second input of node idx of shape o"""
+        m = o.mods[idx]
+        k = next((sp["key"] for sp in self._mod_specs(m) if sp["type"] == "object"), None)
+        if k is None:
+            return
+        if name == o.name:
+            self.statusBar().showMessage("A shape cannot feed itself.", 4000)
+            return
+        m["params"][k] = name
+        self._stack_obj = None
+        self.sc.sel = o
+        self.refresh()
+        self._geo_dirty()
+        self.statusBar().showMessage(("%s now uses %s" % (m["name"], name)) if name else "%s unplugged" % m["name"], 4000)
 
     def _node_info(self, o, m):
         V, T, _E = o.geom()
