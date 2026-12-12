@@ -1,3 +1,8 @@
+## 1.0.484  (Match Angle v2)
+- Match Angle (Room) finds the camera of every reference photo by itself: no Lock, no overlay, no earlier shots needed. It draws the 3D room small from many cameras, compares each with the photo's structure, and walks the best ones (position, height, turn, tilt, lens) until the room lines up. About a minute for each new photo the first time (up to 45 s per photo); the result is remembered for that photo.
+- This works for the main reference and for every extra photo connected to the card. A photo that cannot be placed is used for its look only; Room shot and depth decide the angle.
+- An old wrong Lock is checked and replaced.
+
 ## 1.0.483
 - Match Angle (Room): more than one reference photo. Connect extra photos of the room (the lounge, another corner) to the card as well as the main reference. Each one's camera is found (from its saved Lock or by matching your earlier shots), it is moved to the new camera, and it fills the grey gaps of the projection. If an extra photo's camera cannot be found, it is used for its look only (the status says how to line it up and Lock it).
 - The new-angle prompt now says sinks, taps, glass wine rooms, stairs and doors shown by the projection must appear at that place, and grey gaps are completed from the other references.

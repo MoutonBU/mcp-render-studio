@@ -177,9 +177,9 @@ def floor_under(soup, x, y, z, reach=2.0):
     return max(kk for kk, aa in tot.items() if aa >= 0.6 * top) * 0.05
 
 
-def _edge_map(a):
+def _edge_map(a, size=(320, 180)):
     import cv2
-    g = cv2.cvtColor(cv2.resize(a, (320, 180), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32)
+    g = cv2.cvtColor(cv2.resize(a, size, interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32)
     g = cv2.GaussianBlur(g, (0, 0), 1.5)
     m = np.sqrt(cv2.Sobel(g, cv2.CV_32F, 1, 0) ** 2 + cv2.Sobel(g, cv2.CV_32F, 0, 1) ** 2)
     m = cv2.GaussianBlur(m, (0, 0), 3)
@@ -212,6 +212,102 @@ def close_small_holes(img, max_area=400):
         return QImage(rgb.data, rgb.shape[1], rgb.shape[0], 3 * rgb.shape[1], QImage.Format.Format_RGB888).copy()
     except Exception:
         return img
+
+
+def solve_camera(parts, photo_path, starts, unlit, prog, seconds=70.0):
+    """Finds where a photo was taken: the 3D room is drawn small from many cameras and each picture is compared with the photo by its structure (edges). The best starting cameras (the ones given and a turn
+    all round at each) are refined step by step (walk, height, turn, tilt, lens) until the room lines up with the photo. Returns (state, score); state is None when nothing lines up."""
+    import time as _t
+    t0 = _t.time()
+    try:
+        ph = _qimg_bgr(QImage(photo_path))
+        ph_h, ph_w = ph.shape[:2]
+        W = 320
+        H = max(120, min(320, int(round(W * ph_h / float(ph_w)))))
+        pe = _edge_map(ph, (W, H))
+        cache = {}
+
+        def score(st):
+            k = tuple(round(float(v), 3) for v in st)
+            if k in cache:
+                return cache[k]
+            e = Eye()
+            e.put(tuple(float(v) for v in st))
+            im = lrender(parts, e.camera(), e.lens_now(), W, H, ss=1, lit=not unlit)
+            sc = -1.0 if im is None else float((_edge_map(_qimg_bgr(im), (W, H)) * pe).mean())
+            cache[k] = sc
+            return sc
+
+        try:                                                       # a grid of eye positions over the whole model as well, so a photo taken from somewhere new can still be found
+            Vt = parts[0] if isinstance(parts, tuple) else None
+            if Vt is None:
+                raise ValueError
+            lo, hi = np.percentile(Vt[:, :2], 8, axis=0), np.percentile(Vt[:, :2], 92, axis=0)
+            gz = starts[0][2] if starts else 1.5
+            grid = [(lo[0] + (hi[0] - lo[0]) * (i + 0.5) / 4.0, lo[1] + (hi[1] - lo[1]) * (j + 0.5) / 4.0, gz, 0.0, 0.0, 24.0) for i in range(4) for j in range(4)]
+        except Exception:
+            grid = []
+        pool = []
+        for st in (list(starts[:6]) + grid):
+            for dh in range(0, 360, 45):
+                pool.append((st[0], st[1], st[2], (st[3] + dh) % 360.0, st[4], st[5]))
+        ranked = sorted(((score(c), c) for c in pool), key=lambda t: -t[0])
+        seeds = []
+        for sc, c in ranked:
+            if all(abs(c[0] - o[0]) + abs(c[1] - o[1]) > 0.8 or abs(((c[3] - o[3]) + 180) % 360 - 180) > 30 for o in seeds):
+                seeds.append(c)
+            if len(seeds) >= 8:
+                break
+        best_all, best_sc = None, -1.0
+        for sd in seeds:
+            cur, cs = tuple(sd), score(sd)
+            steps = [0.7, 0.7, 0.12, 12.0, 4.0, 0.12]                      # x, y, z (m), heading, pitch (deg), lens (fraction)
+            while max(steps[0], steps[3]) > 0.05 and _t.time() - t0 < seconds:
+                improved = False
+                for i in range(6):
+                    for sg in (1, -1):
+                        c = list(cur)
+                        if i == 5:
+                            c[5] = max(10.0, min(120.0, c[5] * (1.0 + sg * steps[5])))
+                        else:
+                            c[i] = c[i] + sg * steps[i]
+                        if i == 4:
+                            c[4] = max(-60.0, min(60.0, c[4]))
+                        sc = score(c)
+                        if sc > cs + 1e-4:
+                            cur, cs, improved = tuple(c), sc, True
+                if not improved:
+                    steps = [v * 0.5 for v in steps]
+            if cs > best_sc:
+                best_all, best_sc = cur, cs
+            if _t.time() - t0 > seconds:
+                break
+        for big in (0.45, 0.25):                                           # the best one again with a fresh, smaller step (gets it out of a small dip)
+            if best_all is None or _t.time() - t0 > seconds:
+                break
+            cur, cs = best_all, best_sc
+            steps = [big, big, 0.08, big * 15.0, big * 5.0, 0.08]
+            while max(steps[0], steps[3]) > 0.04 and _t.time() - t0 < seconds:
+                improved = False
+                for i in range(6):
+                    for sg in (1, -1):
+                        c = list(cur)
+                        if i == 5:
+                            c[5] = max(10.0, min(120.0, c[5] * (1.0 + sg * steps[5])))
+                        else:
+                            c[i] = c[i] + sg * steps[i]
+                        sc = score(c)
+                        if sc > cs + 1e-4:
+                            cur, cs, improved = tuple(c), sc, True
+                if not improved:
+                    steps = [v * 0.5 for v in steps]
+            if cs > best_sc:
+                best_all, best_sc = cur, cs
+        if best_all is not None and best_sc >= 0.4:
+            return tuple(float(v) for v in best_all), best_sc
+        return None, best_sc
+    except Exception:
+        return None, -1.0
 
 
 def fill_grey(base, extra):
@@ -1769,10 +1865,47 @@ class RoomViewer(QDialog):
         p = getattr(n, "path", "") if n is not None else ""
         return p if p and os.path.exists(p) else ""
 
+    def _camera_for(self, parts, path, folder, prog, cam_now):
+        """The camera a reference photo was taken from, without the user doing anything: a picture the program made itself keeps its own camera; a photo found earlier is remembered; otherwise the camera is searched for."""
+        import json
+        d = None
+        try:
+            with open(self._lock_file(path)) as jf:
+                d = json.load(jf)
+        except Exception:
+            d = None
+        if d and d.get("src") in ("result", "solved") and self._lock_trusted(d, path):
+            return tuple(d["state"]), 1.0, d.get("src")
+        if d and d.get("src") == "aligned":
+            st, sc = check_ref_camera(parts, path, d["state"], folder, self.unlit, prog, 0.2)
+            if st is not None and tuple(round(float(v), 4) for v in st) == tuple(round(float(v), 4) for v in d["state"]):
+                return tuple(d["state"]), sc, "aligned"
+        starts = [tuple(cam_now)]
+        try:
+            for f in sorted([f for f in os.listdir(folder) if f.startswith("room_shot_") and f.endswith(".cam.json")], reverse=True)[:30]:
+                with open(os.path.join(folder, f)) as jf:
+                    st = tuple(float(v) for v in json.load(jf)["state"])
+                if st not in starts:
+                    starts.append(st)
+                if len(starts) >= 6:
+                    break
+        except Exception:
+            pass
+        prog("Finding where the photo %s was taken (about a minute the first time)..." % os.path.basename(path)[:28])
+        st, sc = solve_camera(parts, path, starts, self.unlit, prog, 45.0)
+        if st is None:
+            return None, sc, ""
+        try:
+            with open(self._lock_file(path), "w") as jf:
+                json.dump({"state": list(st), "src": "solved", "score": sc}, jf)
+        except Exception:
+            pass
+        return st, sc, "solved"
+
     def _lock_trusted(self, d, path):
         """Is the camera written for this picture really where it was taken? Yes for a picture the program made itself, and for one the user lined up under the overlay. A photo from outside that was only 'locked' at whatever camera was current is NOT trusted: moving it to a new camera would then change nothing."""
         try:
-            if d.get("src") in ("result", "aligned"):
+            if d.get("src") in ("result", "aligned", "solved"):
                 return True
             if "src" not in d:
                 return "mot studio render" in os.path.normpath(path).lower().replace("_", " ")      # older files: only the program's own pictures
@@ -2237,16 +2370,15 @@ class RoomViewer(QDialog):
             pp = None
             lock_ = lock
             _rp = self._ref_path()
-            if _rp and not (lock_ and lock_.get("src") == "result"):                  # is the photo really where its camera says? (a wrong camera gives a "new" angle that is the photo itself)
-                prog("Finding the camera the reference photo was taken from...")
-                _st, _sc = check_ref_camera(parts, _rp, lock_["state"] if lock_ else None, folder, self.unlit, prog, 0.2 if (lock_ and lock_.get("src") == "aligned") else 0.3)
+            if _rp:                                                                    # where was the reference photo taken? found by itself (a wrong camera gives a "new" angle that is the photo itself)
+                _st, _sc, _how = self._camera_for(parts, _rp, folder, prog, cam_state)
                 if _st is None:
-                    prog("The reference photo does not match any known camera, so it is used for its look only.")
+                    prog("The reference photo could not be placed in the room, so it is used for its look only.")
                     lock_ = None
                 else:
-                    if not lock_ or tuple(round(float(v), 4) for v in lock_["state"]) != tuple(round(float(v), 4) for v in _st):
-                        prog("The reference photo was taken from another camera: found it from an earlier shot (match %d%%)." % round(100 * _sc))
-                    lock_ = dict(state=tuple(_st), path=_rp, src="aligned")
+                    if _how == "solved":
+                        prog("Found where the reference photo was taken (match %d%%)." % round(100 * _sc))
+                    lock_ = dict(state=tuple(_st), path=_rp, src=_how or "aligned")
             try:
                 self._unknown_ref = bool(_rp and not lock_)
                 self._same_ref = bool(lock_ and len(lock_["state"]) == len(cam_state) and all(abs(float(a) - float(b)) < 1e-3 for a, b in zip(lock_["state"], cam_state)))
@@ -2277,19 +2409,9 @@ class RoomViewer(QDialog):
                         pi, share = Z.project_warp(parts, _pc, e2.camera(), _lp, _pw, _ph, map_out=_mo if lens.plain() else None, fuse=_fz)
                         for _xp in extras:                                        # the other photos: find each one's camera, move it to the new camera, put it in where the first left grey
                             try:
-                                _xl = None
-                                try:
-                                    import json as _j2
-                                    with open(self._lock_file(_xp)) as _jf:
-                                        _xd = _j2.load(_jf)
-                                    if self._lock_trusted(_xd, _xp):
-                                        _xl = _xd["state"]
-                                except Exception:
-                                    _xl = None
-                                prog("Finding the camera of the extra photo %s..." % os.path.basename(_xp)[:30])
-                                _xs, _xsc = check_ref_camera(parts, _xp, _xl, folder, self.unlit, prog, 0.2)
+                                _xs, _xsc, _xh = self._camera_for(parts, _xp, folder, prog, cam_state)
                                 if _xs is None:
-                                    prog("The extra photo %s does not match any known camera: used for its look only. To use it for the layout, pick it as Reference in the Room viewer, tick Match reference photo, line it up and press Lock." % os.path.basename(_xp)[:30])
+                                    prog("The extra photo %s could not be placed in the room: used for its look only." % os.path.basename(_xp)[:30])
                                     continue
                                 _e3 = Eye()
                                 _e3.put(_xs)
