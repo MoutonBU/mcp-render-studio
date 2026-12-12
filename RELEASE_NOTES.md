@@ -1,3 +1,7 @@
+## 1.0.477
+- New card "Depth of Field / Lens FX" for any picture you put on the canvas (a photo, a render, a Room shot): no AI, no credits. Connect the picture (or right-click it > Depth of field / Lens FX for this picture...), press DoF, and the depth is worked out from the picture itself; choose the lens, click where the focus should be, add Lens FX (bloom, glare, flare). The sharp picture stays in the card's history next to the blurred one.
+- Glass: press Glass... and click the windows and glass doors. The blur then looks through them (what is behind the glass decides the blur), the Glass slider sets how much the pane itself counts, and Frost softens what is seen through it.
+
 ## 1.0.476
 - Fixed: Match Angle (Room) did not take on the new angle. With a live Room shot the shot and its depth map were refreshed on Run, but the "Room projection" (the reference laid onto the room) stayed from an earlier shot, so it showed the old angle and the model copied that (card showed Room shot 66 with Room projection 64). The projection is now remade for every new shot (or disconnected when none can be made), and a projection or depth map that belongs to an older shot is left out of the run with a message. This holds for every image model, since the wrong picture was being sent to all of them.
 

@@ -647,7 +647,23 @@ def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
             own = True
     except Exception:
         pass
-    if gm is not None and not own:
+    photo_glass = False
+    gmp = dof.get("glass_mask")
+    if gm is None and gmp and os.path.exists(gmp):                                # a picture without a Room glass pass: the glass areas were marked by hand
+        try:
+            import cv2 as _c3
+            mi = QImage(gmp).convertToFormat(QImage.Format.Format_Grayscale8).scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            gm = np.frombuffer(mi.constBits(), dtype=np.uint8).reshape(H, mi.bytesPerLine())[:, :W].astype(np.float32) / 255.0
+            mk = (gm > 0.5).astype(np.uint8)
+            ring = _c3.dilate(mk, np.ones((3, 3), np.uint8), iterations=max(3, W // 120)) - mk
+            zr = z[ring > 0]
+            gzv = float(np.median(zr)) if zr.size > 20 else float(np.median(z))     # the pane sits where the window frame sits
+            gz = np.full(z.shape, gzv, np.float32)
+            z = np.where(mk > 0, np.maximum(z, gzv * 1.02), z)                      # what is seen through the glass is never nearer than the glass
+            photo_glass = True
+        except Exception:
+            gm = gz = None
+    if gm is not None and (not own or photo_glass):
         wgl = float(dof.get("glass", 0.35)) * gm                                   # how much the glass surface itself counts in the depth: 0 = looked straight through (what is behind decides the blur), 1 = glass treated as solid
         z = np.exp((1.0 - wgl) * np.log(z) + wgl * np.log(np.maximum(gz, 0.05)))
     if own and dof.get("fx") is not None:
@@ -681,7 +697,7 @@ def apply_blur(img_path, depth_path, dof, out_path=None, mm=None):
     if mm:
         k *= float(np.clip((mm / 35.0) ** 2, 0.35, 3.0))                          # a longer lens makes a shallower field, a wide one a deeper field
     coc = k * W * np.abs(1.0 / zfoc - inv)                                        # blur radius in pixels
-    if gm is not None and not own and float(dof.get("frost", 0.0)) > 0:             # frosted glass: what is seen through it is softened by a fixed amount, however far it is
+    if gm is not None and (not own or photo_glass) and float(dof.get("frost", 0.0)) > 0:             # frosted glass: what is seen through it is softened by a fixed amount, however far it is
         coc = coc + float(dof["frost"]) * 0.012 * W * _gauss(gm.astype(np.float32), max(2.0, W / 300.0))
     cmax = 0.022 * W                                                              # soft ceiling: even with the focus far away the near part is softened, never wiped out
     coc = cmax * np.tanh(coc / cmax)
