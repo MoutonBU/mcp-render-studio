@@ -1,3 +1,6 @@
+## 1.0.485
+- Match Angle (Room): when the Room viewer is closed, New angle no longer silently re-uses the last shot (the same angle again). It says so and tells you to keep the viewer open: the live shot is only taken from the viewer while it is open.
+
 ## 1.0.484  (Match Angle v2)
 - Match Angle (Room) finds the camera of every reference photo by itself: no Lock, no overlay, no earlier shots needed. It draws the 3D room small from many cameras, compares each with the photo's structure, and walks the best ones (position, height, turn, tilt, lens) until the room lines up. About a minute for each new photo the first time (up to 45 s per photo); the result is remembered for that photo.
 - This works for the main reference and for every extra photo connected to the card. A photo that cannot be placed is used for its look only; Room shot and depth decide the angle.

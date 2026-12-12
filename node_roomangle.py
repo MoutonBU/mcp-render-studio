@@ -654,6 +654,10 @@ def live_sync(c, g):
         if getattr(live[0], "live_dirty", False):
             g.status.setText("The live shot has changed but the Room viewer is not open. Double click the live shot to open it, then press Run again.")
             return False
+        if time.time() - getattr(g, "_closed_ok", 0) > 90:
+            g._closed_ok = time.time()
+            g.status.setText("The Room viewer is closed, so this would use the LAST shot again (the same angle as before). To get a new angle: open the Room viewer (double click the live shot), move the camera, keep it open and press New angle. (Press New angle again within 90 s to re-use the last shot anyway.)")
+            return False
         return True
     to = d.to_box.currentData()
     if to is not None and to in c.nodes and to is not g:
