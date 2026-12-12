@@ -541,6 +541,10 @@ def cmd_render(msg):
         sc.collection.objects.link(cam)
         cam.location = v["eye"]
         look_at(cam, v["eye"], v["ctr"])
+        if v.get("tan"):                                   # frame exactly like the Forge view does (used by the live preview)
+            cd.sensor_width = cd.sensor_height = 24.0
+            cd.sensor_fit = "VERTICAL" if int(msg["w"]) >= int(msg["h"]) else "HORIZONTAL"
+            cd.lens = 12.0 / float(v["tan"])
     sc.camera = cam
     w = bpy.data.worlds.new("w")
     w.use_nodes = True

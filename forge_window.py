@@ -70,6 +70,11 @@ QDialog { background:#23262b; }
 """ % {"g": GOLD}
 
 
+def look_data_dir():
+    import fusion_bridge
+    return fusion_bridge._data_dir()
+
+
 def logo_path():
     here = os.path.dirname(os.path.abspath(__file__))
     for base in (here, getattr(sys, "_MEIPASS", here), os.getcwd()):
@@ -137,6 +142,7 @@ class _ViewMixin:
         self.active = False
         self.sub_of = lambda: ("off", set(), None)    # (mode, selected numbers, the shape being edited), set by the window
         self._sub_drag = None
+        self.preview_pix, self.preview_info = None, ""
 
     # world points (n,3) -> screen (n,2) and depth (n)
     def project(self, P):
@@ -182,7 +188,11 @@ class _ViewMixin:
     def _paint(self, p):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.fillRect(self.rect(), QColor("#3b3f46"))
-        self._grid(p)
+        live = self.preview_pix is not None and self.kind == "Perspective"
+        if live:
+            p.drawPixmap(self.rect(), self.preview_pix)               # live preview: the picture takes the place of the shaded shapes
+        else:
+            self._grid(p)
         meshes = [o for o in self.sc.objs if o.is_mesh and o.visible]
         data, ghosts = [], []
         for o in meshes:
@@ -203,6 +213,8 @@ class _ViewMixin:
         for _o, _W, S, _D, _T, E in ghosts:                  # template shapes: a pale ghost
             p.setPen(QPen(QColor("#8c95a3"), 0.8, Qt.PenStyle.DotLine))
             p.drawLines(self._lines(S, E, 12000))
+        if live:
+            filled_data, line_data = [], []
         if filled_data:
             if self.gl_on:
                 self._gl_draw(p, filled_data)
@@ -218,11 +230,15 @@ class _ViewMixin:
         for o in self.sc.objs:
             if o.is_light and o.visible:
                 self._glyph(p, o)
-        p.setPen(QColor("#cfd3d9"))
         f = QFont(p.font())
         f.setPointSizeF(8.5)
         p.setFont(f)
-        p.drawText(8, 16, "[+] [%s] [%s]" % (self.kind, ("Shaded (graphics card)" if self.gl_on else "Shaded") if filled else "Wireframe"))
+        if live:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(15, 16, 19, 200))
+            p.drawRoundedRect(QRectF(4, 3, 250, 17), 4, 4)
+        p.setPen(QColor("#cfd3d9"))
+        p.drawText(8, 16, "[+] [%s] [Path traced, %s]" % (self.kind, self.preview_info) if live else "[+] [%s] [%s]" % (self.kind, ("Shaded (graphics card)" if self.gl_on else "Shaded") if filled else "Wireframe"))
         if self.active:
             p.setPen(QPen(QColor(GOLD), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -1047,6 +1063,7 @@ class ForgeWindow(QMainWindow):
         self.path = ""
         self.simple = bool(look.SETTINGS.get("forge_simple", True))
         self.engine = forge_engine.Engine(look.SETTINGS)
+        self.pv_engine = forge_engine.Engine(look.SETTINGS)            # a second engine for the live preview, so editing never waits for it
         self.engine.state_changed.connect(self._engine_state)
         self.auto, self._cat_stamp = engine_update.load_catalog()          # modifiers the engine in use offers beyond the hand-made ones
         self._geo_timer = QTimer(self)
@@ -1062,6 +1079,9 @@ class ForgeWindow(QMainWindow):
         t.timeout.connect(self._usd_check)
         t.start(3000)
         QTimer.singleShot(2500, self._ensure_catalog)
+        self._pv = {"on": False, "sig": None, "gen": 0, "busy": False, "stable": 0, "n": 0}
+        self._pv_timer = QTimer(self)
+        self._pv_timer.timeout.connect(self._pv_tick)
 
     # ------------------------------------------------------------ building the window
     def _build(self):
@@ -1201,7 +1221,7 @@ class ForgeWindow(QMainWindow):
             a = pm.addAction(n, lambda nn=n: self.add_mod("node", nn))
             a.setToolTip(doc)
         add("&USD", [("Import USD...", self.import_usd), ("Export USD...", self.export_usd), ("Reload changed USD", self.reload_usd)])
-        add("&Rendering", [("Render picture...", self.render_dialog, "F9")])
+        add("&Rendering", [("Render picture...", self.render_dialog, "F9"), ("Live preview on / off", lambda: self.set_live(not self._pv["on"]), "F10")])
         add("&Help", [("How to start", self.show_help), None, ("Update the 3D engine...", self.update_engine), ("Licences", self.show_licences)])
 
     def _fill_mods(self, m):
@@ -1299,6 +1319,15 @@ class ForgeWindow(QMainWindow):
         b.clicked.connect(lambda on: self.set_layout("quad" if on else "one"))
         self.quad_btn = b
         h.addWidget(b)
+        lb = QToolButton()
+        lb.setIcon(look.make_icon("play", "#c4c9d1", 18))
+        lb.setText(" Live preview")
+        lb.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        lb.setCheckable(True)
+        lb.setToolTip("The Perspective view becomes a path-traced picture (real light) that gets cleaner while you wait")
+        lb.clicked.connect(self.set_live)
+        self.live_btn = lb
+        h.addWidget(lb)
         h.addStretch(1)
         r = QPushButton("Render")
         r.setObjectName("primary")
@@ -2351,7 +2380,7 @@ class ForgeWindow(QMainWindow):
         w, h = size.currentData()
         self._render(w, h, q.currentData())
 
-    def _render(self, w, h, samples):
+    def _scene_parts(self, with_camera=True):
         specs, lights = [], []
         for o in self.sc.objs:
             if o.is_mesh:
@@ -2361,7 +2390,11 @@ class ForgeWindow(QMainWindow):
             elif o.visible:
                 lights.append({"kind": o.kind, "pos": [float(x) for x in o.pos], "params": dict(o.params)})
         cams = [l for l in lights if l["kind"] == "Camera"]
-        lights = [l for l in lights if l["kind"] != "Camera"] + cams[:1]
+        lights = [l for l in lights if l["kind"] != "Camera"] + (cams[:1] if with_camera else [])
+        return specs, lights
+
+    def _render(self, w, h, samples):
+        specs, lights = self._scene_parts()
         v = self.views[0]
         out_dir = os.path.join(os.path.expanduser("~"), "Pictures", "MOT Studio Render")
         os.makedirs(out_dir, exist_ok=True)
@@ -2468,7 +2501,84 @@ class ForgeWindow(QMainWindow):
         self._usd_check()
         self._status()
 
+    # ---- live path-traced preview
+    def set_live(self, on):
+        pv = self._pv
+        pv["on"], pv["sig"] = bool(on), None
+        pv["gen"] += 1
+        self.live_btn.setChecked(bool(on))
+        v = self.views[0]
+        if on:
+            if not self._need_engine():
+                self.live_btn.setChecked(False)
+                pv["on"] = False
+                return
+            self._pv_timer.start(300)
+            self.statusBar().showMessage("Live preview: the Perspective view turns into a path-traced picture that gets cleaner while you wait.", 7000)
+        else:
+            self._pv_timer.stop()
+            v.preview_pix = None
+            self.pv_engine.stop()
+            pv["busy"] = False
+        v.update()
+
+    def _pv_signature(self):
+        v = self.views[0]
+        parts = []
+        for o in self.sc.objs:
+            parts.append((o.name, o.kind, tuple(np.round(o.pos, 4)), round(o.rot, 3), tuple(np.round(o.size, 4)), o.color.name(), o.visible, o.template, json.dumps(o.mods, sort_keys=True, default=str),
+                          json.dumps(o.params, sort_keys=True, default=str), json.dumps(o.mat, sort_keys=True), o.bypass, o.disp, o.src))
+        return hash((tuple(parts), round(v.az, 2), round(v.el, 2), round(v.dist, 3), tuple(np.round(v.ctr, 3)), v.width(), v.height()))
+
+    def _pv_tick(self):
+        pv, v = self._pv, self.views[0]
+        if not pv["on"] or pv["busy"]:
+            return
+        if v._drag is not None or self.sc.dirty():                 # still being dragged, or the shapes are being rebuilt
+            pv["stable"] = 0
+            return
+        sig = self._pv_signature()
+        if sig != pv["sig"]:
+            pv["sig"], pv["stable"], pv["n"], pv["gen"] = sig, 0, 0, pv["gen"] + 1
+            if v.preview_pix is not None:
+                v.preview_pix = None                               # the picture no longer matches: back to the shaded view until a new one is ready
+                v.update()
+            return
+        pv["stable"] += 1
+        if pv["stable"] >= 2 and pv["n"] < 4:
+            self._pv_pass(pv["n"])
+
+    def _pv_pass(self, n):
+        pv, v = self._pv, self.views[0]
+        scale, samples = ((0.25, 3), (0.4, 12), (0.6, 40), (0.85, 120))[n]
+        w, h = max(64, int(v.width() * scale)), max(48, int(v.height() * scale))
+        specs, lights = self._scene_parts(with_camera=False)
+        d = os.path.join(look_data_dir(), "fusion")
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, "live_%d.png" % (n % 2))
+        tan = (min(v.width(), v.height()) / 2.0) / (min(v.width(), v.height()) * 1.15)
+        msg = {"cmd": "render", "specs": specs, "lights": lights, "view": {"eye": [float(x) for x in v.eye()], "ctr": [float(x) for x in v.ctr], "tan": tan}, "w": w, "h": h, "samples": samples, "path": path}
+        gen, sig = pv["gen"], pv["sig"]
+        pv["busy"] = True
+
+        def done(r):
+            pv["busy"] = False
+            if not pv["on"] or gen != pv["gen"]:
+                return                                              # the scene changed while this was rendering
+            if r.get("ok") and r.get("exists"):
+                pm = QPixmap(path)
+                if not pm.isNull():
+                    v.preview_pix, v.preview_info = pm, "%d samples" % samples
+                    v.update()
+                    pv["n"] = n + 1
+                    pv["stable"] = 2
+            else:
+                self.statusBar().showMessage("Live preview stopped: %s" % str(r.get("error", ""))[:120], 8000)
+                self.set_live(False)
+        self.pv_engine.request(msg, done, key="live")
+
     def closeEvent(self, e):
+        self.pv_engine.stop()
         self.engine.stop()
         super().closeEvent(e)
 

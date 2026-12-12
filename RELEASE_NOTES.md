@@ -1,3 +1,7 @@
+## 1.0.472
+- **Graphics card viewport.** The Perspective view is now drawn by your graphics card: smooth, filled shapes, even with thousands of scattered copies. If a computer cannot do it, Forge quietly draws the old way. Views > Use the graphics card turns it off.
+- **Live preview** (button on the toolbar, or F10). The Perspective view turns into a real path-traced picture of your scene, with materials, lights and shadows. It starts rough and gets cleaner in steps while you wait, and restarts when you change the scene or move the view. It runs in its own engine, so editing never waits for it.
+
 ## 1.0.471
 - **Import models, for example from ArchiCAD.** File > Import model reads OBJ, FBX, glTF (GLB), STL, PLY and USD. In ArchiCAD use File > Save As (or Publish) and choose OBJ, FBX or glTF. A model saved in millimetres is brought to metres by itself. If an OBJ lies on its side, switch "Model is saved upright on" in Modify. The surfaces and colours that came with the model are kept in the render until you pick a material.
 - **Materials.** Every shape has a material for the render: Matte, Glossy, Metal, Glass or Glow, with Roughness, Metallic, Glass and Glow settings, and an optional picture (wood, concrete, brick) wrapped round the shape. Saved with the scene.
