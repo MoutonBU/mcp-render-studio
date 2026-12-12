@@ -193,6 +193,27 @@ def _qimg_bgr(im):
     return np.ascontiguousarray(a[:, :, ::-1])
 
 
+def close_small_holes(img, max_area=400):
+    """The projection is made of moved pixels, so it has pinholes and thin cracks (grey specks). Small ones are filled from their neighbours so the picture the AI reads is clean; big grey areas (never seen) stay grey."""
+    try:
+        import cv2
+        a = _qimg_bgr(img)
+        hole = ((a[:, :, 0] == 128) & (a[:, :, 1] == 128) & (a[:, :, 2] == 128)).astype(np.uint8)
+        n, lab, st, _ = cv2.connectedComponentsWithStats(hole, connectivity=8)
+        small = np.zeros_like(hole)
+        for i in range(1, n):
+            if st[i, cv2.CC_STAT_AREA] <= max_area:
+                small[lab == i] = 255
+        if not small.any():
+            return img
+        small = cv2.dilate(small, np.ones((3, 3), np.uint8))
+        out = cv2.inpaint(a, small, 3, cv2.INPAINT_TELEA)
+        rgb = np.ascontiguousarray(out[:, :, ::-1])
+        return QImage(rgb.data, rgb.shape[1], rgb.shape[0], 3 * rgb.shape[1], QImage.Format.Format_RGB888).copy()
+    except Exception:
+        return img
+
+
 def fill_grey(base, extra):
     """Where the first projection is flat grey (the first photo never saw that spot) the next photo's projection is put in."""
     a = _qimg_bgr(base)
@@ -2296,6 +2317,7 @@ class RoomViewer(QDialog):
                                     _di.save(dp, "PNG")
                                     if os.path.exists(dp[:-4] + "_solid.png"):
                                         _di.save(dp[:-4] + "_solid.png", "PNG")
+                        pi = close_small_holes(pi)
                         try:
                             import numpy as _np
                             _np.savez_compressed(os.path.join(folder, "room_map_%03d.npz" % n), ref=_lp, **_mo)
