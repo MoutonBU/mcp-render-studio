@@ -9,7 +9,8 @@ import time
 
 import numpy as np
 from PySide6.QtCore import Qt, QPointF, QLineF, QRectF, Signal, QTimer
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QBrush, QPolygonF, QPixmap, QFont, QPainterPath
+from PySide6.QtGui import QSurfaceFormat, QColor, QIcon, QPainter, QPen, QBrush, QPolygonF, QPixmap, QFont, QPainterPath
+from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (QMenuBar, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton, QToolButton, QTabBar, QTabWidget, QStackedWidget,
                                QSlider, QDoubleSpinBox, QSpinBox, QLineEdit, QColorDialog, QFrame, QSplitter, QStatusBar, QScrollArea, QGraphicsView, QGraphicsScene,
                                QGraphicsObject, QGraphicsSimpleTextItem, QButtonGroup, QMessageBox, QMenu, QComboBox, QCheckBox, QFileDialog, QListWidget, QDialog,
@@ -79,17 +80,53 @@ def logo_path():
 
 
 # ---------------------------------------------------------------- one view: perspective, top, front or left
-class ForgeView(QWidget):
-    changed = Signal()
-    picked = Signal(object)
-    sub_picked = Signal(object, bool)             # (element number or None, add to the selection)
-    sub_moved = Signal(object)                    # world-space shift of the selected points, when the drag ends
+VERT_SRC = """
+attribute vec3 pos;
+attribute vec3 nrm;
+uniform mat4 mvp;
+uniform mat3 nmat;
+uniform vec3 ldir;
+varying float k;
+void main() {
+    gl_Position = mvp * vec4(pos, 1.0);
+    vec3 n = normalize(nmat * nrm);
+    k = 0.45 + 0.55 * abs(dot(n, ldir));
+}
+"""
+FRAG_SRC = """
+uniform vec3 col;
+varying float k;
+void main() { gl_FragColor = vec4(col * k, 1.0); }
+"""
 
-    SHADE_LIMIT = 14000          # triangles drawn filled; a bigger scene is drawn as lines until the graphics-card viewport arrives
+
+def gl_available():
+    """can this computer give us an OpenGL context? (checked once; the viewport falls back to the software drawing when not)"""
+    try:
+        from PySide6.QtGui import QOpenGLContext, QOffscreenSurface, QSurfaceFormat
+        f = QSurfaceFormat()
+        f.setVersion(2, 1)
+        ctx = QOpenGLContext()
+        ctx.setFormat(f)
+        if not ctx.create():
+            return False
+        s = QOffscreenSurface()
+        s.setFormat(ctx.format())
+        s.create()
+        ok = ctx.makeCurrent(s)
+        ctx.doneCurrent()
+        return bool(ok)
+    except Exception:
+        return False
+
+
+class _ViewMixin:
+    """everything a view does; the two classes below only differ in how they paint (software or graphics card)"""
+    SHADE_LIMIT = 14000          # software drawing: triangles drawn filled, a bigger scene is drawn as lines
     LINE_LIMIT = 60000
+    gl_on = False
 
-    def __init__(self, scene, kind, tool_of):
-        super().__init__()
+    def _init_view(self, scene, kind, tool_of):
         self.sc, self.kind, self.tool_of = scene, kind, tool_of
         self.az, self.el, self.dist = 35.0, 28.0, 22.0
         self.ctr = np.array([0.0, 0.0, 0.5])
@@ -142,8 +179,7 @@ class ForgeView(QWidget):
             return np.array([dx * k, 0.0, -dy * k])
         return np.array([0.0, -dx * k, -dy * k])
 
-    def paintEvent(self, _e):
-        p = QPainter(self)
+    def _paint(self, p):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.fillRect(self.rect(), QColor("#3b3f46"))
         self._grid(p)
@@ -156,8 +192,8 @@ class ForgeView(QWidget):
             W = o.world(V)
             S, D = self.project(W)
             (ghosts if o.template else data).append((o, W, S, D, T, E))
-        filled_data, line_data, budget = [], [], self.SHADE_LIMIT
-        for d in sorted(data, key=lambda d: len(d[4])):       # the lightest shapes are drawn filled, a very heavy one (thousands of copies) as lines
+        filled_data, line_data, budget = [], [], (10 ** 9 if self.gl_on else self.SHADE_LIMIT)
+        for d in sorted(data, key=lambda d: len(d[4])):       # software: the lightest shapes are drawn filled, a very heavy one (thousands of copies) as lines
             if self.shade and len(d[4]) <= budget:
                 filled_data.append(d)
                 budget -= len(d[4])
@@ -168,7 +204,10 @@ class ForgeView(QWidget):
             p.setPen(QPen(QColor("#8c95a3"), 0.8, Qt.PenStyle.DotLine))
             p.drawLines(self._lines(S, E, 12000))
         if filled_data:
-            self._draw_filled(p, filled_data)
+            if self.gl_on:
+                self._gl_draw(p, filled_data)
+            else:
+                self._draw_filled(p, filled_data)
         if line_data:
             self._draw_lines(p, line_data)
         for o, _W, S, _D, _T, E in data + ghosts:            # the selected shape's outline in gold
@@ -183,12 +222,109 @@ class ForgeView(QWidget):
         f = QFont(p.font())
         f.setPointSizeF(8.5)
         p.setFont(f)
-        p.drawText(8, 16, "[+] [%s] [%s]" % (self.kind, "Shaded" if filled else "Wireframe"))
+        p.drawText(8, 16, "[+] [%s] [%s]" % (self.kind, ("Shaded (graphics card)" if self.gl_on else "Shaded") if filled else "Wireframe"))
         if self.active:
             p.setPen(QPen(QColor(GOLD), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRect(self.rect().adjusted(1, 1, -1, -1))
-        p.end()
+
+    # ---- the graphics card
+    def _gl_setup(self):
+        from PySide6.QtOpenGL import QOpenGLShaderProgram, QOpenGLShader
+        pr = QOpenGLShaderProgram(self)
+        ok = pr.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Vertex, VERT_SRC) and pr.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Fragment, FRAG_SRC) and pr.link()
+        if not ok:
+            raise RuntimeError(pr.log())
+        self._prog = pr
+        self._gl_bufs = {}
+
+    def _gl_matrix(self):
+        """the same camera as project(), as a 4x4 matrix for the graphics card"""
+        w, h = max(1, self.width()), max(1, self.height())
+        a, e = math.radians(self.az), math.radians(self.el)
+        ca, sa, ce, se = math.cos(a), math.sin(a), math.cos(e), math.sin(e)
+        r0 = np.array([ca, sa, 0.0])
+        r1 = np.array([-sa * se, ca * se, ce])
+        r2 = np.array([-sa * ce, ca * ce, -se])
+        f = min(w, h) * 1.15
+        fx, fy = f / (w / 2.0), f / (h / 2.0)
+        N, F = 0.3, 2000.0
+        A, B = (F + N) / (F - N), -2 * F * N / (F - N)
+        c = self.ctr
+        M = np.zeros((4, 4))
+        M[0, :3], M[0, 3] = fx * r0, -fx * r0 @ c
+        M[1, :3], M[1, 3] = fy * r1, -fy * r1 @ c
+        M[2, :3], M[2, 3] = A * r2, -A * (r2 @ c) + A * self.dist + B
+        M[3, :3], M[3, 3] = r2, -(r2 @ c) + self.dist
+        return M
+
+    def _gl_buffer(self, o, V, T):
+        from PySide6.QtOpenGL import QOpenGLBuffer
+        tok = (id(V), len(V), len(T), getattr(o, "gl_ver", 0), tuple(o.size) if o.geo is None else 0)
+        c = self._gl_bufs.get(o.name)
+        if c is not None and c[0] == tok:
+            return c[1], c[2]
+        P = V[T].astype(np.float32)                                   # (n,3,3) corners of every triangle
+        n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+        ln = np.linalg.norm(n, axis=1)
+        ln[ln == 0] = 1
+        n = (n / ln[:, None]).astype(np.float32)
+        data = np.concatenate([P.reshape(-1, 3), np.repeat(n, 3, axis=0)], axis=1).astype(np.float32)   # position + flat normal per corner
+        if c is not None:
+            c[1].destroy()
+        buf = QOpenGLBuffer(QOpenGLBuffer.Type.VertexBuffer)
+        buf.create()
+        buf.bind()
+        buf.allocate(data.tobytes(), data.nbytes)
+        buf.release()
+        self._gl_bufs[o.name] = (tok, buf, len(T) * 3)
+        return buf, len(T) * 3
+
+    def _gl_draw(self, p, items):
+        from PySide6.QtGui import QOpenGLContext
+        p.beginNativePainting()
+        try:
+            gl = QOpenGLContext.currentContext().functions()
+            dpr = self.devicePixelRatioF()
+            gl.glViewport(0, 0, int(self.width() * dpr), int(self.height() * dpr))
+            gl.glEnable(0x0B71)                                      # depth test
+            gl.glDepthFunc(0x0203)
+            gl.glClear(0x00000100)                                   # clear depth
+            pr = self._prog
+            pr.bind()
+            M = self._gl_matrix()
+            Rz = lambda deg: np.array([[math.cos(math.radians(deg)), -math.sin(math.radians(deg)), 0], [math.sin(math.radians(deg)), math.cos(math.radians(deg)), 0], [0, 0, 1]])
+            from PySide6.QtGui import QMatrix4x4, QMatrix3x3, QVector3D
+            light = np.array([.4, -.5, .75])
+            light /= np.linalg.norm(light)
+            pl, nl = pr.attributeLocation("pos"), pr.attributeLocation("nrm")
+            for o, _W, _S, _D, T, _E in items:
+                V = o.geom()[0]
+                if not len(T):
+                    continue
+                buf, count = self._gl_buffer(o, V, T)
+                R = Rz(o.rot)
+                model = np.eye(4)
+                model[:3, :3], model[:3, 3] = R, o.pos
+                mvp = M @ model
+                pr.setUniformValue("mvp", QMatrix4x4(*[float(x) for x in mvp.flatten()]))
+                pr.setUniformValue("nmat", QMatrix3x3([float(x) for x in R.flatten()]))
+                pr.setUniformValue("ldir", QVector3D(*[float(x) for x in light]))
+                c = o.color
+                pr.setUniformValue("col", QVector3D(c.redF(), c.greenF(), c.blueF()))
+                buf.bind()
+                pr.enableAttributeArray(pl)
+                pr.enableAttributeArray(nl)
+                pr.setAttributeBuffer(pl, 0x1406, 0, 3, 24)
+                pr.setAttributeBuffer(nl, 0x1406, 12, 3, 24)
+                gl.glDrawArrays(0x0004, 0, count)
+                pr.disableAttributeArray(pl)
+                pr.disableAttributeArray(nl)
+                buf.release()
+            pr.release()
+            gl.glDisable(0x0B71)
+        finally:
+            p.endNativePainting()
 
     def _draw_sub(self, p, data):
         mode, sel, so = self.sub_of()
@@ -407,6 +543,7 @@ class ForgeView(QWidget):
                 c, s_ = math.cos(math.radians(so.rot)), math.sin(math.radians(so.rot))
                 R = np.array([[c, -s_, 0], [s_, c, 0], [0, 0, 1]])
                 so.geo[0][ids] += R.T @ dw                       # shown at once; the engine confirms when the drag ends
+                so.gl_ver = getattr(so, "gl_ver", 0) + 1
                 self.changed.emit()
             return
         if o is not None and o.locked and btn == Qt.MouseButton.LeftButton:
@@ -439,6 +576,53 @@ class ForgeView(QWidget):
         else:
             self.zoom = max(3.0, min(400.0, self.zoom / k))
         self.update()
+
+
+class ForgeViewSW(_ViewMixin, QWidget):
+    changed = Signal()
+    picked = Signal(object)
+    sub_picked = Signal(object, bool)             # (element number or None, add to the selection)
+    sub_moved = Signal(object)                    # world-space shift of the selected points, when the drag ends
+
+    def __init__(self, scene, kind, tool_of):
+        QWidget.__init__(self)
+        self._init_view(scene, kind, tool_of)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        self._paint(p)
+        p.end()
+
+
+class ForgeViewGL(_ViewMixin, QOpenGLWidget):
+    changed = Signal()
+    picked = Signal(object)
+    sub_picked = Signal(object, bool)
+    sub_moved = Signal(object)
+
+    def __init__(self, scene, kind, tool_of):
+        QOpenGLWidget.__init__(self)
+        f = QSurfaceFormat()
+        f.setVersion(2, 1)
+        f.setDepthBufferSize(24)
+        f.setSamples(4)
+        self.setFormat(f)
+        self._init_view(scene, kind, tool_of)
+        self._prog = None
+        self._gl_bufs = {}
+
+    def initializeGL(self):
+        try:
+            self._gl_setup()
+            self.gl_on = True
+        except Exception as ex:
+            self.gl_on = False                       # the shader would not build on this graphics card: draw by software instead
+            print("MOT Forge: graphics card drawing is off:", ex)
+
+    def paintGL(self):
+        p = QPainter(self)
+        self._paint(p)
+        p.end()
 
 
 # ---------------------------------------------------------------- the node network (Houdini style): every shape is a chain of nodes
@@ -897,7 +1081,8 @@ class ForgeWindow(QMainWindow):
         main.setHandleWidth(2)
         left = QSplitter(Qt.Orientation.Vertical)
         left.setHandleWidth(2)
-        self.views = [ForgeView(self.sc, k, lambda: self.tool) for k in ("Perspective", "Top", "Front", "Left")]
+        use_gl = bool(look.SETTINGS.get("forge_gl", True)) and gl_available()
+        self.views = [(ForgeViewGL if (use_gl and k == "Perspective") else ForgeViewSW)(self.sc, k, lambda: self.tool) for k in ("Perspective", "Top", "Front", "Left")]
         for v in self.views:
             v.changed.connect(self.refresh)
             v.picked.connect(self._activate)
@@ -1001,7 +1186,11 @@ class ForgeWindow(QMainWindow):
                       ("Import model (ArchiCAD OBJ, FBX, glTF, USD)...", self.import_usd), ("Export USD...", self.export_usd), None, ("Close", self.close)])
         add("&Edit", [("Delete", self.delete_sel, "Del"), ("Duplicate", self.duplicate_sel, "Ctrl+D"), None, ("Select none", self.select_none, "Ctrl+Shift+A")])
         add("&Tools", [("Select", lambda: self.set_tool("select"), "Q"), ("Move", lambda: self.set_tool("move"), "W"), ("Rotate", lambda: self.set_tool("rotate"), "E"), ("Scale", lambda: self.set_tool("scale"), "R")])
-        add("&Views", [("Four views", lambda: self.set_layout("quad")), ("Perspective only", lambda: self.set_layout("one")), None, ("Reset views", self.reset_views, "Home")])
+        vm = add("&Views", [("Four views", lambda: self.set_layout("quad")), ("Perspective only", lambda: self.set_layout("one")), None, ("Reset views", self.reset_views, "Home"), None])
+        a = vm.addAction("Use the graphics card (reopen MOT Forge to apply)")
+        a.setCheckable(True)
+        a.setChecked(bool(look.SETTINGS.get("forge_gl", True)))
+        a.toggled.connect(self._set_gl)
         add("&Create", [(k, (lambda kk=k: self.add_shape(kk))) for k in list(PRIMS) + list(FS.LIGHT_KINDS)])
         self._mods_menu = self._mbar.addMenu("&Modifiers")
         self._mods_menu.setToolTipsVisible(True)
@@ -1053,6 +1242,15 @@ class ForgeWindow(QMainWindow):
     def show_licences(self):
         QMessageBox.information(self, "Licences", "MOT Forge uses a free, open-source 3D engine in the background. It is licensed under the GNU General Public Licence (GPL), "
                                 "which allows it to be shipped with this program. The licence text is in the engine folder (engine\\core\\license) of the installation.")
+
+    def _set_gl(self, on):
+        look.SETTINGS["forge_gl"] = bool(on)
+        try:
+            import mot_studio_render
+            mot_studio_render.save_settings()
+        except Exception:
+            pass
+        self.statusBar().showMessage("Graphics card drawing %s. Close and open MOT Forge to apply." % ("on" if on else "off"), 6000)
 
     def show_help(self):
         QMessageBox.information(self, "MOT Forge", "1. Pick a shape on the right (Create) and it appears in the views.\n2. Click a shape to select it, then use Move, Rotate or Scale on the toolbar and drag.\n"
