@@ -15,6 +15,76 @@ from node_canvas import COSTERS, EXTRA_ENTRIES, MAKERS, RUNNERS, ENTRY_STYLE, Ge
 from node_media import _img_cost, combo, local_call, pics_in, row2, run_ffmpeg, tiny_png, videos_in
 
 MARK_COL = "#ff4d4d"
+MOVE_COL = "#27d3ff"
+
+
+# ------------------------------------------------------------------ moving objects: a marked object (selected area, box, circle, pin) gets a new place, shown as a cyan box
+def _mask_bbox(path):
+    import numpy as np
+    g = QImage(path).convertToFormat(QImage.Format.Format_Grayscale8)
+    w, h, bpl = g.width(), g.height(), g.bytesPerLine()
+    a = np.frombuffer(g.constBits(), np.uint8).reshape(h, bpl)[:, :w]
+    ys, xs = np.where(a > 127)
+    if not len(xs):
+        return None
+    return (xs.min() / float(w), ys.min() / float(h), (xs.max() + 1) / float(w), (ys.max() + 1) / float(h))
+
+
+def mark_bbox(m):
+    """(x1, y1, x2, y2) in 0..1 around what a mark points at; None for marks that cannot be moved (arrows, free drawing)."""
+    if m.get("bb"):
+        return tuple(m["bb"])
+    k = m.get("kind")
+    if k == "region":
+        p = m.get("mask") or ""
+        return _mask_bbox(p) if p and os.path.exists(p) else None
+    if k in ("box", "circle"):
+        x1, y1, x2, y2 = m["x"], m["y"], m.get("x2", m["x"]), m.get("y2", m["y"])
+        return (min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
+    if k == "pin":
+        return (max(0.0, m["x"] - 0.04), max(0.0, m["y"] - 0.04), min(1.0, m["x"] + 0.04), min(1.0, m["y"] + 0.04))
+    return None
+
+
+def move_rect(m):
+    """The destination box of a moved mark, in 0..1 (may reach outside the picture a little), or None."""
+    bb = mark_bbox(m) if m.get("move") else None
+    if not bb:
+        return None
+    dx, dy = m["move"]
+    return (bb[0] + dx, bb[1] + dy, bb[2] + dx, bb[3] + dy)
+
+
+def move_words(m):
+    dx, dy = m["move"]
+    parts = []
+    if abs(dx) > 0.02:
+        parts.append("to the right" if dx > 0 else "to the left")
+    if abs(dy) > 0.02:
+        parts.append("lower in the frame (closer to the camera)" if dy > 0 else "higher in the frame (further from the camera)")
+    return " and ".join(parts) or "a little"
+
+
+def moves_collage(img, marks):
+    """The picture with every moved object cut out and pasted at its new place: a rough guide of exact position and size for the model. None when nothing moves."""
+    mv = [m for m in marks if m.get("move") and mark_bbox(m)]
+    if not mv:
+        return None
+    W, H = img.width(), img.height()
+    out = img.convertToFormat(QImage.Format.Format_RGB32)
+    p = QPainter(out)
+    for m in mv:
+        b = mark_bbox(m)
+        x1, y1 = int(b[0] * W), int(b[1] * H)
+        w, h = max(2, int((b[2] - b[0]) * W)), max(2, int((b[3] - b[1]) * H))
+        piece = img.copy(x1, y1, w, h).convertToFormat(QImage.Format.Format_ARGB32)
+        mp = m.get("mask") or ""
+        if m.get("kind") == "region" and mp and os.path.exists(mp):
+            mk = QImage(mp).scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).copy(x1, y1, w, h)
+            piece.setAlphaChannel(mk.convertToFormat(QImage.Format.Format_Grayscale8))
+        p.drawImage(x1 + int(m["move"][0] * W), y1 + int(m["move"][1] * H), piece)
+    p.end()
+    return out
 
 
 # ------------------------------------------------------------------ drawing marks (the same code paints the node, the dialog and the picture sent to the model)
@@ -59,6 +129,28 @@ def draw_marks(p, W, H, marks, sel=-1, numbers=True):
             x2, y2 = m.get("x2", m["x"]) * W, m.get("y2", m["y"]) * H
             p.drawRoundedRect(QRectF(QPointF(min(x1, x2), min(y1, y2)), QPointF(max(x1, x2), max(y1, y2))), 4 * u, 4 * u)
             x1, y1 = min(x1, x2), min(y1, y2)
+        mr = move_rect(m)
+        if mr:                                                                  # where it goes: a cyan box, an arrow from the old place, and the number with an arrow
+            bb = mark_bbox(m)
+            cpen = QPen(QColor(MOVE_COL), lw)
+            cpen.setStyle(Qt.PenStyle.DashLine)
+            p.setPen(cpen)
+            fillc = QColor(MOVE_COL)
+            fillc.setAlpha(46)
+            p.setBrush(fillc)
+            p.drawRoundedRect(QRectF(mr[0] * W, mr[1] * H, (mr[2] - mr[0]) * W, (mr[3] - mr[1]) * H), 4 * u, 4 * u)
+            ca, cb = QPointF((bb[0] + bb[2]) / 2 * W, (bb[1] + bb[3]) / 2 * H), QPointF((mr[0] + mr[2]) / 2 * W, (mr[1] + mr[3]) / 2 * H)
+            p.setPen(QPen(QColor(MOVE_COL), lw))
+            p.drawLine(ca, cb)
+            ang = math.atan2(cb.y() - ca.y(), cb.x() - ca.x())
+            hl = rad * 1.6
+            p.setBrush(QColor(MOVE_COL))
+            p.drawPolygon(QPolygonF([cb, QPointF(cb.x() - hl * math.cos(ang - 0.45), cb.y() - hl * math.sin(ang - 0.45)), QPointF(cb.x() - hl * math.cos(ang + 0.45), cb.y() - hl * math.sin(ang + 0.45))]))
+            tx, ty = mr[0] * W, mr[1] * H
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawEllipse(QPointF(tx, ty), rad * 1.15, rad)
+            p.setPen(QColor("#06323d"))
+            p.drawText(QRectF(tx - rad * 1.15, ty - rad, rad * 2.3, rad * 2), Qt.AlignmentFlag.AlignCenter, "%d>" % (i + 1))
         if numbers or k == "pin":
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(col)
@@ -122,12 +214,12 @@ class MarkView(QGraphicsView):
             self._cur = self._norm(e)
             self.dlg.preview_drag(self._start, self._cur)
             return
-        if self.dlg.tool == "select":
+        if self.dlg.tool in ("select", "move"):
             self.dlg.hover(self._norm(e))
         super().mouseMoveEvent(e)
 
     def wheelEvent(self, e):
-        if self.dlg.tool == "select" and self.dlg.cycle(1 if e.angleDelta().y() > 0 else -1):
+        if self.dlg.tool in ("select", "move") and self.dlg.cycle(1 if e.angleDelta().y() > 0 else -1):
             e.accept()
             return
         super().wheelEvent(e)
@@ -154,6 +246,7 @@ class MarkDialog(QDialog):
         self._gen_models = gen_models
         self.canvas, self.img_path = canvas, img_path
         self._sam_cache, self._sam_busy, self._pts, self._worker = {}, False, [], None
+        self._mv_i, self._mv_add, self._mask_img = None, False, {}
         self.setWindowTitle("Select the area" if region else "Mark the picture")
         self.resize(1180, 760)
         self.img, self.region = img, region
@@ -168,7 +261,8 @@ class MarkDialog(QDialog):
         self.tools = {}
         for key, lab, tip in (("select", "Select", "Click an object or surface (floor, chair, duvet, lamp, curtain...) and SAM 3 outlines the whole of it"), ("pin", "Pin", "Click on an object"),
                               ("arrow", "Arrow", "Drag from the object to where it points"), ("box", "Box", "Drag a box around the object or area"),
-                              ("circle", "Circle", "Drag a circle or oval around the object"), ("draw", "Draw", "Draw round or over an area freehand")):
+                              ("circle", "Circle", "Drag a circle or oval around the object"), ("draw", "Draw", "Draw round or over an area freehand"),
+                              ("move", "Move", "Click an object to select it (or drag a box round it), then drag it to where it should go. A cyan box shows the new place; the AI moves it there and fills the gap behind it")):
             if region and key != "box":
                 continue
             b = QToolButton()
@@ -275,7 +369,7 @@ class MarkDialog(QDialog):
             self.start_select(a)
 
     def hover(self, a):
-        if self._fast is None or self.region or self.tool != "select":
+        if self._fast is None or self.region or self.tool not in ("select", "move"):
             return
         if self._hov_busy:
             self._hov_pending = a
@@ -325,7 +419,7 @@ class MarkDialog(QDialog):
         out = base.convertToFormat(QImage.Format.Format_RGB32)
         p = QPainter(out)
         draw_marks(p, out.width(), out.height(), self.marks + ([extra] if extra else []), self.sel if not extra else -1, numbers=not self.region)
-        if self._cands and self.tool == "select":
+        if self._cands and self.tool in ("select", "move"):
             try:
                 import fastsam
                 mk = fastsam.mask_to_gray(self._cands[self._ci]).scaled(out.width(), out.height(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
@@ -340,7 +434,62 @@ class MarkDialog(QDialog):
         p.end()
         self.view.show_image(out)
 
+    def _hit(self, a):
+        """(index of the mark under the point, True when the point is on its cyan destination box), or (None, False)."""
+        W, H = self.img.width(), self.img.height()
+        for i in range(len(self.marks) - 1, -1, -1):
+            m = self.marks[i]
+            if m.get("kind") in ("arrow", "draw"):
+                continue
+            mr = move_rect(m)
+            if mr and mr[0] <= a.x() <= mr[2] and mr[1] <= a.y() <= mr[3]:
+                return i, True
+            if m.get("kind") == "region":
+                mp = m.get("mask") or ""
+                if not mp or not os.path.exists(mp):
+                    continue
+                im = self._mask_img.get(mp)
+                if im is None:
+                    im = self._mask_img[mp] = QImage(mp).convertToFormat(QImage.Format.Format_Grayscale8)
+                x, y = int(a.x() * (im.width() - 1)), int(a.y() * (im.height() - 1))
+                if im.pixelColor(x, y).red() > 127:
+                    return i, False
+            else:
+                bb = mark_bbox(m)
+                if bb and bb[0] <= a.x() <= bb[2] and bb[1] <= a.y() <= bb[3]:
+                    return i, False
+        return None, False
+
+    def _move_to(self, i, a, b, add):
+        m = self.marks[i]
+        bb = mark_bbox(m)
+        if not bb:
+            return False
+        m["bb"] = [float(v) for v in bb]
+        old = m.get("move") or [0.0, 0.0]
+        d = [b.x() - a.x(), b.y() - a.y()]
+        m["move"] = [old[0] + d[0], old[1] + d[1]] if add else d
+        return True
+
     def preview_drag(self, a, b):
+        if self.tool == "move" and not self.region:
+            if self._mv_i is None:
+                self._mv_i, self._mv_add = self._hit(a)
+                if self._mv_i is None:
+                    self._mv_i = -1
+            if self._mv_i >= 0:
+                m = self.marks[self._mv_i]
+                keep = (m.get("move"), m.get("bb"))
+                self._move_to(self._mv_i, a, b, self._mv_add)
+                self.redraw()
+                m["move"], m["bb"] = keep
+                if m["move"] is None:
+                    m.pop("move", None)
+                if m["bb"] is None:
+                    m.pop("bb", None)
+                return
+            self.redraw(dict(kind="box", x=a.x(), y=a.y(), x2=b.x(), y2=b.y()))
+            return
         if self.tool in ("pin", "select"):
             return
         if self.tool == "draw":
@@ -355,6 +504,27 @@ class MarkDialog(QDialog):
         far = math.hypot(b.x() - a.x(), b.y() - a.y()) > 0.01
         if self.tool == "select" and not self.region:
             self.start_select(a)
+            return
+        if self.tool == "move" and not self.region:
+            i, add = (self._mv_i, self._mv_add) if self._mv_i is not None else self._hit(a)
+            self._mv_i, self._mv_add = None, False
+            if i is not None and i >= 0:
+                self.sel = i
+                if far and self._move_to(i, a, b, add):
+                    self.sam_msg.setText("Moved. Drag again to adjust, or say what else should change on the right.")
+                else:
+                    self.sam_msg.setText("Selected. Drag it to where it should go.")
+                self.rebuild_rows()
+                self.redraw()
+                return
+            if far:                                                                # nothing under the pointer: the drag draws a box round the object, then it can be moved
+                self.marks.append(dict(kind="box", x=a.x(), y=a.y(), x2=b.x(), y2=b.y(), text="", ref=""))
+                self.sel = len(self.marks) - 1
+                self.sam_msg.setText("Box made. Now drag it to where it should go.")
+                self.rebuild_rows()
+                self.redraw()
+                return
+            self.start_select(a)                                                   # a click on an object selects the whole of it
             return
         if self.tool == "draw" and far and len(self._pts) > 2:
             m = dict(kind="draw", x=self._pts[0][0], y=self._pts[0][1], pts=list(self._pts))
@@ -534,12 +704,17 @@ class MarkRow(QWidget):
         x.clicked.connect(lambda: dlg.remove(i))
         top.addWidget(x)
         v.addLayout(top)
+        if m.get("move"):
+            mvb = QPushButton("Moves to the cyan box: drag it again, or reset")
+            mvb.setStyleSheet("color:#27d3ff;")
+            mvb.clicked.connect(lambda: (m.pop("move", None), dlg.redraw(), dlg.rebuild_rows()))
+            v.addWidget(mvb)
         self.preset = QComboBox()
         self.preset.addItems(["What should happen?", "Change the colour...", "Change the material...", "Replace with the reference picture", "Replace with a different one (describe)", "Remove it", "Make it lighter", "Make it darker", "Make it cleaner and newer", "Keep exactly, only fix the light"])
         self.preset.activated.connect(self.apply_preset)
         v.addWidget(self.preset)
         self.edit = QLineEdit(m.get("text", ""))
-        self.edit.setPlaceholderText("e.g. replace with oak cladding / remove / make it darker")
+        self.edit.setPlaceholderText("e.g. also change to concrete finishes" if m.get("move") else "e.g. replace with oak cladding / remove / make it darker")
         self.edit.textChanged.connect(lambda t: m.__setitem__("text", t))
         self.edit.mousePressEvent = self._focus_wrap(self.edit.mousePressEvent)
         v.addWidget(self.edit)
@@ -690,16 +865,21 @@ class MarkNode(SourceOverlay, GenNode):
 def mark_legend_lines(marks):
     out = []
     for i, m in enumerate(marks):
-        t = (m.get("text") or "").strip() or "improve this object"
-        out.append("%d. %s" % (i + 1, t))
+        t = (m.get("text") or "").strip() or ("moved to the cyan box" if m.get("move") else "improve this object")
+        out.append("%d. %s" % (i + 1, ("moved to the cyan box" + (", " + t if (m.get("text") or "").strip() else "")) if m.get("move") else t))
     return out
 
 
-def mark_prompt(marks, own, texts, ref_numbers, clean=0):
+def mark_prompt(marks, own, texts, ref_numbers, clean=0, collage_no=0):
     lines = []
     for i, m in enumerate(marks):
-        t = (m.get("text") or "").strip() or "improve this object"
+        t = (m.get("text") or "").strip()
         r = ref_numbers.get(i)
+        if m.get("move"):
+            t = ("MOVE the object marked %d (red) to the cyan box marked %d> (same object, same size, shape, material and design; if the cyan box has another size, scale it to fit). "
+                 "Where it stood, rebuild what is naturally behind it (floor, wall, skirting, shadows). At its new place give it correct perspective, a contact shadow and fitting reflections." % (i + 1, i + 1)) + (" Then also: " + t if t else "")
+        elif not t:
+            t = "improve this object"
         lines.append("%d. %s%s" % (i + 1, t, " (use picture %d as the reference for this change)" % r if r else ""))
     if clean == 2:
         intro = ("Picture 2 is the original architectural image. Picture 1 is the same image with red numbered markers (pins, arrows, boxes, circles, outlines) and red-tinted selected areas that show which object or surface each instruction below is about; a tinted area is the exact extent of the object, so change all of it and nothing outside it. "
@@ -709,6 +889,11 @@ def mark_prompt(marks, own, texts, ref_numbers, clean=0):
                  "Edit picture 1 and carry out each numbered instruction on the marked object only:\n")
     head = (intro + "\n".join(lines) +
             "\nKeep everything else exactly as in picture 1: same camera, composition, perspective, lighting and geometry. The result must not contain any red markers or numbers.")
+    if any(m.get("move") for m in marks):
+        head += "\nCyan dashed boxes marked with a number and an arrow are the new places for the objects that move; do not draw the cyan boxes in the result."
+        if collage_no:
+            head += (" Picture %d is a rough collage with the moving objects pasted at their new places: use it only as a guide for the exact position and size (the objects are still at their old places in it too, and must not stay there), "
+                     "then redraw them cleanly and realistically with no cut-out edges." % collage_no)
     extra = "\n".join(texts + ([own] if own else []))
     return head + ("\n" + extra if extra else "")
 
@@ -731,13 +916,20 @@ def run_mark(c, g):
     mp = os.path.join(folder, "marked_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
     marked_image(QImage(pics[0].path), g.marks).save(mp, "PNG")
     ordered = [pics[0], SimpleNamespace(path=mp)]
+    cno = 0
+    col = moves_collage(QImage(pics[0].path), g.marks)
+    if col is not None:
+        cp = os.path.join(folder, "moves_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
+        col.save(cp, "PNG")
+        ordered.append(SimpleNamespace(path=cp))
+        cno = len(ordered)
     refs = {}
     for i, m in enumerate(g.marks):
         rp = m.get("ref") or ""
         if rp and os.path.exists(rp) and len(ordered) < 10:
             ordered.append(SimpleNamespace(path=rp))
             refs[i] = len(ordered)
-    return c._start_batch(g, w, ordered, mark_prompt(g.marks, g.prompt.toPlainText().strip(), texts, refs), [""])
+    return c._start_batch(g, w, ordered, mark_prompt(g.marks, g.prompt.toPlainText().strip(), texts, refs, collage_no=cno), [""])
 
 
 # ------------------------------------------------------------------ Area upscale: upscale only a selected part
@@ -1136,6 +1328,56 @@ def move_between(g):
     c.run_node(g)
 
 
+OBJ_MOVE_END = ("Picture 1 is the FIRST frame and picture 2 is the LAST frame of one short, smooth, locked-off shot of the same room: the camera does not move at all. "
+                "Between the two pictures some furniture and objects have a new place. In the clip those objects glide smoothly and realistically from where they are in picture 1 to where they are in picture 2, "
+                "like a real slow slide, with correct perspective, contact shadows and reflections the whole way; everything else stays perfectly still. "
+                "No people, no morphing, no flicker, no new objects, no change of light. Photorealistic.")
+
+
+def move_objects(g):
+    """Video card. Two pictures connected (before and after the move): the clip glides the objects from one to the other. One picture: mark the objects, drag them to their new places and the motion is written into the prompt."""
+    c = g.canvas
+    pics = node_media.pics_in(c, g)
+    if not pics:
+        g.status.setText("Connect the picture the clip starts from. Add a second picture (the same room with the objects moved, from Mark & Edit) to have the clip glide between them.")
+        return
+    cur = g.prompt.toPlainText().strip()
+    if len(pics) >= 2:
+        try:
+            g.use.setCurrentIndex(1)                          # start and end frame
+        except Exception:
+            pass
+        if OBJ_MOVE_END[:60] in cur:
+            cur = cur.replace(OBJ_MOVE_END, "").strip()
+        g.prompt.setPlainText(OBJ_MOVE_END + ("\nExtra instructions: " + cur if cur else ""))
+        if getattr(g, "neg", None) is not None and not g.neg.toPlainText().strip():
+            g.neg.setPlainText("camera movement, people, morphing, flicker, cuts, extra furniture, changing colours, warped lines, text, watermark")
+        c.run_node(g)
+        return
+    d = MarkDialog(c.window(), QImage(pics[0].path), list(getattr(g, "obj_marks", None) or []), canvas=c, img_path=pics[0].path)
+    d.set_tool("move")
+    d.tool = "move"
+    if not d.exec():
+        return
+    g.obj_marks = [m for m in d.marks if m.get("move")]
+    if not g.obj_marks:
+        g.status.setText("Nothing was moved. Select an object, then drag it to where it should go.")
+        return
+    lines = []
+    for i, m in enumerate(g.obj_marks):
+        what = (m.get("label") if m.get("label") and m.get("label") != "selected object" else "") or "the marked object"
+        lines.append("%s moves smoothly %s%s" % (what, move_words(m), (" and " + m["text"].strip()) if (m.get("text") or "").strip() else ""))
+    txt = ("The camera stays locked off. Slowly and smoothly, " + "; ".join(lines) + ". Each object glides across the floor in one steady move with correct perspective, scale, contact shadows and reflections; "
+           "everything else in the room stays perfectly still. No people, no morphing, no cuts. Photorealistic.")
+    if OBJ_MOVE_TXT in cur:                               # the motion written last time is replaced
+        cur = cur[:cur.index(OBJ_MOVE_TXT)].strip()
+    g.prompt.setPlainText((cur + "\n" if cur else "") + txt)
+    g.status.setText("%d move%s written into the prompt. Press Run." % (len(lines), "" if len(lines) == 1 else "s"))
+
+
+OBJ_MOVE_TXT = "The camera stays locked off."
+
+
 def add_preset_button(g):
     g.pre_btn = QPushButton("✦")
     g.pre_btn.setFixedWidth(34)
@@ -1159,6 +1401,10 @@ def add_preset_button(g):
             g.move_btn.setToolTip("First and last frame: picture 1 = first view, picture 2 = the same room from the moved camera. One click sets 'start and end frame', writes the prompt that keeps every cushion, curtain and bed fold identical, and makes the clip.")
             g.move_btn.clicked.connect(lambda: move_between(g))
             g.row.addWidget(g.move_btn)
+            g.objmove_btn = QPushButton("Move objects")
+            g.objmove_btn.setToolTip("Make a clip in which furniture or objects move. One picture connected: mark the objects, drag them to their new places, and the motion is written into the prompt. Two pictures (before and after, for example from Mark & Edit with Move): the clip glides the objects from one to the other with the camera locked.")
+            g.objmove_btn.clicked.connect(lambda: move_objects(g))
+            g.row.addWidget(g.objmove_btn)
     import ai_ui
     ai_ui.add_voice_button(g, {"gen": "image", "mark": "edit", "video": "video"}.get(g.kind, "image"))
 

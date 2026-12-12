@@ -1,3 +1,7 @@
+## 1.0.474
+- New Move tool in Mark & Edit (and when you mark a picture on the canvas): click an object (the whole of it is selected), or drag a box round it, then drag it to where it should go. A cyan dashed box shows the new place. Several objects can move at once, each with its own extra text ("change to concrete finishes"). Apply sends the marked picture plus a rough collage showing every object at its new place, and the AI redraws the picture with the gap filled in behind it and correct perspective, shadows and reflections.
+- Video cards: new "Move objects" button. One picture connected: mark and drag the objects, and the motion ("the table glides to the left...") is written into the prompt with the camera locked. Two pictures connected (before and after the move): the clip glides the objects from one picture to the other.
+
 ## 1.0.473
 - Fixed: pressing New angle (Room angle card) no longer freezes the program. With a live shot connected, the full size shot, depth map and glass pass were drawn on the main window's own thread, which could take a minute or more on a big model. They are now drawn in the background (the card's status shows it), and the run starts by itself when they are ready.
 

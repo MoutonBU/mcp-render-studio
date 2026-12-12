@@ -3494,8 +3494,15 @@ class NodeCanvas(QGraphicsView):
                     if rp and os.path.exists(rp) and len(extra) < 10:
                         extra.append(_NS(path=rp))
                         refs[i] = len(extra)
+                cno = 0
+                col = node_mark.moves_collage(QImage(o0.orig_path), o0.pic_marks)
+                if col is not None:                                   # objects that were moved: a rough collage with them at their new places goes along as a position guide
+                    cp = os.path.join(self.win.outputs_dir(), "moves_%d.png" % int(time.time()))
+                    col.save(cp, "PNG")
+                    extra.append(_NS(path=cp))
+                    cno = len(extra)
                 ordered = extra + list(ordered[1:])
-                base = node_mark.mark_prompt(o0.pic_marks, base, [], refs)
+                base = node_mark.mark_prompt(o0.pic_marks, base, [], refs, collage_no=cno)
                 leg = []
         if ordered and any(getattr(o, "orig_path", "") for o in ordered) and not getattr(ordered[0], "pic_marks", None):
             base = (base + "\n" if base else "") + ("The first picture has hand-drawn annotations (coloured lines, highlights, arrows, boxes, circles, labelled pointers, written notes). "
