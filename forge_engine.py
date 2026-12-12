@@ -159,3 +159,11 @@ def decode_geo(g):
     t = np.frombuffer(base64.b64decode(g["t"]), np.int32).reshape(-1, 3)
     e = np.frombuffer(base64.b64decode(g["e"]), np.int32).reshape(-1, 2)
     return v, t, e
+
+
+def decode_polys(g):
+    """for each triangle, the number of the polygon it belongs to (used to pick faces)"""
+    try:
+        return np.frombuffer(base64.b64decode(g.get("p", "")), np.int32)
+    except Exception:
+        return np.zeros(0, np.int32)

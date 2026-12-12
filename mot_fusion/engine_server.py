@@ -138,11 +138,118 @@ def cmd_catalog(msg):
     return {"catalog": out, "engine": bpy.app.version_string}
 
 
+LAST_SEL = {}
+LAST_P = {}
+
+
+def _elems(bm, mode, ids):
+    seq = {"vertex": bm.verts, "edge": bm.edges, "face": bm.faces}[mode]
+    seq.ensure_lookup_table()
+    return [seq[i] for i in ids if 0 <= i < len(seq)]
+
+
+def _verts_of(mode, els):
+    vs = set()
+    for x in els:
+        if mode == "vertex":
+            vs.add(x)
+        else:
+            vs.update(x.verts)
+    return list(vs)
+
+
+def _center(vs):
+    from mathutils import Vector
+    return sum((v.co for v in vs), Vector()) / max(1, len(vs))
+
+
+def apply_edit(ob, ops, name):
+    """Edit Poly: bake what the modifiers before it made into a plain mesh, then run its operations one after another with bmesh.
+    Selections are lists of point / edge / face numbers of the mesh as it was before that operation."""
+    import bmesh
+    from mathutils import Vector
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+    ob.modifiers.clear()
+    old = ob.data
+    ob.data = me
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    sel = ("face", [])
+    for op in ops:
+        mode, ids, kind = op.get("mode", "face"), op.get("ids", []), op["op"]
+        els = _elems(bm, mode, ids)
+        if not els:
+            continue
+        sel = (mode, [])
+        if kind == "move":
+            bmesh.ops.translate(bm, vec=Vector(op.get("delta", (0, 0, 0))), verts=_verts_of(mode, els))
+            sel = (mode, list(ids))
+        elif kind == "scale":
+            vs = _verts_of(mode, els)
+            bmesh.ops.scale(bm, vec=Vector((op.get("factor", 1.0),) * 3), space=__import__("mathutils").Matrix.Translation(-_center(vs)), verts=vs)
+            sel = (mode, list(ids))
+        elif kind == "extrude" and mode == "face":
+            if op.get("individual"):
+                r = bmesh.ops.extrude_discrete_faces(bm, faces=els)
+                for f in r["faces"]:
+                    bmesh.ops.translate(bm, vec=f.normal * op.get("amount", 0.2), verts=list(f.verts))
+                new = list(r["faces"])
+            else:
+                nrm = sum((f.normal for f in els), Vector())
+                nrm = nrm.normalized() if nrm.length > 1e-9 else Vector((0, 0, 1))
+                r = bmesh.ops.extrude_face_region(bm, geom=els)
+                bmesh.ops.translate(bm, vec=nrm * op.get("amount", 0.2), verts=[x for x in r["geom"] if isinstance(x, bmesh.types.BMVert)])
+                new = [x for x in r["geom"] if isinstance(x, bmesh.types.BMFace)]
+                bmesh.ops.delete(bm, geom=els, context="FACES_ONLY")
+            bm.faces.index_update()
+            sel = ("face", [f.index for f in new if f.is_valid])
+        elif kind == "extrude" and mode == "edge":
+            r = bmesh.ops.extrude_edge_only(bm, edges=els)
+            vs = [x for x in r["geom"] if isinstance(x, bmesh.types.BMVert)]
+            bmesh.ops.translate(bm, vec=Vector(op.get("dir", (0, 0, op.get("amount", 0.2)))), verts=vs)
+            bm.edges.index_update()
+            sel = ("edge", [x.index for x in r["geom"] if isinstance(x, bmesh.types.BMEdge) and x.is_valid and all(v in vs for v in x.verts)])
+        elif kind == "inset" and mode == "face":
+            r = bmesh.ops.inset_region(bm, faces=els, thickness=op.get("thickness", 0.1), depth=op.get("depth", 0.0), use_even_offset=True)
+            bm.faces.index_update()
+            sel = ("face", [f.index for f in els if f.is_valid])
+        elif kind == "bevel" and mode in ("edge", "vertex"):
+            r = bmesh.ops.bevel(bm, geom=els, offset=op.get("width", 0.05), segments=int(op.get("segments", 2)), affect="EDGES" if mode == "edge" else "VERTICES")
+            bm.faces.index_update()
+            sel = ("face", [f.index for f in r["faces"] if f.is_valid])
+        elif kind == "delete":
+            bmesh.ops.delete(bm, geom=els, context={"vertex": "VERTS", "edge": "EDGES", "face": "FACES"}[mode])
+            sel = (mode, [])
+        elif kind == "subdivide" and mode in ("edge", "face"):
+            ed = els if mode == "edge" else list({e for f in els for e in f.edges})
+            bmesh.ops.subdivide_edges(bm, edges=ed, cuts=int(op.get("cuts", 1)), use_grid_fill=True)
+            sel = (mode, [])
+        elif kind == "flip" and mode == "face":
+            bmesh.ops.reverse_faces(bm, faces=els)
+            sel = (mode, list(ids))
+        elif kind == "weld" and mode == "vertex":
+            bmesh.ops.pointmerge(bm, verts=els, merge_co=_center(els))
+            sel = (mode, [])
+        for seq in (bm.verts, bm.edges, bm.faces):
+            seq.index_update()
+            seq.ensure_lookup_table()
+    bm.to_mesh(me)
+    bm.free()
+    LAST_SEL[name] = {"mode": sel[0], "ids": sel[1]}
+    if old.users == 0:
+        bpy.data.meshes.remove(old)
+
+
 def add_mods(ob, sp, objs):
     for m in sp.get("mods", []):
         if not m.get("on", True):
             continue
         name, vals = m["name"], m.get("params", {})
+        if m["type"] == "edit":
+            apply_edit(ob, m.get("ops", []), sp["name"])
+            continue
         if m["type"] == "auto":
             add_auto(ob, m, objs)
             continue
@@ -231,7 +338,7 @@ def build(specs, want_render=False):
 
 def collect(ob, dg):
     """The finished geometry of one shape (modifiers and procedural copies included) as arrays in the shape's own space."""
-    V, T, E = [], [], []
+    V, T, E, P = [], [], [], []
     base = 0
     for inst in dg.object_instances:
         host = inst.parent.original if inst.is_instance and inst.parent is not None else (inst.object.original if inst.object else None)
@@ -256,12 +363,19 @@ def collect(ob, dg):
             me.loop_triangles.foreach_get("vertices", t)
             e = np.empty(len(me.edges) * 2, np.int32)
             me.edges.foreach_get("vertices", e)
+            try:
+                pl = np.empty(len(me.loop_triangles), np.int32)
+                me.loop_triangle_polygons.foreach_get("value", pl)
+            except Exception:
+                pl = np.array([x.polygon_index for x in me.loop_triangles], np.int32)
+            P.append(pl)
             V.append(co)
             T.append(t.reshape(-1, 3) + base)
             E.append(e.reshape(-1, 2) + base)
             base += n
         finally:
             ev.to_mesh_clear()
+    LAST_P[ob.name] = np.concatenate(P) if P else np.zeros(0, np.int32)
     if not V:
         return np.zeros((0, 3), np.float32), np.zeros((0, 3), np.int32), np.zeros((0, 2), np.int32)
     return np.concatenate(V), np.concatenate(T), np.concatenate(E)
@@ -277,7 +391,10 @@ def cmd_geometry(msg):
             out[name] = {"error": "missing"}
             continue
         V, T, E = collect(ob, dg)
-        out[name] = {"nv": len(V), "v": enc(V, np.float32), "t": enc(T, np.int32), "e": enc(E, np.int32)}
+        out[name] = {"nv": len(V), "v": enc(V, np.float32), "t": enc(T, np.int32), "e": enc(E, np.int32), "p": enc(LAST_P.get(name, np.zeros(0, np.int32)), np.int32)}
+        if name in LAST_SEL:
+            out[name]["sel"] = LAST_SEL[name]
+    LAST_SEL.clear()
     return {"geo": out}
 
 

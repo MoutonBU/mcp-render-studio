@@ -115,6 +115,7 @@ class Obj:
         self.mods = []                      # {"type": "max"|"node", "name", "on", "params"}
         self.params = PR.defaults(PR.LIGHTS[kind]) if kind in LIGHT_KINDS else {}
         self.src, self.mtime = "", 0.0       # USD file
+        self.polys = None                    # for each triangle of geo, the polygon it belongs to
         self.geo, self.geo_sig = None, None  # what the engine made of this shape: (V, T, E) in the shape's own space
 
     @property

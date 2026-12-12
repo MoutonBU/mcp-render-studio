@@ -1,3 +1,8 @@
+## 1.0.469
+- **Edit Poly** (3ds Max style). Modifiers > Edit Poly, then choose Point, Edge or Face. Click in a view to pick (Shift adds), then Extrude, Inset, Bevel, Subdivide, Flip, Weld, Scale, Move or Delete (the Delete key works too). With the Move tool, drag a picked selection straight in the view.
+- Every step is kept in the Edit Poly node, so you can Undo last, Clear, switch the node off with Bypass, or put modifiers after it. Saved with the scene.
+- The command panel is wider and its buttons are easier to read.
+
 ## 1.0.468
 - **Houdini style nodes in the Network.** Every shape and every modifier is a node with a cube, a flag strip and a halo. Move the pointer over a node and a wheel of flags opens: **Display / Render** (eye, blue), **Template** (pink; click again for a selectable template), **Bypass** (yellow), **Information** and **Freeze (lock)**.
 - The display flag moves along the chain: click it on an earlier node to see and render the shape as it was at that step. Click it on the node that already has it to hide the shape.

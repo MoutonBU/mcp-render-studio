@@ -82,6 +82,8 @@ def logo_path():
 class ForgeView(QWidget):
     changed = Signal()
     picked = Signal(object)
+    sub_picked = Signal(object, bool)             # (element number or None, add to the selection)
+    sub_moved = Signal(object)                    # world-space shift of the selected points, when the drag ends
 
     SHADE_LIMIT = 14000          # triangles drawn filled; a bigger scene is drawn as lines until the graphics-card viewport arrives
     LINE_LIMIT = 60000
@@ -96,6 +98,8 @@ class ForgeView(QWidget):
         self.setMinimumSize(120, 90)
         self._drag = None
         self.active = False
+        self.sub_of = lambda: ("off", set(), None)    # (mode, selected numbers, the shape being edited), set by the window
+        self._sub_drag = None
 
     # world points (n,3) -> screen (n,2) and depth (n)
     def project(self, P):
@@ -171,6 +175,7 @@ class ForgeView(QWidget):
             if o is self.sc.sel and len(E):
                 p.setPen(QPen(QColor(GOLD), 1.3))
                 p.drawLines(self._lines(S, E, 20000))
+        self._draw_sub(p, data)
         for o in self.sc.objs:
             if o.is_light and o.visible:
                 self._glyph(p, o)
@@ -184,6 +189,90 @@ class ForgeView(QWidget):
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRect(self.rect().adjusted(1, 1, -1, -1))
         p.end()
+
+    def _draw_sub(self, p, data):
+        mode, sel, so = self.sub_of()
+        if mode == "off" or so is None or so.geo is None:
+            return
+        d = next((x for x in data if x[0] is so), None)
+        if d is None:
+            return
+        _o, _W, S, _D, T, E = d
+        if mode == "vertex":
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#c0c8d4"))
+            for i, (x, y) in enumerate(S.tolist()):
+                if i not in sel:
+                    p.drawEllipse(QPointF(x, y), 2.2, 2.2)
+            p.setBrush(QColor("#ff4040"))
+            for i in sel:
+                if i < len(S):
+                    p.drawEllipse(QPointF(S[i][0], S[i][1]), 4.2, 4.2)
+        elif mode == "edge":
+            ids = [i for i in sel if i < len(E)]
+            if ids:
+                p.setPen(QPen(QColor("#ff8a1f"), 3))
+                p.drawLines(self._lines(S, E[ids], 5000))
+        else:
+            P = so.polys
+            if P is not None and len(P) == len(T) and sel:
+                m = np.isin(P, list(sel))
+                p.setPen(Qt.PenStyle.NoPen)
+                c = QColor("#ff8a1f")
+                c.setAlpha(150)
+                p.setBrush(c)
+                for tri in T[m]:
+                    p.drawPolygon(QPolygonF([QPointF(*S[i]) for i in tri]))
+
+    def sub_verts(self):
+        """numbers of the points of the selected points, edges or faces"""
+        mode, sel, so = self.sub_of()
+        if so is None or so.geo is None or not sel:
+            return []
+        _V, T, E = so.geo
+        if mode == "vertex":
+            return sorted(i for i in sel if i < len(_V))
+        if mode == "edge":
+            return sorted({int(v) for i in sel if i < len(E) for v in E[i]})
+        P = so.polys
+        if P is None or len(P) != len(T):
+            return []
+        return sorted({int(v) for tri in T[np.isin(P, list(sel))] for v in tri})
+
+    def pick_sub(self, pos):
+        mode, _sel, so = self.sub_of()
+        if so is None or so.geo is None:
+            return None
+        V, T, E = so.geo
+        S, D = self.project(so.world(V))
+        pt = np.array([pos.x(), pos.y()])
+        if mode == "vertex":
+            d = np.linalg.norm(S - pt, axis=1)
+            i = int(d.argmin()) if len(d) else -1
+            return i if i >= 0 and d[i] < 12 else None
+        if mode == "edge":
+            if not len(E):
+                return None
+            a, b = S[E[:, 0]], S[E[:, 1]]
+            ab = b - a
+            t = np.clip(((pt - a) * ab).sum(1) / np.maximum((ab * ab).sum(1), 1e-9), 0, 1)
+            d = np.linalg.norm(a + ab * t[:, None] - pt, axis=1)
+            i = int(d.argmin())
+            return i if d[i] < 9 else None
+        if so.polys is None or len(so.polys) != len(T):
+            return None
+        a, b, c = S[T[:, 0]], S[T[:, 1]], S[T[:, 2]]
+        v0, v1, v2 = b - a, c - a, pt - a
+        d00, d01, d11 = (v0 * v0).sum(1), (v0 * v1).sum(1), (v1 * v1).sum(1)
+        d20, d21 = (v2 * v0).sum(1), (v2 * v1).sum(1)
+        den = d00 * d11 - d01 * d01
+        den[den == 0] = 1e-12
+        u, v = (d11 * d20 - d01 * d21) / den, (d00 * d21 - d01 * d20) / den
+        ins = (u >= -0.01) & (v >= -0.01) & (u + v <= 1.01)
+        if not ins.any():
+            return None
+        idx = np.where(ins)[0]
+        return int(so.polys[idx[D[T][idx].mean(1).argmin()]])
 
     @staticmethod
     def _lines(S, E, limit):
@@ -290,6 +379,14 @@ class ForgeView(QWidget):
         self.setFocus()
         self.picked.emit(self)
         self._drag = (e.position(), e.button())
+        mode, sel, so = self.sub_of()
+        if e.button() == Qt.MouseButton.LeftButton and mode != "off" and so is not None and self.sc.sel is so:
+            hit = self.pick_sub(e.position())
+            if hit is not None and hit in sel and self.tool_of() == "move":
+                self._sub_drag = np.zeros(3)                         # dragging what is already selected moves it
+            else:
+                self.sub_picked.emit(hit, bool(e.modifiers() & (Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.ControlModifier)))
+            return
         if e.button() == Qt.MouseButton.LeftButton:
             self.sc.sel = self.pick(e.position())
             self.changed.emit()
@@ -301,6 +398,17 @@ class ForgeView(QWidget):
         d = e.position() - p0
         self._drag = (e.position(), btn)
         o = self.sc.sel
+        if self._sub_drag is not None and btn == Qt.MouseButton.LeftButton:
+            _m, _s, so = self.sub_of()
+            ids = self.sub_verts()
+            if so is not None and ids:
+                dw = self.unit_move(d.x(), d.y())
+                self._sub_drag = self._sub_drag + dw
+                c, s_ = math.cos(math.radians(so.rot)), math.sin(math.radians(so.rot))
+                R = np.array([[c, -s_, 0], [s_, c, 0], [0, 0, 1]])
+                so.geo[0][ids] += R.T @ dw                       # shown at once; the engine confirms when the drag ends
+                self.changed.emit()
+            return
         if o is not None and o.locked and btn == Qt.MouseButton.LeftButton:
             o = None                                           # frozen: it can be selected but not moved
         t = self.tool_of()
@@ -319,6 +427,10 @@ class ForgeView(QWidget):
 
     def mouseReleaseEvent(self, _e):
         self._drag = None
+        if self._sub_drag is not None:
+            d, self._sub_drag = self._sub_drag, None
+            if float(np.abs(d).sum()) > 1e-9:
+                self.sub_moved.emit(d)
 
     def wheelEvent(self, e):
         k = 0.9 if e.angleDelta().y() > 0 else 1.1
@@ -334,7 +446,7 @@ NODE_W, NODE_H, RING_IN, RING_OUT = 158, 44, 52, 80
 # (flag, hint, first angle, sweep): the wheel round a node, angles counter-clockwise from three o'clock like in Houdini
 SEGMENTS = (("display", "Display / Render", 20, 60), ("template", "Template", -80, 60), ("bypass", "Bypass", 100, 60), ("info", "Information", 160, 40), ("lock", "Freeze (lock)", 200, 60))
 SEG_COL = {"display": "#00b0ff", "template": "#e07be0", "bypass": "#e8c030", "info": "#9aa0a8", "lock": "#6fd0e8"}
-TYPE_COL = {"shape": ("#4a6aa5", "#9b72d6"), "max": ("#4a8a5c", "#8fd0a0"), "node": ("#6a4aa5", "#c08fe0"), "auto": ("#a5774a", "#e0b080"), "light": ("#a58a3a", "#e0d080")}
+TYPE_COL = {"edit": ("#a5603a", "#e0a070"), "shape": ("#4a6aa5", "#9b72d6"), "max": ("#4a8a5c", "#8fd0a0"), "node": ("#6a4aa5", "#c08fe0"), "auto": ("#a5774a", "#e0b080"), "light": ("#a58a3a", "#e0d080")}
 
 
 def _sector(a0, sweep):
@@ -567,7 +679,7 @@ class Network(QGraphicsView):
         for col, o in enumerate(sc.objs):
             x, y = col * 270, 0
             nodes = [(-1, o.name + (" (USD)" if o.kind == "USD" else ""), "shape" if o.is_mesh else "light")]
-            nodes += [(i, m["name"], m["type"] if m["type"] in ("max", "auto") else "node") for i, m in enumerate(o.mods)]
+            nodes += [(i, m["name"], m["type"] if m["type"] in ("max", "auto", "edit") else "node") for i, m in enumerate(o.mods)]
             prev = None
             for idx, label, kind in nodes:
                 hn = HNode(self, o, idx, label, kind)
@@ -664,6 +776,8 @@ class ForgeWindow(QMainWindow):
         self._geo_timer.timeout.connect(self._geo_sync)
         self._stack_obj = None
         self._syncing = False
+        self.sub_mode, self.subsel, self.sub_obj, self.sub_idx = "off", set(), None, -1      # Edit Poly: points / edges / faces being selected
+        self._want_sel = False
         self._build()
         self.refresh()
         t = QTimer(self)
@@ -693,6 +807,9 @@ class ForgeWindow(QMainWindow):
         for v in self.views:
             v.changed.connect(self.refresh)
             v.picked.connect(self._activate)
+            v.sub_of = lambda: (self.sub_mode, self.subsel, self.sub_obj)
+            v.sub_picked.connect(self._sub_pick)
+            v.sub_moved.connect(self._sub_move)
         self.grid_host = QWidget()
         self.vgrid = QGridLayout(self.grid_host)
         self.vgrid.setContentsMargins(2, 2, 2, 2)
@@ -715,7 +832,7 @@ class ForgeWindow(QMainWindow):
         left.setSizes([500, 280])
         main.addWidget(left)
         main.addWidget(self._command_panel())
-        main.setSizes([1060, 300])
+        main.setSizes([1030, 330])
         lay.addWidget(main, 1)
         lay.addWidget(self._timeline())
         sb = QStatusBar()
@@ -806,6 +923,8 @@ class ForgeWindow(QMainWindow):
 
     def _fill_mods(self, m):
         m.clear()
+        m.addAction("Edit Poly", lambda: self.add_mod("edit", "Edit Poly")).setToolTip("Select points, edges or faces in the views and extrude, inset, bevel, move or delete them")
+        m.addSeparator()
         for n, (doc, _p) in PR.MODS.items():
             m.addAction(n, lambda nn=n: self.add_mod("max", nn)).setToolTip(doc)
         if self.auto:
@@ -815,6 +934,8 @@ class ForgeWindow(QMainWindow):
                 sub.addAction(n, lambda nn=n: self.add_mod("auto", nn)).setToolTip(d.get("doc", ""))
 
     def _mod_specs(self, m):
+        if m["type"] == "edit":
+            return []
         if m["type"] == "auto":
             return self.auto.get(m["name"], {}).get("params", [])
         return (PR.MODS if m["type"] == "max" else PR.NODES)[m["name"]][1]
@@ -932,8 +1053,9 @@ class ForgeWindow(QMainWindow):
 
     def _command_panel(self):
         host = QWidget()
-        host.setStyleSheet("background:#2a2d33;")
-        host.setMinimumWidth(270)
+        host.setObjectName("cmdhost")
+        host.setStyleSheet("QWidget#cmdhost, QScrollArea > QWidget > QWidget { background:#2a2d33; }")
+        host.setMinimumWidth(300)
         v = QVBoxLayout(host)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
@@ -1177,7 +1299,15 @@ class ForgeWindow(QMainWindow):
             if o is None or not g or "error" in g:
                 continue
             o.geo = forge_engine.decode_geo(g)
+            o.polys = forge_engine.decode_polys(g)
             o.geo_sig = s
+            if self._want_sel and o is self.sub_obj and g.get("sel"):
+                self._want_sel = False
+                self.subsel = set(g["sel"]["ids"])
+                if g["sel"]["mode"] != self.sub_mode:
+                    self.sub_mode = g["sel"]["mode"]
+                    self._stack_obj = None
+                    self.refresh()
         for v in self.views:
             v.update()
         self._fill_sheet()
@@ -1215,6 +1345,9 @@ class ForgeWindow(QMainWindow):
             v.update()
 
     def select(self, o):
+        if o is not self.sub_obj:
+            self.sub_mode, self.sub_obj, self.sub_idx, self.subsel = "off", None, -1, set()
+            self._stack_obj = None
         self.sc.sel = o
         self.refresh()
 
@@ -1236,6 +1369,9 @@ class ForgeWindow(QMainWindow):
     def delete_sel(self):
         o = self.sc.sel
         if o is None:
+            return
+        if self.sub_mode != "off" and self.sub_obj is o and self.subsel:
+            self._add_op(o, self.sub_idx, {"op": "delete"})              # in Edit Poly the Delete key removes the picked points, edges or faces
             return
         self.sc.remove(o)
         for x in self.sc.objs:                                   # nothing may point at a shape that is gone
@@ -1326,7 +1462,7 @@ class ForgeWindow(QMainWindow):
         if o is None or not o.is_mesh:
             self.statusBar().showMessage("Select a shape first, then add the %s." % name, 5000)
             return
-        spec = self.auto[name]["params"] if typ == "auto" else (PR.MODS if typ == "max" else PR.NODES)[name][1]
+        spec = [] if typ == "edit" else self.auto[name]["params"] if typ == "auto" else (PR.MODS if typ == "max" else PR.NODES)[name][1]
         params = PR.defaults(spec)
         for k in ("Instance", "object"):
             if k in params and not params[k]:
@@ -1337,6 +1473,8 @@ class ForgeWindow(QMainWindow):
         mod = {"type": typ, "name": name, "on": True, "params": params}
         if typ == "auto":
             mod["bl"] = self.auto[name]["bl"]
+        if typ == "edit":
+            mod["ops"] = []
         o.mods.append(mod)
         self._stack_obj = None
         self.cmd_tabs.setCurrentIndex(1)
@@ -1383,7 +1521,7 @@ class ForgeWindow(QMainWindow):
             cb.toggled.connect(lambda v, mm=m: self._mod_on(mm, v))
             head.addWidget(cb)
             nm = QLabel(m["name"] + ("  (frozen)" if m.get("lock") else ""))
-            nm.setStyleSheet("font-weight:600; color:%s;" % ({"max": "#8fb39a", "auto": "#d6b58f"}.get(m["type"], "#b59cd6")))
+            nm.setStyleSheet("font-weight:600; color:%s;" % ({"max": "#8fb39a", "auto": "#d6b58f", "edit": "#e0a070"}.get(m["type"], "#b59cd6")))
             head.addWidget(nm, 1)
             for txt, what in (("▲", "up"), ("▼", "down"), ("✕", "del")):
                 b = QPushButton(txt)
@@ -1392,12 +1530,166 @@ class ForgeWindow(QMainWindow):
                 b.clicked.connect(lambda _=0, ii=i, w=what: self._mod_action(o, ii, w))
                 head.addWidget(b)
             fl.addLayout(head)
+            if m["type"] == "edit":
+                fl.addWidget(self._edit_panel(o, i, m))
             for sp in self._mod_specs(m):
                 val = m["params"].get(sp["key"], sp["default"])
                 row = param_row(sp, val, lambda v, mm=m, k=sp["key"]: self._mod_param(mm, k, v), others)
                 row.setEnabled(not m.get("lock"))                     # a frozen node cannot be changed
                 fl.addWidget(row)
             self.stack_lay.addWidget(fr)
+
+    # ---- Edit Poly
+    def _edit_panel(self, o, i, m):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(4)
+        row = QHBoxLayout()
+        self._sub_btns = {}
+        for key, txt in (("vertex", "Point"), ("edge", "Edge"), ("face", "Face"), ("off", "Off")):
+            b = QPushButton(txt)
+            b.setObjectName("small")
+            b.setCheckable(True)
+            b.setStyleSheet("padding:3px 2px; text-align:center;")
+            b.setChecked(self.sub_mode == key if (self.sub_obj is o and self.sub_idx == i) else key == "off")
+            b.clicked.connect(lambda _=0, k=key: self._set_sub(o, i, k))
+            row.addWidget(b)
+            self._sub_btns[key] = b
+        v.addLayout(row)
+        active = self.sub_obj is o and self.sub_idx == i and self.sub_mode != "off"
+        self.sub_lab = QLabel("%d selected. Click in a view to pick, Shift to add. With Move, drag the selection." % len(self.subsel) if active else "Choose Points, Edges or Faces to start editing.")
+        self.sub_lab.setWordWrap(True)
+        self.sub_lab.setObjectName("ttl")
+        v.addWidget(self.sub_lab)
+        if active:
+            def op(title, fields, build):
+                col = QVBoxLayout()
+                col.setSpacing(2)
+                ed = []
+                if fields:
+                    bx = QHBoxLayout()
+                    bx.setSpacing(3)
+                    for lab_, lo, hi, val, dec in fields:
+                        l = QLabel(lab_)
+                        l.setObjectName("ttl")
+                        sp = QDoubleSpinBox()
+                        sp.setRange(lo, hi)
+                        sp.setDecimals(dec)
+                        sp.setValue(val)
+                        sp.setSingleStep(0.1)
+                        sp.setMinimumWidth(48)
+                        ed.append(sp)
+                        bx.addWidget(l)
+                        bx.addWidget(sp, 1)
+                    col.addLayout(bx)
+                b = QPushButton(title)
+                b.setObjectName("primary")
+                b.clicked.connect(lambda _=0: self._add_op(o, i, build([x.value() for x in ed])))
+                col.addWidget(b)
+                v.addLayout(col)
+            if self.sub_mode == "face":
+                op("Extrude", [("Amount", -100, 100, 0.3, 2)], lambda a: {"op": "extrude", "amount": a[0]})
+                op("Inset", [("Thickness", 0, 100, 0.1, 2), ("Depth", -100, 100, 0.0, 2)], lambda a: {"op": "inset", "thickness": a[0], "depth": a[1]})
+                op("Flip", [], lambda a: {"op": "flip"})
+            if self.sub_mode == "edge":
+                op("Extrude up", [("Amount", -100, 100, 0.3, 2)], lambda a: {"op": "extrude", "amount": a[0]})
+            if self.sub_mode in ("edge", "vertex"):
+                op("Bevel", [("Width", 0, 100, 0.05, 3), ("Segments", 1, 12, 2, 0)], lambda a: {"op": "bevel", "width": a[0], "segments": int(a[1])})
+            if self.sub_mode == "vertex":
+                op("Weld", [], lambda a: {"op": "weld"})
+            if self.sub_mode in ("edge", "face"):
+                op("Subdivide", [("Cuts", 1, 12, 1, 0)], lambda a: {"op": "subdivide", "cuts": int(a[0])})
+            op("Move", [("X", -1000, 1000, 0.0, 2), ("Y", -1000, 1000, 0.0, 2), ("Z", -1000, 1000, 0.0, 2)], lambda a: {"op": "move", "delta": a})
+            op("Scale", [("Factor", 0.01, 100, 1.0, 2)], lambda a: {"op": "scale", "factor": a[0]})
+            op("Delete", [], lambda a: {"op": "delete"})
+        row = QHBoxLayout()
+        n = len(m.get("ops", []))
+        b = QPushButton("Undo last  (%d done)" % n)
+        b.setObjectName("small")
+        b.setEnabled(n > 0)
+        b.clicked.connect(lambda: self._undo_op(o, m))
+        row.addWidget(b)
+        b = QPushButton("Clear")
+        b.setObjectName("small")
+        b.setEnabled(n > 0)
+        b.clicked.connect(lambda: self._undo_op(o, m, True))
+        row.addWidget(b)
+        v.addLayout(row)
+        return w
+
+    def _set_sub(self, o, i, key):
+        self.sc.sel = o
+        if key == "off":
+            self.sub_mode, self.sub_obj, self.sub_idx, self.subsel = "off", None, -1, set()
+        else:
+            self.sub_mode, self.sub_obj, self.sub_idx, self.subsel = key, o, i, set()
+            o.disp = i                                   # edit on top of what the node before makes: show this node
+            o.visible = True
+            self.set_tool("select")
+            self._geo_dirty()
+        self._stack_obj = None
+        self.refresh()
+
+    def _sub_pick(self, hit, add):
+        if hit is None:
+            if not add:
+                self.subsel = set()
+        elif add:
+            self.subsel ^= {hit}
+        else:
+            self.subsel = {hit}
+        self._after_sub()
+
+    def _after_sub(self):
+        if getattr(self, "sub_lab", None) is not None:
+            try:
+                self.sub_lab.setText("%d selected. Click in a view to pick, Shift to add. With Move, drag the selection." % len(self.subsel))
+            except RuntimeError:
+                pass
+        for v in self.views:
+            v.update()
+
+    def _edit_mod(self):
+        o = self.sub_obj
+        return (o, o.mods[self.sub_idx]) if o is not None and 0 <= self.sub_idx < len(o.mods) and o.mods[self.sub_idx]["type"] == "edit" else (None, None)
+
+    def _add_op(self, o, i, op):
+        m = o.mods[i]
+        if not self.subsel:
+            self.statusBar().showMessage("Pick something in a view first.", 4000)
+            return
+        op.update({"mode": self.sub_mode, "ids": sorted(self.subsel)})
+        ops = m.setdefault("ops", [])
+        if op["op"] == "move" and not any(op["delta"]):
+            return
+        if op["op"] == "move" and ops and ops[-1]["op"] == "move" and ops[-1]["mode"] == op["mode"] and ops[-1]["ids"] == op["ids"]:
+            ops[-1]["delta"] = [a + b for a, b in zip(ops[-1]["delta"], op["delta"])]     # one drag after another is one move
+        else:
+            ops.append(op)
+        o.disp = i
+        self._want_sel = True
+        self._stack_obj = None
+        self.refresh()
+        self._geo_dirty()
+
+    def _sub_move(self, dworld):
+        o, m = self._edit_mod()
+        if o is None or not self.subsel:
+            return
+        c, s = math.cos(math.radians(o.rot)), math.sin(math.radians(o.rot))
+        R = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+        self._add_op(o, self.sub_idx, {"op": "move", "delta": [float(x) for x in R.T @ dworld]})
+
+    def _undo_op(self, o, m, clear=False):
+        if clear:
+            m["ops"] = []
+        elif m.get("ops"):
+            m["ops"].pop()
+        self.subsel = set()
+        self._stack_obj = None
+        self.refresh()
+        self._geo_dirty()
 
     def node_flag(self, o, idx, flag):
         """a flag of a node was clicked: idx -1 is the shape's own node, otherwise the index of the modifier or node"""
@@ -1434,7 +1726,7 @@ class ForgeWindow(QMainWindow):
         if m is None:
             lines += ["Size: %.2f x %.2f x %.2f" % tuple(o.size), "Position: %.2f, %.2f, %.2f" % tuple(o.pos), "Nodes on it: %d" % len(o.mods)]
         else:
-            lines += ["Node: %s (%s)" % (m["name"], {"max": "modifier", "auto": "modifier from the engine"}.get(m["type"], "procedural node"))]
+            lines += ["Node: %s (%s)" % (m["name"], {"max": "modifier", "auto": "modifier from the engine", "edit": "Edit Poly"}.get(m["type"], "procedural node"))]
             lines += ["%s: %s" % (k, v) for k, v in m.get("params", {}).items()]
         lines += ["", "What comes out of the shape now: %d points, %d triangles" % (len(V), len(T))]
         flags = [n for n, on in (("hidden", not o.visible), ("bypassed", o.bypass), ("frozen", o.locked), ("template", o.template)) if on]
@@ -1702,6 +1994,9 @@ class ForgeWindow(QMainWindow):
 
     def refresh(self):
         o = self.sc.sel
+        if self.sub_mode != "off" and o is not self.sub_obj:             # picked another shape: Edit Poly selection ends
+            self.sub_mode, self.sub_obj, self.sub_idx, self.subsel = "off", None, -1, set()
+            self._stack_obj = None
         key = (o, len(o.mods) if o else 0)
         self._syncing = True
         try:
