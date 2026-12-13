@@ -214,7 +214,21 @@ def close_small_holes(img, max_area=400):
         return img
 
 
-def solve_camera(parts, photo_path, starts, unlit, prog, seconds=70.0):
+def _light(parts):
+    """A big model drawn from its larger faces only: several times faster, and the structure is all that is compared."""
+    try:
+        Vt_, Ft_, Ct_ = parts
+        if len(Ft_) > 40000:
+            P_ = Vt_[Ft_]
+            ar_ = np.linalg.norm(np.cross(P_[:, 1] - P_[:, 0], P_[:, 2] - P_[:, 0]), axis=1)
+            k_ = ar_ >= np.percentile(ar_, 80)
+            return (Vt_, Ft_[k_], Ct_[k_])
+    except Exception:
+        pass
+    return parts
+
+
+def solve_camera(parts, photo_path, starts, unlit, prog, seconds=110.0):
     """Finds where a photo was taken: the 3D room is drawn small from many cameras and each picture is compared with the photo by its structure (edges). The best starting cameras (the ones given and a turn
     all round at each) are refined step by step (walk, height, turn, tilt, lens) until the room lines up with the photo. Returns (state, score); state is None when nothing lines up."""
     import time as _t
@@ -222,7 +236,8 @@ def solve_camera(parts, photo_path, starts, unlit, prog, seconds=70.0):
     try:
         ph = _qimg_bgr(QImage(photo_path))
         ph_h, ph_w = ph.shape[:2]
-        W = 320
+        parts = _light(parts)
+        W = 256
         H = max(120, min(320, int(round(W * ph_h / float(ph_w)))))
         pe = _edge_map(ph, (W, H))
         cache = {}
@@ -244,11 +259,11 @@ def solve_camera(parts, photo_path, starts, unlit, prog, seconds=70.0):
                 raise ValueError
             lo, hi = np.percentile(Vt[:, :2], 8, axis=0), np.percentile(Vt[:, :2], 92, axis=0)
             gz = starts[0][2] if starts else 1.5
-            grid = [(lo[0] + (hi[0] - lo[0]) * (i + 0.5) / 4.0, lo[1] + (hi[1] - lo[1]) * (j + 0.5) / 4.0, gz, 0.0, 0.0, 24.0) for i in range(4) for j in range(4)]
+            grid = [(lo[0] + (hi[0] - lo[0]) * (i + 0.5) / 3.0, lo[1] + (hi[1] - lo[1]) * (j + 0.5) / 3.0, gz, 0.0, 0.0, 24.0) for i in range(3) for j in range(3)]
         except Exception:
             grid = []
         pool = []
-        for st in (list(starts[:6]) + grid):
+        for st in (list(starts[:4]) + grid):
             for dh in range(0, 360, 45):
                 pool.append((st[0], st[1], st[2], (st[3] + dh) % 360.0, st[4], st[5]))
         ranked = sorted(((score(c), c) for c in pool), key=lambda t: -t[0])
@@ -256,7 +271,7 @@ def solve_camera(parts, photo_path, starts, unlit, prog, seconds=70.0):
         for sc, c in ranked:
             if all(abs(c[0] - o[0]) + abs(c[1] - o[1]) > 0.8 or abs(((c[3] - o[3]) + 180) % 360 - 180) > 30 for o in seeds):
                 seeds.append(c)
-            if len(seeds) >= 8:
+            if len(seeds) >= 5:
                 break
         best_all, best_sc = None, -1.0
         for sd in seeds:
@@ -343,21 +358,26 @@ def check_ref_camera(parts, photo_path, lock_state, folder, unlit, prog, lock_th
                 continue
             if st not in cands:
                 cands.append(st)
-            if len(cands) >= 9:
+            if len(cands) >= 120:
                 break
+        parts = _light(parts)
         best, bs, ls = None, -1.0, None
+        allsc = []
         for i, st in enumerate(cands):
             e = Eye()
             e.put(st)
-            im = lrender(parts, e.camera(), e.lens_now(), 480, 270, ss=1, lit=not unlit)
+            im = lrender(parts, e.camera(), e.lens_now(), 320, 180, ss=1, lit=not unlit)
             sc = float((_edge_map(_qimg_bgr(im)) * pe).mean())
+            allsc.append((sc, st))
             if i == 0 and lock_state is not None:
                 ls = sc
             if sc > bs:
                 best, bs = st, sc
+        check_ref_camera.last = sorted(allsc, key=lambda t: -t[0])[:5]
         if ls is not None and ls >= lock_thr:
             return tuple(lock_state), ls
-        if best is not None and bs >= 0.33:
+        second = check_ref_camera.last[1][0] if len(check_ref_camera.last) > 1 else -1.0
+        if best is not None and (bs >= 0.4 or (bs >= 0.25 and bs - second >= 0.08)):      # clearly better than every other camera
             return best, bs
         return None, bs
     except Exception:
@@ -1880,6 +1900,15 @@ class RoomViewer(QDialog):
             st, sc = check_ref_camera(parts, path, d["state"], folder, self.unlit, prog, 0.2)
             if st is not None and tuple(round(float(v), 4) for v in st) == tuple(round(float(v), 4) for v in d["state"]):
                 return tuple(d["state"]), sc, "aligned"
+        prog("Looking for the camera of the photo %s among your earlier shots..." % os.path.basename(path)[:28])
+        st, sc = check_ref_camera(parts, path, None, folder, self.unlit, prog, 0.3)
+        if st is not None:
+            try:
+                with open(self._lock_file(path), "w") as jf:
+                    json.dump({"state": list(st), "src": "solved", "score": sc}, jf)
+            except Exception:
+                pass
+            return tuple(st), sc, "solved"
         starts = [tuple(cam_now)]
         try:
             for f in sorted([f for f in os.listdir(folder) if f.startswith("room_shot_") and f.endswith(".cam.json")], reverse=True)[:30]:
@@ -1892,8 +1921,8 @@ class RoomViewer(QDialog):
         except Exception:
             pass
         prog("Finding where the photo %s was taken (about a minute the first time)..." % os.path.basename(path)[:28])
-        st, sc = solve_camera(parts, path, starts, self.unlit, prog, 45.0)
-        if st is None:
+        st, sc = solve_camera(parts, path, starts, self.unlit, prog, 75.0)
+        if st is None or sc < 0.5:
             return None, sc, ""
         try:
             with open(self._lock_file(path), "w") as jf:

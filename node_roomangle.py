@@ -115,8 +115,12 @@ def object_sheet(c, key, ref_path, names, prog, out=False):
                 raw = A.ask(key, EXT_BOX_SYSTEM_LABELLED if out else BOX_SYSTEM_LABELLED, "Names: " + ", ".join(names), 900, [c._png_of(ref_path)[0]], low=False).strip()
             else:
                 raw = A.ask(key, EXT_BOX_SYSTEM if out else BOX_SYSTEM, "Names that must be included if visible: (none)", 1800, [A.small(c._png_of(ref_path)[0], 1600)], low=False).strip()
-        except RuntimeError:
+        except RuntimeError as ex:
             raw = ""
+            try:
+                prog("The object finder said: %s" % str(ex)[:220])      # the reason, so a failing sheet is no longer silent
+            except Exception:
+                pass
     items = []
     try:
         if only:

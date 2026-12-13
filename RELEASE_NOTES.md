@@ -1,3 +1,7 @@
+## 1.0.489
+- Match Angle (Room): the projection was missing on your latest runs. The new automatic search for a reference photo's camera gave up on your big model (too slow, and it never reached a match), so no projection was made and the AI had only the grey 3D shot and the photo: wine room, cupboard colours and details came out wrong. Now it first compares the photo with ALL your earlier shot cameras (not just the last nine) on a lighter copy of the model (a few seconds), and takes the best one when it is clearly better than the rest (on your files the photo's camera scored 0.34, the next best 0.18). The slow search from scratch is only a last resort, with a stricter match.
+- Object sheet: when the object finder fails, the reason is now written to the log (it failed silently on every run since last night).
+
 ## 1.0.488
 - Flip: the mark editor has a new flip button (next to Move in the small box above a selection). It mirrors the object left to right; on its own it flips in place, with Move it moves, with the corner handles it scales, with the round handle it turns. The cut-out collage and the prompt use it.
 - Match Angle (Room) "Mark reference": moved, scaled, turned and flipped objects on the reference are now read too. Each becomes a line in the prompt: the object, where it was in the reference, where it goes (how far, which way), its new size, turn and flip, and that the new view must show it in the matching new place.
