@@ -1,3 +1,6 @@
+## 1.0.493
+- Match Angle (Room), all models (made for Nano Banana Pro 3, which copied the grey shot): the prompt now says every colour of the 3D shot is a placeholder (dark cupboards, brown panels, teal surfaces), takes finishes from the reference, and says a pale blue-green surface is glass, never a painted wall, with the wine room and racks showing inside it.
+
 ## 1.0.492
 - Match Angle (Room): new button "Mark new view". Open the new grey room shot, draw a box or pin where something must be (for example the wine room with its racks, in the glass cubicle) and write what it is. The AI is told the exact place in the new picture (across / down in %) and draws it there with the reference photo's materials. The marks are never drawn into the picture.
 
