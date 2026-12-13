@@ -65,7 +65,7 @@ def _glass_pill(p, x, y, text, u):
     p.drawText(QRectF(r.right() - 26 * u, y, 20 * u, h), Qt.AlignmentFlag.AlignCenter, "\u00d7")
 
 
-def _glass_mark(p, W, H, i, m, sel, u):
+def _glass_mark(p, W, H, i, m, sel, u, img=None):
     bb = mark_bbox(m)
     if not bb:
         return
@@ -91,6 +91,23 @@ def _glass_mark(p, W, H, i, m, sel, u):
         w_, h_ = g[2] * 2 / ar * W, g[3] * 2 * H
         _glass_box(p, QRectF(-w_ / 2, -h_ / 2, w_, h_), u, strong=True, back=True)
         p.restore()
+        if img is not None:                                                         # the object itself, cut out, at its new place, size, turn and mirror: what you see is what the model is asked for
+            try:
+                pc = _piece_of(img, m, W, H)
+                if pc is not None:
+                    sc = float(m.get("scale") or 1.0)
+                    tr = QTransform()
+                    tr.translate(g[0] / ar * W, g[1] * H)
+                    tr.rotate(g[4])
+                    tr.scale(-sc if m.get("flip") else sc, sc)
+                    tr.translate(-pc.width() / 2.0, -pc.height() / 2.0)
+                    p.save()
+                    p.setOpacity(0.82)
+                    p.setTransform(tr, True)
+                    p.drawImage(0, 0, pc)
+                    p.restore()
+            except Exception:
+                pass
         mr = move_rect(m)
         _glass_pill(p, mr[0] * W, mr[3] * H + 8 * u, "%d  \u2725 Move Selected area" % (i + 1), u)
     else:
@@ -110,6 +127,21 @@ def _glass_mark(p, W, H, i, m, sel, u):
             p.drawRoundedRect(QRectF(x * W - hs / 2, y * H - hs / 2, hs, hs), 1.5 * u, 1.5 * u)
         p.drawEllipse(hp, hs * 0.85, hs * 0.85)
     p.restore()
+
+
+def _piece_of(img, m, W, H):
+    """The marked object cut out of the picture (its mask when it was picked with SAM, otherwise its box), as a see-through piece sized for a W x H picture."""
+    bb = mark_bbox(m)
+    if not bb:
+        return None
+    x1, y1 = int(bb[0] * W), int(bb[1] * H)
+    w, h = max(2, int((bb[2] - bb[0]) * W)), max(2, int((bb[3] - bb[1]) * H))
+    piece = img.scaled(W, H).copy(x1, y1, w, h).convertToFormat(QImage.Format.Format_ARGB32) if (img.width(), img.height()) != (W, H) else img.copy(x1, y1, w, h).convertToFormat(QImage.Format.Format_ARGB32)
+    mp = m.get("mask") or ""
+    if m.get("kind") == "region" and mp and os.path.exists(mp):
+        mk = QImage(mp).scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).copy(x1, y1, w, h)
+        piece.setAlphaChannel(mk.convertToFormat(QImage.Format.Format_Grayscale8))
+    return piece
 
 
 def mark_bbox(m):
@@ -221,7 +253,7 @@ def moves_collage(img, marks):
 
 
 # ------------------------------------------------------------------ drawing marks (the same code paints the node, the dialog and the picture sent to the model)
-def draw_marks(p, W, H, marks, sel=-1, numbers=True, glass=False):
+def draw_marks(p, W, H, marks, sel=-1, numbers=True, glass=False, img=None):
     """marks: dicts with kind pin|arrow|box|circle|draw|region and coordinates 0..1 of the picture. W, H: size of the area they are painted on."""
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     u = max(W, H) / 1000.0
@@ -233,7 +265,7 @@ def draw_marks(p, W, H, marks, sel=-1, numbers=True, glass=False):
     p.setFont(f)
     for i, m in enumerate(marks):
         if glass and m.get("kind") in ("region", "box", "circle", "pin"):
-            _glass_mark(p, W, H, i, m, sel, u)
+            _glass_mark(p, W, H, i, m, sel, u, img)
             continue
         col = QColor("#ffd84d" if i == sel else MARK_COL)
         x1, y1 = m["x"] * W, m["y"] * H
@@ -562,7 +594,7 @@ class MarkDialog(QDialog):
             base = base.scaled(1800, 1800, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
         out = base.convertToFormat(QImage.Format.Format_RGB32)
         p = QPainter(out)
-        draw_marks(p, out.width(), out.height(), self.marks + ([extra] if extra else []), self.sel if not extra else -1, numbers=not self.region, glass=not self.region)
+        draw_marks(p, out.width(), out.height(), self.marks + ([extra] if extra else []), self.sel if not extra else -1, numbers=not self.region, glass=not self.region, img=base)
         if self._cands and self.tool in ("select", "move"):
             try:
                 import fastsam
@@ -1153,6 +1185,9 @@ class MarkRow(QWidget):
 # ------------------------------------------------------------------ nodes that show their source picture with an overlay
 class SourceOverlay:
     def source_path(self):
+        ls = getattr(self, "loop_src", "")
+        if ls and os.path.exists(ls):
+            return ls
         p = pics_in(self.canvas, self)
         return p[0].path if p else ""
 
@@ -1197,6 +1232,15 @@ class MarkNode(SourceOverlay, GenNode):
         self.mark_btn.setToolTip("Open the picture and mark the objects to change")
         self.mark_btn.clicked.connect(self.open_marks)
         self.row.insertWidget(1, self.mark_btn)
+        self.again_btn = QPushButton("Edit this result")
+        self.again_btn.setToolTip("Carry on from this card's own result: the result becomes the picture, you mark the next change (move, scale, turn, flip, recolour...) and press Apply edits again. As many rounds as you like.")
+        self.again_btn.clicked.connect(self.edit_again)
+        self.row.insertWidget(2, self.again_btn)
+        self.orig_btn = QPushButton("Back to the original")
+        self.orig_btn.setToolTip("Go back to the connected picture as the starting point.")
+        self.orig_btn.clicked.connect(self.back_to_original)
+        self.orig_btn.hide()
+        self.row.insertWidget(3, self.orig_btn)
         add_preset_button(self)
 
     def empty_text(self):
@@ -1207,6 +1251,26 @@ class MarkNode(SourceOverlay, GenNode):
 
     def overlay(self, p, r):
         draw_marks(p, r.width(), r.height(), self.marks, glass=True)
+
+    def edit_again(self):
+        rp = getattr(self, "path", "")
+        if not rp or not os.path.exists(rp):
+            self.status.setText("Press Apply edits first; then you can carry on from the result.")
+            return
+        self.loop_src = rp
+        self.marks = []
+        self.orig_btn.show()
+        self.status.setText("Carrying on from the last result. Mark the next change.")
+        self.canvas.touch()
+        self.open_marks()
+
+    def back_to_original(self):
+        self.loop_src = ""
+        self.marks = []
+        self.orig_btn.hide()
+        self.status.setText("Back to the connected picture.")
+        self.canvas.touch()
+        self.update()
 
     def open_marks(self):
         sp = self.source_path()
@@ -1227,12 +1291,15 @@ class MarkNode(SourceOverlay, GenNode):
         super().mouseDoubleClickEvent(e)
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), marks=self.marks, n=1)
+        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), marks=self.marks, n=1, loop_src=getattr(self, "loop_src", ""))
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
         self.fill_models(self.canvas.win.model_names(), d.get("model", ""))
         self.marks = list(d.get("marks", []))
+        self.loop_src = d.get("loop_src", "") or ""
+        if self.loop_src:
+            self.orig_btn.show()
 
 
 def mark_legend_lines(marks):
@@ -1294,11 +1361,12 @@ def run_mark(c, g):
     texts, _l, _p = c._gather(g)
     folder = c.win.outputs_dir()
     os.makedirs(folder, exist_ok=True)
+    srcp = g.source_path() or pics[0].path                              # the connected picture, or this card's own last result when carrying on
     mp = os.path.join(folder, "marked_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
-    marked_image(QImage(pics[0].path), g.marks).save(mp, "PNG")
-    ordered = [pics[0], SimpleNamespace(path=mp)]
+    marked_image(QImage(srcp), g.marks).save(mp, "PNG")
+    ordered = [SimpleNamespace(path=srcp), SimpleNamespace(path=mp)]
     cno = 0
-    col = moves_collage(QImage(pics[0].path), g.marks)
+    col = moves_collage(QImage(srcp), g.marks)
     if col is not None:
         cp = os.path.join(folder, "moves_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
         col.save(cp, "PNG")

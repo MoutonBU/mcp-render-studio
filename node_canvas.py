@@ -2520,6 +2520,11 @@ class NodeCanvas(QGraphicsView):
             if getattr(d, "gen_model", ""):
                 self.generate_from(n, d.gen_model)
             return
+        if getattr(d, "gen_model", ""):                                   # Apply: the edit runs in a Mark & Edit card, where it can be carried on again and again (move it, turn it, flip it...)
+            try:
+                return self.apply_in_mark_node(n, src, d.marks, d.gen_model)
+            except Exception:
+                pass
         out = os.path.join(self.win.outputs_dir(), "%s_marked_%d.png" % (os.path.splitext(os.path.basename(src))[0][:40], int(time.time())))
         node_mark.marked_image(QImage(src), d.marks).save(out, "PNG")
         n.orig_path = src
@@ -2535,6 +2540,32 @@ class NodeCanvas(QGraphicsView):
             self.win.toast("%d mark%s on the picture. Connect it to a generator and press Generate." % (len(d.marks), "" if len(d.marks) == 1 else "s"))
         except Exception:
             pass
+
+    def apply_in_mark_node(self, n, src, marks, model):
+        """The marks made on a picture card are applied by a Mark & Edit card next to it (made if there is none yet). The picture card keeps its original; the Mark & Edit card keeps the result, and its 'Edit this result' button carries on from it."""
+        mk = next((w.dst for w in self.wires if w.src is n and getattr(w.dst, "kind", "") == "mark"), None)
+        if mk is None:
+            mk = self.add_tool("mark", n.pos() + QPointF(n.w + 160, 0))
+            self.connect_nodes(n, mk)
+        mk.loop_src = src if (getattr(n, "orig_path", "") and os.path.exists(src)) else ""
+        try:
+            mk.orig_btn.setVisible(bool(mk.loop_src))
+        except Exception:
+            pass
+        mk.marks = [dict(m) for m in marks]
+        mk.fill_models(self.win.model_names(), model)
+        try:
+            qi = QImage(src)
+            mp = qi.width() * qi.height() / 1e6
+            tiers = {"0.5K": 0.25, "1K": 1.0, "1.5K": 2.0, "2K": 4.0, "3K": 9.0, "4K": 16.0}
+            if hasattr(mk, "tier"):
+                best = min((t for t in tiers if mk.tier.findText(t) >= 0), key=lambda t: abs(tiers[t] - mp), default="")
+                if best:
+                    mk.tier.setCurrentIndex(mk.tier.findText(best))
+        except Exception:
+            pass
+        self.touch()
+        QTimer.singleShot(250, lambda: self.run_node(mk))
 
     def generate_from(self, n, model):
         """Sends a picture card to an Image Generator (the one it is already connected to, or a new one next to it) with this model, and generates."""
