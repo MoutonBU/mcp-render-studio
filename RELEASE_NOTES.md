@@ -1,3 +1,6 @@
+## 1.0.486
+- Match Angle (Room): glass. The new shot shows glass (a wine-room wall, windows, doors) only as a pale blue-green tint, and the AI took it for fog or a coloured wall and left the glass out. The prompt now lists every glass pane in the view (from the shot's glass pass): where it is, how big, how near, says the tint is only a marker, and asks for real clear glass with its frame and reflections and everything the reference shows behind it (racks, bottles) seen through it.
+
 ## 1.0.485
 - Match Angle (Room): when the Room viewer is closed, New angle no longer silently re-uses the last shot (the same angle again). It says so and tells you to keep the viewer open: the live shot is only taken from the viewer while it is open.
 

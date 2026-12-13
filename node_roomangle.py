@@ -434,6 +434,51 @@ def _rule_text(dep, proj, nref, sheet=False, out=False):
                    "sheet": (spart % {"n": sn}) if sheet else "", "ref": ref_no}
 
 
+def glass_text(shot_path):
+    """Where the glass panes are in the new shot (from the glass pass the Room viewer draws with every shot). In the shot, glass is only a pale blue-green tint; the model took that tint for fog or a coloured wall and left the glass out."""
+    try:
+        import re
+        import cv2
+        import numpy as np
+        m = re.search(r"room_shot_(\d+)", os.path.basename(shot_path))
+        if not m:
+            return ""
+        gp = os.path.join(os.path.dirname(shot_path), "room_glass_%s.png" % m.group(1))
+        if not os.path.exists(gp):
+            return ""
+        raw = cv2.imread(gp, cv2.IMREAD_UNCHANGED)                     # the glass pass has an alpha channel: opaque = glass
+        if raw is None:
+            return ""
+        if raw.ndim == 3 and raw.shape[2] == 4:
+            g = raw[:, :, :3].mean(axis=2).astype(np.uint8)
+            mask = (raw[:, :, 3] > 128).astype(np.uint8)
+        else:
+            g = raw if raw.ndim == 2 else raw.mean(axis=2).astype(np.uint8)
+            mask = (g < 250).astype(np.uint8)
+        h, w = g.shape
+        n, lab, st, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+        panes = []
+        for i in range(1, n):
+            x, y, bw, bh, a = [int(v) for v in st[i]]
+            if a < 0.004 * w * h or bw < 0.03 * w:
+                continue
+            near = float(g[lab == i].mean())                           # lighter = nearer
+            cx, cy = (x + bw / 2.0) / w, (y + bh / 2.0) / h
+            where = ("left" if cx < 0.34 else "right" if cx > 0.66 else "middle") + (" top" if cy < 0.33 else " bottom" if cy > 0.66 else "")
+            panes.append((near, where, round(100.0 * bw / w), round(100.0 * bh / h), a))
+        if not panes:
+            return ""
+        panes.sort(key=lambda t: -t[0])
+        lines = []
+        for near, where, pw, ph, a in panes[:5]:
+            lines.append("a pane at the %s of the frame (about %d%% of its width, %d%% of its height)%s" % (where.strip(), pw, ph, ", very near the camera" if near > 215 else ""))
+        return ("\nGLASS IN THIS VIEW (from the glass pass; authoritative): " + "; ".join(lines) + ". In picture 1 glass is drawn only as a pale blue-green tint: that tint is a MARKER, not a colour, fog or haze, and not a wall. "
+                "Draw each of these as REAL clear glass (a partition, a wine-room wall, a window or a door): nearly colourless, with a faint reflection, a thin frame or edge as in the reference, and everything the reference shows behind it (racks, bottles, shelves, furniture) seen through it, sharp and in place. "
+                "Never leave a glass pane out, never turn it into an opaque wall, and never draw it as blue mist.")
+    except Exception:
+        return ""
+
+
 def depth_pic(c, g):
     d = A.depth_nodes(c, g)
     return d[-1] if d else None
@@ -854,6 +899,8 @@ def run_roomangle(c, g):
         dofs = node_dof.sentence(getattr(g, "dof", None), post=True)
         if dofs:
             prompt += "\n" + dofs
+        if not custom:
+            prompt += glass_text(new.path)
         if plan:
             prompt += "\nSHOT PLAN FOR THIS VIEW (authoritative; follow it exactly):\n" + plan
         if nview_:
