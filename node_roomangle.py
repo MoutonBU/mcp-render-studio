@@ -9,8 +9,9 @@ import math
 import os
 import time
 
-from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QPushButton
+from PySide6.QtCore import QEvent, QObject
+from PySide6.QtGui import QCursor, QImage
+from PySide6.QtWidgets import QToolTip, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QPushButton
 
 import cloud_client
 import node_angle as A
@@ -434,6 +435,43 @@ def _rule_text(dep, proj, nref, sheet=False, out=False):
                    "sheet": (spart % {"n": sn}) if sheet else "", "ref": ref_no}
 
 
+class _Hover(QObject):
+    def __init__(self, w, fn):
+        super().__init__(w)
+        self.fn = fn
+        w.installEventFilter(self)
+
+    def eventFilter(self, o, e):
+        if e.type() == QEvent.Type.Enter:
+            self.fn()
+        return False
+
+
+def ref_notes(marks):
+    """What the user marked on the reference photo (an object picked with SAM 3, a box or a pin, with a sentence): each becomes a line with where it is in the reference."""
+    try:
+        import node_mark
+        lines = []
+        for m in marks or []:
+            if m.get("move") or m.get("auto"):
+                continue
+            t = (m.get("text") or "").strip()
+            if not t:
+                continue
+            bb = node_mark.mark_bbox(m)
+            where = ""
+            if bb:
+                cx, cy = (bb[0] + bb[2]) / 2.0, (bb[1] + bb[3]) / 2.0
+                where = ("left" if cx < 0.34 else "right" if cx > 0.66 else "middle") + (" top" if cy < 0.33 else " bottom" if cy > 0.66 else "")
+            lab = (m.get("label") or "").strip()
+            lines.append("- %s%s: %s" % ("At the %s of the reference" % where if where else "In the reference", (" (" + lab + ")") if lab and lab != "selected object" else "", t))
+        if not lines:
+            return ""
+        return ("\nNOTES ON THE REFERENCE PHOTO (marked by the user; authoritative; the reference itself is clean, with no marks on it). Carry each one into the new view wherever that object or area is visible from this camera, with the same material, design and details:\n" + "\n".join(lines))
+    except Exception:
+        return ""
+
+
 def glass_text(shot_path):
     """Where the glass panes are in the new shot (from the glass pass the Room viewer draws with every shot). In the shot, glass is only a pale blue-green tint; the model took that tint for fog or a coloured wall and left the glass out."""
     try:
@@ -519,6 +557,7 @@ class RoomAngleNode(GenNode):
     in_types = ("image",)
     single_input = False
     swapped = False
+    ref_marks = ()
     ref_path = ""
     outdoor = False
 
@@ -557,6 +596,11 @@ class RoomAngleNode(GenNode):
         self.view_btn.setToolTip("Open the Room viewer: walk round the 3D model, take the new shot and its depth map; they arrive on this card ready to run.")
         self.view_btn.clicked.connect(lambda: (A.open_site_viewer(self.canvas) if self.outdoor else A.open_room_viewer(self.canvas)))
         self.row.insertWidget(3, self.view_btn)
+        self.markref_btn = QPushButton("Mark reference")
+        self.markref_btn.setToolTip("Mark up the reference photo: click an object (SAM 3), a box or a pin and say what it is or what must stay (for example: this is the glass wine room, keep the racks). New angle reads every mark. Hover to see the reference with its marks.")
+        self.markref_btn.clicked.connect(self._mark_ref)
+        self._hover = _Hover(self.markref_btn, self._show_ref_tip)
+        self.row.insertWidget(4, self.markref_btn)
         import node_dof
         node_dof.attach(self)
         self.edit_cb = QCheckBox("Edit")
@@ -611,6 +655,53 @@ class RoomAngleNode(GenNode):
         self.prompt.setPlainText(t)
         self.canvas.run_node(self)
 
+    def _show_ref_tip(self):
+        """Hover over Mark reference: a small preview of the reference photo with its marks."""
+        try:
+            pth = self._ref_preview()
+            if pth:
+                QToolTip.showText(QCursor.pos(), '<img src="%s" width="420"><br>Click to mark it up. %d mark%s.' % (pth.replace("\\", "/"), len(self.ref_marks), "" if len(self.ref_marks) == 1 else "s"), self.markref_btn)
+        except Exception:
+            pass
+
+    def _ref_source(self):
+        """(clean reference picture path, the connected picture card it comes from or None)."""
+        refs, _ = room_roles(self.canvas, self)
+        if not refs:
+            return "", None
+        r = refs[0]
+        node = r if hasattr(r, "pic_marks") or hasattr(r, "orig_path") else None
+        return (getattr(r, "orig_path", "") or r.path), node
+
+    def _ref_preview(self):
+        src, _ = self._ref_source()
+        if not src or not os.path.exists(src):
+            return ""
+        import node_mark
+        im = QImage(src)
+        if im.isNull():
+            return ""
+        im = node_mark.marked_image(im, self.ref_marks, 900) if self.ref_marks else im.scaledToWidth(900)
+        out = os.path.join(self.canvas.win.outputs_dir(), "_refmarks_preview.png")
+        im.save(out, "PNG")
+        return out
+
+    def _mark_ref(self):
+        import node_mark
+        src, node = self._ref_source()
+        if not src or not os.path.exists(src):
+            self.status.setText("Pick or connect the reference photo first.")
+            return
+        start = list(self.ref_marks or (getattr(node, "pic_marks", None) or []))
+        d = node_mark.MarkDialog(self.canvas.window(), QImage(src), start, canvas=self.canvas, img_path=src)
+        if not d.exec():
+            return
+        self.ref_marks = [m for m in d.marks]
+        self.markref_btn.setText("Mark reference (%d)" % len(self.ref_marks) if self.ref_marks else "Mark reference")
+        self.status.setText("%d mark%s on the reference. New angle will read them." % (len(self.ref_marks), "" if len(self.ref_marks) == 1 else "s") if self.ref_marks else "Reference marks cleared.")
+        self.canvas.touch()
+        self.update()
+
     def _chain(self):
         p = getattr(self, "path", "")
         if not p or not os.path.exists(p):
@@ -655,7 +746,7 @@ class RoomAngleNode(GenNode):
             self.status.setText("1 New shot: %s  ·  2 Depth: %s  ·  3 Reference: %s" % (new.title if hasattr(new, "title") else "picture", d.title if d else "none", os.path.basename(refs[0].path) if len(refs) == 1 else "%d pictures" % len(refs)))
 
     def extra_json(self):
-        return dict(outdoor=self.outdoor, prompt=self.prompt.toPlainText(), auto=getattr(self, "_auto", ""), model=self.model.currentText(), swapped=self.swapped, ref_path=self.ref_path, read_first=self.read_btn.isChecked(), fix=self.fix_cb.isChecked(), lock2=self.lock_cb.isChecked(), two2=self.two_cb.isChecked(), sheet2=self.sheet_cb.isChecked(), iopts=self.image_opts())
+        return dict(outdoor=self.outdoor, prompt=self.prompt.toPlainText(), auto=getattr(self, "_auto", ""), model=self.model.currentText(), swapped=self.swapped, ref_marks=list(getattr(self, "ref_marks", []) or []), ref_path=self.ref_path, read_first=self.read_btn.isChecked(), fix=self.fix_cb.isChecked(), lock2=self.lock_cb.isChecked(), two2=self.two_cb.isChecked(), sheet2=self.sheet_cb.isChecked(), iopts=self.image_opts())
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
@@ -667,6 +758,11 @@ class RoomAngleNode(GenNode):
         if d.get("auto"):
             self._auto = d["auto"]
         self.swapped = bool(d.get("swapped", False))
+        self.ref_marks = list(d.get("ref_marks") or [])
+        try:
+            self.markref_btn.setText("Mark reference (%d)" % len(self.ref_marks) if self.ref_marks else "Mark reference")
+        except Exception:
+            pass
         self.ref_path = d.get("ref_path", "") or ""
         if self.ref_path:
             self.ref_btn.setText("Reference: " + os.path.basename(self.ref_path)[:18])
@@ -901,6 +997,7 @@ def run_roomangle(c, g):
             prompt += "\n" + dofs
         if not custom:
             prompt += glass_text(new.path)
+        prompt += ref_notes(getattr(g, "ref_marks", ()))
         if plan:
             prompt += "\nSHOT PLAN FOR THIS VIEW (authoritative; follow it exactly):\n" + plan
         if nview_:

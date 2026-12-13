@@ -1,3 +1,6 @@
+## 1.0.487
+- Match Angle (Room): "Mark reference" button. Opens the reference photo in the mark editor (click an object with SAM 3, box, pin) and you write what it is or what must stay (for example: this is the glass wine room, keep the racks). Hover over the button to see the reference with its marks. New angle reads every mark: each becomes a line in the prompt with where it is in the reference. The reference itself stays clean (no marks drawn on it). Marks are saved with the card.
+
 ## 1.0.486
 - Match Angle (Room): glass. The new shot shows glass (a wine-room wall, windows, doors) only as a pale blue-green tint, and the AI took it for fog or a coloured wall and left the glass out. The prompt now lists every glass pane in the view (from the shot's glass pass): where it is, how big, how near, says the tint is only a marker, and asks for real clear glass with its frame and reflections and everything the reference shows behind it (racks, bottles) seen through it.
 
