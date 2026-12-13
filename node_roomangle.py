@@ -110,11 +110,17 @@ def object_sheet(c, key, ref_path, names, prog, out=False):
     raw = A.load_memory(ck)
     if not raw:
         prog("Finding the furniture, fittings and objects in the reference...")
-        try:
+        def _go(lo):
             if only:
-                raw = A.ask(key, EXT_BOX_SYSTEM_LABELLED if out else BOX_SYSTEM_LABELLED, "Names: " + ", ".join(names), 900, [c._png_of(ref_path)[0]], low=False).strip()
+                return A.ask(key, EXT_BOX_SYSTEM_LABELLED if out else BOX_SYSTEM_LABELLED, "Names: " + ", ".join(names), 900, [c._png_of(ref_path)[0]], low=lo).strip()
             else:
-                raw = A.ask(key, EXT_BOX_SYSTEM if out else BOX_SYSTEM, "Names that must be included if visible: (none)", 1800, [A.small(c._png_of(ref_path)[0], 1600)], low=False).strip()
+                return A.ask(key, EXT_BOX_SYSTEM if out else BOX_SYSTEM, "Names that must be included if visible: (none)", 1800, [A.small(c._png_of(ref_path)[0], 1600)], low=lo).strip()
+        try:
+            try:
+                raw = _go(False)
+            except RuntimeError as ex0:
+                prog("Object finder, first try failed (%s); trying the lighter way..." % str(ex0)[:120])
+                raw = _go(True)
         except RuntimeError as ex:
             raw = ""
             try:
