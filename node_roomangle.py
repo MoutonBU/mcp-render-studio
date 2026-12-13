@@ -500,6 +500,31 @@ def ref_notes(marks):
         return ""
 
 
+def view_notes(marks):
+    """What the user marked on the NEW room shot: each text mark becomes a line saying where in the new picture it is and what must be drawn there. These are authoritative over the reference photo."""
+    try:
+        import node_mark
+        lines = []
+        for m in marks or []:
+            t = (m.get("text") or "").strip()
+            if not t:
+                continue
+            bb = node_mark.mark_bbox(m)
+            lab = (m.get("label") or "").strip()
+            lab = (" (" + lab + ")") if lab and lab != "selected object" else ""
+            if bb:
+                cx, cy = (bb[0] + bb[2]) / 2.0, (bb[1] + bb[3]) / 2.0
+                where = ("left" if cx < 0.34 else "right" if cx > 0.66 else "middle") + (" top" if cy < 0.33 else " bottom" if cy > 0.66 else "")
+                lines.append("- In the NEW picture, at the %s, from %d%% to %d%% across and %d%% to %d%% down%s: %s" % (where, round(bb[0] * 100), round(bb[2] * 100), round(bb[1] * 100), round(bb[3] * 100), lab, t))
+            else:
+                lines.append("- In the NEW picture%s: %s" % (lab, t))
+        if not lines:
+            return ""
+        return "\nMARKED BY THE USER ON THE NEW VIEW (authoritative: these places are exact; draw what is said at exactly that place, with the materials, colours and details of the reference photo; never draw the marks themselves):\n" + "\n".join(lines)
+    except Exception:
+        return ""
+
+
 def glass_text(shot_path):
     """Where the glass panes are in the new shot (from the glass pass the Room viewer draws with every shot). In the shot, glass is only a pale blue-green tint; the model took that tint for fog or a coloured wall and left the glass out."""
     try:
@@ -586,6 +611,7 @@ class RoomAngleNode(GenNode):
     single_input = False
     swapped = False
     ref_marks = ()
+    view_marks = ()
     ref_path = ""
     outdoor = False
 
@@ -629,6 +655,10 @@ class RoomAngleNode(GenNode):
         self.markref_btn.clicked.connect(self._mark_ref)
         self._hover = _Hover(self.markref_btn, self._show_ref_tip)
         self.row.insertWidget(4, self.markref_btn)
+        self.markview_btn = QPushButton("Mark new view")
+        self.markview_btn.setToolTip("Mark up the NEW room shot (the grey 3D view): draw a box or pin where something must be, for example the wine room with its racks, and say what it is. The AI is told exactly where in the new picture it goes.")
+        self.markview_btn.clicked.connect(self._mark_view)
+        self.row.insertWidget(5, self.markview_btn)
         import node_dof
         node_dof.attach(self)
         self.edit_cb = QCheckBox("Edit")
@@ -730,6 +760,22 @@ class RoomAngleNode(GenNode):
         self.canvas.touch()
         self.update()
 
+    def _mark_view(self):
+        import node_mark
+        _, new = room_roles(self.canvas, self)
+        src = getattr(new, "path", "") if new is not None else ""
+        if not src or not os.path.exists(src):
+            self.status.setText("Take a Room shot first: the new view must be connected to this card.")
+            return
+        d = node_mark.MarkDialog(self.canvas.window(), QImage(src), list(self.view_marks or []), canvas=self.canvas, img_path=src)
+        if not d.exec():
+            return
+        self.view_marks = [m for m in d.marks]
+        self.markview_btn.setText("Mark new view (%d)" % len(self.view_marks) if self.view_marks else "Mark new view")
+        self.status.setText("%d mark%s on the new view. New angle will tell the AI where each goes." % (len(self.view_marks), "" if len(self.view_marks) == 1 else "s") if self.view_marks else "New-view marks cleared.")
+        self.canvas.touch()
+        self.update()
+
     def _chain(self):
         p = getattr(self, "path", "")
         if not p or not os.path.exists(p):
@@ -774,7 +820,7 @@ class RoomAngleNode(GenNode):
             self.status.setText("1 New shot: %s  ·  2 Depth: %s  ·  3 Reference: %s" % (new.title if hasattr(new, "title") else "picture", d.title if d else "none", os.path.basename(refs[0].path) if len(refs) == 1 else "%d pictures" % len(refs)))
 
     def extra_json(self):
-        return dict(outdoor=self.outdoor, prompt=self.prompt.toPlainText(), auto=getattr(self, "_auto", ""), model=self.model.currentText(), swapped=self.swapped, ref_marks=list(getattr(self, "ref_marks", []) or []), ref_path=self.ref_path, read_first=self.read_btn.isChecked(), fix=self.fix_cb.isChecked(), lock2=self.lock_cb.isChecked(), two2=self.two_cb.isChecked(), sheet2=self.sheet_cb.isChecked(), iopts=self.image_opts())
+        return dict(outdoor=self.outdoor, prompt=self.prompt.toPlainText(), auto=getattr(self, "_auto", ""), model=self.model.currentText(), swapped=self.swapped, ref_marks=list(getattr(self, "ref_marks", []) or []), view_marks=list(getattr(self, "view_marks", []) or []), ref_path=self.ref_path, read_first=self.read_btn.isChecked(), fix=self.fix_cb.isChecked(), lock2=self.lock_cb.isChecked(), two2=self.two_cb.isChecked(), sheet2=self.sheet_cb.isChecked(), iopts=self.image_opts())
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
@@ -787,6 +833,11 @@ class RoomAngleNode(GenNode):
             self._auto = d["auto"]
         self.swapped = bool(d.get("swapped", False))
         self.ref_marks = list(d.get("ref_marks") or [])
+        self.view_marks = list(d.get("view_marks") or [])
+        try:
+            self.markview_btn.setText("Mark new view (%d)" % len(self.view_marks) if self.view_marks else "Mark new view")
+        except Exception:
+            pass
         try:
             self.markref_btn.setText("Mark reference (%d)" % len(self.ref_marks) if self.ref_marks else "Mark reference")
         except Exception:
@@ -1026,6 +1077,7 @@ def run_roomangle(c, g):
         if not custom:
             prompt += glass_text(new.path)
         prompt += ref_notes(getattr(g, "ref_marks", ()))
+        prompt += view_notes(getattr(g, "view_marks", ()))
         if plan:
             prompt += "\nSHOT PLAN FOR THIS VIEW (authoritative; follow it exactly):\n" + plan
         if nview_:

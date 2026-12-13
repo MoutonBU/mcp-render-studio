@@ -1,3 +1,6 @@
+## 1.0.492
+- Match Angle (Room): new button "Mark new view". Open the new grey room shot, draw a box or pin where something must be (for example the wine room with its racks, in the glass cubicle) and write what it is. The AI is told the exact place in the new picture (across / down in %) and draws it there with the reference photo's materials. The marks are never drawn into the picture.
+
 ## 1.0.491
 - Room viewer: new button "Go to the photo's camera". It puts the viewer exactly where the reference photo was taken (found automatically). A shot from there gives a clean projection; walk a little at a time from there to your new angle. Your last shot was 6.5 m away and turned 110 degrees from the photo, so the projection smeared and the AI got little of the wine room.
 
