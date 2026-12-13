@@ -452,19 +452,37 @@ def ref_notes(marks):
     try:
         import node_mark
         lines = []
+        def _w(cx, cy):
+            return ("left" if cx < 0.34 else "right" if cx > 0.66 else "middle") + (" top" if cy < 0.33 else " bottom" if cy > 0.66 else "")
+
         for m in marks or []:
-            if m.get("move") or m.get("auto"):
+            if m.get("auto"):
                 continue
             t = (m.get("text") or "").strip()
+            bb = node_mark.mark_bbox(m)
+            lab = (m.get("label") or "").strip()
+            lab = (" (" + lab + ")") if lab and lab != "selected object" else ""
+            if m.get("move") and bb:                                   # moved / scaled / turned / flipped object: where from, where to
+                g = node_mark.dest_geom(m)
+                fx, fy = (bb[0] + bb[2]) / 2.0, (bb[1] + bb[3]) / 2.0
+                tx, ty = g[0] / node_mark._ar(m), g[1]
+                bits = []
+                if abs(tx - fx) > 0.03 or abs(ty - fy) > 0.03:
+                    bits.append("move it from the %s of the reference to the %s of the reference (%d%% of the picture width %s, %d%% of its height %s)" % (_w(fx, fy), _w(tx, ty), round(abs(tx - fx) * 100), "to the right" if tx > fx else "to the left", round(abs(ty - fy) * 100), "down" if ty > fy else "up"))
+                sc = float(m.get("scale") or 1.0)
+                if abs(sc - 1.0) > 0.04:
+                    bits.append("make it %d%% of its size (%s)" % (round(sc * 100), "smaller" if sc < 1 else "bigger"))
+                if abs(float(m.get("rot") or 0.0)) > 3:
+                    bits.append("turn it %d degrees %s on its own spot" % (round(abs(m["rot"])), "clockwise" if m["rot"] > 0 else "anticlockwise"))
+                if m.get("flip"):
+                    bits.append("mirror it left to right (flip it horizontally)")
+                if bits or t:
+                    lines.append("- The object at the %s of the reference%s: %s%s. Keep the same object, design and material; where it stood, show what is naturally behind it; in the new view put it in the matching new place, with the right perspective, contact shadow and reflections." % (_w(fx, fy), lab, "; ".join(bits) or "change it", ("; also: " + t) if t else ""))
+                continue
             if not t:
                 continue
-            bb = node_mark.mark_bbox(m)
-            where = ""
-            if bb:
-                cx, cy = (bb[0] + bb[2]) / 2.0, (bb[1] + bb[3]) / 2.0
-                where = ("left" if cx < 0.34 else "right" if cx > 0.66 else "middle") + (" top" if cy < 0.33 else " bottom" if cy > 0.66 else "")
-            lab = (m.get("label") or "").strip()
-            lines.append("- %s%s: %s" % ("At the %s of the reference" % where if where else "In the reference", (" (" + lab + ")") if lab and lab != "selected object" else "", t))
+            where = _w((bb[0] + bb[2]) / 2.0, (bb[1] + bb[3]) / 2.0) if bb else ""
+            lines.append("- %s%s: %s" % ("At the %s of the reference" % where if where else "In the reference", lab, t))
         if not lines:
             return ""
         return ("\nNOTES ON THE REFERENCE PHOTO (marked by the user; authoritative; the reference itself is clean, with no marks on it). Carry each one into the new view wherever that object or area is visible from this camera, with the same material, design and details:\n" + "\n".join(lines))

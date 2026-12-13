@@ -1,3 +1,7 @@
+## 1.0.488
+- Flip: the mark editor has a new flip button (next to Move in the small box above a selection). It mirrors the object left to right; on its own it flips in place, with Move it moves, with the corner handles it scales, with the round handle it turns. The cut-out collage and the prompt use it.
+- Match Angle (Room) "Mark reference": moved, scaled, turned and flipped objects on the reference are now read too. Each becomes a line in the prompt: the object, where it was in the reference, where it goes (how far, which way), its new size, turn and flip, and that the new view must show it in the matching new place.
+
 ## 1.0.487
 - Match Angle (Room): "Mark reference" button. Opens the reference photo in the mark editor (click an object with SAM 3, box, pin) and you write what it is or what must stay (for example: this is the glass wine room, keep the racks). Hover over the button to see the reference with its marks. New angle reads every mark: each becomes a line in the prompt with where it is in the reference. The reference itself stays clean (no marks drawn on it). Marks are saved with the card.
 

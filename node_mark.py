@@ -211,7 +211,7 @@ def moves_collage(img, marks):
         tr = QTransform()
         tr.translate(g[0] / _ar(m) * W, g[1] * H)
         tr.rotate(g[4])
-        tr.scale(sc, sc)
+        tr.scale(-sc if m.get("flip") else sc, sc)
         tr.translate(-w / 2.0, -h / 2.0)
         p.setTransform(tr)
         p.drawImage(0, 0, piece)
@@ -580,6 +580,20 @@ class MarkDialog(QDialog):
         self._sync_pop()
 
     # ---- the small describe box that floats under the selected area: what to change, references (+), move, delete
+    def _pop_flip(self):
+        if not (0 <= self.sel < len(self.marks)):
+            return
+        m = self.marks[self.sel]
+        if m.get("flip"):
+            m.pop("flip", None)
+        else:
+            m["flip"] = True
+            if not m.get("move") and mark_bbox(m):
+                m["move"] = [0.0, 0.0]                              # flipped on its own spot
+        self.redraw()
+        self.rebuild_rows()
+        self._sync_pop()
+
     def _build_pop(self):
         from PySide6.QtWidgets import QFrame
         self.pop = QFrame(self.view.viewport())
@@ -598,6 +612,13 @@ class MarkDialog(QDialog):
         self.pop_move.setToolTip("Move: drag the area to where it should go (a selected area can also just be dragged)")
         self.pop_move.clicked.connect(lambda: self.set_tool("move"))
         top.addWidget(self.pop_move)
+        self.pop_flip = QToolButton()
+        self.pop_flip.setText("\u21C6")
+        self.pop_flip.setCheckable(True)
+        self.pop_flip.setFixedSize(30, 30)
+        self.pop_flip.setToolTip("Flip: mirror the object left to right (it stays where it is unless you also move it)")
+        self.pop_flip.clicked.connect(self._pop_flip)
+        top.addWidget(self.pop_flip)
         self.pop_del = QToolButton()
         self.pop_del.setText("\U0001F5D1")
         self.pop_del.setFixedSize(30, 30)
@@ -696,6 +717,10 @@ class MarkDialog(QDialog):
             plus.show()
             self.pop_refs.addStretch(1)
         self.pop_move.setChecked(self.tool == "move")
+        try:
+            self.pop_flip.setChecked(bool(self.marks[self.sel].get("flip")) if 0 <= self.sel < len(self.marks) else False)
+        except Exception:
+            pass
         if self._pop_off or self._dragging_now():
             self.pop.hide()
             return
@@ -1055,7 +1080,7 @@ class MarkRow(QWidget):
         if m.get("move"):
             mvb = QPushButton("Moved: click to put it back")
             mvb.setStyleSheet("color:#27d3ff;")
-            mvb.clicked.connect(lambda: ([m.pop(k, None) for k in ("move", "scale", "rot")], dlg.redraw(), dlg.rebuild_rows()))
+            mvb.clicked.connect(lambda: ([m.pop(k, None) for k in ("move", "scale", "rot", "flip")], dlg.redraw(), dlg.rebuild_rows()))
             v.addWidget(mvb)
         self.preset = QComboBox()
         self.preset.addItems(["What should happen?", "Change the colour...", "Change the material...", "Replace with the reference picture", "Replace with a different one (describe)", "Remove it", "Make it lighter", "Make it darker", "Make it cleaner and newer", "Keep exactly, only fix the light"])
@@ -1230,6 +1255,8 @@ def mark_prompt(marks, own, texts, ref_numbers, clean=0, collage_no=0):
                 tw += " The cyan box is %d%% of the size of the object's old place: make the object that much %s." % (round(float(m["scale"]) * 100), "smaller" if m["scale"] < 1 else "bigger")
             if abs(float(m.get("rot") or 0.0)) > 3:
                 tw += " The cyan box is turned %d degrees %s: turn the object the same way (a turn on its own spot, seen from the camera)." % (round(abs(m["rot"])), "clockwise" if m["rot"] > 0 else "anticlockwise")
+            if m.get("flip"):
+                tw += " Mirror the object left to right (flip it horizontally, as in a mirror), keeping its design."
             t = ("MOVE the object marked %d (red) to the cyan box marked %d> (same object, shape, material and design; its size follows the cyan box)." % (i + 1, i + 1)) + tw + (" "
                  "Where it stood, rebuild what is naturally behind it (floor, wall, skirting, shadows). At its new place give it correct perspective, a contact shadow and fitting reflections.") + (" Then also: " + t if t else "")
         elif not t:
