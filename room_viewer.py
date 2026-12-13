@@ -1256,6 +1256,10 @@ class RoomViewer(QDialog):
         pass
         self.ref_box.setToolTip("Your finished render of this room: it is connected to the Match Angle card as the reference, so the shot is painted with its furniture, materials and light.")
         r3.addWidget(self.ref_box)
+        self.goref_btn = QPushButton("Go to the photo's camera")
+        self.goref_btn.setToolTip("Puts the Room viewer exactly where the reference photo was taken. Take a shot from there and the projection is clean; then walk a little at a time to your new angle.")
+        self.goref_btn.clicked.connect(self.go_ref_camera)
+        r3.addWidget(self.goref_btn)
         r3.addWidget(QLabel("  Send to"))
         self.to_box = QComboBox()
         pass
@@ -1950,6 +1954,21 @@ class RoomViewer(QDialog):
         except Exception:
             pass
         return False
+
+    def go_ref_camera(self, *_):
+        p = self._ref_path()
+        if not p:
+            self.status.setText("No reference photo: set it on the Match Angle card (or in the Reference picture list).")
+            return
+        try:
+            import json
+            with open(self._lock_file(p)) as jf:
+                d = json.load(jf)
+            self.eye.put(tuple(d["state"]))
+            self.changed()
+            self.status.setText("The viewer is now where the reference photo was taken. Take a shot here, or walk a little at a time to your new angle.")
+        except Exception:
+            self.status.setText("The camera of this photo is not known yet: press New angle once and it is found.")
 
     def _lock_file(self, path):
         import node_angle as A

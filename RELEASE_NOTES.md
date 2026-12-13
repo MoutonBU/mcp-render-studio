@@ -1,3 +1,6 @@
+## 1.0.491
+- Room viewer: new button "Go to the photo's camera". It puts the viewer exactly where the reference photo was taken (found automatically). A shot from there gives a clean projection; walk a little at a time from there to your new angle. Your last shot was 6.5 m away and turned 110 degrees from the photo, so the projection smeared and the AI got little of the wine room.
+
 ## 1.0.490
 - Match Angle (Room): found why no projection was made on your last runs. The Room viewer only looked at its own "reference" list, which was empty, and ignored the reference photo set on the Match Angle card, so it never tried to place the photo. It now uses the card's reference when the list has none.
 
