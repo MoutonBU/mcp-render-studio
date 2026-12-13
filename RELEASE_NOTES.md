@@ -1,3 +1,6 @@
+## 1.0.490
+- Match Angle (Room): found why no projection was made on your last runs. The Room viewer only looked at its own "reference" list, which was empty, and ignored the reference photo set on the Match Angle card, so it never tried to place the photo. It now uses the card's reference when the list has none.
+
 ## 1.0.489
 - Match Angle (Room): the projection was missing on your latest runs. The new automatic search for a reference photo's camera gave up on your big model (too slow, and it never reached a match), so no projection was made and the AI had only the grey 3D shot and the photo: wine room, cupboard colours and details came out wrong. Now it first compares the photo with ALL your earlier shot cameras (not just the last nine) on a lighter copy of the model (a few seconds), and takes the best one when it is clearly better than the rest (on your files the photo's camera scored 0.34, the next best 0.18). The slow search from scratch is only a last resort, with a stricter match.
 - Object sheet (wine room, cupboards, basin, tap): when the object finder fails it now tries again the lighter way, and the reason is written to the log (it failed silently on every run since last night).

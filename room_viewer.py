@@ -1883,7 +1883,16 @@ class RoomViewer(QDialog):
     def _ref_path(self):
         n = self.ref_box.currentData()
         p = getattr(n, "path", "") if n is not None else ""
-        return p if p and os.path.exists(p) else ""
+        if not (p and os.path.exists(p)):                      # nothing picked in this list: the reference set on the Match Angle card itself (its own reference box) is used
+            import node_roomangle as RA
+            sc = getattr(self, "_card_now", None)
+            cands = [sc] if sc is not None else [x for x in self.c.nodes if isinstance(x, RA.RoomAngleNode)]
+            for x in cands:
+                q = getattr(x, "ref_path", "")
+                if q and os.path.exists(q):
+                    return q
+            return ""
+        return p
 
     def _camera_for(self, parts, path, folder, prog, cam_now):
         """The camera a reference photo was taken from, without the user doing anything: a picture the program made itself keeps its own camera; a photo found earlier is remembered; otherwise the camera is searched for."""
@@ -2294,6 +2303,7 @@ class RoomViewer(QDialog):
     def take_shot(self, sync_card=None, then=None):
         if not sync_card:                                          # the button's clicked(bool) signal passes False here: that is "no card", the normal Take shot
             sync_card = None
+        self._card_now = sync_card
         if self.mesh is None:
             self.status.setText("Open a 3D model first.")
             return
