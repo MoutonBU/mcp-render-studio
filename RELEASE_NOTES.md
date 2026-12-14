@@ -1,3 +1,6 @@
+## 1.0.496
+- Match Angle (Room): what the 3D shot shows behind a glass door or window (roof beams, steps, floor slab: a covered patio) is now treated as real architecture. The prompt says to draw that covered space through the clear glass, with the same beams, steps and proportions, finished like the reference, and never a plain garden, sky or white glow. Glass panes also get the same instruction in the glass notes.
+
 ## 1.0.495
 - Room viewer, IFC: colours now come from ArchiCAD's own surfaces. An IFC only carries one flat fallback colour per material (hence red-brown beams and white walls), not ArchiCAD's surface colours or textures. The viewer now looks each material up by name in archicad_surfaces.json (in the MOT Studio Render folder, read from the open ArchiCAD project: 382 surfaces) and uses ArchiCAD's surface colour. Materials without a match keep the IFC colour. IFC models are re-read once (new cache).
 - Pictures of the textures (timber grain, plaster) are not in an IFC. For those, save from ArchiCAD 3D window as Wavefront OBJ (File > Save As > .obj): the viewer already loads its textures.

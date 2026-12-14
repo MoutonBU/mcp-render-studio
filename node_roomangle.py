@@ -34,7 +34,8 @@ ROOM_RULE = ("Make ONE photorealistic interior photograph.\n"
              "%(sheet)s"
              "The plain grey and beige blocks in picture 1 are only untextured placeholders for the furniture (a bed is a box, a lamp a cylinder): never copy their colour, material or plain shape, draw the real designed object from the reference instead.\n"
              "EVERY colour in picture 1 is a placeholder, not only grey and beige: dark grey cupboards, brown floors or wall panels, teal or blue-green surfaces. Take the colour, material and finish of every cupboard, wall, floor, worktop, splashback and ceiling from the reference photo (and the projection), never from picture 1. "
-             "A pale blue-green transparent-looking surface in picture 1 is GLASS (a glass wall or glass room), never a painted wall: draw clear glass and show what is behind or inside it as in the reference (for example a wine room with racks of bottles).\n"
+             "A pale blue-green transparent-looking surface in picture 1 is GLASS (a glass wall or glass room), never a painted wall: draw clear glass and show what is behind or inside it as in the reference (for example a wine room with racks of bottles). "
+             "WHAT PICTURE 1 SHOWS BEHIND A GLASS DOOR OR WINDOW IS REAL ARCHITECTURE: roof beams and a roof or ceiling, steps, a floor slab, columns, walls (for example a COVERED PATIO). Draw it as a real built space, with the same layout, beams, steps and proportions, finished like the reference (floor, ceiling, furniture, plants), seen through the clear glass. Never replace it with a plain garden, sky or blank white glow.\n"
              "PICTURE %(ref)s is the FINISHED REFERENCE render of the same room (the approved look). Copy from it everything that stands in or fills the room: all materials, finishes and colours, the furniture design, "
              "fabrics, cushions, bed linen and its folds, curtains and how they hang, rugs, lamps, decor and objects, the view outside the windows, and the lighting direction, colour and time of day. "
              "A piece of furniture appears in the new view ONLY if it physically stands inside what picture 1 shows; then it keeps its design, size and details. "
@@ -567,7 +568,7 @@ def glass_text(shot_path):
             lines.append("a pane at the %s of the frame (about %d%% of its width, %d%% of its height)%s" % (where.strip(), pw, ph, ", very near the camera" if near > 215 else ""))
         return ("\nGLASS IN THIS VIEW (from the glass pass; authoritative): " + "; ".join(lines) + ". In picture 1 glass is drawn only as a pale blue-green tint: that tint is a MARKER, not a colour, fog or haze, and not a wall. "
                 "Draw each of these as REAL clear glass (a partition, a wine-room wall, a window or a door): nearly colourless, with a faint reflection, a thin frame or edge as in the reference, and everything the reference shows behind it (racks, bottles, shelves, furniture) seen through it, sharp and in place. "
-                "Never leave a glass pane out, never turn it into an opaque wall, and never draw it as blue mist.")
+                "Never leave a glass pane out, never turn it into an opaque wall, and never draw it as blue mist. Behind each glass door or window, draw the space that picture 1 shows there (beams, steps, floor, walls): if it is a roofed outdoor area, draw that covered patio, not just a garden.")
     except Exception:
         return ""
 
