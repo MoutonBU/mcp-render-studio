@@ -523,7 +523,7 @@ def view_notes(marks):
                 lines.append("- In the NEW picture%s: %s" % (lab, t))
         if not lines:
             return ""
-        return "\nMARKED BY THE USER ON THE NEW VIEW (authoritative: these places are exact; draw what is said at exactly that place, with the materials, colours and details of the reference photo; never draw the marks themselves):\n" + "\n".join(lines)
+        return ("\nFURNITURE AND DETAILS THE USER ADDS TO THE NEW VIEW (these OVERRIDE every rule above that says nothing may be added or that only what picture 1 shows may appear; picture 1 is an empty room, so these are NOT in it and you MUST draw each one, fully visible, large and clearly recognisable, standing on the floor or against the wall at exactly the marked place, with its real design, colours and fabrics from the reference photo and the object sheet; a marked box is where the object's whole visible body goes, it must not stay empty floor; never draw the marks themselves):\n" + "\n".join(lines) + "\n")
     except Exception:
         return ""
 

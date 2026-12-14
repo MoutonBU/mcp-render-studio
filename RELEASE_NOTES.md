@@ -1,3 +1,6 @@
+## 1.0.497
+- Match Angle (Room), Mark new view: marks that name furniture (bed, sofa...) were ignored, because the prompt still said nothing may be added to picture 1. The marks now come with an explicit override: picture 1 is an empty room, each marked object MUST be drawn, whole and clearly visible, at the marked place, with its design and colours from the reference and the object sheet.
+
 ## 1.0.496
 - Match Angle (Room): what the 3D shot shows behind a glass door or window (roof beams, steps, floor slab: a covered patio) is now treated as real architecture. The prompt says to draw that covered space through the clear glass, with the same beams, steps and proportions, finished like the reference, and never a plain garden, sky or white glow. Glass panes also get the same instruction in the glass notes.
 
