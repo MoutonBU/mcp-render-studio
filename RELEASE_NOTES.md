@@ -1,3 +1,9 @@
+## 1.0.494
+- Video Timeline: new action **Fix faces**. Connect a clear, front-on picture of the face it should be, pick the clip, press Generate. The face is tracked through the clip (SAM 3), cut out, redrawn by MiniMax H3 reference-to-video with the FaceSwap LoRA (the person from your picture, with the clip's own expression, lip movement and head turns) and pasted back with a soft edge. The rest of the clip and its sound stay as they were. Runs on this computer: no credits. Clips are done in parts of up to 121 frames.
+- Our own ComfyUI nodes for it (mot_nodes/mot_face.py): MOT Face Crop, MOT Face Paste Back, MOT Mask to Video Latent. No other node packs are needed.
+- Needs on this computer: the FaceSwap LoRA, the SAM 3.1 checkpoint, the H3 video and audio VAEs, an H3 reference model and an H3 reference speed LoRA. If one is missing, the card says which.
+- First version: not yet tested on a real clip on your computer. Try a short clip first.
+
 ## 1.0.493
 - Match Angle (Room), all models (made for Nano Banana Pro 3, which copied the grey shot): the prompt now says every colour of the 3D shot is a placeholder (dark cupboards, brown panels, teal surfaces), takes finishes from the reference, and says a pale blue-green surface is glass, never a painted wall, with the wine room and racks showing inside it.
 
