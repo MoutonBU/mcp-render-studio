@@ -1,3 +1,7 @@
+## 1.0.495
+- Room viewer, IFC: colours now come from ArchiCAD's own surfaces. An IFC only carries one flat fallback colour per material (hence red-brown beams and white walls), not ArchiCAD's surface colours or textures. The viewer now looks each material up by name in archicad_surfaces.json (in the MOT Studio Render folder, read from the open ArchiCAD project: 382 surfaces) and uses ArchiCAD's surface colour. Materials without a match keep the IFC colour. IFC models are re-read once (new cache).
+- Pictures of the textures (timber grain, plaster) are not in an IFC. For those, save from ArchiCAD 3D window as Wavefront OBJ (File > Save As > .obj): the viewer already loads its textures.
+
 ## 1.0.494
 - Video Timeline: new action **Fix faces**. Connect a clear, front-on picture of the face it should be, pick the clip, press Generate. The face is tracked through the clip (SAM 3), cut out, redrawn by MiniMax H3 reference-to-video with the FaceSwap LoRA (the person from your picture, with the clip's own expression, lip movement and head turns) and pasted back with a soft edge. The rest of the clip and its sound stay as they were. Runs on this computer: no credits. Clips are done in parts of up to 121 frames.
 - Our own ComfyUI nodes for it (mot_nodes/mot_face.py): MOT Face Crop, MOT Face Paste Back, MOT Mask to Video Latent. No other node packs are needed.

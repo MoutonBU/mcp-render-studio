@@ -443,10 +443,60 @@ def _ifc_cache_file(path):
     try:
         import mot_studio_render as M
         st = os.stat(path)
-        key = hashlib.sha1(("%s|%d|%d|v4" % (os.path.abspath(path), st.st_size, int(st.st_mtime))).encode("utf-8")).hexdigest()[:20]
+        key = hashlib.sha1(("%s|%d|%d|v5|%d" % (os.path.abspath(path), st.st_size, int(st.st_mtime), _ac_stamp())).encode("utf-8")).hexdigest()[:20]
         return os.path.join(M.DATA_DIR, "ifc_cache", key + ".npz")
     except Exception:
         return ""
+
+
+LAST_IFC_NOTE = [""]
+UNMATCHED = set()
+_AC = {}
+
+
+def _ac_file():
+    try:
+        import mot_studio_render as M
+        return os.path.join(M.DATA_DIR, "archicad_surfaces.json")
+    except Exception:
+        return ""
+
+
+def _ac_stamp():
+    try:
+        return int(os.stat(_ac_file()).st_mtime)
+    except Exception:
+        return 0
+
+
+def _ac_surfaces():
+    """ArchiCAD's own surface colours {name lower: (r, g, b)} from archicad_surfaces.json (read from the open project), so the IFC gets the colours ArchiCAD shows, not the flat fallback colour of the export."""
+    st = _ac_stamp()
+    if _AC.get("stamp") != st:
+        d = {}
+        try:
+            import json
+            with open(_ac_file(), encoding="utf-8") as f:
+                for k, v in json.load(f).items():
+                    d[k.strip().lower()] = tuple(int(x) for x in v["rgb"])
+        except Exception:
+            d = {}
+        _AC["stamp"], _AC["map"] = st, d
+    return _AC["map"]
+
+
+def _ac_lookup(name):
+    mp = _ac_surfaces()
+    if not mp or not name:
+        return None
+    n = name.strip().lower()
+    if n in mp:
+        return mp[n]
+    for sep in ("/", "|", ":"):
+        for part in n.split(sep):
+            if part.strip() in mp:
+                return mp[part.strip()]
+    return None
 
 
 def _ifc_colour(m):
@@ -463,6 +513,14 @@ def _ifc_colour(m):
 def _ifc_rgba(m):
     """The material's colour as the model has it, plus how see-through it is (255 = solid). Glass is found by the style's transparency or by a name like glass / glazing."""
     r, g, b = _ifc_colour(m)
+    try:
+        ac = _ac_lookup(str(getattr(m, "name", "") or ""))
+        if ac:
+            r, g, b = ac
+        else:
+            UNMATCHED.add(str(getattr(m, "name", "") or ""))
+    except Exception:
+        pass
     a = 1.0
     try:
         t = m.transparency
@@ -484,7 +542,6 @@ def _load_ifc(path, progress=None):
     return v.tolist(), fa.tolist(), [tuple(c[:3]) for c in col.tolist()], None
 
 
-LAST_IFC_NOTE = [""]
 
 
 def load_ifc_soup(path, y_up=False, progress=None):
