@@ -1057,7 +1057,7 @@ class ForgeWindow(QMainWindow):
         if lp:
             self.setWindowIcon(QIcon(lp))
         self.resize(1360, 880)
-        self.setStyleSheet(QSS)
+        self.setStyleSheet(look.theme_qss(QSS))
         self.sc = Scene()
         self.tool = "select"
         self.path = ""

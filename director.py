@@ -1,6 +1,7 @@
 """Director's Cut: the inputs panel. Pictures, videos, audio and text are added here with plain buttons (or dropped in), and feed the Video Timeline card beside it.
 Behind the scenes each input is a card on the Director canvas, joined to the timeline card; the canvas shows only the timeline card, so there is no workspace to manage."""
 import os
+import look
 
 from PySide6.QtCore import QPointF, QSize, Qt
 from PySide6.QtGui import QIcon, QPixmap
@@ -41,7 +42,7 @@ class Inputs(QWidget):
         sa.setWidgetResizable(True)
         sa.setFrameShape(QFrame.Shape.NoFrame)
         sa.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        sa.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        sa.setStyleSheet(look.theme_qss("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }"))
         outer.addWidget(sa)
         inner = QWidget()
         sa.setWidget(inner)
@@ -63,7 +64,7 @@ class Inputs(QWidget):
     # ---------- sections
     def _frame(self, title, hint):
         f = QFrame()
-        f.setStyleSheet("QFrame#sec{background:#151412;border:1px solid #2a2721;border-radius:10px;}")
+        f.setStyleSheet(look.theme_qss("QFrame#sec{background:#151412;border:1px solid #2a2721;border-radius:10px;}"))
         f.setObjectName("sec")
         lay = QVBoxLayout(f)
         lay.setContentsMargins(10, 8, 10, 10)
@@ -72,7 +73,7 @@ class Inputs(QWidget):
         lay.addWidget(t)
         h = QLabel(hint)
         h.setWordWrap(True)
-        h.setStyleSheet("color:#8a8f98;font-size:11px;")
+        h.setStyleSheet(look.theme_qss("color:#8a8f98;font-size:11px;"))
         lay.addWidget(h)
         return f, lay
 
@@ -80,7 +81,7 @@ class Inputs(QWidget):
         f, lay = self._frame(title, hint)
         lst = QListWidget()
         lst.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
-        lst.setStyleSheet("QListWidget{background:#0e0d0c;border:1px solid #2a2721;border-radius:6px;} QListWidget::item:selected{background:#2a2518;border:1px solid #b39a55;}")
+        lst.setStyleSheet(look.theme_qss("QListWidget{background:#0e0d0c;border:1px solid #2a2721;border-radius:6px;} QListWidget::item:selected{background:#2a2518;border:1px solid #b39a55;}"))
         if kind == "image":
             lst.setViewMode(QListWidget.ViewMode.IconMode)
             lst.setIconSize(QSize(72, 54))
@@ -117,7 +118,7 @@ class Inputs(QWidget):
         self.text = QPlainTextEdit()
         self.text.setFixedHeight(84)
         self.text.setPlaceholderText("e.g. a quiet winter morning, the owner says: 'Welcome home.'")
-        self.text.setStyleSheet("QPlainTextEdit{background:#0e0d0c;border:1px solid #2a2721;border-radius:6px;color:#eceef0;}")
+        self.text.setStyleSheet(look.theme_qss("QPlainTextEdit{background:#0e0d0c;border:1px solid #2a2721;border-radius:6px;color:#eceef0;}"))
         self.text.textChanged.connect(self._text_changed)
         lay.addWidget(self.text)
         return f

@@ -1,3 +1,9 @@
+## 1.1.002
+
+- Graphite brings dark panels, lime controls and the original gold MOT mark across the suite. Classic gold remains available.
+- Director’s Cut now combines media, the player, shot controls and an editable sequence. Advanced tools use the same timeline.
+- Inspect footage at source size and preview sharpening without altering the clip. Paused previews now scale to the viewer up to 1920 pixels wide.
+
 ## 1.1.001
 - Site viewer: load a location, open Aerial environment and register a north-up image by marking the site centre and entering its full width in metres. Adjust relief and neighbouring heights, trace missing roofs, and optionally add OpenStreetMap roads and shrubs. Registration is saved per workspace and location. Reopen and apply to restore it.
 - Frame the final camera and open Drone approach. Scrub the path, export a local 24 fps MP4, or send two keyframes to a video card. Local renders are 3D previews. Review source credits before sharing.

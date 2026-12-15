@@ -14,6 +14,7 @@ All times are seconds on the timeline. `compose` renders the model with the vide
 """
 import copy
 import os
+import look
 import subprocess
 import tempfile
 
@@ -202,7 +203,7 @@ def frame_at(m, t, out_png, width=480):
     order = {tr["id"]: i for i, tr in enumerate(sorted((x for x in m["tracks"] if x["kind"] == "video"), key=lambda x: int(x["id"][1:])))}
     for c in m["clips"]:
         tr = track(m, c["track"]) or {}
-        if tr.get("kind") == "video" and c["start"] <= t < clip_end(c) and (best is None or order.get(c["track"], 0) > order.get(best["track"], 0)):
+        if tr.get("kind") == "video" and not _off(m, c) and c["start"] <= t < clip_end(c) and (best is None or order.get(c["track"], 0) > order.get(best["track"], 0)):
             best = c
     if best is None:
         return False
@@ -258,6 +259,9 @@ class TimelineView(QWidget):
     def rows(self):
         out, y = [], RULER_H
         for tr in self.m["tracks"]:
+            if (getattr(self, "compact_tracks", False) and tr["id"] not in ("V1", "A1")
+                    and not any(c["track"] == tr["id"] for c in self.m["clips"])):
+                continue
             h = ROW_H[tr["kind"]]
             out.append((tr, y, h))
             y += h + 2
@@ -326,9 +330,9 @@ class TimelineView(QWidget):
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.fillRect(self.rect(), QColor("#121110"))
+        p.fillRect(self.rect(), look.tc("#121110"))
         rows, bottom = self.rows()
-        p.setPen(QColor("#9aa0a8"))
+        p.setPen(look.tc("#9aa0a8"))
         f = QFont()
         f.setPixelSize(10)
         p.setFont(f)
@@ -338,17 +342,17 @@ class TimelineView(QWidget):
             p.drawLine(int(x), RULER_H - 8, int(x), RULER_H)
             p.drawText(int(x) + 3, RULER_H - 11, ("%ds" % s) if s < 60 or step < 60 else "%dm" % (s // 60) if s % 60 == 0 else "%dm%02d" % (s // 60, s % 60))
         for tr, y, h in rows:
-            p.fillRect(QRectF(0, y, self.width(), h), QColor("#1b1a17"))
-            p.fillRect(QRectF(0, y, HEAD_W - 4, h), QColor("#24211c"))
-            p.setPen(QColor("#eceef0"))
+            p.fillRect(QRectF(0, y, self.width(), h), look.tc("#1b1a17"))
+            p.fillRect(QRectF(0, y, HEAD_W - 4, h), look.tc("#24211c"))
+            p.setPen(look.tc("#eceef0"))
             p.drawText(QRectF(8, y + 2, 40, 16), Qt.AlignmentFlag.AlignLeft, tr["id"])
             for i, (key, lab) in enumerate((("ref", "Ref"), ("mask", "Mask"), ("mute", "Mute"))):
                 r = self.switch_rect(y, i)
                 on = bool(tr.get(key))
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor({"ref": "#3f8a80", "mask": "#a8507a", "mute": "#8f7a3e"}[key]) if on else QColor("#3a352b"))
+                p.setBrush(QColor({"ref": "#3f8a80", "mask": "#a8507a", "mute": "#8f7a3e"}[key]) if on else look.tc("#3a352b"))
                 p.drawRoundedRect(r, 3, 3)
-                p.setPen(QColor("#ffffff" if on else "#9a9ea6"))
+                p.setPen(look.tc("#ffffff" if on else "#9a9ea6"))
                 p.drawText(r, Qt.AlignmentFlag.AlignCenter, lab)
         for c in self.m["clips"]:
             r = self.clip_rect(c)
@@ -360,16 +364,27 @@ class TimelineView(QWidget):
                 base = "#3f8a80"
             if tr.get("mask"):
                 base = "#a8507a"
-            p.setBrush(QColor(base))
+            p.setBrush(look.tc(base))
             on = c["id"] in self.sels
-            p.setPen(QPen(QColor("#e8d28a" if c["id"] == self.sel else "#cdb675"), 2) if on else QPen(QColor("#0d0d0c"), 1))
+            p.setPen(QPen(look.tc("#e8d28a" if c["id"] == self.sel else "#cdb675"), 2) if on else QPen(look.tc("#0d0d0c"), 1))
             p.drawRoundedRect(r, 3, 3)
             if on:
-                p.fillRect(r.adjusted(1, 1, -1, -1), QColor(205, 182, 117, 55))
+                p.fillRect(r.adjusted(1, 1, -1, -1), look.tc("#b39a55", 45))
+            pm = getattr(self,"thumbs",{}).get((c["path"],round(c["in"],3)))
+            if pm and r.width()>30 and r.height()>26:
+                p.save()
+                p.setClipRect(r.adjusted(2,20,-2,-2))
+                h = int(r.height()-22)
+                w = max(1, int(h*pm.width()/pm.height()))
+                left = int(r.left())+2
+                for x in range(left, int(r.right()), w):
+                    if x+w >= _e.rect().left() and x <= _e.rect().right():
+                        p.drawPixmap(x,int(r.top())+20,w,h,pm)
+                p.restore()
             if r.width() > 26:
                 p.save()
                 p.setClipRect(r)
-                p.setPen(QColor("#ffffff"))
+                p.setPen(look.tc("#ffffff"))
                 p.drawText(r.adjusted(5, 2, -4, -2), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, "%s  %.1fs" % (c.get("name", ""), c["dur"]))
                 p.restore()
             p.setPen(Qt.PenStyle.NoPen)
@@ -381,20 +396,20 @@ class TimelineView(QWidget):
                 w = min(r.width(), c["fade_out"] * self.pps)
                 p.drawPolygon([QPointF(r.right(), r.top()), QPointF(r.right() - w, r.top()), QPointF(r.right(), r.bottom())])
         if not self.m["clips"]:
-            p.setPen(QColor("#6c7078"))
+            p.setPen(look.tc("#6c7078"))
             p.drawText(QRectF(HEAD_W + 10, RULER_H, 520, 40), Qt.AlignmentFlag.AlignVCenter, "Drop video or audio files here, or press Add clip...")
         for c in self.m["clips"]:
             if c.get("seam"):
                 r = self.clip_rect(c)
                 if not r.isNull():
                     p.setPen(Qt.PenStyle.NoPen)
-                    p.setBrush(QColor("#4fae6b"))
+                    p.setBrush(look.tc("#4fae6b"))
                     p.drawRect(QRectF(r.left() - 2, r.top(), 4, r.height()))
         x = self.x_of(self.t)
-        p.setPen(QPen(QColor("#b39a55"), 2))
+        p.setPen(QPen(look.tc("#b39a55"), 2))
         p.drawLine(int(x), 0, int(x), self.height())
         if self.band is not None:
-            p.setPen(QPen(QColor("#e8d28a"), 1, Qt.PenStyle.DashLine))
+            p.setPen(QPen(look.tc("#e8d28a"), 1, Qt.PenStyle.DashLine))
             p.setBrush(QColor(232, 210, 138, 40))
             p.drawRect(self.band)
         p.end()

@@ -207,7 +207,8 @@ class Studio(W.QDialog):
         self.canvas, self.card, self.panel = canvas, card, panel
         self.setWindowTitle("MOT  /  Film Studio")
         self.resize(1160, 770)
-        self.setStyleSheet("""
+        import look
+        self.setStyleSheet(look.theme_qss("""
             QDialog { background:#15191f; }
             QWidget { color:#e5eaf1; font: 13px 'Segoe UI'; }
             QLineEdit, QPlainTextEdit, QComboBox, QAbstractSpinBox, QTableWidget, QListView {
@@ -220,7 +221,7 @@ class Studio(W.QDialog):
             QHeaderView::section { background:#232b34; color:#bccad8; border:none; padding:7px; }
             QTableWidget { gridline-color:#2b3540; }
             QLabel#section { font-weight:600; color:#88dec9; }
-        """)
+        """))
         self.path = Path(str(canvas.store) + ".film.json")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.data = json.loads(self.path.read_text(encoding="utf8")) if self.path.exists() else {}

@@ -551,7 +551,7 @@ class _Player(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         p.fillRect(self.rect(), QColor("#0a0a09"))
-        fr = self.proxy._frame if self.active() else None
+        fr = self.proxy._frame if self.is_playing() or (self.active() and self._still.isNull()) else None
         pm = QPixmap.fromImage(fr) if fr is not None else self._still
         if pm is not None and not pm.isNull():
             s = pm.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
@@ -602,6 +602,7 @@ def _tl_play(self):
     import timeline_editor as TE
     if _tl_playing(self):
         self.tl_prev.pause()
+        _tl_frame(self)
         _tl_set_play_text(self)
         return False
     m = _model(self)
@@ -668,7 +669,7 @@ def _tl_frame(self):
             os.remove(out)
     except OSError:
         pass
-    if TE.frame_at(_model(self), self.tl_view.t, out, 256):
+    if TE.frame_at(_model(self), self.tl_view.t, out, max(320, min(1920, self.tl_prev.width()))):
         self.tl_prev.setPixmap(QPixmap(out).scaled(self.tl_prev.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
     else:
         self.tl_prev.setPixmap(QPixmap())

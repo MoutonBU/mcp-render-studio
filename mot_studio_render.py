@@ -85,6 +85,8 @@ def lq(css):
 def final_qss():
     base = look.STUDIO_QSS + look.design_qss() + look.density_qss()                 # the colours and the button shape are separate choices
     q = look.light_qss(base) if look.light() else look.theme_qss(base)
+    if look.graphite():
+        q += look.GRAPHITE_QSS
     return q.replace("@TICK@", look._tick_png()).replace("@UP@", look._arrow_png(True)).replace("@DOWN@", look._arrow_png(False))
 
 
@@ -472,8 +474,9 @@ class MainWindow(QMainWindow):
 
     def page(self, title):
         w = QWidget()
+        w.setObjectName("studioPage")
         v = QVBoxLayout(w)
-        self._dp(v, 36, 24, 36, 24)
+        self._dp(v, 24, 18, 24, 18)
         v.setSpacing(16)
         top = QHBoxLayout()
         bb = QPushButton("\u2039  Back")
@@ -508,6 +511,7 @@ class MainWindow(QMainWindow):
         if p is self.director_page:
             self._director_open()
         elif prev is self.director_page:
+            self.desk.detach()
             self.director.save()
         if p is self.home_page:
             self.refresh_recent()
@@ -686,109 +690,70 @@ class MainWindow(QMainWindow):
         if getattr(self, "sb_cost", None) is not None:
             self.sb_cost.setText(text or "")
 
-    def _place_logo(self):
-        w = getattr(self, "mid_w", None)
-        h = getattr(self, "_hdr", None)
-        if w is None or h is None:
-            return
-        t = getattr(self, "title_lab", None)
-        if t is not None:                            # a label's size hint ignores the letter spacing, so the title was clipped: give it its real width
-            t.setMinimumWidth(int(t.fontMetrics().horizontalAdvance(t.text()) + 3.2 * len(t.text()) + 20))
-        w.layout().invalidate()
-        w.layout().activate()
-        w.setFixedWidth(max(w.sizeHint().width(), t.minimumWidth() if t is not None else 0))
-        w.adjustSize()
-        h.setMinimumHeight(w.height() + 14)          # the header keeps room for the logo now that it floats over the middle
-        w.move(max(0, (h.width() - w.width()) // 2), 8)
-        w.raise_()
-
-    # ---------- header and menu
     def _build_header(self):
-        h = QWidget()
+        h = QFrame()
+        h.setObjectName("studioHeader")
         lay = QHBoxLayout(h)
-        lay.setContentsMargins(24, 10, 24, 4)
+        lay.setContentsMargins(16, 8, 16, 8)
+        lay.setSpacing(9)
+        self.logo_lab = QLabel()
+        lay.addWidget(self.logo_lab)
+        self.title_lab = QLabel("MOT STUDIO")
+        self.title_lab.setStyleSheet("font-size:16px; font-weight:800; letter-spacing:1px; padding-right:14px;")
+        lay.addWidget(self.title_lab)
+        self._hdr = h
         self.mode_btn = QPushButton()
         self.mode_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.mode_btn.clicked.connect(self.pick_look)
         self.mode_btn.setToolTip("Change the look of the whole program")
-        self.sheet(self.mode_btn, "QPushButton{background:#151412;border:1px solid #3a352b;border-radius:15px;padding:5px 14px;}")
-        lay.addWidget(self.mode_btn, 0, Qt.AlignmentFlag.AlignTop)
+        self.sheet(self.mode_btn, "QPushButton{background:#151412;border:1px solid #3a352b;border-radius:6px;padding:5px 14px;}")
+        lay.addWidget(self.mode_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         self.goto_btn = QPushButton("  Go to...   Ctrl+K")
         self.goto_btn.setToolTip("Jump to a page or run a common action")
         self.goto_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.goto_btn.clicked.connect(self.quick_menu)
-        self.sheet(self.goto_btn, "QPushButton{background:#151412;border:1px solid #3a352b;border-radius:15px;padding:5px 16px;color:#b8bec6;}QPushButton:hover{border:1px solid #b39a55;color:#eceef0;}")
-        lay.addWidget(self.goto_btn, 0, Qt.AlignmentFlag.AlignTop)
+        self.sheet(self.goto_btn, "QPushButton{background:#151412;border:1px solid #3a352b;border-radius:6px;padding:5px 10px;color:#b8bec6;}QPushButton:hover{border:1px solid #b39a55;color:#eceef0;}")
+        lay.addWidget(self.goto_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         from PySide6.QtGui import QShortcut, QKeySequence
         QShortcut(QKeySequence("Ctrl+K"), self, activated=self.quick_menu)
         lay.addStretch(1)
-        self.mid_w = QWidget(h)                      # the logo and title sit over the middle of the header, exactly centred whatever the buttons beside it need
-        mid = QVBoxLayout(self.mid_w)
-        mid.setContentsMargins(0, 0, 0, 0)
-        mid.setSpacing(2)
-        self.logo_lab = QLabel()
-        self.logo_lab.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        mid.addWidget(self.logo_lab)
-        t = QLabel("MOT STUDIO")
-        f = QFont(t.font())
-        f.setBold(True)
-        f.setPointSizeF(10.5)
-        f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 3.2)
-        t.setFont(f)
-        t.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.title_lab = t
-        mid.addWidget(t)
-        lay.addStretch(1)
-        self._hdr = h
-        from PySide6.QtCore import QObject, QEvent
-
-        class _Centre(QObject):
-            def __init__(s_, owner):
-                super().__init__(owner)
-                s_.o = owner
-
-            def eventFilter(s_, obj, ev):
-                if ev.type() in (QEvent.Type.Resize, QEvent.Type.Show):
-                    s_.o._place_logo()
-                return False
-        self._hdr.installEventFilter(_Centre(self))
         self.or_bal = QPushButton("")
         self.or_bal.setCursor(Qt.CursorShape.PointingHandCursor)
         self.or_bal.setToolTip("Credit left on your OpenRouter account. Click to refresh.")
         self.or_bal.clicked.connect(lambda: self.refresh_balance())
         self.or_bal.hide()
-        lay.addWidget(self.or_bal, 0, Qt.AlignmentFlag.AlignTop)
+        lay.addWidget(self.or_bal, 0, Qt.AlignmentFlag.AlignVCenter)
         self.bal = QPushButton("")
         self.bal.setCursor(Qt.CursorShape.PointingHandCursor)
         self.bal.setToolTip("Credits left on your Comfy account. Click to refresh.")
         self.bal.clicked.connect(lambda: self.refresh_balance())
         self.bal.hide()
-        lay.addWidget(self.bal, 0, Qt.AlignmentFlag.AlignTop)
+        lay.addWidget(self.bal, 0, Qt.AlignmentFlag.AlignVCenter)
         import download_manager
         self.dl_btn = QPushButton("")
         self.dl_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.dl_btn.setToolTip("Downloads running in the background. Click to see them.")
-        self.dl_btn.setStyleSheet("QPushButton{background:#1e1c18;border:1px solid #b39a55;border-radius:14px;color:#e0cf94;font-weight:600;padding:5px 14px;}")
+        self.sheet(self.dl_btn, "QPushButton{background:#1e1c18;border:1px solid #b39a55;border-radius:14px;color:#e0cf94;font-weight:600;padding:5px 14px;}")
         self.dl_btn.clicked.connect(download_manager.show_active)
         self.dl_btn.hide()
-        lay.addWidget(self.dl_btn, 0, Qt.AlignmentFlag.AlignTop)
+        lay.addWidget(self.dl_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         download_manager.hub.changed.connect(lambda t: (self.dl_btn.setText("\u2193  " + t), self.dl_btn.setVisible(bool(t))))
         self.users_btn = QPushButton("Users")
         self.users_btn.setToolTip("Who may use MOT Studio Render (administrator only)")
         self.users_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.users_btn.hide()
         self.users_btn.clicked.connect(lambda: __import__("account").UsersDialog(self).exec())
-        lay.addWidget(self.users_btn, 0, Qt.AlignmentFlag.AlignTop)
+        lay.addWidget(self.users_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         self.models_btn = QPushButton("New models")
         self.models_btn.setToolTip("Check for new AI cloud models: asks the Comfy cloud which picture and video models your key can use now and adds any new ones to every model list in the tool.")
         self.models_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.models_btn.clicked.connect(lambda: self.catalog_refresh(manual=True))
-        lay.addWidget(self.models_btn, 0, Qt.AlignmentFlag.AlignTop)
+        lay.addWidget(self.models_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         self.out_btn = QPushButton("Sign out")
         self.out_btn.setToolTip("Signed in as " + (SETTINGS.get("acct_email") or "-"))
         self.out_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.out_btn.clicked.connect(self.sign_out)
-        lay.addWidget(self.out_btn, 0, Qt.AlignmentFlag.AlignTop)
+        lay.addWidget(self.out_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         _th = __import__("threading")
 
         self._adm_n = -1
@@ -817,15 +782,14 @@ class MainWindow(QMainWindow):
         self.pill = QPushButton()
         self.pill.setCursor(Qt.CursorShape.PointingHandCursor)
         self.pill.clicked.connect(lambda: self.show_page(self.account_page))
-        lay.addWidget(self.pill, 0, Qt.AlignmentFlag.AlignTop)
+        lay.addWidget(self.pill, 0, Qt.AlignmentFlag.AlignVCenter)
         self._style_header()
         return h
 
     def _style_header(self):
         compact = getattr(self, "_compact", False)          # inside a tool the header shrinks, as in the Practice Suite
-        self.logo_lab.setPixmap(look.logo_pixmap().scaledToHeight(30 if compact else 64, Qt.TransformationMode.SmoothTransformation))
-        self._place_logo()
-        self.title_lab.setVisible(not compact)
+        self.logo_lab.setPixmap(look.logo_pixmap().scaledToHeight(32 if compact else 38, Qt.TransformationMode.SmoothTransformation))
+        self.title_lab.setVisible(True)
         self.mode_btn.setIcon(look.make_icon("sun", "#eceef0", 16))
         self.mode_btn.setText("  " + look.THEMES[look.look_key()][0])
 
@@ -876,22 +840,29 @@ class MainWindow(QMainWindow):
         b = QPushButton()
         b.setCursor(Qt.CursorShape.PointingHandCursor)
         b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        b.setMinimumSize(220, 168)
+        b.setMinimumSize(225, 146)
         b.setToolTip("Open " + title + "\n" + sub)
-        lab = QLabel("<div align='center'><b style='font-size:20px'>%s</b><br><br>%s</div>" % (title, sub), b)
+        self.sheet(b, "QPushButton{background:#151412;border:1px solid #2a2721;border-radius:9px;} QPushButton:hover{background:#1e1c18;border-color:#b39a55;}")
+        layout = QVBoxLayout(b)
+        layout.setContentsMargins(19, 16, 19, 16)
+        layout.setSpacing(6)
+        top = QHBoxLayout()
+        top.addWidget(self.icon_label(ico, "#b39a55", 28, 32))
+        top.addStretch()
+        arrow = QLabel("↗")
+        self.sheet(arrow, "font-size:18px;color:#9aa0a8;")
+        top.addWidget(arrow)
+        layout.addLayout(top)
+        layout.addStretch()
+        heading = QLabel(title)
+        heading.setStyleSheet("font-size:18px;font-weight:650;")
+        layout.addWidget(heading)
+        lab = QLabel(sub)
         lab.setWordWrap(True)
-        lab.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
-        lab.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        icl = self.icon_label(ico, col, 72, 104)
-        b.setStyleSheet("QPushButton{border:1px solid transparent;border-radius:14px;} QPushButton:hover{border:1px solid %s;}" % col)
-        b.setProperty("glow", col)
-        bl = QVBoxLayout(b)
-        self._dp(bl, 16, 16, 16, 16)
-        bl.setSpacing(-14)
-        bl.addStretch(1)
-        bl.addWidget(icl, 0, Qt.AlignmentFlag.AlignHCenter)
-        bl.addWidget(lab, 0)
-        bl.addStretch(1)
+        self.sheet(lab, "font-size:12px;color:#b0b6be;")
+        layout.addWidget(lab)
+        for widget in b.findChildren(QLabel):
+            widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         b.clicked.connect(lambda _=False: self.show_page(target))
         return b
 
@@ -905,7 +876,7 @@ class MainWindow(QMainWindow):
             b.setCheckable(True)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setMinimumHeight(64)
-            b.setStyleSheet("QPushButton{text-align:left;padding:8px 18px;border-radius:12px;border:1px solid #2a2721;background:#121110;color:#b8bec6;font-size:12px;}"
+            self.sheet(b, "QPushButton{text-align:left;padding:8px 18px;border-radius:7px;border:1px solid #2a2721;background:#121110;color:#b8bec6;font-size:12px;}"
                             "QPushButton:hover{background:#1e1c18;color:#eceef0;}QPushButton:checked{background:#2a2721;border:1px solid #c9b36e;color:#e0cf94;font-weight:700;}")
             b.clicked.connect(lambda _=False, k=key: self._suite_set(k, True))
             self.suite_btns[key] = b
@@ -1003,21 +974,22 @@ class MainWindow(QMainWindow):
         self._suite_set(SETTINGS.get("suite_tab", "ai"), False)
         v = av
         g = QGridLayout()
-        g.setSpacing(24)
-        tiles = (("Workspace", "Nodes on an endless canvas: pictures, generators and wires between them. Chain edits, like a flow chart.", "plan", "#c9b36e", lambda: self.show_page(self.nodes_page)),
-                 ("Render", "Open an ArchiCAD screenshot, mark up what must change, and turn it into a rendered picture.", "image", "#b39a55", lambda: self.show_page(self.render_page)),
-                 ("Models", "Which AI models suit your graphics card, and your own ComfyUI workflows.", "layers", "#cdb675", lambda: self.show_page(self.models_page)),
-                 ("Cloud account", "Paste your Comfy API key and use cloud models such as Seedream 5.5 straight away, nothing to install.", "globe", "#e0cf94", lambda: self.show_page(self.account_page)),
-                 ("Gallery", "Every picture you have made, ready to use again as a starting point.", "folder", "#9a8446", lambda: self.show_page(self.gallery_page)),
-                 ("Director's Cut", "Your own room for video: feed in your pictures, say what happens, hunt seeds, and cut the footage on a timeline.", "film", "#d8c27a", lambda: self.show_page(self.director_page)))
+        g.setSpacing(12)
+        tiles = (("Workspace", "Connect images, generators and edits on a node canvas.", "plan", "#c9b36e", lambda: self.show_page(self.nodes_page)),
+                 ("Render", "Mark up an Archicad view and generate a finished render.", "image", "#b39a55", lambda: self.show_page(self.render_page)),
+                 ("Models", "Manage local models, GPU settings and ComfyUI workflows.", "layers", "#cdb675", lambda: self.show_page(self.models_page)),
+                 ("Cloud account", "Manage providers, API keys and credit balances.", "globe", "#e0cf94", lambda: self.show_page(self.account_page)),
+                 ("Gallery", "Browse saved renders and reuse your favourite images.", "folder", "#9a8446", lambda: self.show_page(self.gallery_page)),
+                 ("Director's Cut", "Generate shots, review takes and edit your timeline.", "film", "#d8c27a", lambda: self.show_page(self.director_page)))
         for i, (t, s, ic, col, tgt) in enumerate(tiles):
             b = self._tile(t, s, ic, col, None)
             b.clicked.disconnect()
             b.clicked.connect(lambda _=False, f=tgt: f())
-            g.addWidget(b, i // 2, i % 2)
+            g.addWidget(b, i // 3, i % 3)
         for k in (0, 1):
             g.setRowStretch(k, 1)
             g.setColumnStretch(k, 1)
+        g.setColumnStretch(2, 1)
         v.addLayout(g, 1)
         rh = QHBoxLayout()
         rh.addWidget(QLabel("<span style='font-size:15px; font-weight:700;'>Jump back in</span>"))
@@ -1317,6 +1289,7 @@ class MainWindow(QMainWindow):
             while lay.count():
                 it = lay.takeAt(0)
                 if it.widget():
+                    it.widget().hide()
                     it.widget().deleteLater()
             cur = store.get()["id"]
             for p in store.all():
@@ -1324,7 +1297,7 @@ class MainWindow(QMainWindow):
                 on = p["id"] == cur
                 b.setCursor(Qt.CursorShape.PointingHandCursor)
                 b.setToolTip("%s '%s'. Click to open it; right-click to rename or remove." % ("Director's Cut folder" if here else "Workspace", p["name"]))
-                b.setStyleSheet("QPushButton{background:%s;border:1px solid %s;border-radius:14px;color:%s;font-weight:600;padding:5px 14px;}QPushButton:hover{border-color:#cdb675;}" % (("#b39a55", "#b39a55", "#1a1608") if on else ("transparent", "#2a2721", "#cdb675")))
+                b.setStyleSheet(lq("QPushButton{background:%s;border:1px solid %s;border-radius:6px;color:%s;font-weight:600;padding:5px 14px;}QPushButton:hover{border-color:#cdb675;}" % (("#b39a55", "#b39a55", "#1a1608") if on else ("transparent", "#2a2721", "#cdb675"))))
                 b.clicked.connect(lambda _=False, i=p["id"], h=here: self.switch_director(i) if h else self.switch_project(i))
                 b.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
                 b.customContextMenuRequested.connect(lambda pos, i=p["id"], bb=b, h=here: self._ws_menu(i, bb.mapToGlobal(pos), h))
@@ -1334,7 +1307,7 @@ class MainWindow(QMainWindow):
                 nb = QPushButton(txt)
                 nb.setToolTip(tip)
                 nb.setCursor(Qt.CursorShape.PointingHandCursor)
-                nb.setStyleSheet("QPushButton{background:transparent;border:1px dashed #5a5238;border-radius:14px;color:#cdb675;font-weight:600;padding:5px 12px;}QPushButton:hover{border-color:#cdb675;}")
+                nb.setStyleSheet(lq("QPushButton{background:transparent;border:1px dashed #5a5238;border-radius:6px;color:#cdb675;font-weight:600;padding:5px 12px;}QPushButton:hover{border-color:#cdb675;}"))
                 nb.clicked.connect(lambda _=False, f=fn: f())
                 lay.addWidget(nb)
             lay.addStretch(1)
@@ -1408,13 +1381,25 @@ class MainWindow(QMainWindow):
         v.setContentsMargins(0, 12, 0, 0)
         top = v.itemAt(0).layout()
         top.setContentsMargins(36, 0, 36, 0)
-        top.insertWidget(2, QLabel("<span style='color:#8a8f98;'>&nbsp;&nbsp;1 Add your pictures, videos and audio  \u2192  2 Say what happens, press Generate  \u2192  3 Pick the best take and cut it on the timeline</span>"))
+        from cut_workspace import Desk
+        v.setSpacing(5)
+        top.setContentsMargins(12, 0, 12, 0)
+        self.cut_switch = QPushButton("Advanced tools")
+        self.cut_switch.clicked.connect(self.toggle_cut)
+        top.addWidget(self.cut_switch)
+        self.cut_stack = QStackedWidget()
+        self.desk = Desk(self)
+        self.cut_stack.addWidget(self.desk)
+        classic = QWidget()
+        self.cut_stack.addWidget(classic)
+        self.cut_stack.setCurrentIndex(1 if SETTINGS.get("cut_advanced") else 0)
+        self.cut_switch.setText("Studio view" if self.cut_stack.currentIndex() else "Advanced tools")
         body = QHBoxLayout()
         body.setContentsMargins(36, 0, 36, 0)
         body.setSpacing(12)
         self.dir_strip = QWidget()
         self.dir_lay = QHBoxLayout(self.dir_strip)
-        self.dir_lay.setContentsMargins(36, 0, 36, 6)
+        self.dir_lay.setContentsMargins(12, 0, 12, 2)
         self.dir_lay.setSpacing(6)
         v.addWidget(self.dir_strip)
         self.director = NodeCanvas(self, self._director_store())
@@ -1424,7 +1409,8 @@ class MainWindow(QMainWindow):
         self.dir_inputs = director.Inputs(self.director)
         body.addWidget(self.dir_inputs)
         body.addWidget(self.director, 1)
-        v.addLayout(body, 1)
+        classic.setLayout(body)
+        v.addWidget(self.cut_stack, 1)
         self._director_loaded = False
         self._director_pid = self.dprojects.get()["id"]
         self._refresh_ws_strip()
@@ -1437,6 +1423,7 @@ class MainWindow(QMainWindow):
     def _director_open(self):
         d = self.director
         if self._director_loaded and self._director_pid != self.dprojects.get()["id"]:       # another Director's Cut folder was opened: load it
+            self.desk.detach()
             self._director_pid = self.dprojects.get()["id"]
             d.open_store(self._director_store())
             n = next((x for x in d.nodes if getattr(x, "kind", "") == "timeline"), None)
@@ -1458,7 +1445,20 @@ class MainWindow(QMainWindow):
                 d.save()
             self.dir_inputs.attach(n)
             self.dir_inputs.sync()
-        QTimer.singleShot(0, self._director_zoom)
+        if self.cut_stack.currentIndex()==0:
+            self.desk.mount(self.dir_inputs.tnode)
+        else:
+            QTimer.singleShot(0, self._director_zoom)
+
+    def toggle_cut(self):
+        advanced = self.cut_stack.currentIndex()==0
+        if advanced:
+            self.desk.detach()
+        self.cut_stack.setCurrentIndex(int(advanced))
+        self.cut_switch.setText("Studio view" if advanced else "Advanced tools")
+        SETTINGS["cut_advanced"] = advanced
+        save_settings()
+        self._director_open()
 
     def _director_zoom(self):
         """Readable size: the card fills about 70% of the width and the view starts at its top (scroll or drag down for the rest)."""
@@ -2598,6 +2598,7 @@ class MainWindow(QMainWindow):
             lab.setPixmap(look.icon_pixmap(name, col, size, 4))
         self._style_header()
         self._style_sidebar()
+        self._refresh_ws_strip()
         self.nodes.restyle()
         if hasattr(self, "director"):
             self.director.restyle()

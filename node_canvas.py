@@ -1342,7 +1342,7 @@ class GenNode(Node):
             c = dict(bg="#ffffff", tx="#151412", ed="#f1f2f4", bd="#c9ccd2", bt="#e6e8eb")
         else:
             c = dict(bg="#151412", tx="#eceef0", ed="#0a0a09", bd="#2a2721", bt="#1e1c18")
-        self.gw.setStyleSheet("QWidget#gw{background:%(bg)s;border-bottom-left-radius:12px;border-bottom-right-radius:12px;} QWidget{color:%(tx)s;}"
+        self.gw.setStyleSheet(look.theme_qss("QWidget#gw{background:%(bg)s;border-bottom-left-radius:12px;border-bottom-right-radius:12px;} QWidget{color:%(tx)s;}"
                               "QLabel{background:transparent;} QPlainTextEdit{background:%(ed)s;border:1px solid %(bd)s;border-radius:8px;padding:4px;}"
                               "QListWidget{background:%(ed)s;border:1px solid %(bd)s;border-radius:8px;} QListWidget::item:selected{background:#b39a55;color:#1a1608;}"
                               "QComboBox,QSpinBox,QDoubleSpinBox{background:%(bt)s;border:1px solid %(bd)s;border-radius:8px;padding:3px 8px;}"
@@ -1355,7 +1355,7 @@ class GenNode(Node):
                               "QPushButton#run:pressed{background:#8f7a3e;border-color:#8f7a3e;}"
                               "QComboBox:hover,QSpinBox:hover,QDoubleSpinBox:hover{border:1px solid #cdb675;background:#26221a;}"
                               "QPlainTextEdit:hover{border:1px solid #6f6140;}"
-                              "QPlainTextEdit:focus{border:1px solid #b39a55;}" % c)
+                              "QPlainTextEdit:focus{border:1px solid #b39a55;}" % c))
         import card_fx
         card_fx.refresh(self.gw)
         QTimer.singleShot(0, lambda: card_fx.install(self.gw))     # the buttons are made after the first apply_theme
@@ -2917,7 +2917,7 @@ class NodeCanvas(QGraphicsView):
     def drawBackground(self, p, rect):
         c = pal()
         p.fillRect(rect, QColor(c["bg"]))
-        if not look.light():
+        if not look.light() and not look.graphite():
             # soft light that stays with the window (not with the canvas): warm glow high up, darker low corners
             vw, vh = self.viewport().width(), self.viewport().height()
             key = (vw, vh, str(look.theme()), look.light())

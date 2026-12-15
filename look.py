@@ -19,7 +19,8 @@ def light():
 
 
 # ---- looks: the dark look recoloured. Each look turns the warm greys into a tinted dark and the gold accent into its own accent colour.
-THEMES = {"": ("Studio Dark", None),
+THEMES = {"": ("Graphite", None),
+          "gold": ("Classic Gold", None),
           "light": ("Studio Light", None),
           "midnight": ("Midnight Blue", dict(bg_h=218, bg_s=0.36, acc_h=198)),
           "violet": ("Graphite Violet", dict(bg_h=262, bg_s=0.26, acc_h=272, acc_l=0.12)),
@@ -37,10 +38,33 @@ def look_key():
     return "light" if light() else theme()
 
 
+# The mark itself always retains its original gold. Only interface colours change.
+GRAPHITE = {
+    "#1b1a17":"#191b1f", "#24211c":"#22252a", "#e8d28a":"#d3f879", "#0e0d0c":"#101215", "#2a2518":"#344127", "#4a6a8a":"#304151",
+    "#0a0a09":"#101114", "#0d0d0c":"#0d0f11", "#121110":"#141619",
+    "#151412":"#191b1f", "#171510":"#101215", "#1e1c18":"#22252a",
+    "#2a2721":"#303339", "#2d2a21":"#2f333b", "#3a352b":"#3b4048",
+    "#4a4435":"#3c4149", "#524b3a":"#494e57", "#6f6140":"#555f63",
+    "#b39a55":"#d3f879", "#cdb675":"#defb98", "#c9b36e":"#d3f879",
+    "#e0cf94":"#dcf8a0", "#8f7a3e":"#a7c95b", "#1a1608":"#14170e",
+    "#d9c27a":"#d3f879", "#d8c27a":"#d3f879", "#d8c488":"#bac2cd",
+    "#2e2818":"#2d3823", "#3a3320":"#39472b", "#26221a":"#272d27",
+    "#f3ecd5":"#eeffe0", "#9a8446":"#c4e581", "#80ddc7":"#d3f879",
+    "#88dec9":"#d3f879", "#275a68":"#39472b", "#23262b":"#191b1f",
+    "#2a2d33":"#23262a", "#202328":"#141619", "#3a3e46":"#33383e",
+}
+
+
+def graphite():
+    return not light() and not theme()
+
+
 def tint_hex(hx):
     """One colour of the dark look in the chosen look: neutral dark greys take the look's tint, the gold accent takes its accent hue."""
     t = theme()
-    if not t or light():
+    if graphite():
+        return GRAPHITE.get(hx.lower(), hx)
+    if t == "gold" or light():
         return hx
     key = (t, hx.lower())
     if key in _TINT_CACHE:
@@ -166,7 +190,7 @@ def design_qss():
 
 def theme_qss(qss):
     t = theme()
-    if not t:
+    if t == "gold" or light():
         return qss
     return re.sub(r"#[0-9a-fA-F]{6}\b", lambda m: tint_hex(m.group(0)), qss)
 
@@ -186,7 +210,7 @@ def tc(color, alpha=None):
 
 def QApplication_instance():
     from PySide6.QtWidgets import QApplication
-    return QApplication_instance()
+    return QApplication.instance()
 
 
 ICON_SVG = {
@@ -261,6 +285,8 @@ def icon_svg(name, color="#eceef0", stroke=1.8):
         stroke = stroke * _UT.ICON_WEIGHT[0]
     if color == "#eceef0" and light():
         color = "#2a2721"
+    if graphite():
+        color = tint_hex(color)
     body = ICON_SVG.get(name, ICON_SVG["info"]).replace("currentColor", color)
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%s" '
             'stroke-width="%s" stroke-linecap="round" stroke-linejoin="round">%s</svg>' % (color, stroke, body))
@@ -544,7 +570,7 @@ def mode_palette(app=None):
              if dark else
              dict(win="#f3f4f6", text="#151412", base="#ffffff", alt="#f6f7f9", btn="#ffffff", tip="#ffffff", mute="#8a8f98",
                   light="#ffffff", mid="#c9ccd2", dk="#9aa0a8", link="#b0102a"))
-        if dark and theme():
+        if dark:
             c = {k: tint_hex(v) for k, v in c.items()}
         pal = QPalette()
         R = QPalette.ColorRole
@@ -565,3 +591,36 @@ def mode_palette(app=None):
             pass
     except Exception:
         pass
+
+
+GRAPHITE_QSS = '''
+QMainWindow#rsMain, QWidget#studioPage { background:#101215; }
+QFrame#studioHeader { background:#141619; border-bottom:1px solid #303339; }
+QFrame#studioHeader QPushButton { padding:5px 10px; border-radius:6px; }
+QPushButton { background:#24272c; border:1px solid #363a42; border-radius:6px; padding:6px 12px; }
+QPushButton:hover { background:#30343a; border-color:#626b75; }
+QPushButton:pressed { background:#101114; }
+QPushButton[accent="true"], QPushButton#run, QDialogButtonBox QPushButton:default {
+ background:#d3f879; color:#14170e; border:1px solid #d3f879; font-weight:650; padding:7px 14px; border-radius:6px; }
+QPushButton[accent="true"]:hover,QPushButton#run:hover { background:#e2ff9f; color:#11150c; }
+QPushButton:disabled { color:#818895; background:#1d2024; border-color:#303339; }
+QPushButton:checked,QToolButton:checked { background:#344127; color:#d3f879; border-color:#586d35; }
+QComboBox,QLineEdit,QSpinBox,QDoubleSpinBox,QPlainTextEdit,QTextEdit { background:#101215; border:1px solid #373c44; border-radius:6px; selection-background-color:#40532e; selection-color:white; }
+QLineEdit:focus,QComboBox:focus,QPlainTextEdit:focus,QTextEdit:focus,QPushButton:focus { border-color:#a7c95b; }
+QGroupBox#xaGroup { background:#191b1f; border:1px solid #303339; border-radius:8px; }
+QTabBar::tab:selected { color:#d3f879; border-bottom:2px solid #d3f879; background:#22252a; }
+QMenuBar,QStatusBar {background:#101114;}
+QMenu::item:selected,QAbstractItemView::item:selected {background:#39472b; color:#ecffd0;}
+QHeaderView::section {background:#23262b;color:#bbc2ca;border:0;padding:6px;}
+QSlider::groove:horizontal {background:#41464e;height:4px;border-radius:2px;}
+QSlider::sub-page:horizontal {background:#d3f879;}
+QSlider::handle:horizontal {background:#d3f879;width:12px;margin:-4px 0;border-radius:6px;}
+QFrame#cutPanel { background:#191b1f; border:1px solid #303339; border-radius:7px; }
+QLabel#cutTitle {font-weight:650;font-size:14px;}
+QLabel#cutMuted {color:#aab1bb;font-size:12px;}
+QLabel#timecode {color:#d3f879;font-family:Consolas;font-size:13px;}
+QPushButton#cutTool {padding:5px 9px;font-size:12px;}
+QListWidget#footage {background:transparent;border:0;outline:0;}
+QListWidget#footage::item {border:1px solid transparent;border-radius:5px;padding:3px;}
+QListWidget#footage::item:selected {background:#344127;border-color:#d3f879;color:#d3f879;}
+'''
