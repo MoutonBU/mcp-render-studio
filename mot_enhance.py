@@ -71,30 +71,45 @@ def process(exe, clip, dest, opts, preview, progress, stopped):
             return mot_ai.restore(exe,args,dest,opts,progress,stopped)
         except Exception as exc:
             raise RuntimeError(str(exc)) from exc
-    args = [exe,"-nostdin","-hide_banner","-loglevel","error",*args]
+    import engine
+    dual = os.name=="nt" and engine.want_both_gpus()
+    prefix = [exe,"-nostdin","-hide_banner","-loglevel","error"]
     args += ["-map","0:v:0","-map","0:a:0?","-vf",filters(opts),"-c:a","aac","-b:a","192k",
              "-movflags","+faststart"]
     flags = getattr(subprocess,"CREATE_NO_WINDOW",0)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         out = Path(tmp)/"finish.mp4"
-        encoders = [["libx264","-preset","fast","-crf","15"]]
+        encoders = [("CPU",[],["libx264","-preset","fast","-crf","15"])]
         if os.name=="nt":
             codec = "hevc_nvenc" if opts["size"] == 3 else "h264_nvenc"
-            encoders.insert(0,[codec,"-preset","p5","-cq","16","-b:v","0"])
-        for encoder in encoders:
+            encoder = [codec,"-preset","p4","-cq","16","-b:v","0"]
+            encoders.insert(0,("NVIDIA",[],encoder))
+            if dual:
+                encoders.insert(0,("GPU 2 decode + GPU 1 encode",
+                                   ["-filter_threads","8","-init_hw_device","cuda=enc:0","-init_hw_device","cuda=dec:1",
+                                    "-filter_hw_device","enc","-hwaccel","cuda","-hwaccel_device","dec"],encoder+["-gpu","0"]))
+        for label,decoder,encoder in encoders:
             if stopped():
                 raise RuntimeError("Stopped.")
+            command = list(args)
+            if decoder:
+                # NVENC otherwise reuses the decoder device even with an explicit -gpu.
+                slot = command.index("-vf")+1
+                command[slot] = command[slot].removesuffix(",format=yuv420p")+",format=nv12,hwupload"
             start = time.monotonic()
             with tempfile.TemporaryFile() as log:
-                with subprocess.Popen(args+["-c:v",*encoder,"-y",str(out)],creationflags=flags,
+                with subprocess.Popen(prefix+decoder+command+["-c:v",*encoder,"-y",str(out)],creationflags=flags,
                                       stdout=subprocess.DEVNULL,stderr=log) as job:
                     try:
                         while job.poll() is None:
                             if stopped():
                                 raise RuntimeError("Stopped.")
                             progress("MOT Enhance · %s · %s · %ds" % (STYLES[opts["style"]],
-                                     "NVIDIA" if encoder[0].endswith("_nvenc") else "CPU",time.monotonic()-start))
-                            time.sleep(.35)
+                                     label,time.monotonic()-start))
+                            try:
+                                job.wait(timeout=.25)
+                            except subprocess.TimeoutExpired:
+                                pass
                     finally:
                         if job.poll() is None:
                             job.kill()
@@ -158,6 +173,8 @@ def show(node):
         combo.setCurrentIndex(opts[key])
         fields[key] = combo
         form.addRow(title,combo)
+    import engine
+    dual = engine.want_both_gpus()
     note = W.QLabel()
     note.setWordWrap(True)
     form.addRow(note)
@@ -166,6 +183,9 @@ def show(node):
                 "Ultra uses neighbouring frames and matches colour. Generated details can differ from the original.")[i]
         if i:
             desc += " Local AI up to 1080p, then Lanczos resizing. Missing weights download on first use."
+        if dual:
+            desc += (" GPU 2 decodes and GPU 1 encodes supported formats." if not i else
+                     " Two GPUs process separate sections when the built-in engine is free. Short clips may use one.")
         note.setText(desc+" Frame rate changes repeat or drop frames.")
     fields["mode"].currentIndexChanged.connect(describe)
     describe(opts["mode"])

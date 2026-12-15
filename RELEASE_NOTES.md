@@ -1,5 +1,7 @@
 ## 1.1.008
 
+- MOT Enhance can use both NVIDIA GPUs. Pro and Ultra process sections in parallel with the built-in engine and keep workers ready for 75 seconds. Fast can decode on one card and encode on the other. Filters and motion alignment still use the CPU.
+
 - In Pro and Ultra, the Architecture preset now aligns adjacent frames before blending detail. With preservation enabled, Ultra blends overlapping sections at matching frame numbers and both modes retain source colour.
 
 - Studio now supports H3 geometry and material guidance using an optional detail crop. These controls cannot guarantee exact preservation.

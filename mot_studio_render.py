@@ -221,6 +221,8 @@ def _single_gpu_engine(url):
 
 def ensure_comfy(url, folder):
     """Make sure ComfyUI answers. Starts it from the chosen folder when it is not running. Returns '' or a plain message."""
+    import enhance_gpu
+    enhance_gpu.release_idle()
     c = ComfyClient(url)
     if _COMFY.get("idle") is not None:
         _COMFY["idle"].touch()                              # a local run is starting: the idle clock starts again

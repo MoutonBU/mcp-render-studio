@@ -45,8 +45,6 @@ def local_url(url):
 
 def client(mode,progress,stopped):
     import mot_studio_render as M
-    import video_workflows as vw
-    import model_kits
     from comfy_client import ComfyClient
     url,folder = M.comfy_target()
     url = local_url(url)
@@ -55,6 +53,12 @@ def client(mode,progress,stopped):
         error = M.ensure_comfy(url,folder)
         if error:
             raise RuntimeError(error)
+    return check_models(cl,mode,progress,stopped)
+
+
+def check_models(cl,mode,progress,stopped):
+    import video_workflows as vw
+    import model_kits
     expected = [("upscale_models",vw.ESRGAN_FILE)] if mode==1 else [("diffusion_models",DIT),("vae",VAE)]
     def missing():
         for group,filename in expected:
@@ -121,42 +125,51 @@ def restore(exe, args, dest, opts, progress, stopped):
         src = str(tmp/"source.mp4")
         ff = media.run_ffmpeg
         progress("Preparing local AI restoration…")
-        ff(args+["-map","0:v:0","-map","0:a:0?","-c:v","libx264","-preset","veryfast",
-                    "-crf","10","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k",src],3600)
+        if len(args)==2 and args[0]=="-i" and Path(args[1]).suffix.lower()==".mp4":
+            src = str(args[1])
+        else:
+            ff(args+["-map","0:v:0","-map","0:a:0?","-c:v","libx264","-preset","veryfast",
+                       "-crf","10","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k",src],3600)
         w,h,count = ve._frames(src)
         if min(w,h,count)<1:
             raise RuntimeError("No readable frames in the selected clip.")
         fps = ve_tools.fps_of(src)
         width,height = dimensions(w,h,opts["size"])
-        cl = client(mode,progress,stopped)
+        import enhance_gpu
         batch = 25 if mode==2 else (4 if w*h>1500000 else 12)
         context = 4 if mode==2 else 0
         motion = opts.get("protect",True) and opts["style"]==1
-        parts = []
-        for offset in range(0,count,batch):
-            if stopped():
+        dual = enhance_gpu.eligible(count)
+        if dual and (mode==1 or count>=12):
+            # Balance the last pair rather than leaving a single GPU with a full section.
+            pairs = (count+2*batch-1)//(2*batch)
+            batch = (count+2*pairs-1)//(2*pairs)
+        offsets = list(range(0,count,batch))
+        def run(cl,offset,label,cancelled):
+            if cancelled():
                 raise RuntimeError("Stopped.")
             start = max(0,offset-context)
             end = min(count,offset+batch+context)
             keep = min(batch,count-offset)
-            piece = str(tmp/"input.mp4")
+            piece = str(tmp/f"input{offset}.mp4")
             signal = str(tmp/f"output{offset}.mp4")
             part = tmp/f"part{offset}.mp4"
             ff(["-ss",str(start/fps),"-i",src,"-an","-frames:v",str(end-start),
                 "-c:v","libx264","-crf","10","-preset","veryfast",piece],600)
             def update(seconds,queued=None):
                 stage = "Queued · " if queued else ""
-                progress(f"{stage}{mot_enhance.MODES[mode]} · frames {offset+1}–{offset+keep} / {count} · {seconds}s")
+                progress(f"{label}{stage}{mot_enhance.MODES[mode]} · frames {offset+1}–{offset+keep} / {count} · {seconds}s")
             update(0)
-            segment(cl,mode,piece,signal,width,height,fps,update,stopped)
+            segment(cl,mode,piece,signal,width,height,fps,update,cancelled)
             if motion:
-                parts.append((start,end,signal))
-                continue
+                return start,end,signal
             if ve._frames(signal)[2] < offset-start+keep:
                 raise RuntimeError("AI returned too few frames. The source is unchanged.")
             ff(["-i",signal,"-vf",f"trim=start_frame={offset-start}:end_frame={offset-start+keep},setpts=PTS-STARTPTS",
                 "-an","-c:v","libx264","-crf","11","-preset","veryfast",str(part)],900)
-            parts.append("file '"+part.name+"'")
+            return "file '"+part.name+"'"
+        with enhance_gpu.workers(mode,len(offsets),progress,stopped) as clients:
+            parts = enhance_gpu.distribute(clients,offsets,run,stopped)
         if stopped():
             raise RuntimeError("Stopped.")
         joined = str(tmp/"joined.mp4")
