@@ -220,7 +220,7 @@ def profile(mid, kind, j):
             pf["durs"] = sorted(set(en))
         elif f.get("minimum") is not None and f.get("maximum") is not None:
             lo, hi = max(1, int(f["minimum"])), int(f["maximum"])
-            pf["durs"] = list(range(lo, hi + 1)) if hi - lo <= 40 else list(range(lo, hi + 1, 2))
+            pf["durs"] = list(range(lo, hi + 1))                   # every whole second the model takes
     for role, key in (("ratio", "ratios"), ("res", "ress"), ("size", "sizes")):
         if role in mp:
             en = [str(x) for x in _enum_list(j, get(role))]

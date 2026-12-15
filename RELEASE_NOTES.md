@@ -1,3 +1,7 @@
+## 1.0.499
+- Video card: the model drop-down is now in groups, one heading per company (ByteDance, Kuaishou, Google...) with its models under it, and "On this computer" for local models. Headings cannot be picked.
+- Clip length: models that take a range now offer every whole second (1, 2, 3, 4...), not every second one. Local models: Wan / LTX 1 to 10 s, MiniMax H3 3 to 15 s. Models that only accept fixed lengths (for example Kling 5 or 10 s, Veo 4, 6 or 8 s) keep those, because the cloud refuses anything else.
+
 ## 1.0.498
 - Video: **Draft** and **Final** buttons on the video card. Draft runs the card at the lowest resolution the model offers (480p where it has it), to test a prompt cheaply; Final runs the same prompt and pictures at the best resolution up to 1080p ("pro" for Kling's std / pro). Works for every cloud video model.
 - Kling 4.5 Preview prices: OpenRouter has no Kling models, so Kling runs on Comfy only. Kling has not published an API price and Comfy's list has no 4.5 row yet. Until Comfy quotes it live (the card already asks), the card shows an estimate from third-party figures (0.014 dollars a second at 480p, 0.072 at 1080p = about 2.95 and 15.19 credits a second) marked "unconfirmed estimate".

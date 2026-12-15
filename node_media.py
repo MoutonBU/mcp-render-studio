@@ -691,11 +691,9 @@ class VideoNode(SoundMixin, GenNode):
     def fill_models(self, names, keep=""):
         cur = keep or self.model.currentText()
         self.model.blockSignals(True)
-        self.model.clear()
-        self.model.addItems(list(cloud_client.VIDEO_MODELS) + list(getattr(self.canvas.win, "local_video_names", lambda: [])()))
+        brands.group_combo(self.model, list(cloud_client.VIDEO_MODELS), list(getattr(self.canvas.win, "local_video_names", lambda: [])()), cur)
         brands.mark_combo(self.model)
-        i = self.model.findText(cur)
-        self.model.setCurrentIndex(i if i >= 0 else 0)
+        self.model.setMaxVisibleItems(24)
         self.model.blockSignals(False)
         self.sync_opts()
 

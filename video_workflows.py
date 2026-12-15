@@ -404,8 +404,8 @@ def local_durations(wf):
     """Clip lengths (seconds) a local model is made for: MiniMax H3 is trained on about 5 to 15 seconds, Wan and LTX on short clips."""
     s = json.dumps(wf)
     if "MiniMaxH3" in s:
-        return [5, 6, 8, 10, 12, 15]
-    return [3, 5, 8, 10]
+        return list(range(3, 16))
+    return list(range(1, 11))
 
 
 def easycache(wf, threshold=0.15):

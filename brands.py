@@ -106,6 +106,50 @@ def badge(letters, size=36, name=""):
     return ic
 
 
+def group_combo(combo, cloud, local, keep=""):
+    """Fills a model combo box in groups: one heading per company (Kling, Seedance, Veo...), the models under it, and "On this computer" for local ones. Headings cannot be picked."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QFont
+    groups, order = {}, []
+    try:
+        import cloud_client as CC
+        vids = {k: v.get("id", "") for k, v in getattr(CC, "VIDEO_MODELS", {}).items()}
+    except Exception:
+        vids = {}
+    for nm in cloud:
+        g = brand_of(nm, vids.get(nm, ""))[1]
+        if g not in groups:
+            groups[g] = []
+            order.append(g)
+        groups[g].append(nm)
+    combo.clear()
+    first = -1
+
+    def head(t):
+        combo.addItem(t)
+        i = combo.count() - 1
+        it = combo.model().item(i)
+        it.setFlags(Qt.ItemFlag.NoItemFlags)
+        f = QFont(combo.font())
+        f.setBold(True)
+        it.setFont(f)
+        it.setData("header", Qt.ItemDataRole.UserRole + 7)
+    for g in order:
+        head("\u2014 " + g + " \u2014")
+        for nm in groups[g]:
+            combo.addItem(nm, nm)
+            if first < 0:
+                first = combo.count() - 1
+    if local:
+        head("\u2014 On this computer \u2014")
+        for nm in local:
+            combo.addItem(nm, nm)
+            if first < 0:
+                first = combo.count() - 1
+    i = combo.findData(keep) if keep else -1
+    combo.setCurrentIndex(i if i >= 0 else max(first, 0))
+
+
 def mark_combo(combo):
     """Puts the company badge in front of every model name in a combo box."""
     try:
@@ -116,7 +160,9 @@ def mark_combo(combo):
         ids, vids = {}, {}
     combo.setIconSize(combo.iconSize().expandedTo(combo.iconSize().__class__(18, 18)))
     for i in range(combo.count()):
-        nm = combo.itemText(i)
+        if combo.itemData(i, 256 + 7) == "header":
+            continue
+        nm = combo.itemData(i) or combo.itemText(i)
         letters, name = brand_of(nm, ids.get(nm, ""), vids.get(nm, ""))
         combo.setItemIcon(i, badge(letters, 36, name))
         try:
