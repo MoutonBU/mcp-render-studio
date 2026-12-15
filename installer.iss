@@ -23,11 +23,12 @@ CloseApplications=yes
 RestartApplications=no
 PrivilegesRequired=lowest
 [Files]
+Source: "mot_logo.ico"; DestDir: "{app}"; DestName: "mot-lime-v2.ico"; Flags: ignoreversion
 Source: "dist\MOT_Studio_Render\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 Source: "engine\core\*"; DestDir: "{app}\engine\core"; Flags: recursesubdirs ignoreversion
 [Icons]
-Name: "{group}\MOT Studio Render"; Filename: "{app}\MOT_Studio_Render.exe"; IconFilename: "{app}\MOT_Studio_Render.exe"; AppUserModelID: "MOT.Studio.Render"
-Name: "{autodesktop}\MOT Studio Render"; Filename: "{app}\MOT_Studio_Render.exe"; IconFilename: "{app}\MOT_Studio_Render.exe"; AppUserModelID: "MOT.Studio.Render"
+Name: "{group}\MOT Studio Render"; Filename: "{app}\MOT_Studio_Render.exe"; IconFilename: "{app}\mot-lime-v2.ico"; AppUserModelID: "MOT.Studio.Render"
+Name: "{autodesktop}\MOT Studio Render"; Filename: "{app}\MOT_Studio_Render.exe"; IconFilename: "{app}\mot-lime-v2.ico"; AppUserModelID: "MOT.Studio.Render"
 [Run]
 Filename: "{app}\MOT_Studio_Render.exe"; Parameters: "--after-update"; Flags: nowait postinstall skipifsilent runasoriginaluser
 Filename: "{app}\MOT_Studio_Render.exe"; Parameters: "--after-update"; Flags: nowait runasoriginaluser; Check: WizardSilent
