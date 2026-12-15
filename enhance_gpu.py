@@ -1,6 +1,6 @@
 """Short-lived GPU-specific ComfyUI workers for MOT Enhance."""
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import ExitStack, contextmanager
+import concurrent.futures
+import contextlib
 import atexit
 import tempfile
 import json
@@ -100,7 +100,7 @@ def _pair(progress,stopped):
             return _pool[1]
         _close()
     progress("Starting local enhancement on GPUs 1 and 2…")
-    with ExitStack() as stack:
+    with contextlib.ExitStack() as stack:
         root = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="mot_gpu_",ignore_cleanup_errors=True)))
         pair = [start(stack,gpu,root/f"gpu{gpu}") for gpu in range(2)]
         deadline = time.monotonic()+100
@@ -121,7 +121,7 @@ def _pair(progress,stopped):
     return pair
 
 
-@contextmanager
+@contextlib.contextmanager
 def workers(mode,count,progress,stopped):
     global _timer
     import mot_ai
@@ -179,10 +179,10 @@ def distribute(clients,jobs,run,stopped):
             if cancelled():
                 return
             results[i] = run(client,jobs[i],f"GPU {index+1}/2 · ",cancelled)
-    with ThreadPoolExecutor(max_workers=len(clients)) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(clients)) as pool:
         futures = [pool.submit(lane,i,cl) for i,cl in enumerate(clients)]
         try:
-            for future in as_completed(futures):
+            for future in concurrent.futures.as_completed(futures):
                 future.result()
         finally:
             abort.set()
