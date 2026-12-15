@@ -71,11 +71,15 @@ def process(exe, clip, dest, opts, preview, progress, stopped):
             return mot_ai.restore(exe,args,dest,opts,progress,stopped)
         except Exception as exc:
             raise RuntimeError(str(exc)) from exc
-    import engine
-    dual = os.name=="nt" and engine.want_both_gpus()
-    prefix = [exe,"-nostdin","-hide_banner","-loglevel","error"]
     args += ["-map","0:v:0","-map","0:a:0?","-vf",filters(opts),"-c:a","aac","-b:a","192k",
              "-movflags","+faststart"]
+    return encode(exe,args,dest,opts,progress,stopped)
+
+
+def encode(exe,args,dest,opts,progress,stopped):
+    import engine
+    dual = "-vf" in args and os.name=="nt" and engine.want_both_gpus()
+    prefix = [exe,"-nostdin","-hide_banner","-loglevel","error"]
     flags = getattr(subprocess,"CREATE_NO_WINDOW",0)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         out = Path(tmp)/"finish.mp4"

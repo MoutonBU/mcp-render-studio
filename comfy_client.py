@@ -316,19 +316,19 @@ class ComfyClient:
         left = int(per * (mx - v))
         return "step %d of %d, about %d:%02d left" % (v, mx, left // 60, left % 60)
 
-    def wait(self, pid, tick=None, timeout=900, want=None):
+    def wait(self, pid, tick=None, timeout=900, want=None, poll_interval=1.0):
         import threading
         self.steps, self._step_t0 = None, None
         threading.Thread(target=self._watch, args=(pid,), daemon=True).start()
         try:
-            return self._wait(pid, tick, timeout, want)
+            return self._wait(pid, tick, timeout, want, poll_interval)
         finally:
             self._watching = False
 
-    def _wait(self, pid, tick=None, timeout=900, want=None):
+    def _wait(self, pid, tick=None, timeout=900, want=None, poll_interval=1.0):
         t0 = time.time()
         while time.time() - t0 < timeout:
-            time.sleep(1.0)
+            time.sleep(poll_interval)
             if tick:
                 tick(int(time.time() - t0))
             try:

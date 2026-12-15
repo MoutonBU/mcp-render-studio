@@ -78,9 +78,9 @@ def segment(cl,mode,source,dest,w,h,fps,progress,stopped):
         raise RuntimeError("Stopped.")
     name = cl.upload("mot_"+uuid.uuid4().hex+".mp4",Path(source).read_bytes())
     pid = cl.queue(workflow(mode,name,w,h,fps))
-    queued = None
+    queued = last_tick = None
     def tick(seconds):
-        nonlocal queued
+        nonlocal queued, last_tick
         if stopped():
             # Do not clear the queue or interrupt a different generation.
             for route,body in (("/queue",{"delete":[pid]}),("/interrupt",{"prompt_id":pid})):
@@ -89,6 +89,9 @@ def segment(cl,mode,source,dest,w,h,fps,progress,stopped):
                 except Exception:
                     pass
             raise RuntimeError("Stopped.")
+        if seconds == last_tick:
+            return
+        last_tick = seconds
         # A cancelled queue entry may never receive a history record.
         if queued is None or queued or int(seconds)%5 == 0:
             try:
@@ -103,7 +106,7 @@ def segment(cl,mode,source,dest,w,h,fps,progress,stopped):
             except (OSError,ValueError,KeyError,IndexError):
                 pass
         progress(int(seconds), queued)
-    result = cl.wait(pid,tick,timeout=7200,want="video")[0]
+    result = cl.wait(pid,tick,timeout=7200,want="video",poll_interval=.2)[0]
     Path(dest).write_bytes(cl.fetch_image(result))
 
 
@@ -163,16 +166,25 @@ def restore(exe, args, dest, opts, progress, stopped):
             segment(cl,mode,piece,signal,width,height,fps,update,cancelled)
             if motion:
                 return start,end,signal
-            if ve._frames(signal)[2] < offset-start+keep:
+            frames = ve._frames(signal)[2]
+            # Pro produces independent sections. Keep the original AI output
+            # when there is no temporal padding to trim.
+            if mode == 1 and frames == keep:
+                return "file '"+Path(signal).name+"'"
+            if frames < offset-start+keep:
                 raise RuntimeError("AI returned too few frames. The source is unchanged.")
             ff(["-i",signal,"-vf",f"trim=start_frame={offset-start}:end_frame={offset-start+keep},setpts=PTS-STARTPTS",
-                "-an","-c:v","libx264","-crf","11","-preset","veryfast",str(part)],900)
+                "-an","-c:v","libx264","-crf","0","-preset","ultrafast",str(part)],900)
             return "file '"+part.name+"'"
         with enhance_gpu.workers(mode,len(offsets),progress,stopped) as clients:
             parts = enhance_gpu.distribute(clients,offsets,run,stopped)
         if stopped():
             raise RuntimeError("Stopped.")
         joined = str(tmp/"joined.mp4")
+        # Preserve the original dimensions when a large source was reduced for inference.
+        options = dict(opts,mode=0)
+        if not opts["size"] and (w,h)!=(width,height):
+            options["restore_size"] = (w,h)
         if motion:
             import mot_detail
             mot_detail.render(exe,src,parts,joined,(width,height),fps,count,progress,stopped)
@@ -187,19 +199,23 @@ def restore(exe, args, dest, opts, progress, stopped):
                 blend = (f"[1:v]scale={width}:{height}:flags=lanczos,format=yuv420p,setpts=PTS-STARTPTS[ref];"
                          f"[0:v]scale={width}:{height}:flags=lanczos,format=yuv420p,setpts=PTS-STARTPTS[ai];"
                          "[ai][ref]blend=c0_opacity=0.60:c1_opacity=0:c2_opacity=0[video]")
-                merge += ["-filter_complex",blend,"-map","[video]","-c:v","libx264","-crf","12","-preset","fast"]
+                # Finish directly from the blend to avoid compressing and
+                # decoding a complete intermediate copy of the video.
+                graph = blend + ";[video]" + mot_enhance.filters(options) + "[final]"
+                merge += ["-filter_complex",graph,"-map","[final]"]
             else:
-                merge += ["-map","0:v:0","-c:v","copy"]
-            ff(merge+["-map","1:a:0?","-c:a","copy",joined],3600)
+                merge += ["-map","0:v:0","-vf",mot_enhance.filters(options)]
+            merge += ["-map","1:a:0?","-c:a","aac","-b:a","192k","-movflags","+faststart"]
+            mot_enhance.encode(exe,merge,Path(joined),options,progress,stopped)
+            if not opts["rate"] and ve._frames(joined)[2] != count:
+                raise RuntimeError("AI restoration changed the frame count.")
+            Path(joined).rename(dest)
+            return str(dest)
         if ve._frames(joined)[2] != count:
             raise RuntimeError("AI restoration changed the frame count.")
-        # Preserve the original dimensions when a large source was reduced for inference.
-        options = dict(opts,mode=0)
         if motion:
             options["motion_finished"] = True
             if not opts["rate"] and ((not opts["size"] and (w,h)==(width,height)) or opts["size"]==1):
                 Path(joined).rename(dest)
                 return str(dest)
-        if not opts["size"] and (w,h)!=(width,height):
-            options["restore_size"] = (w,h)
         return mot_enhance.process(exe,{"path":joined},dest,options,False,progress,stopped)
