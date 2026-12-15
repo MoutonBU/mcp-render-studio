@@ -1,3 +1,7 @@
+## 1.0.501
+- Comfy video cards now accept start and end frames for Kling 4.5 Preview and Kling 4.0. Kling 4.0 Flash accepts a start frame only.
+- In References mode, Kling 4.0 and Flash accept up to 10 images and 5 videos. Audio files are unsupported.
+
 ## 1.0.500
 - Video models: every model's request is read again (new format version), and for each model the fields we do not use yet are saved with the model list (cloud_models.json, "unmapped"). Kling 4.5 Preview shows only a prompt, because its way of taking start / end frames, reference videos and audio is not one the reader knows; this lists exactly what it offers so it can be wired in.
 

@@ -494,7 +494,7 @@ class VideoNode(SoundMixin, GenNode):
     def inputs_changed(self):
         """Connecting a video, a sound or more than two pictures switches to the References mode by itself."""
         ins = self.canvas.inputs_of(self)
-        if self.use.currentIndex() != 2 and (any(x.out_type in ("video", "audio") for x in ins) or sum(x.out_type == "image" for x in ins) > 2):
+        if self.use.model().item(2).isEnabled() and self.use.currentIndex() != 2 and (any(x.out_type in ("video", "audio") for x in ins) or sum(x.out_type == "image" for x in ins) > 2):
             self.use.setCurrentIndex(2)
         super().inputs_changed()
 
@@ -532,6 +532,13 @@ class VideoNode(SoundMixin, GenNode):
         self.qual.setVisible(bool(sp.get("local")))
         self.set_local_row(bool(sp.get("local")))
         tip = "This model works from the prompt only." if sp.get("text_only") else "How the connected media are used. References: up to %d pictures, %d videos, %d audio files." % (mi, mv, ma)
+        if sp.get("fam") == "kling_contents" and not sp["refs"]:
+            tip = "Kling 4.5 Preview accepts a start frame or a start and end frame."
+        for index, flag in ((1, "frames"), (2, "refs")):
+            enabled = sp.get("fam") != "kling_contents" or sp[flag]
+            self.use.model().item(index).setEnabled(enabled)
+            if not enabled and self.use.currentIndex() == index:
+                self.use.setCurrentIndex(0)
         self.use.setToolTip(tip)
 
     MAX_LORAS = 6

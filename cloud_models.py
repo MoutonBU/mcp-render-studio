@@ -323,6 +323,8 @@ def video_body(name, prompt, first=None, last=None, refs=None, dur=5, ratio="16:
     sp = VIDEO_MODELS[name]
     fam = sp["fam"]
     prompt = (prompt or "").strip()
+    if fam == "kling_contents":
+        return kling_contents_body(sp, prompt, first, last, refs or [], vids or [], auds, dur, ratio, res)
     refs = list(refs or [])[:ref_caps(sp)[0]]
     vids = list(vids or [])[:ref_caps(sp)[1]]
     auds = list(auds or [])[:ref_caps(sp)[2]]
@@ -457,6 +459,37 @@ def _put(body, f, value):
 
 def _num(f, v):
     return str(v) if f.get("t") == "string" else v
+
+
+def kling_contents_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res):
+    """Comfy Kling 4 uses either a top-level prompt or typed contents, never both."""
+    import link_host
+    if auds:
+        raise CloudError("Kling 4 does not accept audio files.")
+    if last is not None and not sp["frames"]:
+        raise CloudError("Kling 4.0 Flash takes only a start frame.")
+    if (refs or vids) and not sp["refs"]:
+        raise CloudError("Use Start frame or Start + end frame for Kling 4.5 Preview.")
+    frames = [(kind, img) for kind, img in (("first_frame", first), ("last_frame", last)) if img is not None]
+    if len(refs) + len(frames) > 10 or len(vids) > 5:
+        raise CloudError("Kling 4.0 accepts up to 10 pictures including frames and 5 reference videos.")
+    if not prompt and not frames and not refs and not vids:
+        raise CloudError("Write a prompt or connect a picture or video.")
+    if res not in sp["ress"] or int(dur) not in sp["durs"]:
+        raise CloudError("Choose an available Kling resolution and duration.")
+    settings = {"resolution": res, "duration": int(dur)}
+    if not frames and ratio in sp["ratios"] and (ratio != "adaptive" or refs or vids):
+        settings["aspect_ratio"] = ratio
+    if not frames and not refs and not vids:
+        return sp["id"], {"prompt": prompt, "settings": settings}
+    items = [{"type": "prompt", "text": prompt or "Add gentle motion."}]
+    items.extend({"type": kind, "url": uri(img)} for kind, img in frames)
+    items.extend({"type": "refer_image", "url": uri(img)} for img in refs)
+    for clip in vids:
+        # Estimates run outside the upload context and must never upload media.
+        url = link_host.upload(clip, ext="mp4", mime="video/mp4") if link_host.active() else "https://example.com/reference.mp4"
+        items.append({"type": "feature_video", "url": url})
+    return sp["id"], {"contents": items, "settings": settings}
 
 
 def happywan_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res, sound):

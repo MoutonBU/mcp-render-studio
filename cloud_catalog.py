@@ -361,7 +361,13 @@ def apply(data):
                     if pf.get("ratios"):
                         sp["ratios"] = tuple(pf["ratios"])
             continue
-        if pf["kind"] == "video" and mid not in have_v and mid.startswith("wan/happywan"):         # own body: first / last frame, up to 10 reference pictures, 3 clips, 3 sounds
+        if pf["kind"] == "video" and mid not in have_v and mid in ("kling/kling-4.0", "kling/kling-4.0-flash", "kling/kling-4.5-preview"):
+            omni = mid != "kling/kling-4.5-preview"
+            M.VIDEO_MODELS[pretty(mid)] = dict(
+                id=mid, fam="kling_contents", durs=tuple(pf.get("durs") or (5,)), ress=tuple(pf.get("ress") or ()),
+                ratios=tuple(pf.get("ratios") or ()), frames=not mid.endswith("-flash"), refs=omni,
+                mi=10 if omni else 0, mv=5 if omni else 0, ma=0, text_only=False, needs_image=False)
+        elif pf["kind"] == "video" and mid not in have_v and mid.startswith("wan/happywan"):         # own body: first / last frame, up to 10 reference pictures, 3 clips, 3 sounds
             M.VIDEO_MODELS[pretty(mid)] = dict(id=mid, fam="happywan", map=pf["map"], durs=tuple(pf.get("durs") or (5,)), ress=tuple(pf.get("ress") or ("480P", "720P", "1080P")),
                                                ratios=tuple(pf.get("ratios") or ()), frames=True, refs=True, mi=10, mv=3, ma=3, text_only=False, needs_image=False, audio=True, extra=None)
         elif pf["kind"] == "video" and mid not in have_v:
