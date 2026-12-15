@@ -380,6 +380,13 @@ class SiteViewer(QDialog):
         self.use_btn.setEnabled(False)
         form.addRow(self.use_btn)
         form.addRow(self.load_btn)
+        import aerial_site
+        aerial = QPushButton("Aerial environment…")
+        aerial.clicked.connect(lambda: aerial_site.open_dialog(self))
+        form.addRow(aerial)
+        flight = QPushButton("Drone approach…")
+        flight.clicked.connect(lambda: aerial_site.open_dialog(self, True))
+        form.addRow(flight)
         form = self._step(v, 2, "Add your building")
         mr = QHBoxLayout()
         self.open_btn = QPushButton("Open building...")
@@ -693,7 +700,6 @@ class SiteViewer(QDialog):
                 self.status.setText(str(err or "Could not load the site.")[:300])
                 return
             self.site = res
-            self.site = res
             self._bd = {}
             self._reset_ground()
             if self._pending is not None:                                  # the building goes on the marked stand
@@ -870,7 +876,8 @@ class SiteViewer(QDialog):
     def drop(self):
         o = self.active()
         if o is not None:
-            o["oz"] = round(-V.min_z(o["mesh"]) * o["scale"], 2)
+            elevation = V.ground_at(self.site["grid"], o["ox"], o["oy"]) if self.site and o["kind"] == "building" else 0.0
+            o["oz"] = round(elevation - V.min_z(o["mesh"]) * o["scale"], 2)
             self._fill_fields()
             self._place_obj(o)
         self.redraw()
@@ -909,6 +916,9 @@ class SiteViewer(QDialog):
         sig = tuple(tuple((round(x, 1), round(y, 1)) for x, y in h) for h in holes)
         if sig != self._tsig and not (self.dragging and self._tmesh is not None):
             self._tmesh = V.terrain_from_grid(self.site["grid"], holes)
+            if "aerial" in self.site:
+                import aerial_site
+                self._tmesh = aerial_site.drape(self._tmesh, self.site["aerial"], self.site["grid"][0][-1])
             self._tsig = sig
         return self._tmesh
 
@@ -935,6 +945,8 @@ class SiteViewer(QDialog):
         if self.site:
             if self.ground_cb.isChecked():
                 parts.append((self._terrain_part(), "terrain"))
+                if "shrubs" in self.site and self.site["shrubs"].f:
+                    parts.append((self.site["shrubs"], "solid"))
             if len(self.site.get("outline", ([], [], []))[1]):
                 parts.append((self.site["outline"], "solid"))
             if self.show_n.isChecked() and len(self.site["buildings"][1]):
@@ -1167,6 +1179,8 @@ class SiteViewer(QDialog):
         if self.site:
             if self.ground_cb.isChecked():
                 parts.append((self._terrain_part(), "terrain"))
+                if "shrubs" in self.site and self.site["shrubs"].f:
+                    parts.append((self.site["shrubs"], "solid"))
             if len(self.site.get("outline", ([], [], []))[1]):
                 parts.append((self.site["outline"], "solid"))
             if self.show_n.isChecked() and len(self.site["buildings"][1]):

@@ -1,3 +1,7 @@
+## 1.1.001
+- Site viewer: load a location, open Aerial environment and register a north-up image by marking the site centre and entering its full width in metres. Adjust relief and neighbouring heights, trace missing roofs, and optionally add OpenStreetMap roads and shrubs. Registration is saved per workspace and location. Reopen and apply to restore it.
+- Frame the final camera and open Drone approach. Scrub the path, export a local 24 fps MP4, or send two keyframes to a video card. Local renders are 3D previews. Review source credits before sharing.
+
 ## 1.1.000
 - Open Film Studio from Director’s Cut or Studio on a video card. Turn a brief and reference filenames into an editable storyboard with the configured writer. Select completed shots to export an MP4 in table order, optionally with a soundtrack. Export mutes source audio.
 - 1.0.506: shared geometry, finish and lighting directions for pending shots. These guide generation and cannot guarantee geometry.
