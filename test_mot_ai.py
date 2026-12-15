@@ -9,6 +9,18 @@ import mot_enhance
 
 
 class ArchitectureTests(unittest.TestCase):
+    def test_texture_avoids_sharpening(self):
+        opts = mot_enhance.settings(dict(mode=2,style=1,size=2,rate=2,protect=False))
+        graph = mot_ai.texture_graph(opts,2304,1312,1896,1080)
+        self.assertIn("scale=2304:1312",graph)
+        self.assertIn("grainextract",graph)
+        self.assertNotIn("unsharp",graph)
+        self.assertNotIn("cas=",graph)
+        self.assertLess(graph.index("grainmerge"),graph.index("fps=30"))
+        self.assertEqual(mot_ai.texture_graph(dict(opts,texture=0),2304,1312,1896,1080),"")
+        self.assertEqual(mot_ai.texture_graph(dict(opts,style=2),2304,1312,1896,1080),"")
+        self.assertEqual(mot_enhance.settings(dict(texture=1))["texture"],1)
+
     def test_reference_slots(self):
         ref = dict(path="roof",geometry=True,materials=True,crop=[0,.2,.5,.6])
         text, crop = arch.guidance(ref,["other","roof"])

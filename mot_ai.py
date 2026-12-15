@@ -117,6 +117,38 @@ def dimensions(w,h,size):
     return tuple(max(2,round(n*factor/2)*2) for n in (w,h))
 
 
+def texture_graph(opts,w,h,width,height,motion=False):
+    """Recover missing high frequencies without replacing the AI lighting or colour."""
+    import mot_enhance
+    level = opts.get("texture",3)
+    if level==3:
+        level = (1,2,0)[opts["style"]]
+    if not level:
+        return ""
+    # Compare at the larger native size, up to UHD. All streams share the same
+    # frame clock before output fps conversion. Do not sharpen chroma.
+    factor = min(1.,3840/max(w,h),2160/min(w,h))
+    x,y = (max(a,2*round(b*factor/2)) for a,b in ((width,w),(height,h)))
+    scale = f"scale={x}:{y}:flags=lanczos,format=yuv420p,setsar=1,setpts=PTS-STARTPTS"
+    graph = f"[0:v]{scale}[model];[1:v]{scale}[src];"
+    if opts.get("protect",True) and not motion:
+        graph += ("[src]split[ref][colour];[model][colour]blend=c0_opacity=0.60:"
+                  "c1_opacity=0:c2_opacity=0[base];")
+    else:
+        graph += "[src]null[ref];[model]null[base];"
+    gain,limit = (.58,12) if level==1 else (.90,20)
+    if max(w,h)<max(width,height):
+        # Leave room for genuinely new detail when the model is upscaling.
+        gain *= max(.25,max(w,h)/max(width,height)*.65)
+    # A bounded high-pass on the *difference* leaves matching texture alone.
+    graph += ("[base]split[keep][compare];[ref][compare]blend=c0_mode=grainextract[diff];"
+              "[diff]split[raw][low];[low]gblur=sigma=1.65:planes=1[blur];"
+              "[raw][blur]blend=c0_mode=grainextract,"
+              f"lutyuv=y='128+clip((val-128)*{gain},-{limit},{limit})'[band];"
+              "[keep][band]blend=c0_mode=grainmerge:c1_opacity=1:c2_opacity=1,")
+    return graph+mot_enhance.filters(dict(opts,motion_finished=True))+"[final]"
+
+
 def restore(exe, args, dest, opts, progress, stopped):
     import node_media as media
     import video_enhance as ve
@@ -185,6 +217,7 @@ def restore(exe, args, dest, opts, progress, stopped):
         options = dict(opts,mode=0)
         if not opts["size"] and (w,h)!=(width,height):
             options["restore_size"] = (w,h)
+        texture = texture_graph(options,w,h,width,height,motion)
         if motion:
             import mot_detail
             mot_detail.render(exe,src,parts,joined,(width,height),fps,count,progress,stopped)
@@ -192,7 +225,10 @@ def restore(exe, args, dest, opts, progress, stopped):
             manifest = tmp/"parts.txt"
             manifest.write_text("\n".join(parts)+"\n",encoding="utf8")
             merge = ["-f","concat","-safe","1","-i",str(manifest),"-i",src]
-            if opts.get("protect",True):
+            if texture:
+                progress("Restoring source texture…")
+                merge += ["-filter_complex",texture,"-map","[final]"]
+            elif opts.get("protect",True):
                 # Keep source chroma and part of the original luma. Restorers can
                 # otherwise turn indistinct rooflines into invented façade detail.
                 progress("Matching the original structure and colour…")
@@ -213,6 +249,11 @@ def restore(exe, args, dest, opts, progress, stopped):
             return str(dest)
         if ve._frames(joined)[2] != count:
             raise RuntimeError("AI restoration changed the frame count.")
+        if texture:
+            progress("Restoring source texture…")
+            args = ["-i",joined,"-i",src,"-filter_complex",texture,"-map","[final]",
+                    "-map","1:a:0?","-c:a","aac","-b:a","192k","-movflags","+faststart"]
+            return mot_enhance.encode(exe,args,Path(dest),options,progress,stopped)
         if motion:
             options["motion_finished"] = True
             if not opts["rate"] and ((not opts["size"] and (w,h)==(width,height)) or opts["size"]==1):

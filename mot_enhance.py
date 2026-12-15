@@ -6,6 +6,7 @@ import tempfile
 import time
 
 MODES = ("Fast · local filters", "Pro · Real-ESRGAN", "Ultra · SeedVR2", "Fusion · adaptive detail")
+TEXTURES = ("Off","Balanced","Strong","Auto by detail preset")
 STYLES = ("Natural", "Architecture", "Clean up noise")
 SIZES = ("Original size", "1080p", "4K", "8K")
 RATES = ("Original fps", "24 fps", "30 fps", "60 fps")
@@ -18,6 +19,8 @@ def settings(data=None):
         return value if isinstance(value,int) and 0 <= value < len(choices) else default
     opts = dict(protect=data.get("protect",True) is not False, mode=index("mode",MODES), style=index("style",STYLES,1), size=index("size",SIZES),
                 rate=index("rate",RATES), auto=data.get("auto") is True)
+    if data.get("texture") in (0,1,2):
+        opts["texture"] = index("texture",TEXTURES,3)
     if data.get("fusion_ai") is True:
         opts["fusion_ai"] = True
     return opts
@@ -229,15 +232,22 @@ def show(node):
         form.addRow(title,combo)
     import engine
     dual = engine.want_both_gpus()
+    texture = W.QComboBox()
+    texture.addItems(TEXTURES)
+    texture.setCurrentIndex(opts.get("texture",3))
+    texture.setToolTip("Recover missing texture from the original without extra sharpening. Auto uses Strong for Architecture, Balanced for Natural and Off for noise cleanup. Strong may bring back grain.")
+    form.addRow("Source texture",texture)
+    fields["texture"] = texture
     note = W.QLabel()
     note.setWordWrap(True)
     form.addRow(note)
     def describe(i):
+        texture.setEnabled(i in (1,2))
         desc = ("Fast sharpens fine detail using local contrast. Choose Clean up noise for grainy footage.", "Pro restores each frame separately. Fine textures may shimmer.",
                 "Ultra uses neighbouring frames and matches colour. Generated details can differ from the original.",
                 "Fusion samples opening frames to adjust sharpening and reduce flicker. Choose Natural for people or Clean up noise for grainy clips.")[i]
         if i in (1,2):
-            desc += " Local AI up to 1080p, then Lanczos resizing. Missing weights download on first use."
+            desc += " AI up to 1080p. Source texture can recover finer detail before resizing. Missing weights download on first use."
         if dual:
             desc += (" GPU 2 decodes and GPU 1 encodes supported formats." if i in (0,3) else
                      " Two GPUs process separate sections when the built-in engine is free. Short clips may use one.")

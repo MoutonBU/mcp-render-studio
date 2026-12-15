@@ -590,7 +590,7 @@ class _Player(QWidget):
 
 def _pv_key(self):
     m = _model(self)
-    return json.dumps(["hq1",m.get("fps"),m.get("size"), [(t["id"], t.get("mute"), t.get("ref"), t.get("mask")) for t in m["tracks"]],
+    return json.dumps(["hq2",m.get("fps"),m.get("size"), [(t["id"], t.get("mute"), t.get("ref"), t.get("mask")) for t in m["tracks"]],
                        [(c["track"], c["path"], round(c["start"], 3), round(c["in"], 3), round(c["dur"], 3), round(c.get("fade_in", 0), 2), round(c.get("fade_out", 0), 2), round(c.get("vol", 1), 2)) for c in m["clips"]]], default=str)
 
 
@@ -667,6 +667,17 @@ def _tl_play(self):
 
     def job():
         try:
+            # Older projects keep the first draft size even after replacing a
+            # shot with its final. Only the playback copy should change size.
+            w,h = mm.get("size",(1280,720))
+            if 0 < max(w,h) < 1920:
+                for c in mm["clips"]:
+                    if c["track"].startswith("V") and not TE._off(mm,c):
+                        source = max(node_media.video_size(c["path"]))
+                        if source > max(w,h):
+                            factor = min(1920,source)/max(w,h)
+                            mm["size"] = [max(2,round(v*factor/2)*2) for v in (w,h)]
+                            break
             TE.compose(mm, out, True)
         except Exception as ex:
             box["err"] = str(ex)
