@@ -1,4 +1,4 @@
-## Unreleased
+## 1.1.008
 
 - In Pro and Ultra, the Architecture preset now aligns adjacent frames before blending detail. With preservation enabled, Ultra blends overlapping sections at matching frame numbers and both modes retain source colour.
 
