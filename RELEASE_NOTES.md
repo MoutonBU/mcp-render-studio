@@ -1,3 +1,8 @@
+## Unreleased
+
+- Studio includes Seed Hunt, fixed and random seeds, playback and seed reuse for individual takes.
+- MOT Enhance can preview two seconds, append an enhanced copy of a selected trim or automatically finish joined H3 outputs. Local filtering and resizing support up to 8K. Frame rate conversion drops or repeats frames.
+
 ## 1.1.006
 
 - Removed the Topaz integration throughout Studio. Older projects using retired engines load with Balanced timeline detail or Smooth video upscaling.

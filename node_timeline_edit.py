@@ -925,6 +925,9 @@ def _final_join(c, g):
     items = [it for it in g.items if not it.get("ref")]
     refs = [it for it in g.items if it.get("ref")]
 
+    import mot_enhance
+    enhance_options = dict(g.enhance_options)
+
     def work(prog):
         prog("Joining the clips...")
         tmp = tempfile.mkdtemp()
@@ -946,11 +949,12 @@ def _final_join(c, g):
         out = node_media.new_video_path(c, "timeline")
         T.join_pieces(pieces, out, drop_end=(items[-1].get("ctx", CTX) if loop else 0))
         node_media.make_poster(out)
-        return dict(final=node_vedit._finish(c, g, out, prog))
+        final, notice = mot_enhance.finish(c, g, out, prog, enhance_options)
+        return dict(final=final, notice=notice)
 
     def done(r):
         g.add_result(r["final"])
-    return node_media.local_call(c, g, work, done, "Done. The take is on the timeline and the final passes are finished.")
+    return node_media.local_call(c, g, work, done, lambda r: r["notice"] or "Done. The take is on the timeline and the final passes are finished.")
 
 
 def _take_add(self):

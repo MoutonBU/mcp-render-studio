@@ -1,0 +1,177 @@
+"""Local SDR finishing for Director's Cut. Uses only the shipped FFmpeg."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+
+STYLES = ("Natural", "Architecture", "Clean up noise")
+SIZES = ("Original size", "1080p", "4K", "8K")
+RATES = ("Original fps", "24 fps", "30 fps", "60 fps")
+
+
+def settings(data=None):
+    data = data if isinstance(data,dict) else {}
+    def index(key, choices, default=0):
+        value = data.get(key,default)
+        return value if isinstance(value,int) and 0 <= value < len(choices) else default
+    return dict(style=index("style",STYLES,1), size=index("size",SIZES),
+                rate=index("rate",RATES), auto=data.get("auto") is True)
+
+
+def filters(opts):
+    chain = [
+        "hqdn3d=0.5:0.4:1.0:0.8,unsharp=5:5:0.22:3:3:0",
+        "hqdn3d=0.45:0.35:0.8:0.6,unsharp=5:5:0.46:3:3:0",
+        "hqdn3d=1.6:1.2:2.5:1.8,unsharp=5:5:0.24:3:3:0",
+    ][opts["style"]]
+    fps = (0,24,30,60)[opts["rate"]]
+    if fps:
+        chain += f",fps={fps}"
+    height = (0,1080,2160,4320)[opts["size"]]
+    if height:
+        width = height*16//9
+        chain += (f",scale=w='if(gte(iw,ih),{width},{height})':h='if(gte(iw,ih),{height},{width})'"
+                  ":force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos")
+    return chain + ",pad=ceil(iw/2)*2:ceil(ih/2)*2,format=yuv420p"
+
+
+def process(exe, clip, dest, opts, preview, progress, stopped):
+    dest = Path(dest)
+    if not exe or not Path(clip["path"]).is_file():
+        raise RuntimeError("Missing video or local FFmpeg.")
+    if dest.exists():
+        raise RuntimeError("Choose a new output path.")
+    args = [exe,"-nostdin","-hide_banner","-loglevel","error"]
+    if clip.get("in"):
+        args += ["-ss",str(clip["in"])]
+    args += ["-i",clip["path"]]
+    duration = clip.get("dur")
+    if preview:
+        duration = min(2.,duration or 2.)
+    if duration:
+        args += ["-t",str(duration)]
+    args += ["-map","0:v:0","-map","0:a:0?","-vf",filters(opts),"-c:a","aac","-b:a","192k",
+             "-movflags","+faststart"]
+    flags = getattr(subprocess,"CREATE_NO_WINDOW",0)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        out = Path(tmp)/"finish.mp4"
+        encoders = [["libx264","-preset","fast","-crf","15"]]
+        if os.name=="nt":
+            codec = "hevc_nvenc" if opts["size"] == 3 else "h264_nvenc"
+            encoders.insert(0,[codec,"-preset","p5","-cq","16","-b:v","0"])
+        for encoder in encoders:
+            if stopped():
+                raise RuntimeError("Stopped.")
+            start = time.monotonic()
+            with tempfile.TemporaryFile() as log:
+                with subprocess.Popen(args+["-c:v",*encoder,"-y",str(out)],creationflags=flags,
+                                      stdout=subprocess.DEVNULL,stderr=log) as job:
+                    try:
+                        while job.poll() is None:
+                            if stopped():
+                                raise RuntimeError("Stopped.")
+                            progress("MOT Enhance · %s · %s · %ds" % (STYLES[opts["style"]],
+                                     "NVIDIA" if encoder[0].endswith("_nvenc") else "CPU",time.monotonic()-start))
+                            time.sleep(.35)
+                    finally:
+                        if job.poll() is None:
+                            job.kill()
+                if not job.returncode and out.is_file() and out.stat().st_size:
+                    if stopped():
+                        raise RuntimeError("Stopped.")
+                    out.rename(dest)
+                    return str(dest)
+                log.seek(max(0,log.tell()-600))
+                error = log.read().decode(errors="replace")
+        raise RuntimeError("MOT Enhance failed. " + error[-300:])
+
+
+def finish(canvas,node,path,progress,opts):
+    import node_media, node_vedit
+    result = node_vedit._finish(canvas,node,path,progress)
+    if not opts["auto"]:
+        return result, ""
+    dst = node_media.new_video_path(canvas,"enhanced")
+    try:
+        out = process(node_media.ffmpeg_exe(),dict(path=result),dst,opts,False,progress,lambda:canvas._stopped)
+    except (RuntimeError,OSError) as error:
+        if canvas._stopped or str(error) == "Stopped.":
+            raise
+        return result, "Final saved without MOT Enhance. " + str(error)[:160]
+    node_media.make_poster(out)
+    return out, "MOT Enhance finished. The original final is also on disk."
+
+
+def preview_in_studio(node,path):
+    node.tl_prev.pause()
+    node._pv_key = None
+    node._pv_file = path
+    node._pv_failed = True
+    node.tl_prev.load(path)
+    node.tl_prev.play_from(0)
+
+
+def show(node):
+    from PySide6 import QtWidgets as W
+    import node_media, node_timeline_edit as edit
+    view = node.tl_view
+    selected = view.get(view.sel) if view.sel is not None else None
+    clip = dict(selected) if selected and selected["track"].startswith("V") else None
+    opts = settings(getattr(node,"enhance_options",None))
+    d = W.QDialog(node.canvas.window())
+    d.setWindowTitle("MOT Enhance")
+    d.setFixedWidth(460)
+    form = W.QFormLayout(d)
+    form.setContentsMargins(22,22,22,22)
+    form.setSpacing(14)
+    def text(value):
+        lab = W.QLabel(value)
+        lab.setWordWrap(True)
+        form.addRow(lab)
+    text(Path(clip["path"]).name if clip else "Select a video on the timeline to preview or enhance it.")
+    fields = {}
+    for key,title,values in (("style","Detail",STYLES),("size","Fit within",SIZES),("rate","Frame rate",RATES)):
+        combo = W.QComboBox()
+        combo.addItems(values)
+        combo.setCurrentIndex(opts[key])
+        fields[key] = combo
+        form.addRow(title,combo)
+    text("Local noise reduction, sharpening and Lanczos resizing. Frame rate conversion repeats or drops frames. 8K uses HEVC on supported NVIDIA cards, otherwise CPU H.264.")
+    auto = W.QCheckBox("Enhance joined H3 finals automatically")
+    auto.setChecked(opts["auto"])
+    form.addRow(auto)
+    text("Runs after existing Finish settings. Drafts stay unchanged. Manual rendering appends a new clip.")
+    def save():
+        node.enhance_options = dict(auto=auto.isChecked(),**{k:w.currentIndex() for k,w in fields.items()})
+        node.canvas.touch()
+        d.accept()
+    def launch(trial):
+        if node.busy or not clip:
+            return
+        save()
+        canvas = node.canvas
+        canvas._stopped = False
+        options = dict(node.enhance_options)
+        dst = node_media.new_video_path(canvas,"enhance preview" if trial else "enhanced")
+        def work(progress):
+            return process(node_media.ffmpeg_exe(),clip,dst,options,trial,progress,lambda:canvas._stopped)
+        def ready(path):
+            if trial:
+                preview_in_studio(node,path)
+            else:
+                edit._tl_add(node,[path])
+                edit._tl_fit(node)
+        node_media.local_call(canvas,node,work,ready,"Preview ready." if trial else "Enhanced copy added to the timeline.")
+    buttons = W.QHBoxLayout()
+    for title,trial in (("Preview 2s",True),("Enhance clip",False)):
+        b = W.QPushButton(title)
+        b.setEnabled(bool(clip) and not node.busy)
+        b.clicked.connect(lambda checked=False,t=trial:launch(t))
+        buttons.addWidget(b)
+    done = W.QPushButton("Save settings")
+    done.clicked.connect(save)
+    buttons.addWidget(done)
+    form.addRow(buttons)
+    d.exec()
+    d.deleteLater()

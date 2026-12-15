@@ -5,6 +5,7 @@ anchored at the start of the new video and, for a bridge, the first CTX frames o
 exist, and the join is a dissolve over those shared frames, with the sound crossfaded the same way."""
 import json
 import h3_profiles as hp
+import mot_enhance
 import os
 import random
 import re
@@ -265,6 +266,8 @@ class TimelineNode(SoundMixin, GenNode):
         self.upk = combo(["Upscaler: 3D (default)", "Upscaler: 2D (newer, sharper)", "Upscaler: Sharp (LMS, best detail)"], t)
         self.upk.setToolTip("Which H3 latent upscaler enlarges the footage (dual stage and the Upscale action). Sharp (LMS) is a 3D upscaler fine-tuned for sharpness: the best choice for crisp detail. 3D is the one tuned for 2x. 2D is the newer one by the same author: any size from 1.1x to 4x and a sharper look. The 2D node comes with the program and is added to the engine the first time (the engine restarts once).")
         hp.apply(self, hp.PROFILES[1])
+        self.fixed_seed = -1
+        self.enhance_options = mot_enhance.settings()
         self.takes = combo(["Takes: 1", "Takes: 2", "Takes: 3", "Takes: 4"], t)
         self.takes.setFixedWidth(84)
         self.takes.setToolTip("Makes this many versions with different seeds. With more than one, the takes appear under Generate until you press Add to timeline.")
@@ -522,7 +525,7 @@ class TimelineNode(SoundMixin, GenNode):
         return False
 
     def extra_json(self):
-        return dict(items=self.items, h3_profile=self.h3_profile_name, upk=self.upk.currentIndex(), anchor=self.anchor.currentIndex(), finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps_n=self.steps_sp.value(), ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), h3fmt=self.h3fmt.isChecked(), match=self.match.isChecked(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
+        return dict(items=self.items, fixed_seed=self.fixed_seed, enhance_options=dict(self.enhance_options), h3_profile=self.h3_profile_name, upk=self.upk.currentIndex(), anchor=self.anchor.currentIndex(), finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps_n=self.steps_sp.value(), ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), h3fmt=self.h3fmt.isChecked(), match=self.match.isChecked(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
                     h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, prompt_pt=self.prompt_pt, neg=self.neg.toPlainText(), vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
 
     def load_extra(self, d):
@@ -543,6 +546,9 @@ class TimelineNode(SoundMixin, GenNode):
         self.steps_sp.setValue(int(d.get("steps_n", 0)))
         self.pins = [dict(x) for x in (d.get("pins") or []) if isinstance(x, dict) and x.get("path")]
         self.draft.setCurrentIndex(int(d.get("draft", 0)))
+        seed = d.get("fixed_seed",-1)
+        self.fixed_seed = seed if isinstance(seed,int) and 0 <= seed < 2147483647 else -1
+        self.enhance_options = mot_enhance.settings(d.get("enhance_options"))
         self.takes.setCurrentIndex(int(d.get("takes", 0)))
         self.steps.setCurrentIndex(int(d.get("steps", 0)))
         self.action.setCurrentIndex(int(d.get("action", 0)))
@@ -687,8 +693,12 @@ def run_timeline(c, g):
     wf_text = json.dumps(w["wf"]) if w else ""
     draft = g.draft.currentIndex() in (1, 3)                 # previews at half size (seed hunt)
     dual = g.draft.currentIndex() in (2, 3)                  # whatever is made for real (every action, Remake, Add to timeline) goes through dual stage
+    fixed_seed = g.fixed_seed
+    enhance_options = dict(g.enhance_options)
     n_takes = g.takes.currentIndex() + 1
     n_chain = (g.steps.currentIndex() + 1) if act == 0 else 1
+    if n_chain > 1:
+        n_takes = 1
     pins = [dict(x) for x in g.pins if os.path.exists(x["path"])]
     ratio = g.ratio.currentText()
     profile = hp.current(g) if act != 3 else None
@@ -961,7 +971,7 @@ def run_timeline(c, g):
 
             def label_text(label):
                 return ("(%s) " % label.replace("_", " ")) if label != "0_0" else ""
-            seed0 = recipe.get("seed") if act == 5 else random.randint(0, 2 ** 31 - 1)
+            seed0 = recipe.get("seed") if act == 5 else (fixed_seed if fixed_seed >= 0 else random.randrange(2 ** 31 - 1))
             hd = head
             base_p0 = base_p
             import h3_prompt
@@ -1048,8 +1058,8 @@ def run_timeline(c, g):
         out = new_video_path(c, "timeline")
         join_pieces(pieces, out, drop_end=(new_items[-1].get("ctx", CTX) if loop else 0))
         make_poster(out)
-        out = node_vedit._finish(c, g, out, prog)           # flicker calming and the 1080p / 4K enlargement (smooth or RTX)
-        return dict(items=new_items + refs, final=out)
+        out, notice = mot_enhance.finish(c, g, out, prog, enhance_options)           # flicker calming and the 1080p / 4K enlargement (smooth or RTX)
+        return dict(items=new_items + refs, final=out, notice=notice)
 
     def done(r):
         old_paths = {i["path"] for i in g.items}
@@ -1074,7 +1084,7 @@ def run_timeline(c, g):
         fresh = [i["path"] for i in r["items"] if i["path"] not in old_paths and not i.get("ref") and os.path.exists(i["path"])]
         if fresh:
             video_show(g, fresh[0])                               # the top shows the clip that was just made, not the whole row
-    return local_call(c, g, work, done, lambda r: ("%d takes are ready under Generate. Click one to watch it at the top, then press Add to timeline on the one you like." % len(r["pending"]["takes"])) if r.get("pending") else "Done. The clips are joined. Pick another clip to extend or bridge, or double-click to play.")
+    return local_call(c, g, work, done, lambda r: ("%d takes are ready under Generate. Click one to watch it at the top, then press Add to timeline on the one you like." % len(r["pending"]["takes"])) if r.get("pending") else r.get("notice") or "Done. The clips are joined. Pick another clip to extend or bridge, or double-click to play.")
 
 
 COSTERS["timeline"] = lambda c, g: "Free (this computer)"

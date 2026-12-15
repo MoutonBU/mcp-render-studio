@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, QTimer, QSize, QRect
 from PySide6.QtGui import QPixmap, QIcon, QPainter, QColor, QPen
 import look
 import h3_profiles as hp
+import mot_enhance
 import timeline_editor as TE
 import node_timeline_edit as edit
 
@@ -186,6 +187,7 @@ class Desk(W.QWidget):
         self.library.itemClicked.connect(self.pick)
         media.addWidget(self.library,1)
         button(media,"Add reference images",self.images)
+        self.enhance = button(media,"MOT Enhance",lambda:mot_enhance.show(self.node))
         button(media,"Film Studio",self.film)
         centre, screen = panel(top,1)
         centre.setMinimumWidth(280)
@@ -250,8 +252,33 @@ class Desk(W.QWidget):
         self.prompt.setMaximumHeight(126)
         self.prompt.textChanged.connect(self.update_prompt)
         fields.addWidget(self.prompt,1)
+        seeds = row(inspector)
+        self.hunt = W.QComboBox()
+        self.hunt.addItems(["Seed Hunt off","2 seeds","3 seeds","4 seeds"])
+        self.hunt.activated.connect(self.set_hunt)
+        seeds.addWidget(self.hunt)
+        self.seed = W.QSpinBox()
+        self.seed.setRange(-1,2147483646)
+        self.seed.setSpecialValueText("Random")
+        self.seed.setToolTip("First seed. Enter a number to lock it, or select Random for a fresh seed.")
+        self.seed.setKeyboardTracking(False)
+        self.seed.valueChanged.connect(self.set_seed)
+        seeds.addWidget(self.seed,1)
+        self.random_seed = button(seeds,"↻",lambda:self.seed.setValue(-1))
+        self.random_seed.setToolTip("Use random seeds")
         self.run = button(inspector,"Generate",self.generate,True)
-        self.review = button(inspector,"Review takes",self.win.toggle_cut)
+        self.take_box = W.QWidget()
+        take_row = W.QHBoxLayout(self.take_box)
+        take_row.setContentsMargins(0,0,0,0)
+        self.take = W.QComboBox()
+        self.take.setMinimumContentsLength(6)
+        self.take.setSizeAdjustPolicy(W.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.take.activated.connect(self.play_take)
+        take_row.addWidget(self.take,1)
+        button(take_row,"Play",lambda:self.play_take(self.take.currentIndex()))
+        button(take_row,"Reuse seed",self.reuse_seed)
+        inspector.addWidget(self.take_box)
+        self.review = button(inspector,"Review in Advanced",self.win.toggle_cut)
         self.finalize = button(inspector,"Finish selected take",lambda:edit._take_add(self.node),True)
         self.message = label(inspector,"")
         self.message.setWordWrap(True)
@@ -404,6 +431,36 @@ class Desk(W.QWidget):
                 from PySide6.QtCore import QUrl
                 QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
+    def set_hunt(self,index):
+        if self.node:
+            if index:
+                self.node.hunt_n.setCurrentIndex(index-1)
+            self.node.hunt_btn.setChecked(index>0)
+            self.sync()
+
+    def set_seed(self,value):
+        if self.node:
+            self.node.fixed_seed = value
+            self.node.canvas.touch()
+
+    def play_take(self,index):
+        n = self.node
+        pending = edit._pend(n)
+        if pending and 0 <= index < len(pending["takes"]):
+            n.tk_sel = index
+            take = pending["takes"][index]
+            mot_enhance.preview_in_studio(n,take.get("preview") or take["path"])
+            self.sync()
+
+    def reuse_seed(self):
+        pending = edit._pend(self.node)
+        i = self.take.currentIndex()
+        if pending and 0 <= i < len(pending["takes"]):
+            value = (pending["takes"][i].get("recipe") or {}).get("seed")
+            if isinstance(value,int):
+                self.seed.setValue(value)
+                self.set_hunt(0)
+
     def generate(self):
         n = self.node
         if not n.busy and n.action.currentIndex() in (0,1,2,4,5):
@@ -467,6 +524,27 @@ class Desk(W.QWidget):
             b.setEnabled(not n.busy)
         pending = edit._pend(n)
         ready = bool(pending and not n.busy)
+        can_seed = n.action.currentIndex() in (0,1,2,4,6) and not n.busy
+        single = not (n.action.currentIndex()==0 and n.steps.currentIndex()>0)
+        self.hunt.setCurrentIndex(n.takes.currentIndex() if single and n.action.currentIndex() in (0,1,2,4,6) else 0)
+        self.hunt.setEnabled(can_seed and single)
+        self.hunt.setToolTip("Choose how many takes to compare." if single else "Seed Hunt requires a single extension step.")
+        self.enhance.setEnabled(not n.busy)
+        self.enhance.setText("MOT Enhance · Auto" if n.enhance_options["auto"] else "MOT Enhance")
+        self.seed.setEnabled(can_seed)
+        self.random_seed.setEnabled(can_seed)
+        if not self.seed.hasFocus() and self.seed.value()!=n.fixed_seed:
+            self.seed.blockSignals(True)
+            self.seed.setValue(n.fixed_seed)
+            self.seed.blockSignals(False)
+        self.take_box.setVisible(ready)
+        if ready:
+            labels = ["%d · %s" % (i+1,(t.get("recipe") or {}).get("seed","—"))
+                      for i,t in enumerate(pending["takes"])]
+            if labels != [self.take.itemText(i) for i in range(self.take.count())]:
+                self.take.clear()
+                self.take.addItems(labels)
+            self.take.setCurrentIndex(min(n.tk_sel,len(labels)-1))
         self.review.setVisible(ready)
         self.finalize.setVisible(ready)
         if ready:
