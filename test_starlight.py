@@ -30,3 +30,30 @@ class StarlightTests(unittest.TestCase):
                 args = encode.call_args.args[0]
                 self.assertEqual(float(args[args.index("-ss")+1]),2.5)
                 self.assertEqual(float(args[args.index("-t")+1]),min(2,duration) if trial else duration)
+
+    def test_network_blocks_all_presets_before_engine_or_source(self):
+        from PySide6.QtNetwork import QNetworkInterface as Net
+        from unittest.mock import Mock
+        nic = Mock()
+        nic.flags.return_value = Net.InterfaceFlag.IsRunning
+        with patch.object(Net, "allInterfaces", return_value=[nic]), patch.object(st, "engine") as engine:
+            for model in st.MODELS:
+                with self.assertRaisesRegex(RuntimeError,"offline only"):
+                    st.render({},model,False,None,{},None,None)
+            engine.assert_not_called()
+
+    def test_unverified_network_blocks_render(self):
+        with patch("PySide6.QtNetwork.QNetworkInterface.allInterfaces",return_value=[]):
+            with self.assertRaisesRegex(RuntimeError,"Cannot verify"):
+                st.require_offline()
+
+    def test_local_loopback_and_dimensions(self):
+        from PySide6.QtNetwork import QNetworkInterface as Net
+        from unittest.mock import Mock
+        nic = Mock()
+        nic.flags.return_value = Net.InterfaceFlag.IsRunning | Net.InterfaceFlag.IsLoopBack
+        with patch.object(Net,"allInterfaces",return_value=[nic]):
+            st.require_offline()
+        self.assertEqual(st.target(1920,1080),(3840,2160))
+        self.assertEqual(st.target(2160,3840),(2160,3840))
+        self.assertEqual(len(set(st.FILTERS.values())),5)

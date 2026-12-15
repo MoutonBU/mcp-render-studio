@@ -1344,7 +1344,7 @@ class VideoUpscaleNode(GenNode):
         self.ve_btn.setToolTip("Pick VE_CLI.exe from your Visual Enhancer folder (once). Not bundled: download it yourself from github.com/Merserk/dlss5-visual-enhancer.")
         self.ve_btn.clicked.connect(lambda: pick_ve_cli(self))
         self.tz_btn = QPushButton("Topaz command...")
-        self.tz_btn.setToolTip("Paste the FFmpeg command from Topaz Video (Ctrl+Shift+E there) for the model you want, for example Starlight. Used when the upscaler is set to Topaz Video.")
+        self.tz_btn.setToolTip("Optional custom FFmpeg filter command. Local presets need no command.")
         self.tz_btn.clicked.connect(lambda: __import__("topaz_up").ask_command(self.canvas.window()))
         self.ve = {}
         self.ve_set = QPushButton("Controls")
@@ -1458,20 +1458,14 @@ def run_vupscale(c, g):
     fps60 = g.fps.isChecked()
     ve_o = dict(getattr(g, "ve", {}) or {})
     ve_o["target"] = hgt
-    if eng == 4:                                                 # Send to Topaz Video: the clip is put in a folder and Topaz opens on it
-        import topaz_up
-        import mot_studio_render as M
-        g.status.setText(topaz_up.send(src, M.SETTINGS))
-        return True
-
     def work(prog):
         import video_enhance as VE
         prog("Upscaling to %dp on this computer... this can take a few minutes." % hgt)
         mid = out if not fps60 else os.path.splitext(out)[0] + "_pre.mp4"
-        if eng == 3:                                             # Topaz Video: its own ffmpeg runs the command pasted from Topaz (the size and model come from it)
+        if eng in (3, 4):                                        # Topaz Video: its own ffmpeg runs the command pasted from Topaz (the size and model come from it)
             import topaz_up
             import mot_studio_render as M
-            err = topaz_up.run(src, mid, M.SETTINGS.get("topaz_cmd", ""), M.SETTINGS, prog, lambda: c._stopped)
+            err = topaz_up.run(src, mid, topaz_up.proteus_command() if eng == 4 else M.SETTINGS.get("topaz_cmd", ""), M.SETTINGS, prog, lambda: c._stopped)
             if err:
                 raise RuntimeError(err)
             note = ""

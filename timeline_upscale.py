@@ -57,6 +57,10 @@ def run_upscale(c, g):
     from node_media import local_call, pics_in, run_ffmpeg, save_clip
     import starlight
     detail = g.up_detail.currentIndex() if hasattr(g,"up_detail") else 0
+    if detail == 5:
+        g._up_trial = False
+        starlight.show(g)
+        return False
     if starlight.choice(detail):
         trial = bool(getattr(g,"_up_trial",False))
         g._up_trial = False
@@ -70,7 +74,7 @@ def run_upscale(c, g):
         return False
     names = g.h3_names()
     pick = g.h3.currentText() if g.h3.currentIndex() > 0 else ""
-    topaz = detail in (4, 5, 6)                # Topaz Video does the upscale (no MiniMax model needed)
+    topaz = detail in (4, 6)                # Topaz Video does the upscale (no MiniMax model needed)
     w = {"wf": {}} if topaz else next((c.win.workflow_by_name(nm) for nm in ([pick] if pick else names)), None)
     if not w:
         g.status.setText("Install a MiniMax H3 reference model first (Models page: MiniMax H3 - reference to video).")
@@ -134,11 +138,11 @@ def run_upscale(c, g):
     steps_, loras_ = g.local_extras()
     __import__("tela_engine").use_card(loras_, steps_)
 
-    if trial and detail in (4,5):
+    if trial and detail == 4:
         if getattr(g, "_up_prev", None) is not None:
             g.action.setCurrentIndex(g._up_prev)
             g._up_prev = None
-        g.status.setText("Choose Topaz Proteus 4 for a two-second test. Custom commands and handoff are full-clip only.")
+        g.status.setText("Choose Topaz Proteus 4 for a two-second test. Custom commands are full-clip only.")
         return False
 
     def topaz_work(prog):
@@ -154,20 +158,12 @@ def run_upscale(c, g):
                 with open(dst, "rb") as result:
                     gp = save_clip(c, result.read(), None)
                 return dict(path=gp, orig=picked, lo=src, base=gp, trial=trial, note="Topaz Proteus 4 · 2×")
-        if detail == 5:                         # Send to Topaz Video: the clip goes to a folder and Topaz opens on it
-            msg = topaz_up.send(src, M.SETTINGS)
-            return dict(path=None, send=msg, orig=picked, lo=src, base=None, trial=False, note="")
         tmp = tempfile.mkdtemp()
         dst = os.path.join(tmp, "topaz_up.mp4")
         err = topaz_up.run(src, dst, M.SETTINGS.get("topaz_cmd", ""), M.SETTINGS, prog, lambda: c._stopped)
         if err:
             if err == "Stopped.":
                 raise ComfyError("Stopped.")
-            try:                                                    # fallback: the clip is put where Topaz can open it
-                if sys.platform == "win32":
-                    subprocess.Popen(["explorer", "/select,", os.path.normpath(src)])
-            except Exception:
-                pass
             raise ComfyError(err)
         gp = save_clip(c, open(dst, "rb").read(), None)
         out = node_vedit._finish(c, g, gp, prog)
@@ -399,9 +395,6 @@ def run_upscale(c, g):
         if prev is not None:
             g.action.setCurrentIndex(prev)
             g._up_prev = None
-        if r.get("send"):
-            g.status.setText(r["send"])
-            return
         if r.get("trial"):                                            # a test piece: shown at the top, nothing in the row is changed
             node_media.video_show(g, r["path"])
             g.status.setText("Test of the first 2 seconds is at the top. Happy with it? Press Upscale clip for the whole clip. Your clip is unchanged.")

@@ -1,11 +1,4 @@
-"""Topaz Video as an upscaler (the Topaz program you have installed does the work; this program only calls it).
-
-Topaz's own ffmpeg runs its models from the command line. The easy, reliable way to use any model, Starlight included:
-  1. In Topaz Video, set up the model and settings you want on a short clip.
-  2. Press Ctrl+Shift+E (or right-click > FFmpeg command) and copy the command.
-  3. Paste it in Upscale options > Topaz command. This program swaps in the clip it is upscaling and the file it writes, and runs it.
-If the model cannot be called from the command line (Topaz says that some Starlight models are not available there), the clip is placed in a folder and Topaz is shown, so you can finish it there.
-"""
+"""Run local Topaz filters without launching a desktop application."""
 import os
 import re
 import shlex
@@ -27,7 +20,7 @@ def _roots():
 def find_exe(settings=None):
     """Topaz's ffmpeg.exe: the path in settings ('topaz_ffmpeg') or the usual install folders. '' when not found."""
     p = (settings or {}).get("topaz_ffmpeg", "") if settings else ""
-    if p and os.path.isfile(p):
+    if p and os.path.isfile(p) and os.path.basename(p).lower() == "ffmpeg.exe":
         return p
     for root in _roots():
         for nm in NAMES:
@@ -91,11 +84,11 @@ def proteus_command(trial=False):
 def run(src, dst, pasted, settings, prog, stopped=None):
     """Runs the pasted Topaz command. Returns '' on success or a short error text."""
     exe = find_exe(settings)
+    if not exe:
+        return "Local Topaz FFmpeg was not found."
     if not pasted.strip():
-        return "Paste the Topaz command first (Upscale options > Topaz command). In Topaz Video press Ctrl+Shift+E to copy it."
+        return "Enter a custom FFmpeg command or choose a local preset."
     args = build(pasted, src, dst, exe)
-    if not os.path.isfile(args[0]) and os.path.basename(args[0]).lower() not in ("ffmpeg", "ffmpeg.exe"):
-        return "Topaz's ffmpeg was not found at %s." % args[0]
     prog("Topaz is upscaling the clip (this can take a while)...")
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
     p = subprocess.Popen(args, env=model_env(exe), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", creationflags=flags)
@@ -114,8 +107,7 @@ def run(src, dst, pasted, settings, prog, stopped=None):
     p.wait()
     if p.returncode != 0 or not os.path.isfile(dst) or os.path.getsize(dst) < 1000:
         tail = " | ".join(last[-3:])
-        starlight = bool(re.search(r"slp|astra|starlight|No such filter|Model not found", " ".join(last), re.I))
-        return ("Topaz could not run this model from the command line (%s)." % tail[:200] + (" Some Starlight models can only be run inside the Topaz window: open the clip there." if starlight else ""))
+        return "Local Topaz filter failed. " + tail[:200]
     return ""
 
 
@@ -128,7 +120,7 @@ def ask_command(parent):
     d.resize(680, 300)
     v = QVBoxLayout(d)
     ex = find_exe(M.SETTINGS)
-    t = QLabel("In Topaz Video set up the model you want (Starlight, Proteus...) on a short clip, press Ctrl+Shift+E, copy the FFmpeg command and paste it here. "
+    t = QLabel("Optional custom FFmpeg command for supported local filters. "
                "The program swaps in your video and the file it writes. The size and model come from this command.<br><span style='color:#8a8f98;'>"
                + (("Topaz found: " + ex) if ex else "Topaz's ffmpeg.exe was not found in the usual folders (set topaz_ffmpeg in settings.json if it is elsewhere).") + "</span>")
     t.setWordWrap(True)
@@ -148,46 +140,3 @@ def ask_command(parent):
     r.addWidget(ok)
     v.addLayout(r)
     d.exec()
-
-
-def gui_exe(settings=None):
-    """The Topaz Video program itself (next to its ffmpeg.exe). '' when not found."""
-    ff = find_exe(settings)
-    base = os.path.dirname(ff) if ff else ""
-    for nm in ("Topaz Video.exe", "Topaz Video AI.exe", "Topaz Video AI BETA.exe"):
-        c = os.path.join(base, nm) if base else ""
-        if c and os.path.isfile(c):
-            return c
-    for root in _roots():
-        for nm in NAMES:
-            for sub in ("Topaz Labs LLC", "Topaz Labs"):
-                for exe in ("Topaz Video.exe", "Topaz Video AI.exe"):
-                    c = os.path.join(root, sub, nm, exe)
-                    if os.path.isfile(c):
-                        return c
-    return ""
-
-
-def send(src, settings=None):
-    """Puts a copy of the clip in a 'To Topaz' folder, shows it, and opens Topaz Video on it. Returns a short message for the card."""
-    import shutil
-    dst_dir = os.path.join(os.path.expanduser("~"), "Videos", "MOT Studio Render", "To Topaz")
-    os.makedirs(dst_dir, exist_ok=True)
-    dst = os.path.join(dst_dir, os.path.basename(src))
-    if os.path.abspath(dst) != os.path.abspath(src):
-        shutil.copy2(src, dst)
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
-    gui = gui_exe(settings)
-    opened = False
-    if gui:
-        try:
-            subprocess.Popen([gui, dst], cwd=os.path.dirname(gui), creationflags=flags)
-            opened = True
-        except Exception:
-            opened = False
-    if sys.platform == "win32":
-        try:
-            subprocess.Popen(["explorer", "/select,", os.path.normpath(dst)])
-        except Exception:
-            pass
-    return ("The clip is in %s%s. In Topaz Video choose the model (for example Starlight Precise 2.6) and press Export." % (dst_dir, " and Topaz Video is opening on it" if opened else ""))

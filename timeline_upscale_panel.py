@@ -42,10 +42,10 @@ def show(g):
     import mot_studio_render as M
     import topaz_up
     tz = QPlainTextEdit()
-    tz.setPlaceholderText("Only for Detail = Topaz Video. In Topaz Video set up the model on a short clip, press Ctrl+Shift+E, copy the FFmpeg command and paste it here.")
+    tz.setPlaceholderText("Optional custom FFmpeg command. Presets run directly in MOT.")
     tz.setPlainText(M.SETTINGS.get("topaz_cmd", ""))
     tz.setFixedHeight(64)
-    v.addLayout(_row("Topaz command", tz, "The FFmpeg command Topaz shows (Ctrl+Shift+E). This program replaces the input and output files and runs it with Topaz's own ffmpeg. The model and size come from the command."))
+    v.addLayout(_row("Topaz command", tz, "MOT supplies the input and output paths."))
     tx_ = topaz_up.find_exe(M.SETTINGS)
     tl_ = QLabel(("Topaz found: " + tx_) if tx_ else "Topaz's ffmpeg.exe was not found in the usual folders. Install Topaz Video, or set \"topaz_ffmpeg\" in settings.json.")
     tl_.setWordWrap(True)
@@ -62,9 +62,9 @@ def show(g):
     stp.setValue(g.up_steps.value())
     v.addLayout(_row("Steps", stp, "Stepped latent upscaling with MiniMax H3: 1 = one jump. 2 or 3 = the size grows in smaller jumps inside the latent space, with a light redraw of the detail after each (sharper fine detail on big sizes, slower)."))
     det = QComboBox()
-    det.addItems(["Faithful: only sharpens", "Balanced (default)", "Maximum: most detail, slower", "Crisp: NVIDIA Open-H3 refiner (Tela only; needs Get extra H3 LoRAs)", "Topaz Video: command, runs by itself (Proteus...)", "Send to Topaz Video (opens the app, e.g. Starlight Precise 2.6)", "Topaz Proteus 4 · 2× local (NVIDIA)"])
+    det.addItems(["Faithful: only sharpens", "Balanced (default)", "Maximum: most detail, slower", "Crisp: NVIDIA Open-H3 refiner (Tela only; needs Get extra H3 LoRAs)", "Topaz Video: command, runs by itself (Proteus...)", "Starlight settings…", "Topaz Proteus 4 · 2× local (NVIDIA)"])
     import starlight
-    det.addItems(["Send to " + name for name in starlight.MODELS])
+    det.addItems(list(starlight.MODELS))
     det.setCurrentIndex(g.up_detail.currentIndex())
     v.addLayout(_row("Detail", det))
     note = QLabel("Proteus 4 uses installed Topaz weights and NVIDIA encoding. Fixed 2× size, no extra H3 or Finish pass.")
@@ -74,7 +74,7 @@ def show(g):
     v.addWidget(note)
     def detail_changed(index):
         if starlight.choice(index):
-            note.setText("Select " + starlight.choice(index) + " in Topaz after the clip opens. Choose Device for local export. Cloud exports can cost credits.")
+            note.setText(starlight.description(starlight.choice(index)))
         else:
             note.setText("Proteus 4 uses installed Topaz weights and NVIDIA encoding. Fixed 2× size, no extra H3 or Finish pass.")
         note.setVisible(index >= 6)
@@ -177,7 +177,7 @@ def show(g):
             b.setObjectName(name)
         b.clicked.connect(lambda _=False, t=trial: (apply(), d.accept(), __import__("node_timeline_edit")._up_clip(g, t)))
         row.addWidget(b)
-    star = QPushButton("Starlight / Import…")
+    star = QPushButton("Starlight…")
     star.clicked.connect(lambda: (apply(),d.accept(),starlight.show(g)))
     row.addWidget(star)
     cl = QPushButton("Close")
