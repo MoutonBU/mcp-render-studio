@@ -1,4 +1,4 @@
-## Unreleased
+## 1.1.006
 
 - Removed the Topaz integration throughout Studio. Older projects using retired engines load with Balanced timeline detail or Smooth video upscaling.
 - Windows installation shortcuts use a dedicated lime MOT icon.
