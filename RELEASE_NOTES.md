@@ -1,4 +1,4 @@
-## Unreleased
+## 1.1.007
 
 - Studio offers full-quality H3 takes before review. Quick draft playback uses sharper scaling and skips a redundant encode for standalone takes.
 
