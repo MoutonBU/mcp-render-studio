@@ -1,9 +1,11 @@
-## 1.1.004
+## 1.1.005
 
 - Experimental offline Starlight controls in Director’s Cut use the installed local engine. Requires a disconnected PC, installed models and a cached licence. Offline rendering still needs verification. No external editor or cloud fallback.
 
 - Added optional local Topaz Proteus 4 at 2× with a two-second preview. Requires Topaz Video, installed Proteus weights and NVIDIA encoding.
 - Softer sage controls, dark selection backgrounds and higher-contrast labels. The lime MOT mark stays unchanged.
+
+## 1.1.004
 
 - New Graphite splash, Windows app identity and matching taskbar and shortcut icons. The installer is required for startup and shortcut changes.
 - Updated timeline controls, account indicators, dialogs, media previews and selection colours.
