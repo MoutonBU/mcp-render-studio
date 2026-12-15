@@ -80,6 +80,14 @@ def build(pasted, src, dst, exe=""):
     return toks
 
 
+def proteus_command(trial=False):
+    """A local-only 2x pass. Keep the input aspect ratio, frame rate and audio."""
+    return ("ffmpeg -nostdin -hide_banner -loglevel error -stats " + ("-t 2 " if trial else "") +
+            "-i input.mp4 -map 0:v:0 -map 0:a:0? "
+            "-vf tvai_up=model=prob-4:scale=2:download=0:device=-2:vram=0.5:details=0.18:blur=0.15:halo=0.08 "
+            "-pix_fmt yuv420p -c:v h264_nvenc -cq 16 -b:v 0 -c:a aac -b:a 192k -movflags +faststart output.mp4")
+
+
 def run(src, dst, pasted, settings, prog, stopped=None):
     """Runs the pasted Topaz command. Returns '' on success or a short error text."""
     exe = find_exe(settings)

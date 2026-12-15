@@ -1435,7 +1435,7 @@ def _embed(self):
     self.up_steps.valueChanged.connect(lambda _=0: self.canvas.touch())
     bar.addWidget(self.up_steps)
     self.up_detail = QComboBox()
-    self.up_detail.addItems(["Detail: faithful", "Detail: balanced", "Detail: maximum", "Detail: crisp (Open-H3 refiner, Tela)", "Topaz Video (command)", "Send to Topaz Video (Starlight)"])
+    self.up_detail.addItems(["Detail: faithful", "Detail: balanced", "Detail: maximum", "Detail: crisp (Open-H3 refiner, Tela)", "Topaz Video (command)", "Send to Topaz Video (Starlight)", "Topaz Proteus 4 · 2× local (NVIDIA)"])
     self.up_detail.setCurrentIndex(1)
     self.up_detail.setToolTip("How much the upscale may redraw. Faithful keeps the clip as it is and only sharpens. Balanced (default) brings back faces and surfaces from your reference pictures. Maximum redraws the most: the most detail and the closest faces to the references, with a little more change from the original. It also takes longer.")
     self.up_detail.currentIndexChanged.connect(lambda _=0: self.canvas.touch())

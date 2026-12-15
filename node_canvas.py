@@ -1345,7 +1345,7 @@ class GenNode(Node):
             c = dict(bg="#151412", tx="#eceef0", ed="#0a0a09", bd="#2a2721", bt="#1e1c18")
         self.gw.setStyleSheet(look.theme_qss("QWidget#gw{background:%(bg)s;border-bottom-left-radius:12px;border-bottom-right-radius:12px;} QWidget{color:%(tx)s;}"
                               "QLabel{background:transparent;} QPlainTextEdit{background:%(ed)s;border:1px solid %(bd)s;border-radius:8px;padding:4px;}"
-                              "QListWidget{background:%(ed)s;border:1px solid %(bd)s;border-radius:8px;} QListWidget::item:selected{background:#b39a55;color:#1a1608;}"
+                              "QListWidget{background:%(ed)s;border:1px solid %(bd)s;border-radius:8px;} QListWidget::item:selected{background:#2a2518;color:#eceef0;}"
                               "QComboBox,QSpinBox,QDoubleSpinBox{background:%(bt)s;border:1px solid %(bd)s;border-radius:8px;padding:3px 8px;}"
                               "QPushButton{background:%(bt)s;border:1px solid %(bd)s;border-radius:8px;padding:4px 10px;}"
                               "QPushButton#run{background:#b39a55;border-color:#b39a55;font-weight:700;color:#1a1608;}"

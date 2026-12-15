@@ -1088,7 +1088,7 @@ class MainWindow(QMainWindow):
             b.setToolTip(tip)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setProperty("tool", key)
-            self.sheet(b, "QPushButton:checked{background:#b39a55;border:1px solid #b39a55;color:#1a1608;}")
+            self.sheet(b, "QPushButton:checked{background:#2a2518;border:1px solid #b39a55;color:#eceef0;}")
             self.tool_group.addButton(b)
             tv.addWidget(b)
             if key == "brush":

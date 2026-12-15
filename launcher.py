@@ -142,7 +142,7 @@ def _early_splash():
                 p.fillRect(48, 204, 384, 3, QColor("#303339"))
                 p.setClipRect(48, 204, 384, 3)
                 x = (self.t.elapsed() % 1600) / 1600
-                p.fillRect(int(48 + x*500 - 116), 204, 116, 3, QColor("#d3f879"))
+                p.fillRect(int(48 + x*500 - 116), 204, 116, 3, QColor("#a7cc8d"))
                 p.end()
 
         w = _Splash(pm)

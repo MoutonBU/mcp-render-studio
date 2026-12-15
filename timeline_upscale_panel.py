@@ -24,7 +24,7 @@ def _row(label, w, tip=""):
 def show(g):
     d = QDialog(g.canvas.window())
     d.setWindowTitle("Upscale options")
-    d.setStyleSheet(STYLE)
+    d.setStyleSheet(_palette.theme_qss(STYLE))
     d.setMinimumWidth(520)
     v = QVBoxLayout(d)
     v.addWidget(QLabel(_palette.theme_qss("<b style='color:#b39a55;font-size:15px;'>Upscale clip</b><br><span style='color:#8a8f98;'>Pick the clip on the timeline first. Everything here is also used by the Upscale clip button.</span>")))
@@ -62,9 +62,20 @@ def show(g):
     stp.setValue(g.up_steps.value())
     v.addLayout(_row("Steps", stp, "Stepped latent upscaling with MiniMax H3: 1 = one jump. 2 or 3 = the size grows in smaller jumps inside the latent space, with a light redraw of the detail after each (sharper fine detail on big sizes, slower)."))
     det = QComboBox()
-    det.addItems(["Faithful: only sharpens", "Balanced (default)", "Maximum: most detail, slower", "Crisp: NVIDIA Open-H3 refiner (Tela only; needs Get extra H3 LoRAs)", "Topaz Video: command, runs by itself (Proteus...)", "Send to Topaz Video (opens the app, e.g. Starlight Precise 2.5)"])
+    det.addItems(["Faithful: only sharpens", "Balanced (default)", "Maximum: most detail, slower", "Crisp: NVIDIA Open-H3 refiner (Tela only; needs Get extra H3 LoRAs)", "Topaz Video: command, runs by itself (Proteus...)", "Send to Topaz Video (opens the app, e.g. Starlight Precise 2.5)", "Topaz Proteus 4 · 2× local (NVIDIA)"])
     det.setCurrentIndex(g.up_detail.currentIndex())
     v.addLayout(_row("Detail", det))
+    note = QLabel("Proteus 4 uses installed Topaz weights and NVIDIA encoding. Fixed 2× size, no extra H3 or Finish pass.")
+    note.setWordWrap(True)
+    note.setVisible(det.currentIndex()==6)
+    det.currentIndexChanged.connect(lambda index: note.setVisible(index==6))
+    v.addWidget(note)
+    def detail_changed(index):
+        for control in (size,stp):
+            control.setEnabled(index < 4)
+        tz.setEnabled(index == 4)
+    det.currentIndexChanged.connect(detail_changed)
+    detail_changed(det.currentIndex())
     upk = QComboBox()
     for i in range(g.upk.count()):
         upk.addItem(g.upk.itemText(i))

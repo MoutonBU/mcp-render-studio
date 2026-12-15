@@ -1,5 +1,8 @@
 ## 1.1.004
 
+- Added optional local Topaz Proteus 4 at 2× with a two-second preview. Requires Topaz Video, installed Proteus weights and NVIDIA encoding.
+- Softer sage controls, dark selection backgrounds and higher-contrast labels. The lime MOT mark stays unchanged.
+
 - New Graphite splash, Windows app identity and matching taskbar and shortcut icons. The installer is required for startup and shortcut changes.
 - Updated timeline controls, account indicators, dialogs, media previews and selection colours.
 - Render shows a preflight estimate. Workspace totals separate Comfy credits and OpenRouter dollars, include batch sizes and flag missing rates. Comfy ranges use the upper amount for budgeting.

@@ -64,7 +64,8 @@ def run_upscale(c, g):
         return False
     names = g.h3_names()
     pick = g.h3.currentText() if g.h3.currentIndex() > 0 else ""
-    topaz = bool(hasattr(g, "up_detail") and g.up_detail.currentIndex() in (4, 5))                # Topaz Video does the upscale (no MiniMax model needed)
+    detail = g.up_detail.currentIndex() if hasattr(g,"up_detail") else 0
+    topaz = detail in (4, 5, 6)                # Topaz Video does the upscale (no MiniMax model needed)
     w = {"wf": {}} if topaz else next((c.win.workflow_by_name(nm) for nm in ([pick] if pick else names)), None)
     if not w:
         g.status.setText("Install a MiniMax H3 reference model first (Models page: MiniMax H3 - reference to video).")
@@ -128,9 +129,27 @@ def run_upscale(c, g):
     steps_, loras_ = g.local_extras()
     __import__("tela_engine").use_card(loras_, steps_)
 
+    if trial and detail in (4,5):
+        if getattr(g, "_up_prev", None) is not None:
+            g.action.setCurrentIndex(g._up_prev)
+            g._up_prev = None
+        g.status.setText("Choose Topaz Proteus 4 for a two-second test. Custom commands and handoff are full-clip only.")
+        return False
+
     def topaz_work(prog):
         import topaz_up
-        if g.up_detail.currentIndex() == 5:                         # Send to Topaz Video: the clip goes to a folder and Topaz opens on it
+        if detail == 6:
+            if not topaz_up.find_exe(M.SETTINGS):
+                raise ComfyError("Install Topaz Video and its Proteus 4 model first.")
+            with tempfile.TemporaryDirectory() as folder:
+                dst = os.path.join(folder, "proteus.mp4")
+                err = topaz_up.run(src, dst, topaz_up.proteus_command(trial), M.SETTINGS, prog, lambda: c._stopped)
+                if err:
+                    raise ComfyError(err)
+                with open(dst, "rb") as result:
+                    gp = save_clip(c, result.read(), None)
+                return dict(path=gp, orig=picked, lo=src, base=gp, trial=trial, note="Topaz Proteus 4 · 2×")
+        if detail == 5:                         # Send to Topaz Video: the clip goes to a folder and Topaz opens on it
             msg = topaz_up.send(src, M.SETTINGS)
             return dict(path=None, send=msg, orig=picked, lo=src, base=None, trial=False, note="")
         tmp = tempfile.mkdtemp()
