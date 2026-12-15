@@ -1,3 +1,8 @@
+## Unreleased
+
+- Studio now supports H3 geometry and material guidance using an optional detail crop. These controls cannot guarantee exact preservation.
+- MOT Enhance now offers local Real-ESRGAN and SeedVR2 restoration up to 1080p. Larger exports use Lanczos resizing. Missing weights download on first use.
+
 ## 1.1.007
 
 - Studio offers full-quality H3 takes before review. Quick draft playback uses sharper scaling and skips a redundant encode for standalone takes.

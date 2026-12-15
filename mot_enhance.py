@@ -1,10 +1,11 @@
-"""Local SDR finishing for Director's Cut. Uses only the shipped FFmpeg."""
+"""Local SDR finishing for Director's Cut. FFmpeg and optional local AI models."""
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import time
 
+MODES = ("Fast · local filters", "Pro · Real-ESRGAN", "Ultra · SeedVR2")
 STYLES = ("Natural", "Architecture", "Clean up noise")
 SIZES = ("Original size", "1080p", "4K", "8K")
 RATES = ("Original fps", "24 fps", "30 fps", "60 fps")
@@ -15,7 +16,7 @@ def settings(data=None):
     def index(key, choices, default=0):
         value = data.get(key,default)
         return value if isinstance(value,int) and 0 <= value < len(choices) else default
-    return dict(style=index("style",STYLES,1), size=index("size",SIZES),
+    return dict(protect=data.get("protect",True) is not False, mode=index("mode",MODES), style=index("style",STYLES,1), size=index("size",SIZES),
                 rate=index("rate",RATES), auto=data.get("auto") is True)
 
 
@@ -37,7 +38,10 @@ def filters(opts):
     if fps:
         chain += f",fps={fps}"
     height = (0,1080,2160,4320)[opts["size"]]
-    if height:
+    if opts.get("restore_size"):
+        w,h = opts["restore_size"]
+        chain += f",scale={w}:{h}:flags=lanczos"
+    elif height:
         width = height*16//9
         chain += (f",scale=w='if(gte(iw,ih),{width},{height})':h='if(gte(iw,ih),{height},{width})'"
                   ":force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos")
@@ -50,7 +54,7 @@ def process(exe, clip, dest, opts, preview, progress, stopped):
         raise RuntimeError("Missing video or local FFmpeg.")
     if dest.exists():
         raise RuntimeError("Choose a new output path.")
-    args = [exe,"-nostdin","-hide_banner","-loglevel","error"]
+    args = []
     if clip.get("in"):
         args += ["-ss",str(clip["in"])]
     args += ["-i",clip["path"]]
@@ -59,6 +63,13 @@ def process(exe, clip, dest, opts, preview, progress, stopped):
         duration = min(2.,duration or 2.)
     if duration:
         args += ["-t",str(duration)]
+    if opts.get("mode"):
+        import mot_ai
+        try:
+            return mot_ai.restore(exe,args,dest,opts,progress,stopped)
+        except Exception as exc:
+            raise RuntimeError(str(exc)) from exc
+    args = [exe,"-nostdin","-hide_banner","-loglevel","error",*args]
     args += ["-map","0:v:0","-map","0:a:0?","-vf",filters(opts),"-c:a","aac","-b:a","192k",
              "-movflags","+faststart"]
     flags = getattr(subprocess,"CREATE_NO_WINDOW",0)
@@ -139,19 +150,35 @@ def show(node):
         form.addRow(lab)
     text(Path(clip["path"]).name if clip else "Select a video on the timeline to preview or enhance it.")
     fields = {}
-    for key,title,values in (("style","Detail",STYLES),("size","Fit within",SIZES),("rate","Frame rate",RATES)):
+    for key,title,values in (("mode","Engine",MODES),("style","Detail",STYLES),("size","Fit within",SIZES),("rate","Frame rate",RATES)):
         combo = W.QComboBox()
         combo.addItems(values)
         combo.setCurrentIndex(opts[key])
         fields[key] = combo
         form.addRow(title,combo)
-    text("Local noise reduction, sharpening and Lanczos resizing. Frame rate conversion repeats or drops frames. 8K uses HEVC on supported NVIDIA cards, otherwise CPU H.264.")
+    note = W.QLabel()
+    note.setWordWrap(True)
+    form.addRow(note)
+    def describe(i):
+        desc = ("Fast uses local filters only.", "Pro restores each frame separately. Fine textures may shimmer.",
+                "Ultra uses neighbouring frames and matches colour. Generated details can differ from the original.")[i]
+        if i:
+            desc += " Local AI up to 1080p, then Lanczos resizing. Missing weights download on first use."
+        note.setText(desc+" Frame rate changes repeat or drop frames.")
+    fields["mode"].currentIndexChanged.connect(describe)
+    describe(opts["mode"])
+    protect = W.QCheckBox("Keep source colour and 40% of original luminance")
+    protect.setToolTip("Reduces invented details by blending the source back into each restored frame.")
+    protect.setChecked(opts["protect"])
+    protect.setEnabled(bool(opts["mode"]))
+    fields["mode"].currentIndexChanged.connect(lambda i:protect.setEnabled(bool(i)))
+    form.addRow(protect)
     auto = W.QCheckBox("Enhance joined H3 finals automatically")
     auto.setChecked(opts["auto"])
     form.addRow(auto)
     text("Runs after existing Finish settings. Drafts stay unchanged. Manual rendering appends a new clip.")
     def save():
-        node.enhance_options = dict(auto=auto.isChecked(),**{k:w.currentIndex() for k,w in fields.items()})
+        node.enhance_options = dict(protect=protect.isChecked(),auto=auto.isChecked(),**{k:w.currentIndex() for k,w in fields.items()})
         node.canvas.touch()
         d.accept()
     def launch(trial):

@@ -8,7 +8,7 @@ import mot_enhance as me
 
 class EnhanceTests(unittest.TestCase):
     def test_legacy_defaults(self):
-        self.assertEqual(me.settings(), dict(style=1, size=0, rate=0, auto=False))
+        self.assertEqual(me.settings(), dict(protect=True, mode=0, style=1, size=0, rate=0, auto=False))
         self.assertEqual(me.settings(dict(style=9, rate=-1, auto="false")), me.settings())
 
     def test_output_controls(self):

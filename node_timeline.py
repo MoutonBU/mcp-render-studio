@@ -6,6 +6,7 @@ exist, and the join is a dissolve over those shared frames, with the sound cross
 import json
 import h3_profiles as hp
 import mot_enhance
+import arch_reference
 import os
 import random
 import shutil
@@ -269,6 +270,7 @@ class TimelineNode(SoundMixin, GenNode):
         self.upk = combo(["Upscaler: 3D (default)", "Upscaler: 2D (newer, sharper)", "Upscaler: Sharp (LMS, best detail)"], t)
         self.upk.setToolTip("Which H3 latent upscaler enlarges the footage (dual stage and the Upscale action). Sharp (LMS) is a 3D upscaler fine-tuned for sharpness: the best choice for crisp detail. 3D is the one tuned for 2x. 2D is the newer one by the same author: any size from 1.1x to 4x and a sharper look. The 2D node comes with the program and is added to the engine the first time (the engine restarts once).")
         hp.apply(self, hp.PROFILES[1])
+        self.arch_reference = {}
         self.full_takes = False
         self.fixed_seed = -1
         self.enhance_options = mot_enhance.settings()
@@ -529,7 +531,7 @@ class TimelineNode(SoundMixin, GenNode):
         return False
 
     def extra_json(self):
-        return dict(items=self.items, full_takes=self.full_takes, fixed_seed=self.fixed_seed, enhance_options=dict(self.enhance_options), h3_profile=self.h3_profile_name, upk=self.upk.currentIndex(), anchor=self.anchor.currentIndex(), finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps_n=self.steps_sp.value(), ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), h3fmt=self.h3fmt.isChecked(), match=self.match.isChecked(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
+        return dict(items=self.items, arch_reference=dict(self.arch_reference), full_takes=self.full_takes, fixed_seed=self.fixed_seed, enhance_options=dict(self.enhance_options), h3_profile=self.h3_profile_name, upk=self.upk.currentIndex(), anchor=self.anchor.currentIndex(), finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps_n=self.steps_sp.value(), ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), h3fmt=self.h3fmt.isChecked(), match=self.match.isChecked(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
                     h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, prompt_pt=self.prompt_pt, neg=self.neg.toPlainText(), vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
 
     def load_extra(self, d):
@@ -550,6 +552,7 @@ class TimelineNode(SoundMixin, GenNode):
         self.steps_sp.setValue(int(d.get("steps_n", 0)))
         self.pins = [dict(x) for x in (d.get("pins") or []) if isinstance(x, dict) and x.get("path")]
         self.draft.setCurrentIndex(int(d.get("draft", 0)))
+        self.arch_reference = dict(d.get("arch_reference") or {})
         self.full_takes = d.get("full_takes") is True
         seed = d.get("fixed_seed",-1)
         self.fixed_seed = seed if isinstance(seed,int) and 0 <= seed < 2147483647 else -1
@@ -679,6 +682,21 @@ def run_timeline(c, g):
         if pics and "<Picture" not in base:                 # pictures not named in the description are still used as references
             base = "Reference pictures: " + ", ".join("<Picture %d>" % (i + 1) for i in range(len(pics))) + ". " + base
     pngs = [c._png_of(p.path)[0] for p in pics]
+    lock = dict(g.arch_reference) if act != 3 else {}
+    if act == 5:
+        lock = dict(items[sel]["recipe"].get("arch_reference") or {})
+    paths = [p.path for p in pics]
+    try:
+        constraints, crop = arch_reference.guidance(lock,paths)
+        if constraints:
+            if lock.get("order",paths) != paths:
+                raise ValueError("Restore the original reference order to remake this take.")
+            lock["order"] = paths
+        if crop:
+            pngs.append(arch_reference.detail_png(pngs[paths.index(lock["path"])],crop))
+    except (ValueError,KeyError,TypeError) as exc:
+        g.status.setText(str(exc))
+        return False
     h3_on, wkey = False, None
     if act not in (3, 5) and base.strip() and g.h3fmt.isChecked():
         import h3_prompt
@@ -864,6 +882,8 @@ def run_timeline(c, g):
             base_p = recipe.get("prompt", base0) if act == 5 else base0
             if profile and act != 5:
                 base_p = hp.guided(base_p)
+            if constraints and act != 5:
+                base_p += "\n" + constraints
             # Chained extensions have no draft picker. Render each final directly.
             dr = draft and act != 5 and not (profile and n_chain > 1)
             nt, nc = (1, 1) if act == 5 else (n_takes, n_chain)
@@ -994,7 +1014,7 @@ def run_timeline(c, g):
                         try:
                             at_l = (sel + 1 if items else 0) if act == 6 else (len(items) if act == 2 else (sel if act == 4 else a + 1))
                             g._lt.got.emit(dict(act=act, at=at_l, draft=bool(dr), loop=(act == 2), ctx=ctx, head=bool(head) and a is not None, tail=bool(tail), live=True, total_takes=nt,
-                                                takes=[dict(path=o[0], recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=o[4], aspect=aspect, pins=[(x["path"], x["sec"]) for x in pin_src])) for o in outs]))
+                                                takes=[dict(path=o[0], recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=o[4], aspect=aspect, arch_reference=lock, pins=[(x["path"], x["sec"]) for x in pin_src])) for o in outs]))
                             prog("Take %d of %d is ready: look at it under Generate while the rest are made." % (len(outs), nt))
                         except Exception:
                             pass
@@ -1031,11 +1051,11 @@ def run_timeline(c, g):
                     else:
                         join_pieces(pcs, pv, drop_end=0)
                     make_poster(pv)
-                    takes_.append(dict(path=o[0], preview=pv, recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=o[4], aspect=aspect, pins=[(x["path"], x["sec"]) for x in pin_src])))
+                    takes_.append(dict(path=o[0], preview=pv, recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=o[4], aspect=aspect, arch_reference=lock, pins=[(x["path"], x["sec"]) for x in pin_src])))
                 return dict(items=items + refs, pending=dict(act=act, at=at, draft=bool(dr), loop=(act == 2), ctx=ctx, head=bool(head) and a is not None, tail=bool(tail), takes=takes_))
             for step, outs in enumerate(made):
                 tl_ = tail if step == len(made) - 1 else None
-                mk = lambda o: dict(head=o[3], tail=tl_, seed=o[2], total=total, prompt=o[4], aspect=aspect, pins=[(x["path"], x["sec"]) for x in pin_src])
+                mk = lambda o: dict(head=o[3], tail=tl_, seed=o[2], total=total, prompt=o[4], aspect=aspect, arch_reference=lock, pins=[(x["path"], x["sec"]) for x in pin_src])
                 item = dict(path=outs[0][0], gen=True, head=bool(o_head(outs[0])), tail=bool(tl_), loop=(act == 2 or (act == 5 and items[sel].get("loop"))), recipe=mk(outs[0]), ctx=ctx, draft=bool(dr), alts=[dict(path=o[0], recipe=mk(o)) for o in outs[1:]])
                 gn = outs[0][1]
                 if act == 5:

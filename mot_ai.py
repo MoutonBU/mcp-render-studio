@@ -1,0 +1,179 @@
+"""Local ComfyUI finishing. Never send video to a remote engine."""
+import json
+import tempfile
+import uuid
+from pathlib import Path
+from urllib.parse import urlsplit
+
+DIT = "seedvr2_3b_int8_convrot.safetensors"
+VAE = "seedvr2_ema_vae_fp16.safetensors"
+
+
+def workflow(mode, name, width, height, fps):
+    import video_workflows as vw
+    graph = vw.model_upscale_wf(name,width,height,fps)
+    if mode == 1:
+        return graph
+    if mode != 2:
+        raise ValueError("Choose an AI mode.")
+    def add(key,kind,**inputs):
+        graph[key] = {"class_type":kind,"inputs":inputs}
+    add("3","VAELoader",vae_name=VAE)
+    add("4","UNETLoader",unet_name=DIT,weight_dtype="default")
+    graph["5"]["inputs"]["image"] = ["2",0]
+    tile = dict(vae=["3",0],tile_size=512,overlap=128,temporal_size=64,temporal_overlap=8)
+    add("8","SeedVR2Preprocess",resized_images=["5",0])
+    add("9","VAEEncodeTiled",pixels=["8",0],**tile)
+    add("10","SeedVR2TemporalChunk",latent=["9",0],temporal_overlap=1,chunking_mode="auto")
+    add("11","SeedVR2Conditioning",model=["4",0],vae_conditioning=["10",0])
+    add("12","KSampler",model=["4",0],positive=["11",0],negative=["11",1],
+        latent_image=["10",0],seed=959948902156062,steps=1,cfg=1.,sampler_name="euler",scheduler="simple",denoise=1.)
+    add("13","SeedVR2TemporalMerge",latents=["12",0],temporal_overlap=["10",1])
+    add("14","VAEDecodeTiled",samples=["13",0],**tile)
+    add("15","SeedVR2PostProcessing",images=["14",0],original_resized_images=["5",0],color_correction_method="lab")
+    graph["6"]["inputs"]["images"] = ["15",0]
+    graph["7"]["inputs"]["filename_prefix"] = "RenderStudio/seedvr2"
+    return graph
+
+
+def local_url(url):
+    parsed = urlsplit(url)
+    if parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1","localhost") or parsed.username:
+        raise RuntimeError("AI finishing requires ComfyUI on this PC.")
+    return "http://127.0.0.1:%d" % (parsed.port or 80)
+
+
+def client(mode,progress,stopped):
+    import mot_studio_render as M
+    import video_workflows as vw
+    import model_kits
+    from comfy_client import ComfyClient
+    url,folder = M.comfy_target()
+    url = local_url(url)
+    cl = ComfyClient(url)
+    if not cl.alive():
+        error = M.ensure_comfy(url,folder)
+        if error:
+            raise RuntimeError(error)
+    expected = [("upscale_models",vw.ESRGAN_FILE)] if mode==1 else [("diffusion_models",DIT),("vae",VAE)]
+    def missing():
+        for group,filename in expected:
+            with cl._req("/models/"+group) as resp:
+                if filename not in json.load(resp):
+                    return True
+        return False
+    if missing():
+        unknown = model_kits.ensure_files(workflow(mode,"probe.mp4",640,360,24),progress,stopped)
+        if unknown or missing():
+            raise RuntimeError("Missing AI weights. Check local model folders and refresh the engine.")
+    return cl
+
+
+def segment(cl,mode,source,dest,w,h,fps,progress,stopped):
+    if stopped():
+        raise RuntimeError("Stopped.")
+    name = cl.upload("mot_"+uuid.uuid4().hex+".mp4",Path(source).read_bytes())
+    pid = cl.queue(workflow(mode,name,w,h,fps))
+    queued = None
+    def tick(seconds):
+        nonlocal queued
+        if stopped():
+            # Do not clear the queue or interrupt a different generation.
+            for route,body in (("/queue",{"delete":[pid]}),("/interrupt",{"prompt_id":pid})):
+                try:
+                    cl._req(route,data=json.dumps(body).encode(),headers={"Content-Type":"application/json"},timeout=3).close()
+                except Exception:
+                    pass
+            raise RuntimeError("Stopped.")
+        # A cancelled queue entry may never receive a history record.
+        if queued is None or queued or int(seconds)%5 == 0:
+            try:
+                with cl._req("/queue",timeout=2) as resp:
+                    state = json.load(resp)
+                queued = any(item[1]==pid for item in state["queue_pending"])
+                if not queued and not any(item[1]==pid for item in state["queue_running"]):
+                    with cl._req("/history/"+pid,timeout=3) as resp:
+                        history = json.load(resp)
+                    if pid not in history:
+                        raise RuntimeError("The AI job was removed from the local queue. Retry when the engine is ready.")
+            except (OSError,ValueError,KeyError,IndexError):
+                pass
+        progress(int(seconds), queued)
+    result = cl.wait(pid,tick,timeout=7200,want="video")[0]
+    Path(dest).write_bytes(cl.fetch_image(result))
+
+
+def dimensions(w,h,size):
+    # Limit the diffusion workspace independently from the final delivery size.
+    edge = 1080 if size else min(w,h)
+    factor = min(edge/min(w,h),1920/max(w,h))
+    return tuple(max(2,round(n*factor/2)*2) for n in (w,h))
+
+
+def restore(exe, args, dest, opts, progress, stopped):
+    import node_media as media
+    import video_enhance as ve
+    import ve_tools
+    import mot_enhance
+    mode = opts["mode"]
+    with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
+        tmp = Path(folder)
+        src = str(tmp/"source.mp4")
+        ff = media.run_ffmpeg
+        progress("Preparing local AI restoration…")
+        ff(args+["-map","0:v:0","-map","0:a:0?","-c:v","libx264","-preset","veryfast",
+                    "-crf","10","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k",src],3600)
+        w,h,count = ve._frames(src)
+        if min(w,h,count)<1:
+            raise RuntimeError("No readable frames in the selected clip.")
+        fps = ve_tools.fps_of(src)
+        width,height = dimensions(w,h,opts["size"])
+        cl = client(mode,progress,stopped)
+        batch = 25 if mode==2 else (4 if w*h>1500000 else 12)
+        context = 4 if mode==2 else 0
+        parts = []
+        for offset in range(0,count,batch):
+            if stopped():
+                raise RuntimeError("Stopped.")
+            start = max(0,offset-context)
+            end = min(count,offset+batch+context)
+            keep = min(batch,count-offset)
+            piece = str(tmp/"input.mp4")
+            signal = str(tmp/"output.mp4")
+            part = tmp/f"part{offset}.mp4"
+            ff(["-ss",str(start/fps),"-i",src,"-an","-frames:v",str(end-start),
+                "-c:v","libx264","-crf","10","-preset","veryfast",piece],600)
+            def update(seconds,queued=None):
+                stage = "Queued · " if queued else ""
+                progress(f"{stage}{mot_enhance.MODES[mode]} · frames {offset+1}–{offset+keep} / {count} · {seconds}s")
+            update(0)
+            segment(cl,mode,piece,signal,width,height,fps,update,stopped)
+            if ve._frames(signal)[2] < offset-start+keep:
+                raise RuntimeError("AI returned too few frames. The source is unchanged.")
+            ff(["-i",signal,"-vf",f"trim=start_frame={offset-start}:end_frame={offset-start+keep},setpts=PTS-STARTPTS",
+                "-an","-c:v","libx264","-crf","11","-preset","veryfast",str(part)],900)
+            parts.append("file '"+part.name+"'")
+        if stopped():
+            raise RuntimeError("Stopped.")
+        manifest = tmp/"parts.txt"
+        manifest.write_text("\n".join(parts)+"\n",encoding="utf8")
+        joined = str(tmp/"joined.mp4")
+        merge = ["-f","concat","-safe","1","-i",str(manifest),"-i",src]
+        if opts.get("protect",True):
+            # Keep source chroma and part of the original luma. Restorers can
+            # otherwise turn indistinct rooflines into invented façade detail.
+            progress("Matching the original structure and colour…")
+            blend = (f"[1:v]scale={width}:{height}:flags=lanczos,format=yuv420p,setpts=PTS-STARTPTS[ref];"
+                     f"[0:v]scale={width}:{height}:flags=lanczos,format=yuv420p,setpts=PTS-STARTPTS[ai];"
+                     "[ai][ref]blend=c0_opacity=0.60:c1_opacity=0:c2_opacity=0[video]")
+            merge += ["-filter_complex",blend,"-map","[video]","-c:v","libx264","-crf","12","-preset","fast"]
+        else:
+            merge += ["-map","0:v:0","-c:v","copy"]
+        ff(merge+["-map","1:a:0?","-c:a","copy",joined],3600)
+        if ve._frames(joined)[2] != count:
+            raise RuntimeError("AI restoration changed the frame count.")
+        # Preserve the original dimensions when a large source was reduced for inference.
+        options = dict(opts,mode=0)
+        if not opts["size"] and (w,h)!=(width,height):
+            options["restore_size"] = (w,h)
+        return mot_enhance.process(exe,{"path":joined},dest,options,False,progress,stopped)

@@ -9,6 +9,7 @@ from PySide6.QtGui import QPixmap, QIcon, QPainter, QColor, QPen
 import look
 import h3_profiles as hp
 import mot_enhance
+import arch_reference
 import timeline_editor as TE
 import node_timeline_edit as edit
 
@@ -187,6 +188,7 @@ class Desk(W.QWidget):
         self.library.itemClicked.connect(self.pick)
         media.addWidget(self.library,1)
         button(media,"Add reference images",self.images)
+        self.locks = button(media,"Architectural reference",lambda:arch_reference.show(self.node))
         self.enhance = button(media,"MOT Enhance",lambda:mot_enhance.show(self.node))
         button(media,"Film Studio",self.film)
         centre, screen = panel(top,1)
@@ -543,6 +545,9 @@ class Desk(W.QWidget):
         self.hunt.setCurrentIndex(n.takes.currentIndex() if single and n.action.currentIndex() in (0,1,2,4,6) else 0)
         self.hunt.setEnabled(can_seed and single)
         self.hunt.setToolTip("Choose how many takes to compare." if single else "Seed Hunt requires a single extension step.")
+        self.locks.setEnabled(not n.busy)
+        locked = [title for key,title in (("geometry","Geometry"),("materials","Materials")) if n.arch_reference.get(key)]
+        self.locks.setText(" + ".join(locked)+" · On" if locked else "Architectural reference")
         self.enhance.setEnabled(not n.busy)
         self.enhance.setText("MOT Enhance · Auto" if n.enhance_options["auto"] else "MOT Enhance")
         self.seed.setEnabled(can_seed)
