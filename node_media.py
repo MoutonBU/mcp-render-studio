@@ -393,6 +393,11 @@ class VideoNode(SoundMixin, GenNode):
         self.kling_drafts = {}
         self.final_btn.clicked.connect(lambda: self.run_at("final"))
         self.row.addWidget(self.final_btn)
+        import film_studio
+        studio = QPushButton("Studio")
+        studio.setToolTip("Camera presets, architecture, storyboard and Comfy queue")
+        studio.clicked.connect(lambda: film_studio.show(self.canvas, card=self))
+        self.row.addWidget(studio)
         self.use = combo(self.USES, t)
         self.use.setToolTip("How the connected pictures are used")
         self.ratio = combo(self.RATIOS, t)

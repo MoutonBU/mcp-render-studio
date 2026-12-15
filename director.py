@@ -51,6 +51,10 @@ class Inputs(QWidget):
         head = QLabel("<span style='font-size:15px;font-weight:700;'>Your inputs</span><br><span style='color:#8a8f98;'>Add what the new footage should be made from. Everything here goes to the timeline card on the right.</span>")
         head.setWordWrap(True)
         v.addWidget(head)
+        import film_studio
+        studio = QPushButton("Film Studio")
+        studio.clicked.connect(lambda: film_studio.show(self.cv, panel=self))
+        v.addWidget(studio)
         for kind, title, hint, flt in KINDS:
             v.addWidget(self._section(kind, title, hint, flt))
         v.addWidget(self._text_section())

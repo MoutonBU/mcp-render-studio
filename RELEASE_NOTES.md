@@ -1,3 +1,10 @@
+## 1.1.000
+- Open Film Studio from Director’s Cut or Studio on a video card. Turn a brief and reference filenames into an editable storyboard with the configured writer. Select completed shots to export an MP4 in table order, optionally with a soundtrack. Export mutes source audio.
+- 1.0.506: shared geometry, finish and lighting directions for pending shots. These guide generation and cannot guarantee geometry.
+- 1.0.505: serial Comfy render queue, saved per workspace. Resume reconnects to submitted jobs. An interrupted submission without an ID requires manual review.
+- 1.0.504: alternate takes, side-by-side comparison, Comfy quotes and an estimated queue budget. Other cards and writing charges are separate.
+- 1.0.503: camera moves and model-aware motion prompts. Apply to card copies the text only.
+
 ## 1.0.502
 - Kling 4.5 Preview: choose a new 480p draft in card history and press Final to convert that take to 1080p. The same Comfy account is required within 14 days. Conversion is billed at the 1080p rate. Earlier versions did not save draft IDs, so older clips need a new draft.
 - To start a fresh take with edited settings, use Generate video.
