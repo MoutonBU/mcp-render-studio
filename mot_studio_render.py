@@ -317,7 +317,17 @@ class RenderThread(QThread):
                 imgs = list(j.get("images") or [p for p in (j.get("markup"), ) if p is not None])
                 cloud_client.pop_credits()
                 import prompt_tools
-                res = cloud_client.generate(key, self.wf["router"], prompt_tools.add_to_prompt(j["prompt"], j.get("negative")), imgs, j["seed"], cloud_client.size_for(j.get("width"), j.get("height")), self.progress.emit, j.get("opts"))
+                from node_canvas import _Work
+                _Work._log("Cloud image: preparing request")
+                def report(message):
+                    # Record phases only, never request contents, credentials or URLs.
+                    for prefix in ("Uploading image", "Upload complete", "Cloud response received", "Sending to OpenRouter", "The cloud is slow"):
+                        if message.startswith(prefix):
+                            _Work._log("Cloud image: " + prefix)
+                            break
+                    self.progress.emit(message)
+                res = cloud_client.generate(key, self.wf["router"], prompt_tools.add_to_prompt(j["prompt"], j.get("negative")), imgs, j["seed"], cloud_client.size_for(j.get("width"), j.get("height")), report, j.get("opts"))
+                _Work._log("Cloud image: received %d result(s)" % len(res))
                 self.credits = cloud_client.pop_credits()
                 self.done.emit(res, "")
                 return

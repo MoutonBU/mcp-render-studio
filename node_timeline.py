@@ -4,6 +4,7 @@ It is the MiniMax H3 'timeline' idea (extend, bridge, loop) made simple. New foo
 anchored at the start of the new video and, for a bridge, the first CTX frames of the clip after at its end. The new video therefore begins and ends inside frames that already
 exist, and the join is a dissolve over those shared frames, with the sound crossfaded the same way."""
 import json
+import h3_profiles as hp
 import os
 import random
 import re
@@ -257,13 +258,13 @@ class TimelineNode(SoundMixin, GenNode):
         self.res.setFixedWidth(132)
         self.res.setToolTip("Size of the new footage and of the finished video. Try 480p first, then the full size.")
         row2(self, [self.action, self.length, self.ratio, self.res])
-        self.draft = combo(["Quality: direct (most faithful)", "Draft: small and clean, then direct (previews at half size; made again at full size when you add it)", "Quality: dual stage (half the steps small, then enlarged inside the model, as in the Timeline workflow)", "Draft: small and clean, then dual stage (previews at half size; added takes are made with dual stage)"], t)
-        self.draft.setToolTip("Small and clean: every sampling step runs at half the size, so the preview keeps the picture and follows your prompt all the way through. Add to timeline then makes the take again at full size with the same seed. Direct runs every step at full size. Dual stage, as in the obvpm Timeline workflow: the first half of the sampling steps run at half the size (composition and motion), the H3 latent upscaler (downloaded the first time) enlarges the result inside the model, and the second half of the steps finish it at full size with your clip frames anchored again. Direct runs every step at full size.")
+        self.draft = combo(["Quality: direct (most faithful)", "Draft: small and clean, then direct (previews at half size; made again at full size when you add it)", "Quality: dual stage (small pass, latent upscale and full-size refinement)", "Draft then dual stage (profile preview or half size)"], t)
+        self.draft.setToolTip("Small and clean: every sampling step runs at half the size, so the preview keeps the picture and follows your prompt all the way through. Add to timeline then makes the take again at full size with the same seed. Direct runs every step at full size. Dual stage, as in the obvpm Timeline workflow: the first pass runs at draft size (composition and motion), the H3 latent upscaler (downloaded the first time) enlarges the result inside the model, and a short refinement finishes it at full size with your clip frames anchored again. Direct runs every step at full size.")
         self.anchor = combo(["Anchor: 22 frames (smooth motion)", "Anchor: last frame only (exact picture)"], t)
         self.anchor.setToolTip("How the new footage is tied to your clip. 22 frames carries the motion on smoothly. Last frame only starts exactly from the final picture (5 frames shared) and may move on differently.")
         self.upk = combo(["Upscaler: 3D (default)", "Upscaler: 2D (newer, sharper)", "Upscaler: Sharp (LMS, best detail)"], t)
         self.upk.setToolTip("Which H3 latent upscaler enlarges the footage (dual stage and the Upscale action). Sharp (LMS) is a 3D upscaler fine-tuned for sharpness: the best choice for crisp detail. 3D is the one tuned for 2x. 2D is the newer one by the same author: any size from 1.1x to 4x and a sharper look. The 2D node comes with the program and is added to the engine the first time (the engine restarts once).")
-        self.upk.setCurrentIndex(2)
+        hp.apply(self, hp.PROFILES[1])
         self.takes = combo(["Takes: 1", "Takes: 2", "Takes: 3", "Takes: 4"], t)
         self.takes.setFixedWidth(84)
         self.takes.setToolTip("Makes this many versions with different seeds. With more than one, the takes appear under Generate until you press Add to timeline.")
@@ -398,7 +399,7 @@ class TimelineNode(SoundMixin, GenNode):
         from PySide6.QtWidgets import QInputDialog
         name, ok = QInputDialog.getText(self.canvas, "Save preset", "Name for these settings:")
         if ok and name.strip():
-            self._presets()[name.strip()] = dict(length=self.length.currentIndex(), res=self.res.currentIndex(), draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex())
+            self._presets()[name.strip()] = dict(h3_profile=self.h3_profile_name, upk=self.upk.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(), draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex())
             try:
                 import mot_studio_render as M
                 M.save_settings()
@@ -410,6 +411,8 @@ class TimelineNode(SoundMixin, GenNode):
     def load_preset(self, _i=0):
         d = self._presets().get(self.preset.currentText())
         if d:
+            self.h3_profile_name = d.get("h3_profile")
+            self.upk.setCurrentIndex(d.get("upk", self.upk.currentIndex()))
             self.length.setCurrentIndex(d.get("length", 1))
             self.res.setCurrentIndex(d.get("res", 0))
             self.draft.setCurrentIndex(d.get("draft", 0))
@@ -519,7 +522,7 @@ class TimelineNode(SoundMixin, GenNode):
         return False
 
     def extra_json(self):
-        return dict(items=self.items, upk=self.upk.currentIndex(), anchor=self.anchor.currentIndex(), finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps_n=self.steps_sp.value(), ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), h3fmt=self.h3fmt.isChecked(), match=self.match.isChecked(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
+        return dict(items=self.items, h3_profile=self.h3_profile_name, upk=self.upk.currentIndex(), anchor=self.anchor.currentIndex(), finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps_n=self.steps_sp.value(), ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), h3fmt=self.h3fmt.isChecked(), match=self.match.isChecked(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
                     h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, prompt_pt=self.prompt_pt, neg=self.neg.toPlainText(), vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
 
     def load_extra(self, d):
@@ -545,6 +548,9 @@ class TimelineNode(SoundMixin, GenNode):
         self.action.setCurrentIndex(int(d.get("action", 0)))
         self.length.setCurrentIndex(int(d.get("length", 1)))
         self.res.setCurrentIndex(int(d.get("res", 0)))
+        self.h3_profile_name = d.get("h3_profile")
+        if not any(key in d for key in ("draft","res","upk","items","tl_model")):
+            hp.apply(self, hp.PROFILES[1])
         self._h3_pref = d.get("h3", "") or ""
         self.fill_models([])
         self.vol_sl.setValue(int(d.get("vol", 90)))
@@ -685,6 +691,7 @@ def run_timeline(c, g):
     n_chain = (g.steps.currentIndex() + 1) if act == 0 else 1
     pins = [dict(x) for x in g.pins if os.path.exists(x["path"])]
     ratio = g.ratio.currentText()
+    profile = hp.current(g) if act != 3 else None
     upk = g.upk.currentIndex()
     up2d = upk == 1
     steps_, loras_ = g.local_extras()
@@ -699,10 +706,17 @@ def run_timeline(c, g):
         st = VW.video_settings(w["wf"]) if w else {"grid": 32, "fps": 24, "step": 17, "offset": 5}
         if act == 6 or not items:
             wd, ht = VW.sizes(ratio, res.split()[0], st["grid"])
+            aspect = tuple(map(float, ratio.split(":"))) if re.fullmatch(r"[1-9]\d*:[1-9]\d*", ratio) else (wd, ht)
         else:
             secs0, w0, h0 = node_vedit._clip_info(items[0]["path"])
             _n, wd, ht = node_vedit.h3_grid(secs0, w0, h0, res)
-        if draft or dual:                                         # half of it must sit on the 32 grid
+            aspect = (w0, h0) if min(w0,h0) > 0 else (wd,ht)
+        if profile:
+            # Preserve the intended aspect when remaking a grid-rounded draft.
+            if act == 5:
+                aspect = (items[sel].get("recipe") or {}).get("aspect") or aspect
+            low, (wd,ht) = profile.dimensions(*aspect)
+        elif draft or dual:                                         # half of it must sit on the 32 grid
             wd, ht = max(64, wd // 64 * 64), max(64, ht // 64 * 64)
         tmp = tempfile.mkdtemp()
         norm = []
@@ -732,7 +746,7 @@ def run_timeline(c, g):
                 tail = os.path.join(tmp, "tail.mp4")
                 _cut(norm[b], tail, 0, min(ctx, nB))
             import tela_engine as TE
-            tela_only = bool(TE.enabled() and "MiniMaxH3" in wf_text and not (dual and up2d))
+            tela_only = bool(not profile and TE.enabled() and "MiniMaxH3" in wf_text and not (dual and up2d))
             if not tela_only:                                         # ComfyUI is only started when Tela cannot make this clip (or fails)
                 prog("Starting the engine...")
                 msg = M.ensure_comfy(url, folder)
@@ -831,7 +845,10 @@ def run_timeline(c, g):
             if neg_txt and act != 5:                                   # the negative prompt: "Avoid showing: ..." inside the MiniMax description
                 base0 = prompt_tools.add_to_prompt(base0, neg_txt, "MiniMaxH3" in wf_text)
             base_p = recipe.get("prompt", base0) if act == 5 else base0
-            dr = draft and act != 5
+            if profile and act != 5:
+                base_p = hp.guided(base_p)
+            # Chained extensions have no draft picker. Render each final directly.
+            dr = draft and act != 5 and not (profile and n_chain > 1)
             nt, nc = (1, 1) if act == 5 else (n_takes, n_chain)
             pin_src = [dict(path=x[0], sec=x[1]) for x in recipe.get("pins", [])] if act == 5 else pins
             pin_names, pin_local = [], []
@@ -900,9 +917,11 @@ def run_timeline(c, g):
                 wf = VW.h3_pins(wf, pin_names)
                 lw, lh = wd, ht
                 if dr or dual:
-                    lw, lh = node_vedit._fast_sizes(wd, ht)
+                    lw, lh = low if profile else node_vedit._fast_sizes(wd, ht)
                     if dual and not dr:
-                        wf = VW.h3_dual(wf, lw, lh, wd, ht, up2d=upk)
+                        wf = hp.refine(wf, profile, low, (wd,ht)) if profile else VW.h3_dual(wf, lw, lh, wd, ht, up2d=upk)
+                    if profile:
+                        prog(profile.name + (" draft" if dr else " dual stage · Sharp LMS") + " %dx%d" % ((lw,lh) if dr else (wd,ht)))
                 wf = VW.anyflow(wf)
                 missing = model_kits.ensure_files(wf, prog, lambda: c._stopped)
                 if missing:
@@ -952,13 +971,13 @@ def run_timeline(c, g):
                     sd = (seed0 + tk * 1000003 + step * 104729) % (2 ** 31 - 1) if act != 5 else seed0      # far apart seeds
                     base_p = h3_prompt.vary(base_p0, tk) if (nt > 1 and act != 5 and M.SETTINGS.get("seed_hunt_vary", True) and "MiniMaxH3" in wf_text) else base_p0     # a different camera move per draft
                     gp_, gn_ = gen_one(hd, tail, sd, "step%d_take%d" % (step + 1, tk + 1) if (nt > 1 or nc > 1) else "0_0")
+                    outs.append((gp_, gn_, sd, hd, base_p))
                     base_p = base_p0
-                    outs.append((gp_, gn_, sd, hd))
                     if nt > 1 and nc == 1 and act in (0, 1, 2, 4, 6):          # seed hunt: this take goes into the takes tab as soon as it is made
                         try:
                             at_l = (sel + 1 if items else 0) if act == 6 else (len(items) if act == 2 else (sel if act == 4 else a + 1))
                             g._lt.got.emit(dict(act=act, at=at_l, draft=bool(dr), loop=(act == 2), ctx=ctx, head=bool(head) and a is not None, tail=bool(tail), live=True, total_takes=nt,
-                                                takes=[dict(path=o[0], recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=base_p, pins=[(x["path"], x["sec"]) for x in pin_src])) for o in outs]))
+                                                takes=[dict(path=o[0], recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=o[4], aspect=aspect, pins=[(x["path"], x["sec"]) for x in pin_src])) for o in outs]))
                             prog("Take %d of %d is ready: look at it under Generate while the rest are made." % (len(outs), nt))
                         except Exception:
                             pass
@@ -968,7 +987,7 @@ def run_timeline(c, g):
                     hd = os.path.join(tmp, "chain%d.mp4" % step)
                     _cut(outs[0][1], hd, max(0, nG - ctx), min(ctx, nG))
             new_items, new_norm = list(items), list(norm)
-            if nt > 1 and nc == 1 and act in (0, 1, 2, 4, 6):          # seed hunt: the takes wait in the strip, each with a preview joined to its neighbours
+            if (nt > 1 or (profile and dr)) and nc == 1 and act in (0, 1, 2, 4, 6):          # seed hunt: the takes wait in the strip, each with a preview joined to its neighbours
                 outs = made[0]
                 at = (sel + 1 if items else 0) if act == 6 else (len(items) if act == 2 else (sel if act == 4 else a + 1))
                 prev_secs = 3
@@ -991,11 +1010,11 @@ def run_timeline(c, g):
                     pv = new_video_path(c, "preview")
                     join_pieces(pcs, pv, drop_end=0)
                     make_poster(pv)
-                    takes_.append(dict(path=o[0], preview=pv, recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=base_p, pins=[(x["path"], x["sec"]) for x in pin_src])))
+                    takes_.append(dict(path=o[0], preview=pv, recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=o[4], aspect=aspect, pins=[(x["path"], x["sec"]) for x in pin_src])))
                 return dict(items=items + refs, pending=dict(act=act, at=at, draft=bool(dr), loop=(act == 2), ctx=ctx, head=bool(head) and a is not None, tail=bool(tail), takes=takes_))
             for step, outs in enumerate(made):
                 tl_ = tail if step == len(made) - 1 else None
-                mk = lambda o: dict(head=o[3], tail=tl_, seed=o[2], total=total, prompt=base_p, pins=[(x["path"], x["sec"]) for x in pin_src])
+                mk = lambda o: dict(head=o[3], tail=tl_, seed=o[2], total=total, prompt=o[4], aspect=aspect, pins=[(x["path"], x["sec"]) for x in pin_src])
                 item = dict(path=outs[0][0], gen=True, head=bool(o_head(outs[0])), tail=bool(tl_), loop=(act == 2 or (act == 5 and items[sel].get("loop"))), recipe=mk(outs[0]), ctx=ctx, draft=bool(dr), alts=[dict(path=o[0], recipe=mk(o)) for o in outs[1:]])
                 gn = outs[0][1]
                 if act == 5:

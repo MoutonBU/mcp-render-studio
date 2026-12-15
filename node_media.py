@@ -97,7 +97,7 @@ def local_call(canvas, n, fn, on_result, done_text):
             return
         on_result(res)
         canvas._finish(n, True, done_text(res) if callable(done_text) else done_text)
-    th.done.connect(fin)
+    th.done.connect(lambda res, err: canvas.complete_job(n, lambda: fin(res, err)))
     th.finished.connect(th.deleteLater)
     canvas._threads.append(th)
     th.start()

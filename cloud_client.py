@@ -85,7 +85,14 @@ def _need_comfy(key):
         raise CloudError(openrouter.NEED_COMFY)
 
 
-def _post(key, model_id, body, progress=None, msg=""):
+def _upload(payload, progress):
+    # http.client requests the next chunk only after sending the previous one.
+    for start in range(0, len(payload), 256 * 1024):
+        yield payload[start:start + 256 * 1024]
+    progress("Upload complete. Waiting for the cloud result...")
+
+
+def _post(key, model_id, body, progress=None, msg="", image_progress=False):
     _need_comfy(key)
     if progress and msg:
         progress(msg)
@@ -93,10 +100,16 @@ def _post(key, model_id, body, progress=None, msg=""):
     data = None
     idem = uuid.uuid4().hex          # the same key on a retry, so a slow job is never charged twice
     for attempt in (0, 1, 2):
-        req = urllib.request.Request(BASE + model_id, data=json.dumps(body).encode("utf-8"), method="POST",
-                                     headers={"X-API-Key": key, "Content-Type": "application/json", "Idempotency-Key": idem, "User-Agent": "MOT-Studio-Render"})
+        payload = json.dumps(body).encode("utf-8")
+        report = progress if image_progress else None
+        if report:
+            report("Uploading image request (%.2f MB), attempt %d..." % (len(payload)/1e6, attempt+1))
+        req = urllib.request.Request(BASE + model_id, data=_upload(payload, report) if report else payload, method="POST",
+                                     headers={"Content-Length": str(len(payload)), "X-API-Key": key, "Content-Type": "application/json", "Idempotency-Key": idem, "User-Agent": "MOT-Studio-Render"})
         try:
             with urllib.request.urlopen(req, timeout=(200 if attempt < 2 else 420)) as r:
+                if report:
+                    report("Cloud response received. Reading the result...")
                 data = json.loads(r.read().decode("utf-8"))
                 _add_credits(r.headers)
             break
@@ -308,13 +321,13 @@ def generate(key, model_id, prompt, images_png, seed, size, progress=None, opts=
         raise CloudError(openrouter.NEED_COMFY)
     body = image_body(model_id, prompt, images_png, seed, size, opts)
     try:
-        data = _post(key, model_id, body, progress, "Sending to the cloud... this takes about a minute.")
+        data = _post(key, model_id, body, progress, image_progress=True)
     except CloudError as ex:
         if (opts or {}).get("tier") == "8K" and "banana" in model_id and "Stopped" not in str(ex):     # the 8K setting is new: if this model refuses it, 4K
             if progress:
                 progress("This model refused 8K: making 4K instead...")
             body = image_body(model_id, prompt, images_png, seed, size, dict(opts, tier="4K"))
-            data = _post(key, model_id, body, progress, "Sending to the cloud... this takes about a minute.")
+            data = _post(key, model_id, body, progress, image_progress=True)
             opts = dict(opts, tier="4K")
         else:
             raise

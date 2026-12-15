@@ -1,3 +1,9 @@
+## 1.1.003
+
+- Fixed a background job cleanup error that could leave video and image cards busy after completion. Cloud image progress now distinguishes uploading, waiting for Comfy and receiving the result.
+- Director’s Cut defaults to Balanced for new projects. Fast, Balanced and Ultra Detail use a draft, Sharp LMS latent upscaling and one, two or three refinement steps respectively. H3 rounds dimensions to its 32-pixel grid. Previously saved projects keep their settings.
+- Review a draft and choose Finish take to generate the final with the same seed and camera prompt. Chained extensions render finals directly.
+
 ## 1.1.002
 
 - Graphite brings dark panels, lime controls and the new lime MOT mark and white wordmark across the suite. Classic gold remains available.

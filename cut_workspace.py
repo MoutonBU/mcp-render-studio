@@ -7,6 +7,7 @@ from PySide6 import QtWidgets as W
 from PySide6.QtCore import Qt, QTimer, QSize, QRect
 from PySide6.QtGui import QPixmap, QIcon, QPainter, QColor, QPen
 import look
+import h3_profiles as hp
 import timeline_editor as TE
 import node_timeline_edit as edit
 
@@ -203,7 +204,7 @@ class Desk(W.QWidget):
         ctl.addStretch()
         self.length = label(ctl,"00:00")
         side, inspector = panel(top)
-        side.setFixedWidth(282)
+        side.setFixedWidth(302)
         label(inspector,"Shot inspector","cutTitle")
         scroll = W.QScrollArea()
         scroll.setWidgetResizable(True)
@@ -223,10 +224,10 @@ class Desk(W.QWidget):
         label(fields,"RENDER PROFILE")
         modes = row(fields)
         self.modes = []
-        for i, title in enumerate(("Fast","Balanced","Detail")):
-            b = button(modes,title,lambda k=i:self.profile(k))
+        for i, profile in enumerate(hp.PROFILES):
+            b = button(modes,profile.name,lambda k=i:self.profile(k))
             b.setCheckable(True)
-            b.setToolTip(("540p direct","720p direct","1080p direct")[i] + " • changes resolution and sampling mode")
+            b.setToolTip(profile.description + " • H3 rounds sizes to 32 pixels. Preserves guides and adds architectural detail instructions.")
             self.modes.append(b)
         self.mode = label(fields,"")
         self.mode.setWordWrap(True)
@@ -250,6 +251,8 @@ class Desk(W.QWidget):
         self.prompt.textChanged.connect(self.update_prompt)
         fields.addWidget(self.prompt,1)
         self.run = button(inspector,"Generate",self.generate,True)
+        self.review = button(inspector,"Review takes",self.win.toggle_cut)
+        self.finalize = button(inspector,"Finish selected take",lambda:edit._take_add(self.node),True)
         self.message = label(inspector,"")
         self.message.setWordWrap(True)
         self.message.setMaximumHeight(47)
@@ -334,8 +337,7 @@ class Desk(W.QWidget):
 
     def profile(self,k):
         n = self.node
-        n.res.setCurrentIndex((1,0,3)[k])
-        n.draft.setCurrentIndex(0)
+        hp.apply(n,hp.PROFILES[k])
         n.canvas.touch()
         self.sync()
 
@@ -457,9 +459,20 @@ class Desk(W.QWidget):
         self.seconds.setValue(n.secs.value())
         self.seconds.blockSignals(False)
         self.mode.setText(n.res.currentText().split(" ")[0]+"   ·   "+("Direct","Half-size draft","Dual stage","Half-size draft + dual stage")[n.draft.currentIndex()])
+        profile = hp.current(n)
+        if profile:
+            self.mode.setText(profile.description)
         for i,b in enumerate(self.modes):
-            b.setChecked(n.draft.currentIndex()==0 and n.res.currentIndex()==(1,0,3)[i])
-        self.run.setText("Stop" if n.busy else "Generate  /  "+self.action.currentText())
+            b.setChecked(profile == hp.PROFILES[i])
+            b.setEnabled(not n.busy)
+        pending = edit._pend(n)
+        ready = bool(pending and not n.busy)
+        self.review.setVisible(ready)
+        self.finalize.setVisible(ready)
+        if ready:
+            self.finalize.setText(("Finish" if pending.get("draft") else "Add") + " take %d of %d" % (min(n.tk_sel+1,len(pending["takes"])),len(pending["takes"])))
+        preview = profile and n.action.currentIndex() in (0,1,2,4,6) and not (n.action.currentIndex()==0 and n.steps.currentIndex()>0)
+        self.run.setText("Stop" if n.busy else ("Draft  /  " if preview else "Generate  /  ")+self.action.currentText())
         self.message.setText(n.status.text() or "Select a clip or add your reference images.")
         self.message.setToolTip(n.status.text())
         if not self.prompt.hasFocus() and self.prompt.toPlainText()!=n.prompt.toPlainText():

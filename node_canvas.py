@@ -2129,6 +2129,30 @@ def _shadow_pm(w, h, R, sel):
 
 
 class NodeCanvas(QGraphicsView):
+    @property
+    def _threads(self):
+        # done can be delivered before QThread.finished. A concurrent estimate can
+        # then be kept by isRunning(), but deleted by Qt before the next result.
+        from shiboken6 import isValid
+        self._workers[:] = [worker for worker in self._workers if isValid(worker)]
+        return self._workers
+
+    @_threads.setter
+    def _threads(self, workers):
+        self._workers = workers
+
+    def complete_job(self, node, callback):
+        """Never leave a completed job busy when displaying its result fails."""
+        try:
+            callback()
+        except Exception as exc:
+            import traceback
+            frames = traceback.extract_tb(exc.__traceback__)
+            location = " > ".join("%s:%d" % (os.path.basename(f.filename), f.lineno) for f in frames)
+            _Work._log("Result handling failed: %s at %s" % (type(exc).__name__, location))
+            self._finish(node, False, "Error: could not display the result (%s). Check saved files before retrying." % type(exc).__name__)
+
+
     _fast = False
     _fast_t = None
 
@@ -3483,7 +3507,7 @@ class NodeCanvas(QGraphicsView):
             self._start_batch(g, w, ordered, text, items)
             if text != base:
                 g.status.setToolTip("Prompt used:\n\n" + text)
-        th.done.connect(fin)
+        th.done.connect(lambda res, err: self.complete_job(g, lambda: fin(res, err)))
         th.finished.connect(th.deleteLater)
         self._threads.append(th)
         th.start()
@@ -3612,6 +3636,9 @@ class NodeCanvas(QGraphicsView):
         self._threads.append(th)
 
     def _done(self, g, imgs, err, th=None):
+        self.complete_job(g, lambda: self._accept_images(g, imgs, err, th))
+
+    def _accept_images(self, g, imgs, err, th):
         self._threads = [t for t in self._threads if t.isRunning()]
         self.add_used(g, getattr(th, "credits", None))
         bt = g._batch
@@ -3619,7 +3646,12 @@ class NodeCanvas(QGraphicsView):
             _Work._log("--- ERROR (%s): %s" % (bt["w"].get("name", ""), str(err)[:900]))       # the plain-words message hides this; the log keeps it
             self._finish(g, False, "Error: " + err)
             return
-        saved = self.win.save_results(g.post_process(imgs), bt["w"]["name"])
+        try:
+            processed = g.post_process(imgs)
+        except Exception:
+            self.win.save_results(imgs, bt["w"]["name"])
+            raise
+        saved = self.win.save_results(processed, bt["w"]["name"])
         try:
             import cloud_client
             svgs = cloud_client.take_svg()
@@ -3658,7 +3690,7 @@ class NodeCanvas(QGraphicsView):
                 return
             on_result(res)
             self._finish(n, True, done_text)
-        th.done.connect(fin)
+        th.done.connect(lambda res, err: self.complete_job(n, lambda: fin(res, err)))
         th.finished.connect(th.deleteLater)
         self._threads.append(th)
         th.start()
