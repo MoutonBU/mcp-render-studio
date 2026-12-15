@@ -106,7 +106,7 @@ def _enum_list(j, f):
     return []
 
 
-PROFILE_VERSION = 2                   # raise when the way a schema is read changes, so every model is read again
+PROFILE_VERSION = 3                   # raise when the way a schema is read changes, so every model is read again
 LEARNED = set()                      # models the cloud itself refused because they only take web links for pictures
 LEARN_FILE = ""
 
@@ -192,6 +192,21 @@ def profile(mid, kind, j):
     if "prompt" not in mp:
         return None
     pf = dict(id=mid, kind=kind, map=mp)
+    try:                                               # every field of the request we did not map, with its type and a short description (so a model's own way of taking pictures / videos can be added)
+        left = []
+        used = {v["n"] for v in mp.values()}
+        for cname_, props_ in _containers(j, top):
+            for nm_, raw_ in props_.items():
+                if nm_ in used or nm_ in ("model",):
+                    continue
+                f_ = _res(j, raw_ or {})
+                it_ = _res(j, f_.get("items") or {}) if f_.get("type") == "array" else {}
+                left.append("%s.%s: %s%s %s" % (cname_ or "", nm_, f_.get("type") or "?", ("[" + (it_.get("type") or "?") + (" {" + ",".join(list((it_.get("properties") or {}).keys())[:8]) + "}" if it_.get("properties") else "") + "]") if it_ else "",
+                                                 ((f_.get("description") or "")[:90]).replace("\n", " ")))
+        if left:
+            pf["unmapped"] = left[:40]
+    except Exception:
+        pass
     for cname_, props_ in _containers(j, top):                 # a "background" setting that can be "transparent"
         f_ = _res(j, props_.get("background") or {})
         if f_ and "transparent" in [str(x) for x in _enum_list(j, f_)]:

@@ -1,3 +1,6 @@
+## 1.0.500
+- Video models: every model's request is read again (new format version), and for each model the fields we do not use yet are saved with the model list (cloud_models.json, "unmapped"). Kling 4.5 Preview shows only a prompt, because its way of taking start / end frames, reference videos and audio is not one the reader knows; this lists exactly what it offers so it can be wired in.
+
 ## 1.0.499
 - Video card: the model drop-down is now in groups, one heading per company (ByteDance, Kuaishou, Google...) with its models under it, and "On this computer" for local models. Headings cannot be picked.
 - Clip length: models that take a range now offer every whole second (1, 2, 3, 4...), not every second one. Local models: Wan / LTX 1 to 10 s, MiniMax H3 3 to 15 s. Models that only accept fixed lengths (for example Kling 5 or 10 s, Veo 4, 6 or 8 s) keep those, because the cloud refuses anything else.
