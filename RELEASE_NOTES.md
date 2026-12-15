@@ -1,3 +1,7 @@
+## 1.0.502
+- Kling 4.5 Preview: choose a new 480p draft in card history and press Final to convert that take to 1080p. The same Comfy account is required within 14 days. Conversion is billed at the 1080p rate. Earlier versions did not save draft IDs, so older clips need a new draft.
+- To start a fresh take with edited settings, use Generate video.
+
 ## 1.0.501
 - Comfy video cards now accept start and end frames for Kling 4.5 Preview and Kling 4.0. Kling 4.0 Flash accepts a start frame only.
 - In References mode, Kling 4.0 and Flash accept up to 10 images and 5 videos. Audio files are unsupported.

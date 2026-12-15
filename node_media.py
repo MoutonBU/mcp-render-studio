@@ -390,7 +390,7 @@ class VideoNode(SoundMixin, GenNode):
         self.draft_btn.clicked.connect(lambda: self.run_at("draft"))
         self.row.addWidget(self.draft_btn)
         self.final_btn = QPushButton("Final")
-        self.final_btn.setToolTip("Happy with the draft? Runs the same prompt and pictures at the best resolution up to 1080p")
+        self.kling_drafts = {}
         self.final_btn.clicked.connect(lambda: self.run_at("final"))
         self.row.addWidget(self.final_btn)
         self.use = combo(self.USES, t)
@@ -527,6 +527,9 @@ class VideoNode(SoundMixin, GenNode):
             mi, mv, ma = cloud_client.ref_caps(sp)
         self.caps = (mi, mv, ma)
         self.update()
+        self.final_btn.setToolTip("Convert the selected 480p draft to 1080p within 14 days on the same Comfy account."
+                                  if sp.get("id") == cloud_client.KLING_PREVIEW else
+                                  "Run the prompt and pictures again at the best resolution up to 1080p.")
         self.use.setEnabled(not sp.get("text_only"))
         self.sound.setVisible(not sp.get("local") and bool(sp.get("audio") or sp.get("sound") or sp.get("fam") in ("kling", "veo", "ltx", "pixverse")))
         self.qual.setVisible(bool(sp.get("local")))
@@ -672,6 +675,25 @@ class VideoNode(SoundMixin, GenNode):
 
     def run_at(self, which):
         """Draft: the lowest resolution the model offers. Final: the best one up to 1080p ("pro" for Kling's std / pro). Then the card runs."""
+        sp = cloud_client.VIDEO_MODELS.get(self.model.currentText()) or {}
+        if which == "final" and sp.get("id") == cloud_client.KLING_PREVIEW:
+            if self.busy:
+                return
+            draft = self.kling_drafts.get(getattr(self, "path", None))
+            if not draft or not draft.get("id"):
+                self.status.setText("Select a saved Kling 4.5 draft in history or make a new 480p Draft.")
+                return
+            if time.time() >= draft.get("created", 0) + 14 * 86400:
+                self.status.setText("This draft has expired. Make a new 480p Draft.")
+                return
+            from PySide6.QtWidgets import QMessageBox
+            msg = ("Convert the selected %s-second draft to 1080p? Comfy charges the 1080p rate for the full clip. "
+                   "This uses the original take and ignores changes to the prompt, inputs and count.") % draft["duration"]
+            if QMessageBox.question(self.canvas, "Kling 4.5 Final", msg) == QMessageBox.StandardButton.Yes:
+                self.canvas._stopped = False
+                self.canvas._chain = []
+                run_kling_final(self.canvas, self, draft)
+            return
         items = [self.res.itemText(i) for i in range(self.res.count())]
         def px(x):
             d = "".join(ch for ch in x if ch.isdigit())
@@ -709,6 +731,7 @@ class VideoNode(SoundMixin, GenNode):
 
     def extra_json(self):
         return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), n=self.count.value(), use=self.use.currentIndex(),
+                    kling_drafts={p: self.kling_drafts[p] for p in self.history if p in self.kling_drafts},
                     ratio_t=self.ratio.currentText(), dur_t=self.dur.currentText(), res_t=self.res.currentText(), sound=self.sound.isChecked(), qual=self.qual.currentIndex(),
                     loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps=self.steps.value(), prompt_h=self.prompt_h, prompt_pt=self.prompt_pt, h3fmt=self.h3fmt.isChecked(), camref=self.camref.isChecked(), vol=self.vol_sl.value(), muted=self.mute_btn.isChecked(), neg=self.neg.toPlainText())
 
@@ -716,6 +739,7 @@ class VideoNode(SoundMixin, GenNode):
         super().load_extra(d)
         self.vol_sl.setValue(int(d.get("vol", 90)))
         self.mute_btn.setChecked(bool(d.get("muted", False)))
+        self.kling_drafts = dict(d.get("kling_drafts") or {})
         self.h3fmt.setChecked(bool(d.get("h3fmt", True)))
         self.camref.setChecked(bool(d.get("camref", False)))
         self.use.setCurrentIndex(int(d.get("use", 0)))
@@ -1030,6 +1054,22 @@ def run_local_video(c, g, w):
     return local_call(c, g, work, got, lambda res: "Stopped." if c._stopped else "Done. Saved in Pictures > MOT Studio Render. Double-click to play.")
 
 
+def run_kling_final(c, g, draft):
+    import openrouter
+    key = c.win.cloud_key()
+    if not key or openrouter.is_sentinel(key):
+        g.status.setText("Use the Comfy account that made this draft.")
+        return False
+
+    def work(prog):
+        return cloud_client.kling_final(key, draft, prog, lambda: c._stopped)
+
+    def got(vid):
+        g.add_result(save_clip(c, vid, None))
+
+    return local_call(c, g, work, got, "1080p final saved. The draft is still in history.")
+
+
 def run_video(c, g):
     lw = c.win.workflow_by_name(g.model.currentText())
     if lw and lw.get("video"):
@@ -1115,21 +1155,24 @@ def run_video(c, g):
                 break
             tag = "" if len(items) == 1 else "Clip %d of %d: " % (i + 1, len(items))
             try:
+                draft = {}
                 vid, lastb = cloud_client.video(key, model, hw_write((base + ("\n" if base and it else "") + it).strip(), lambda s, tag=tag: prog(tag + s)), first, last, refs, dur, ratio, res,
-                                                lambda s, tag=tag: prog(tag + s), lambda: c._stopped, vids, auds, sound)
+                                                lambda s, tag=tag: prog(tag + s), lambda: c._stopped, vids, auds, sound, draft_info=draft)
             except Exception as ex:
                 err = str(ex)
                 if "max_length" in err and "image" in err:           # the cloud limits the length of the picture text: it was shrunk, but still too long
                     err += " (This model takes only small pictures or web links for references.)"
                 break
-            done.append((vid, lastb))
+            done.append((vid, lastb, draft))
         return done, err
 
     silent = []
 
     def got(res):
-        for vid, lastb in res[0]:
+        for vid, lastb, draft in res[0]:
             p = save_clip(c, vid, lastb)
+            if draft:
+                g.kling_drafts[p] = draft
             g.add_result(p)
             if sound and has_audio(p) is False:
                 silent.append(p)

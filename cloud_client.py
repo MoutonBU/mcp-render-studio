@@ -481,10 +481,14 @@ def _refused_fields(err, body):
 def _queue(key, model_id, body, progress=None, stopped=None, wait_max=2400):
     """Queue mode: submit, then poll the response address (200 = finished, 202 = still running) and honour Retry-After. Long jobs like video use it."""
     from urllib.parse import urljoin
-    body = {k: v for k, v in body.items() if k not in DROPPED.get(model_id, ())}
+    converting = "draft_id" in body
+    if not converting:
+        body = {k: v for k, v in body.items() if k not in DROPPED.get(model_id, ())}
     try:
         code, sub, _h = _call(key, BASE + model_id + "/requests", "POST", body)
     except CloudError as ex:
+        if converting:
+            raise  # Never strip draft_id and retry as a new generation.
         bad = _refused_fields(ex, body)
         if not bad:
             raise
@@ -527,6 +531,25 @@ def _queue(key, model_id, body, progress=None, stopped=None, wait_max=2400):
             time.sleep(0.25)
 
 
+KLING_PREVIEW = "kling/kling-4.5-preview"
+
+
+def kling_output(data):
+    for task in data.get("data") or []:
+        for item in task.get("outputs") or []:
+            url = item.get("url") or item.get("watermark_url")
+            if url and item.get("type", "video") == "video":
+                return _download(url), item.get("id")
+    raise CloudError("Kling returned no playable video.")
+
+
+def kling_final(key, draft, progress, stopped):
+    if not draft.get("id") or time.time() >= draft.get("created", 0) + 14 * 86400:
+        raise CloudError("Select a Kling 4.5 draft less than 14 days old.")
+    data = _queue(key, KLING_PREVIEW, {"draft_id": draft["id"]}, progress, stopped)
+    return kling_output(data)[0]
+
+
 def video_from(data):
     """(video bytes, last frame url) out of a Router answer; every provider puts the address somewhere else, Veo sends the bytes."""
     b = None
@@ -540,7 +563,7 @@ def video_from(data):
     return (b if b is not None else _download(url)), _find(data, ("last_frame_url",))
 
 
-def video(key, model_name, prompt, first=None, last=None, refs=None, duration=5, ratio="16:9", resolution="720p", progress=None, stopped=None, vids=None, auds=None, sound=False):
+def video(key, model_name, prompt, first=None, last=None, refs=None, duration=5, ratio="16:9", resolution="720p", progress=None, stopped=None, vids=None, auds=None, sound=False, draft_info=None):
     """Makes one video clip. first/last/refs are picture bytes. Returns (video bytes, last frame bytes or None)."""
     import openrouter
     spec = VIDEO_MODELS.get(model_name) or {}
@@ -604,6 +627,11 @@ def video(key, model_name, prompt, first=None, last=None, refs=None, duration=5,
         link_host.end()
     if progress:
         progress("Downloading the video...")
+    if mid == KLING_PREVIEW:
+        vid, output_id = kling_output(data)
+        if draft_info is not None and resolution == "480p" and output_id:
+            draft_info.update(id=output_id, created=time.time(), duration=duration)
+        return vid, None
     vid, lf = video_from(data)
     try:
         lastb = _download(lf) if lf else None

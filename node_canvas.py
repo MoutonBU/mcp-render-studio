@@ -3420,7 +3420,7 @@ class NodeCanvas(QGraphicsView):
         """The options used on a run become the start options of the next new card of that kind (model, size, quality ...), never the prompt."""
         try:
             import mot_studio_render as M
-            d = {k: v for k, v in n.extra_json().items() if k not in ("prompt", "prompt_h", "prompt_pt", "history", "hi", "took")}
+            d = {k: v for k, v in n.extra_json().items() if k not in ("prompt", "prompt_h", "prompt_pt", "history", "hi", "took", "kling_drafts")}
             json.dumps(d)
             M.SETTINGS.setdefault("card_start", {})[n.kind] = d
             M.save_settings()

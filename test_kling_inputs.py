@@ -58,3 +58,47 @@ class KlingInputs(unittest.TestCase):
                               ("4.0", dict(auds=[b"x"])), ("4.0", dict(vids=[b"x"] * 6))]:
             with self.assertRaises(models.CloudError):
                 self.body(version, **args)
+
+
+class KlingDrafts(unittest.TestCase):
+    def setUp(self):
+        import cloud_client
+        self.client = cloud_client
+        self.result = {"data": [{"id": "task", "outputs": [
+            {"id": "audio", "type": "audio", "url": "audio.mp3"},
+            {"id": "take", "type": "video", "url": "clip.mp4"}]}]}
+
+    def test_round_trip(self):
+        import json
+        c = self.client
+        info = {}
+        with patch.dict(c.VIDEO_MODELS, {"Preview": {"id": c.KLING_PREVIEW}}), \
+                patch("openrouter.video_route", return_value=None), \
+                patch.object(c, "video_body", return_value=(c.KLING_PREVIEW, {})), \
+                patch.object(c, "_queue", return_value=self.result) as queue, \
+                patch.object(c, "_download", return_value=b"clip") as download:
+            self.assertEqual(c.video("key", "Preview", "pan", resolution="480p", draft_info=info), (b"clip", None))
+            download.assert_called_once_with("clip.mp4")
+            self.assertEqual(info["id"], "take")
+            saved = json.loads(json.dumps(info))
+            self.assertEqual(c.kling_final("key", saved, None, None), b"clip")
+            queue.assert_called_with("key", c.KLING_PREVIEW, {"draft_id": "take"}, None, None)
+            other = {}
+            c.video("key", "Preview", "pan", resolution="1080p", draft_info=other)
+            self.assertFalse(other)
+
+    def test_invalid_drafts_never_submit(self):
+        c = self.client
+        with patch.object(c, "_queue") as queue:
+            for draft in ({}, {"id": "expired", "created": 1}):
+                with self.assertRaises(c.CloudError):
+                    c.kling_final("key", draft, None, None)
+            queue.assert_not_called()
+
+    def test_no_retry_without_id(self):
+        c = self.client
+        with patch.dict(c.DROPPED, {c.KLING_PREVIEW: {"draft_id"}}), \
+                patch.object(c, "_call", side_effect=c.CloudError("invalid draft_id")) as call:
+            with self.assertRaises(c.CloudError):
+                c._queue("key", c.KLING_PREVIEW, {"draft_id": "take"})
+            call.assert_called_once_with("key", c.BASE + c.KLING_PREVIEW + "/requests", "POST", {"draft_id": "take"})
