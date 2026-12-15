@@ -3776,7 +3776,8 @@ class NodeCanvas(QGraphicsView):
                     why = "" if not res else res.get("reason", "")
                     table = self.table_price(n)
                     if table:
-                        n.est = "%s (ComfyUI price list)" % self.money(table)
+                        import comfy_prices as _cp
+                        n.est = ("%s (unconfirmed estimate: Kling has not published a price; exact once Comfy quotes it)" if _cp.is_estimate(mid) else "%s (ComfyUI price list)") % self.money(table)
                     elif learned:
                         n.est = "about %s (from your last run)" % self.money(learned)
                     elif err:

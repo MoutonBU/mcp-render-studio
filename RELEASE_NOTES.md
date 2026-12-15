@@ -1,3 +1,8 @@
+## 1.0.498
+- Video: **Draft** and **Final** buttons on the video card. Draft runs the card at the lowest resolution the model offers (480p where it has it), to test a prompt cheaply; Final runs the same prompt and pictures at the best resolution up to 1080p ("pro" for Kling's std / pro). Works for every cloud video model.
+- Kling 4.5 Preview prices: OpenRouter has no Kling models, so Kling runs on Comfy only. Kling has not published an API price and Comfy's list has no 4.5 row yet. Until Comfy quotes it live (the card already asks), the card shows an estimate from third-party figures (0.014 dollars a second at 480p, 0.072 at 1080p = about 2.95 and 15.19 credits a second) marked "unconfirmed estimate".
+- Kling 4.5 appears in the model list on its own once Comfy offers it; its own 480p draft mode is not used yet because Comfy's request format for it is not published.
+
 ## 1.0.497
 - Match Angle (Room), Mark new view: marks that name furniture (bed, sofa...) were ignored, because the prompt still said nothing may be added to picture 1. The marks now come with an explicit override: picture 1 is an empty room, each marked object MUST be drawn, whole and clearly visible, at the marked place, with its design and colours from the reference and the object sheet.
 

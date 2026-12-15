@@ -385,6 +385,14 @@ class VideoNode(SoundMixin, GenNode):
         self.count.setFixedWidth(58)
         self.count.valueChanged.connect(lambda _=0: t())
         self.row.addWidget(self.count)
+        self.draft_btn = QPushButton("Draft")
+        self.draft_btn.setToolTip("Test the prompt cheaply: runs this card at the lowest resolution (480p where the model has it)")
+        self.draft_btn.clicked.connect(lambda: self.run_at("draft"))
+        self.row.addWidget(self.draft_btn)
+        self.final_btn = QPushButton("Final")
+        self.final_btn.setToolTip("Happy with the draft? Runs the same prompt and pictures at the best resolution up to 1080p")
+        self.final_btn.clicked.connect(lambda: self.run_at("final"))
+        self.row.addWidget(self.final_btn)
         self.use = combo(self.USES, t)
         self.use.setToolTip("How the connected pictures are used")
         self.ratio = combo(self.RATIOS, t)
@@ -654,6 +662,25 @@ class VideoNode(SoundMixin, GenNode):
     def is_local(self):
         w = self.canvas.win.workflow_by_name(self.model.currentText()) if self.model.count() else None
         return bool(w and w.get("video"))
+
+    def run_at(self, which):
+        """Draft: the lowest resolution the model offers. Final: the best one up to 1080p ("pro" for Kling's std / pro). Then the card runs."""
+        items = [self.res.itemText(i) for i in range(self.res.count())]
+        def px(x):
+            d = "".join(ch for ch in x if ch.isdigit())
+            return int(d) if d and "k" not in x.lower() else (9999 if x.lower() == "4k" else 0)
+        num = [x for x in items if px(x)]
+        if num:
+            pool = sorted(num, key=px)
+            pick = pool[0] if which == "draft" else ([x for x in pool if px(x) <= 1080] or pool)[-1]
+        else:
+            low = [x for x in items if x.lower() in ("std", "standard")]
+            high = [x for x in items if x.lower() in ("pro",)]
+            pick = (low or items[:1])[0] if which == "draft" else (high or items[-1:])[0] if items else ""
+        i = self.res.findText(pick)
+        if i >= 0:
+            self.res.setCurrentIndex(i)
+        self.canvas.run_or_stop(self)
 
     def empty_text(self):
         return "Write a prompt (and connect a start picture),\nthen press Generate video"
