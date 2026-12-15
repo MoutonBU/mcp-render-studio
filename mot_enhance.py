@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import time
 
-MODES = ("Fast · local filters", "Pro · Real-ESRGAN", "Ultra · SeedVR2")
+MODES = ("Fast · local filters", "Pro · Real-ESRGAN", "Ultra · SeedVR2", "Fusion · adaptive detail")
 STYLES = ("Natural", "Architecture", "Clean up noise")
 SIZES = ("Original size", "1080p", "4K", "8K")
 RATES = ("Original fps", "24 fps", "30 fps", "60 fps")
@@ -16,8 +16,11 @@ def settings(data=None):
     def index(key, choices, default=0):
         value = data.get(key,default)
         return value if isinstance(value,int) and 0 <= value < len(choices) else default
-    return dict(protect=data.get("protect",True) is not False, mode=index("mode",MODES), style=index("style",STYLES,1), size=index("size",SIZES),
+    opts = dict(protect=data.get("protect",True) is not False, mode=index("mode",MODES), style=index("style",STYLES,1), size=index("size",SIZES),
                 rate=index("rate",RATES), auto=data.get("auto") is True)
+    if data.get("fusion_ai") is True:
+        opts["fusion_ai"] = True
+    return opts
 
 
 def draft_filter(w,h):
@@ -39,6 +42,9 @@ def filters(opts, *, adaptive=False):
     if adaptive and opts["style"] in (0,1):
         strength = ("0.15","0.30")[opts["style"]]
         chain = f"cas=strength={strength}:planes=1"
+    if adaptive and opts.get("mode")==3:
+        import enhance_fusion
+        chain = enhance_fusion.chain(opts)
     if opts.get("motion_finished"):
         chain = "null"
     fps = (0,24,30,60)[opts["rate"]]
@@ -70,7 +76,10 @@ def process(exe, clip, dest, opts, preview, progress, stopped):
         duration = min(2.,duration or 2.)
     if duration:
         args += ["-t",str(duration)]
-    if opts.get("mode"):
+    if opts.get("mode")==3:
+        import enhance_fusion
+        opts = enhance_fusion.plan(clip,duration,opts,progress,stopped)
+    if opts.get("mode") in (1,2):
         import mot_ai
         try:
             return mot_ai.restore(exe,args,dest,opts,progress,stopped)
@@ -81,15 +90,19 @@ def process(exe, clip, dest, opts, preview, progress, stopped):
     try:
         return encode(exe,args,dest,opts,progress,stopped)
     except RuntimeError as exc:
-        if "No such filter" not in str(exc) or "cas" not in str(exc):
+        if "No such filter" not in str(exc) or not any(name in str(exc) for name in ("cas","atadenoise")):
             raise
         # Older external FFmpeg builds can lack contrast adaptive sharpening.
+        progress("Adaptive filters unavailable · using standard local filters")
         args[args.index("-vf")+1] = filters(opts)
         return encode(exe,args,dest,opts,progress,stopped)
 
 
 def encode(exe,args,dest,opts,progress,stopped):
     import engine
+    description = STYLES[opts["style"]]
+    if opts.get("mode")==3:
+        description = "Fusion · " + opts["fusion_detail"] + " input · " + description
     dual = "-vf" in args and os.name=="nt" and engine.want_both_gpus()
     prefix = [exe,"-nostdin","-hide_banner","-loglevel","error"]
     flags = getattr(subprocess,"CREATE_NO_WINDOW",0)
@@ -120,7 +133,7 @@ def encode(exe,args,dest,opts,progress,stopped):
                         while job.poll() is None:
                             if stopped():
                                 raise RuntimeError("Stopped.")
-                            progress("MOT Enhance · %s · %s · %ds" % (STYLES[opts["style"]],
+                            progress("MOT Enhance · %s · %s · %ds" % (description,
                                      label,time.monotonic()-start))
                             try:
                                 job.wait(timeout=.25)
@@ -196,18 +209,30 @@ def show(node):
     form.addRow(note)
     def describe(i):
         desc = ("Fast sharpens fine detail using local contrast. Choose Clean up noise for grainy footage.", "Pro restores each frame separately. Fine textures may shimmer.",
-                "Ultra uses neighbouring frames and matches colour. Generated details can differ from the original.")[i]
-        if i:
+                "Ultra uses neighbouring frames and matches colour. Generated details can differ from the original.",
+                "Fusion samples opening frames to adjust sharpening and reduce flicker. Choose Natural for people or Clean up noise for grainy clips.")[i]
+        if i in (1,2):
             desc += " Local AI up to 1080p, then Lanczos resizing. Missing weights download on first use."
         if dual:
-            desc += (" GPU 2 decodes and GPU 1 encodes supported formats." if not i else
+            desc += (" GPU 2 decodes and GPU 1 encodes supported formats." if i in (0,3) else
                      " Two GPUs process separate sections when the built-in engine is free. Short clips may use one.")
         note.setText(desc+" Frame rate changes repeat or drop frames.")
     fields["mode"].currentIndexChanged.connect(describe)
     describe(opts["mode"])
     protect = W.QCheckBox()
     protect.setChecked(opts["protect"])
+    allow_ai = W.QCheckBox("Use slower Pro AI for soft clips up to 720p",d)
+    allow_ai.setToolTip("Uses the local Real-ESRGAN model with source protection. Missing weights download on first use. Skipped for noise cleanup.")
+    allow_ai.setChecked(opts.get("fusion_ai",False))
     def update_protection():
+        fusion = fields["mode"].currentIndex()==3
+        allow_ai.setVisible(fusion)
+        allow_ai.setEnabled(fields["style"].currentIndex()!=2)
+        if fusion:
+            protect.setEnabled(True)
+            protect.setText("Reduce flicker across nearby frames")
+            protect.setToolTip("Uses five frames and rejects large changes. Optional Pro processing always protects the source.")
+            return
         motion = fields["style"].currentIndex()==1
         protect.setEnabled(bool(fields["mode"].currentIndex()))
         protect.setText("Preserve structure and stabilise moving detail" if motion else "Keep source colour and 40% of original luminance")
@@ -216,12 +241,13 @@ def show(node):
     fields["style"].currentIndexChanged.connect(update_protection)
     update_protection()
     form.addRow(protect)
+    form.addRow(allow_ai)
     auto = W.QCheckBox("Enhance joined H3 finals automatically")
     auto.setChecked(opts["auto"])
     form.addRow(auto)
     text("Runs after existing Finish settings. Drafts stay unchanged. Manual rendering appends a new clip.")
     def save():
-        node.enhance_options = dict(protect=protect.isChecked(),auto=auto.isChecked(),**{k:w.currentIndex() for k,w in fields.items()})
+        node.enhance_options = dict(fusion_ai=allow_ai.isChecked(),protect=protect.isChecked(),auto=auto.isChecked(),**{k:w.currentIndex() for k,w in fields.items()})
         node.canvas.touch()
         d.accept()
     def launch(trial):
