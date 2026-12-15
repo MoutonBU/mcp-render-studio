@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Studio offers full-quality H3 takes before review. Quick draft playback uses sharper scaling and skips a redundant encode for standalone takes.
+
 - Studio includes Seed Hunt, fixed and random seeds, playback and seed reuse for individual takes.
 - MOT Enhance can preview two seconds, append an enhanced copy of a selected trim or automatically finish joined H3 outputs. Local filtering and resizing support up to 8K. Frame rate conversion drops or repeats frames.
 

@@ -19,6 +19,14 @@ def settings(data=None):
                 rate=index("rate",RATES), auto=data.get("auto") is True)
 
 
+def draft_filter(w,h):
+    # Only for viewing low-resolution drafts. The original is kept for the remake.
+    return ("unsharp=5:5:0.50:3:3:0,"
+            f"scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos+accurate_rnd,"
+            "unsharp=7:7:0.32:3:3:0,"
+            f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,format=yuv420p")
+
+
 def filters(opts):
     chain = [
         "hqdn3d=0.5:0.4:1.0:0.8,unsharp=5:5:0.22:3:3:0",

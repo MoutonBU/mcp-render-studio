@@ -8,6 +8,7 @@ import h3_profiles as hp
 import mot_enhance
 import os
 import random
+import shutil
 import re
 import subprocess
 import tempfile
@@ -90,9 +91,11 @@ def _frames(path):
     return int(m[-1]) if m else 0
 
 
-def _norm(src, dst, wd, ht):
+def _norm(src, dst, wd, ht, *, draft_preview=False):
     """The clip at one size and 24 fps (with a sound track), so every clip can be dissolved into every other."""
     vf = "scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,format=yuv420p" % (wd, ht, wd, ht)
+    if draft_preview:
+        vf = mot_enhance.draft_filter(wd,ht)
     try:
         if has_audio(src) is False:                  # a silent clip gets a silent track, so one quiet piece does not take the sound off the whole joined clip
             run_ffmpeg(["-i", src, "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-vf", vf, "-map", "0:v:0", "-map", "1:a:0", "-shortest", "-c:v", "libx264", "-crf", "14", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-ac", "2", dst], 900)
@@ -266,6 +269,7 @@ class TimelineNode(SoundMixin, GenNode):
         self.upk = combo(["Upscaler: 3D (default)", "Upscaler: 2D (newer, sharper)", "Upscaler: Sharp (LMS, best detail)"], t)
         self.upk.setToolTip("Which H3 latent upscaler enlarges the footage (dual stage and the Upscale action). Sharp (LMS) is a 3D upscaler fine-tuned for sharpness: the best choice for crisp detail. 3D is the one tuned for 2x. 2D is the newer one by the same author: any size from 1.1x to 4x and a sharper look. The 2D node comes with the program and is added to the engine the first time (the engine restarts once).")
         hp.apply(self, hp.PROFILES[1])
+        self.full_takes = False
         self.fixed_seed = -1
         self.enhance_options = mot_enhance.settings()
         self.takes = combo(["Takes: 1", "Takes: 2", "Takes: 3", "Takes: 4"], t)
@@ -525,7 +529,7 @@ class TimelineNode(SoundMixin, GenNode):
         return False
 
     def extra_json(self):
-        return dict(items=self.items, fixed_seed=self.fixed_seed, enhance_options=dict(self.enhance_options), h3_profile=self.h3_profile_name, upk=self.upk.currentIndex(), anchor=self.anchor.currentIndex(), finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps_n=self.steps_sp.value(), ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), h3fmt=self.h3fmt.isChecked(), match=self.match.isChecked(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
+        return dict(items=self.items, full_takes=self.full_takes, fixed_seed=self.fixed_seed, enhance_options=dict(self.enhance_options), h3_profile=self.h3_profile_name, upk=self.upk.currentIndex(), anchor=self.anchor.currentIndex(), finish=self.finish.currentIndex(), calm=self.calm.currentIndex(), loras=[[nm, w] for nm, w in self.local_extras()[1]], lora_model=self._lora_model, steps_n=self.steps_sp.value(), ratio=self.ratio.currentIndex(), pins=self.pins, draft=self.draft.currentIndex(), takes=self.takes.currentIndex(), steps=self.steps.currentIndex(), prompt=self.prompt.toPlainText(), h3fmt=self.h3fmt.isChecked(), match=self.match.isChecked(), action=self.action.currentIndex(), length=self.length.currentIndex(), res=self.res.currentIndex(),
                     h3=(self.h3.currentText() if self.h3.currentIndex() > 0 else self._h3_pref), prompt_h=self.prompt_h, prompt_pt=self.prompt_pt, neg=self.neg.toPlainText(), vol=self.vol_sl.value(), muted=self.mute_btn.isChecked())
 
     def load_extra(self, d):
@@ -546,6 +550,7 @@ class TimelineNode(SoundMixin, GenNode):
         self.steps_sp.setValue(int(d.get("steps_n", 0)))
         self.pins = [dict(x) for x in (d.get("pins") or []) if isinstance(x, dict) and x.get("path")]
         self.draft.setCurrentIndex(int(d.get("draft", 0)))
+        self.full_takes = d.get("full_takes") is True
         seed = d.get("fixed_seed",-1)
         self.fixed_seed = seed if isinstance(seed,int) and 0 <= seed < 2147483647 else -1
         self.enhance_options = mot_enhance.settings(d.get("enhance_options"))
@@ -702,6 +707,8 @@ def run_timeline(c, g):
     pins = [dict(x) for x in g.pins if os.path.exists(x["path"])]
     ratio = g.ratio.currentText()
     profile = hp.current(g) if act != 3 else None
+    if profile and g.full_takes:
+        draft = False  # the normal dual-stage pass runs for each seed before review
     upk = g.upk.currentIndex()
     up2d = upk == 1
     steps_, loras_ = g.local_extras()
@@ -966,7 +973,7 @@ def run_timeline(c, g):
                 if snd and os.path.exists(snd):                 # the sound of the take you picked goes on the full-quality picture
                     gp = save_clip(c, open(mux_sound(gp, snd), "rb").read(), None)
                 gn = os.path.join(tmp, "gen_%s.mp4" % label)
-                _norm(gp, gn, wd, ht)
+                _norm(gp, gn, wd, ht, draft_preview=bool(profile and dr))
                 return gp, gn
 
             def label_text(label):
@@ -1018,7 +1025,11 @@ def run_timeline(c, g):
                         _cut(norm[b], rp, 0, min(prev_secs * 24, nr))
                         pcs.append((rp, _frames(rp), min(ctx, _frames(rp), ng), (0.0, 0.0)))
                     pv = new_video_path(c, "preview")
-                    join_pieces(pcs, pv, drop_end=0)
+                    if len(pcs)==1:
+                        # The normalized take already contains the requested picture and sound.
+                        shutil.copyfile(o[1],pv)
+                    else:
+                        join_pieces(pcs, pv, drop_end=0)
                     make_poster(pv)
                     takes_.append(dict(path=o[0], preview=pv, recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=o[4], aspect=aspect, pins=[(x["path"], x["sec"]) for x in pin_src])))
                 return dict(items=items + refs, pending=dict(act=act, at=at, draft=bool(dr), loop=(act == 2), ctx=ctx, head=bool(head) and a is not None, tail=bool(tail), takes=takes_))

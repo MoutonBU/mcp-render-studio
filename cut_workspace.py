@@ -233,6 +233,10 @@ class Desk(W.QWidget):
             self.modes.append(b)
         self.mode = label(fields,"")
         self.mode.setWordWrap(True)
+        self.full_takes = W.QCheckBox("Full-quality takes")
+        self.full_takes.setToolTip("Finish every seed at the profile’s final resolution before review. Slower per take. For fast drafts, leave this off and finish your favourite.")
+        self.full_takes.clicked.connect(self.change_quality)
+        fields.addWidget(self.full_takes)
         opts = row(fields)
         label(opts,"Length")
         self.seconds = W.QDoubleSpinBox()
@@ -431,6 +435,12 @@ class Desk(W.QWidget):
                 from PySide6.QtCore import QUrl
                 QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
+    def change_quality(self,checked):
+        if self.node:
+            self.node.full_takes = checked
+            self.node.canvas.touch()
+            self.sync()
+
     def set_hunt(self,index):
         if self.node:
             if index:
@@ -517,8 +527,12 @@ class Desk(W.QWidget):
         self.seconds.blockSignals(False)
         self.mode.setText(n.res.currentText().split(" ")[0]+"   ·   "+("Direct","Half-size draft","Dual stage","Half-size draft + dual stage")[n.draft.currentIndex()])
         profile = hp.current(n)
+        self.full_takes.setChecked(n.full_takes)
+        self.full_takes.setEnabled(bool(profile) and n.action.currentIndex() in (0,1,2,4,6) and not n.busy)
         if profile:
-            self.mode.setText(profile.description)
+            final = n.full_takes or n.action.currentIndex()==5 or (n.action.currentIndex()==0 and n.steps.currentIndex()>0)
+            self.mode.setText((f"{profile.final}p final · Dual stage · Sharp LMS" if final else
+                               f"{profile.preview}p draft → {profile.final}p on Finish"))
         for i,b in enumerate(self.modes):
             b.setChecked(profile == hp.PROFILES[i])
             b.setEnabled(not n.busy)
@@ -548,8 +562,8 @@ class Desk(W.QWidget):
         self.review.setVisible(ready)
         self.finalize.setVisible(ready)
         if ready:
-            self.finalize.setText(("Finish" if pending.get("draft") else "Add") + " take %d of %d" % (min(n.tk_sel+1,len(pending["takes"])),len(pending["takes"])))
-        preview = profile and n.action.currentIndex() in (0,1,2,4,6) and not (n.action.currentIndex()==0 and n.steps.currentIndex()>0)
+            self.finalize.setText(("Finish draft" if pending.get("draft") else "Add full take") + " %d of %d" % (min(n.tk_sel+1,len(pending["takes"])),len(pending["takes"])))
+        preview = profile and not n.full_takes and n.action.currentIndex() in (0,1,2,4,6) and not (n.action.currentIndex()==0 and n.steps.currentIndex()>0)
         self.run.setText("Stop" if n.busy else ("Draft  /  " if preview else "Generate  /  ")+self.action.currentText())
         self.message.setText(n.status.text() or "Select a clip or add your reference images.")
         self.message.setToolTip(n.status.text())
