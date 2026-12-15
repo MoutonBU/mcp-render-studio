@@ -112,7 +112,16 @@ class _Player(QObject):
             except Exception:
                 pass
         self.apply(node)
-        self.player.setSource(QUrl.fromLocalFile(os.path.abspath(path)))
+        url = QUrl.fromLocalFile(os.path.abspath(path))
+        data = getattr(node, "_media_bytes", None)
+        if data:
+            from PySide6.QtCore import QBuffer, QIODevice
+            self._buffer = QBuffer()
+            self._buffer.setData(data)
+            self._buffer.open(QIODevice.OpenModeFlag.ReadOnly)
+            self.player.setSourceDevice(self._buffer, url)
+        else:
+            self.player.setSource(url)
         self.player.play()
 
     def apply(self, node):
@@ -128,6 +137,9 @@ class _Player(QObject):
         self.node, self.path = None, ""
         try:
             self.player.stop()
+            if getattr(self, "_buffer", None) is not None:
+                self.player.setSource(QUrl())
+                self._buffer = None
         except Exception:
             pass
         if n is not None:
@@ -142,7 +154,7 @@ class _Player(QObject):
 class _FfPlayer(QObject):
     """Plays with the program's own ffmpeg: frames drawn into the card, sound through the sound card (sounddevice). No Qt media part needed."""
     from PySide6.QtCore import Signal as _Sig
-    frame_ready = _Sig(object, object, int, int)
+    frame_ready = _Sig(object, object, int, int, int)
     ended = _Sig(int)
 
     def __init__(self):
@@ -155,8 +167,8 @@ class _FfPlayer(QObject):
         self.frame_ready.connect(self._show)
         self.ended.connect(lambda g: self.stop() if g == self.gen else None)
 
-    def _show(self, node, img, pos, dur):
-        if node is self.node:
+    def _show(self, node, img, pos, dur, generation):
+        if node is self.node and generation == self.gen:
             node._frame = img
             node._pos = (pos, max(1, dur))
             node.update()
@@ -185,9 +197,11 @@ class _FfPlayer(QObject):
         import threading
         self.gen += 1
         g = self.gen
-        threading.Thread(target=self._run, args=(g, self.node, self.path, start_ms), daemon=True).start()
+        data = getattr(self.node, "_media_bytes", None)
+        width = getattr(self.node, "playback_width", lambda: 960)()
+        threading.Thread(target=self._run, args=(g, self.node, self.path, start_ms, data, width), daemon=True).start()
 
-    def _run(self, g, node, path, start_ms):
+    def _run(self, g, node, path, start_ms, data, width):
         import re
         import subprocess
         import sys
@@ -198,24 +212,50 @@ class _FfPlayer(QObject):
         if not exe:
             return
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
-        info = subprocess.run([exe, "-hide_banner", "-i", path], capture_output=True, text=True, creationflags=flags).stderr or ""
+        # Rendered previews are fast-start MP4s. Feed independent audio and video
+        # decoders from the same immutable bytes, even if the file has gone away.
+        import threading
+        source = "pipe:0" if data else path
+        def decoder(args):
+            proc = subprocess.Popen([exe,"-v","quiet",*ss,"-i",source,*args,"-"],
+                                    stdin=subprocess.PIPE if data else None,
+                                    stdout=subprocess.PIPE,creationflags=flags)
+            if data:
+                def feed():
+                    try:
+                        with proc.stdin:
+                            proc.stdin.write(data)
+                    except OSError:
+                        pass  # decoder stopped on seek or clip change
+                threading.Thread(target=feed,daemon=True).start()
+            return proc
+        info = subprocess.run([exe,"-hide_banner","-i",source],input=data,
+                              capture_output=True,creationflags=flags).stderr.decode(errors="replace")
+        if g != self.gen:
+            return
         m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", info)
         self.dur_ms = int((int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))) * 1000) if m else 1
         fm = re.search(r"([\d.]+) fps", info)
         fps = float(fm.group(1)) if fm else 24.0
-        w0, h0 = NM.video_size(path)
-        w = min(960, w0) // 2 * 2
-        h = int(h0 * w / max(1, w0)) // 2 * 2
+        dims = re.search(r"Video:.*?(\d{2,5})x(\d{2,5})", info)
+        w0,h0 = map(int,dims.groups()) if dims else NM.video_size(path)
+        if data:
+            # Keep native detail for short previews, with a bounded decode size
+            # for 4K/8K clips on smaller monitors, including portrait footage.
+            scale = min(1.,max(2560,width)/max(w0,h0))
+            w,h = (max(2,round(n*scale/2)*2) for n in (w0,h0))
+        else:
+            w = min(width,w0) // 2 * 2
+            h = max(2,round(h0*w/max(1,w0)/2)*2)
         ss = ["-ss", "%.3f" % (start_ms / 1000.0)] if start_ms else []
-        vp = subprocess.Popen([exe, "-v", "quiet"] + ss + ["-i", path, "-vf", "scale=%d:%d" % (w, h), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                              stdout=subprocess.PIPE, creationflags=flags)
+        vp = decoder(["-vf", "scale=%d:%d:flags=lanczos" % (w,h), "-f","rawvideo","-pix_fmt","rgb24"])
         audio = None
         if re.search(r"Audio:", info):
             try:
                 import sounddevice as sd
-                ap = subprocess.Popen([exe, "-v", "quiet"] + ss + ["-i", path, "-vn", "-f", "f32le", "-ac", "2", "-ar", "48000", "-"], stdout=subprocess.PIPE, creationflags=flags)
                 stream = sd.RawOutputStream(samplerate=48000, channels=2, dtype="float32")
                 stream.start()
+                ap = decoder(["-vn","-f","f32le","-ac","2","-ar","48000"])
                 audio = (ap, stream)
 
                 def pump():
@@ -255,7 +295,7 @@ class _FfPlayer(QObject):
             elif delay < -0.2:
                 continue                                  # running late: skip this frame
             img = QImage(buf, w, h, w * 3, QImage.Format.Format_RGB888).copy()
-            self.frame_ready.emit(node, img, start_ms + int(shown * 1000 / fps), self.dur_ms)
+            self.frame_ready.emit(node, img, start_ms + int(shown * 1000 / fps), self.dur_ms, g)
         for pr in (vp, audio[0] if audio else None):
             try:
                 pr and pr.kill()

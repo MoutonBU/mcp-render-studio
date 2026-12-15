@@ -168,6 +168,31 @@ def finish(canvas,node,path,progress,opts):
     return out, "MOT Enhance finished. The original final is also on disk."
 
 
+def replay_preview(node):
+    import node_timeline_edit as edit
+    player = node.tl_prev
+    if not player.preview_cache:
+        return
+    node._tl_timer.stop()
+    path,data = player.preview_cache
+    player.load(path)
+    player.previewing = True
+    player.proxy._pos = (0,1)
+    player.proxy._media_bytes = data
+    player.play_from(0)
+    edit._tl_set_play_text(node)
+
+
+def switch_preview(node):
+    import node_timeline_edit as edit
+    if node.tl_prev.previewing:
+        node.tl_prev.leave_preview()
+        edit._tl_set_play_text(node)
+        edit._tl_frame(node)
+    else:
+        replay_preview(node)
+
+
 def preview_in_studio(node,path):
     node.tl_prev.pause()
     node._pv_key = None
@@ -259,10 +284,12 @@ def show(node):
         options = dict(node.enhance_options)
         dst = node_media.new_video_path(canvas,"enhance preview" if trial else "enhanced")
         def work(progress):
-            return process(node_media.ffmpeg_exe(),clip,dst,options,trial,progress,lambda:canvas._stopped)
+            path = process(node_media.ffmpeg_exe(),clip,dst,options,trial,progress,lambda:canvas._stopped)
+            return (path,Path(path).read_bytes()) if trial else path
         def ready(path):
             if trial:
-                preview_in_studio(node,path)
+                node.tl_prev.preview_cache = path
+                replay_preview(node)
             else:
                 edit._tl_add(node,[path])
                 edit._tl_fit(node)

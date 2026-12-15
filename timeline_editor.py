@@ -130,11 +130,11 @@ def _has_audio(path):
 
 def compose_command(m, out, fast=False):
     """The ffmpeg arguments that render the model. Reference tracks are left out; muted tracks have no sound. Returns (args, total seconds).
-    fast: a small, quick copy for playing in the card (640 wide)."""
+    fast: high-quality playback copy up to 1920 pixels on the longer edge."""
     W, H = (int(v) // 2 * 2 for v in m.get("size", (1280, 720)))
-    if fast and W > 640:
-        H = max(2, int(round(H * 640.0 / W)) // 2 * 2)
-        W = 640
+    if fast and max(W,H)>1920:
+        scale = 1920/max(W,H)
+        W,H = (max(2,round(v*scale/2)*2) for v in (W,H))
     fps = int(m.get("fps", 24))
     total = length(m)
     if total <= 0:
@@ -184,7 +184,7 @@ def compose_command(m, out, fast=False):
     args = inputs + ["-filter_complex", ";".join(f + (["%samix=inputs=%d:normalize=0:duration=longest[aout]" % ("".join(amap), len(amap))] if amap else [])), "-map", "[vout]"]
     if amap:
         args += ["-map", "[aout]", "-c:a", "aac"]
-    args += ["-t", "%.3f" % total, "-c:v", "libx264"] + (["-preset", "ultrafast", "-crf", "30"] if fast else ["-crf", "16"]) + ["-pix_fmt", "yuv420p", out]
+    args += ["-t", "%.3f" % total, "-c:v", "libx264"] + (["-preset", "veryfast", "-crf", "17"] if fast else ["-crf", "16"]) + ["-pix_fmt", "yuv420p", out]
     return args, total
 
 
@@ -208,7 +208,7 @@ def frame_at(m, t, out_png, width=480):
     if best is None:
         return False
     try:
-        node_media.run_ffmpeg(["-ss", "%.3f" % (best["in"] + t - best["start"]), "-i", best["path"], "-frames:v", "1", "-vf", "scale=%d:-2" % width, out_png], 60)
+        node_media.run_ffmpeg(["-ss", "%.3f" % (best["in"] + t - best["start"]), "-i", best["path"], "-frames:v", "1", "-vf", "scale=min(iw\\,%d):-2:flags=lanczos" % width, out_png], 60)
         return os.path.exists(out_png)
     except Exception:
         return False

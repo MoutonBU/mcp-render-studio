@@ -410,6 +410,10 @@ def _show_clip(self, path):
 
 
 def _tl_selected(self, c):
+    if self.tl_prev.previewing:
+        self.tl_prev.leave_preview()
+        _tl_set_play_text(self)
+        self._tl_timer.start(0)
     if c and c.get("path"):
         _show_clip(self, c["path"])
     for sp, key in ((self.tl_fin, "fade_in"), (self.tl_fout, "fade_out"), (self.tl_vol, "vol")):
@@ -467,7 +471,12 @@ class _Proxy:
         self._pos = (0, 1)
         self._paused = False
 
+    def playback_width(self):
+        return min(3840,max(1920,round(self.w.width()*self.w.devicePixelRatioF())))
+
     def update(self):
+        if self._frame is not None and self.w.previewing:
+            self.w.last_preview = self._frame
         self.w.update()
 
     def sound_level(self):
@@ -485,6 +494,9 @@ class _Player(QWidget):
         self.proxy = _Proxy(self)
         self.on_pos, self.on_end, self.on_error = on_pos, on_end, on_error
         self.loaded = ""
+        self.previewing = False
+        self.preview_cache = None
+        self.last_preview = None
         self._was = False
         self._poll = QTimer(self)
         self._poll.setInterval(100)
@@ -518,7 +530,16 @@ class _Player(QWidget):
         self._text = t
         self.update()
 
+    def leave_preview(self):
+        if self.previewing:
+            self._ip().stop_node(self.proxy)
+            self.previewing = self._was = False
+            self.proxy._media_bytes = None
+            self.last_preview = None
+            self.update()
+
     def load(self, path):
+        self.leave_preview()
         self.loaded = path
         return True
 
@@ -531,7 +552,8 @@ class _Player(QWidget):
             self.on_error()
             return False
         if sec > 0.05:
-            QTimer.singleShot(500, lambda: self.seek(sec))
+            path = self.loaded
+            QTimer.singleShot(500, lambda: self.seek(sec) if self.loaded==path and not self.previewing else None)
         return True
 
     def toggle_pause(self):
@@ -553,6 +575,8 @@ class _Player(QWidget):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         p.fillRect(self.rect(), QColor("#0a0a09"))
         fr = self.proxy._frame if self.is_playing() or (self.active() and self._still.isNull()) else None
+        if self.previewing:
+            fr = self.last_preview
         pm = QPixmap.fromImage(fr) if fr is not None else self._still
         if pm is not None and not pm.isNull():
             s = pm.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
@@ -566,7 +590,7 @@ class _Player(QWidget):
 
 def _pv_key(self):
     m = _model(self)
-    return json.dumps([m.get("size"), [(t["id"], t.get("mute"), t.get("ref"), t.get("mask")) for t in m["tracks"]],
+    return json.dumps(["hq1",m.get("fps"),m.get("size"), [(t["id"], t.get("mute"), t.get("ref"), t.get("mask")) for t in m["tracks"]],
                        [(c["track"], c["path"], round(c["start"], 3), round(c["in"], 3), round(c["dur"], 3), round(c.get("fade_in", 0), 2), round(c.get("fade_out", 0), 2), round(c.get("vol", 1), 2)) for c in m["clips"]]], default=str)
 
 
@@ -575,11 +599,15 @@ def _tl_playing(self):
 
 
 def _tl_set_play_text(self):
-    self.tl_playbtn.setText("Pause" if _tl_playing(self) else "Play")
+    player = self.tl_prev
+    label = "Pause" if player.is_playing() else "Play"
+    if player.previewing and not player.active():
+        label = "Replay 2s"
+    self.tl_playbtn.setText(label)
 
 
 def _tl_pos(self, sec):
-    if _tl_playing(self):
+    if _tl_playing(self) and not self.tl_prev.previewing:
         self.tl_view.set_playhead_quiet(sec)
         x = self.tl_view.x_of(sec)
         self.tl_sc.ensureVisible(int(x), 0, 60, 0)
@@ -587,7 +615,7 @@ def _tl_pos(self, sec):
 
 def _tl_end(self):
     _tl_set_play_text(self)
-    self.tl_info_msg("Reached the end. Press Play to watch again.")
+    self.tl_info_msg("Preview ready to replay." if self.tl_prev.previewing else "Reached the end. Press Play to watch again.")
 
 
 def _tl_fail(self):
@@ -599,8 +627,15 @@ def _tl_fail(self):
 
 
 def _tl_play(self):
-    """Play / Pause. The first time (and after any change) a small quick copy of the whole timeline is made, then it plays here with sound."""
+    """Play the active Enhance preview or the cached timeline mix with sound."""
     import timeline_editor as TE
+    if self.tl_prev.previewing:
+        if self.tl_prev.active():
+            self.tl_prev.toggle_pause()
+        else:
+            self.tl_prev.play_from(0)
+        _tl_set_play_text(self)
+        return self.tl_prev.is_playing()
     if _tl_playing(self):
         self.tl_prev.pause()
         _tl_frame(self)
@@ -616,6 +651,8 @@ def _tl_play(self):
         return False
     key = _pv_key(self)
     if key == getattr(self, "_pv_key", None) and getattr(self, "_pv_file", None) and os.path.exists(self._pv_file):
+        if self.tl_prev.loaded != self._pv_file:
+            self.tl_prev.load(self._pv_file)
         self.tl_prev.play_from(0.0 if self.tl_view.t >= TE.length(m, False) - 0.05 else self.tl_view.t)
         _tl_set_play_text(self)
         return True
@@ -646,6 +683,9 @@ def _tl_play(self):
         self._pv_timer.stop()
         self._pv_busy = False
         self.tl_playbtn.setEnabled(True)
+        if self.tl_prev.previewing:
+            _tl_set_play_text(self)
+            return
         if box["err"] or not os.path.exists(out):
             self.tl_playbtn.setText("Play")
             self.status.setText("Could not make the preview: %s" % (box["err"][:120] or "no file"))
@@ -670,8 +710,8 @@ def _tl_frame(self):
             os.remove(out)
     except OSError:
         pass
-    if TE.frame_at(_model(self), self.tl_view.t, out, max(320, min(1920, self.tl_prev.width()))):
-        self.tl_prev.setPixmap(QPixmap(out).scaled(self.tl_prev.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+    if TE.frame_at(_model(self), self.tl_view.t, out, self.tl_prev.proxy.playback_width()):
+        self.tl_prev.setPixmap(QPixmap(out))
     else:
         self.tl_prev.setPixmap(QPixmap())
         self.tl_prev.setText("nothing here")
@@ -1581,6 +1621,9 @@ def _embed(self):
     self.tl_info_msg = lambda t: self.tl_info.setText(t)
 
     def moved(t):                                    # the playhead was moved by hand: the picture follows (and playback carries on from there)
+        if self.tl_prev.previewing:
+            self.tl_prev.leave_preview()
+            _tl_set_play_text(self)
         if _tl_playing(self):
             self.tl_prev.seek(t)
         else:

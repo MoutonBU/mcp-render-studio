@@ -205,6 +205,8 @@ class Desk(W.QWidget):
         button(ctl,"−1f",lambda:self.step(-1))
         self.play = button(ctl,"Play",lambda:edit._tl_play(self.node))
         button(ctl,"+1f",lambda:self.step(1))
+        self.preview_switch = button(ctl,"Preview 2s",lambda:mot_enhance.switch_preview(self.node))
+        self.preview_switch.hide()
         ctl.addStretch()
         self.length = label(ctl,"00:00")
         side, inspector = panel(top)
@@ -519,6 +521,12 @@ class Desk(W.QWidget):
         self.time.setText("%02d:%02d:%02d:%02d"%(s//3600,s//60%60,s%60,int((vw.t-s)*fps+.0001)))
         self.length.setText("%.1f s"%TE.length(vw.m))
         self.total.setText("%d clips   /   %g fps"%(len(clips),fps))
+        self.preview_switch.setVisible(bool(n.tl_prev.preview_cache))
+        self.preview_switch.setText("Timeline" if n.tl_prev.previewing else "Replay 2s")
+        if n.tl_prev.previewing:
+            pos,dur = n.tl_prev.proxy._pos
+            self.time.setText("Preview %.2fs" % (pos/1000))
+            self.length.setText("%.2fs" % (dur/1000))
         self.play.setText(n.tl_playbtn.text())
         self.play.setEnabled(n.tl_playbtn.isEnabled())
         self.render.setEnabled(bool(clips) and not n.busy)
