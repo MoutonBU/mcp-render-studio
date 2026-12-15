@@ -34,6 +34,8 @@ def filters(opts):
         "hqdn3d=0.45:0.35:0.8:0.6,unsharp=5:5:0.46:3:3:0",
         "hqdn3d=1.6:1.2:2.5:1.8,unsharp=5:5:0.24:3:3:0",
     ][opts["style"]]
+    if opts.get("motion_finished"):
+        chain = "null"
     fps = (0,24,30,60)[opts["rate"]]
     if fps:
         chain += f",fps={fps}"
@@ -167,11 +169,16 @@ def show(node):
         note.setText(desc+" Frame rate changes repeat or drop frames.")
     fields["mode"].currentIndexChanged.connect(describe)
     describe(opts["mode"])
-    protect = W.QCheckBox("Keep source colour and 40% of original luminance")
-    protect.setToolTip("Reduces invented details by blending the source back into each restored frame.")
+    protect = W.QCheckBox()
     protect.setChecked(opts["protect"])
-    protect.setEnabled(bool(opts["mode"]))
-    fields["mode"].currentIndexChanged.connect(lambda i:protect.setEnabled(bool(i)))
+    def update_protection():
+        motion = fields["style"].currentIndex()==1
+        protect.setEnabled(bool(fields["mode"].currentIndex()))
+        protect.setText("Preserve structure and stabilise moving detail" if motion else "Keep source colour and 40% of original luminance")
+        protect.setToolTip("Align nearby frames and limit unsupported AI detail. Uses additional CPU time." if motion else "Blend the source back into each restored frame.")
+    fields["mode"].currentIndexChanged.connect(update_protection)
+    fields["style"].currentIndexChanged.connect(update_protection)
+    update_protection()
     form.addRow(protect)
     auto = W.QCheckBox("Enhance joined H3 finals automatically")
     auto.setChecked(opts["auto"])

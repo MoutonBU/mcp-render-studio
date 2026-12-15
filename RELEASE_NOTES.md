@@ -1,5 +1,7 @@
 ## Unreleased
 
+- In Pro and Ultra, the Architecture preset now aligns adjacent frames before blending detail. With preservation enabled, Ultra blends overlapping sections at matching frame numbers and both modes retain source colour.
+
 - Studio now supports H3 geometry and material guidance using an optional detail crop. These controls cannot guarantee exact preservation.
 - MOT Enhance now offers local Real-ESRGAN and SeedVR2 restoration up to 1080p. Larger exports use Lanczos resizing. Missing weights download on first use.
 

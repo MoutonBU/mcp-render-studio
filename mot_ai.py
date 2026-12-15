@@ -131,6 +131,7 @@ def restore(exe, args, dest, opts, progress, stopped):
         cl = client(mode,progress,stopped)
         batch = 25 if mode==2 else (4 if w*h>1500000 else 12)
         context = 4 if mode==2 else 0
+        motion = opts.get("protect",True) and opts["style"]==1
         parts = []
         for offset in range(0,count,batch):
             if stopped():
@@ -139,7 +140,7 @@ def restore(exe, args, dest, opts, progress, stopped):
             end = min(count,offset+batch+context)
             keep = min(batch,count-offset)
             piece = str(tmp/"input.mp4")
-            signal = str(tmp/"output.mp4")
+            signal = str(tmp/f"output{offset}.mp4")
             part = tmp/f"part{offset}.mp4"
             ff(["-ss",str(start/fps),"-i",src,"-an","-frames:v",str(end-start),
                 "-c:v","libx264","-crf","10","-preset","veryfast",piece],600)
@@ -148,6 +149,9 @@ def restore(exe, args, dest, opts, progress, stopped):
                 progress(f"{stage}{mot_enhance.MODES[mode]} · frames {offset+1}–{offset+keep} / {count} · {seconds}s")
             update(0)
             segment(cl,mode,piece,signal,width,height,fps,update,stopped)
+            if motion:
+                parts.append((start,end,signal))
+                continue
             if ve._frames(signal)[2] < offset-start+keep:
                 raise RuntimeError("AI returned too few frames. The source is unchanged.")
             ff(["-i",signal,"-vf",f"trim=start_frame={offset-start}:end_frame={offset-start+keep},setpts=PTS-STARTPTS",
@@ -155,25 +159,34 @@ def restore(exe, args, dest, opts, progress, stopped):
             parts.append("file '"+part.name+"'")
         if stopped():
             raise RuntimeError("Stopped.")
-        manifest = tmp/"parts.txt"
-        manifest.write_text("\n".join(parts)+"\n",encoding="utf8")
         joined = str(tmp/"joined.mp4")
-        merge = ["-f","concat","-safe","1","-i",str(manifest),"-i",src]
-        if opts.get("protect",True):
-            # Keep source chroma and part of the original luma. Restorers can
-            # otherwise turn indistinct rooflines into invented façade detail.
-            progress("Matching the original structure and colour…")
-            blend = (f"[1:v]scale={width}:{height}:flags=lanczos,format=yuv420p,setpts=PTS-STARTPTS[ref];"
-                     f"[0:v]scale={width}:{height}:flags=lanczos,format=yuv420p,setpts=PTS-STARTPTS[ai];"
-                     "[ai][ref]blend=c0_opacity=0.60:c1_opacity=0:c2_opacity=0[video]")
-            merge += ["-filter_complex",blend,"-map","[video]","-c:v","libx264","-crf","12","-preset","fast"]
+        if motion:
+            import mot_detail
+            mot_detail.render(exe,src,parts,joined,(width,height),fps,count,progress,stopped)
         else:
-            merge += ["-map","0:v:0","-c:v","copy"]
-        ff(merge+["-map","1:a:0?","-c:a","copy",joined],3600)
+            manifest = tmp/"parts.txt"
+            manifest.write_text("\n".join(parts)+"\n",encoding="utf8")
+            merge = ["-f","concat","-safe","1","-i",str(manifest),"-i",src]
+            if opts.get("protect",True):
+                # Keep source chroma and part of the original luma. Restorers can
+                # otherwise turn indistinct rooflines into invented façade detail.
+                progress("Matching the original structure and colour…")
+                blend = (f"[1:v]scale={width}:{height}:flags=lanczos,format=yuv420p,setpts=PTS-STARTPTS[ref];"
+                         f"[0:v]scale={width}:{height}:flags=lanczos,format=yuv420p,setpts=PTS-STARTPTS[ai];"
+                         "[ai][ref]blend=c0_opacity=0.60:c1_opacity=0:c2_opacity=0[video]")
+                merge += ["-filter_complex",blend,"-map","[video]","-c:v","libx264","-crf","12","-preset","fast"]
+            else:
+                merge += ["-map","0:v:0","-c:v","copy"]
+            ff(merge+["-map","1:a:0?","-c:a","copy",joined],3600)
         if ve._frames(joined)[2] != count:
             raise RuntimeError("AI restoration changed the frame count.")
         # Preserve the original dimensions when a large source was reduced for inference.
         options = dict(opts,mode=0)
+        if motion:
+            options["motion_finished"] = True
+            if not opts["rate"] and ((not opts["size"] and (w,h)==(width,height)) or opts["size"]==1):
+                Path(joined).rename(dest)
+                return str(dest)
         if not opts["size"] and (w,h)!=(width,height):
             options["restore_size"] = (w,h)
         return mot_enhance.process(exe,{"path":joined},dest,options,False,progress,stopped)
