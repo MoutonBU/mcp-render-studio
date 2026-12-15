@@ -1,6 +1,7 @@
 """Polish and onboarding for the node canvas: a guided start, sample boards and starter looks, compact view, result stars, a shortcut sheet,
 tooltips that say what a run costs, a "What's new" window, "Send a report" with a cleaned log, and opt-in local usage counts.
 Everything hangs on NodeCanvas (the "..." menu, right-click entries, keys) and on the Help menu of the main window."""
+import look as _palette
 import glob
 import json
 import os
@@ -824,7 +825,7 @@ def install():
             f.setPixelSize(17)
             f.setBold(True)
             p.setFont(f)
-            p.setPen(QColor("#e0cf94") if what == "star" else QColor("#e06a5a"))
+            p.setPen(QColor(_palette.theme_qss("#e0cf94")) if what == "star" else QColor("#e06a5a"))
             p.drawText(r, Qt.AlignmentFlag.AlignCenter, "★" if what == "star" else "✕")
             p.restore()
     GenNode.paint = paint

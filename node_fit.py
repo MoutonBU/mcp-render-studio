@@ -1,5 +1,6 @@
 """Fit to shot: lines a finished picture up with the Room viewer shot by eye. The shot shows faintly over the picture with its outlines in red; zoom and slide the picture until the furniture sits where the shot has it, then Apply.
 Only size and position change; nothing in the picture is redrawn. The fitted copy is added to the card's history (depth of field, if on, is applied to it)."""
+import look as _palette
 import os
 
 import cv2
@@ -36,7 +37,7 @@ class FitDialog(QDialog):
     def __init__(self, parent, res_path, shot_path):
         super().__init__(parent)
         self.setWindowTitle("Fit to shot")
-        self.setStyleSheet("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:6px 14px;}")
+        self.setStyleSheet(_palette.theme_qss("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:6px 14px;}"))
         self.res = cv2.imread(res_path)
         shot = cv2.imread(shot_path)
         h, w = self.res.shape[:2]
@@ -71,7 +72,7 @@ class FitDialog(QDialog):
         b.addWidget(rs)
         b.addStretch(1)
         ok = QPushButton("Apply")
-        ok.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
+        ok.setStyleSheet(_palette.theme_qss("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;"))
         ok.clicked.connect(self.accept)
         b.addWidget(ok)
         v.addLayout(b)

@@ -5,6 +5,7 @@ How a negative prompt is used (it depends on the model):
 - Models that run without guidance (MiniMax H3 turbo, Z-Image Turbo: cfg 1) cannot use a negative input. For MiniMax H3 the words are added to the prompt as "Avoid showing: ...";
   for cloud models (Seedream and the others) as an "Avoid: ..." sentence.
 """
+import look as _palette
 import re
 
 from PySide6.QtCore import Qt
@@ -122,7 +123,7 @@ def big_button(parent_widget, edit, title, text="Enlarge"):
     b.setFixedHeight(18)
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     b.setToolTip("Opens the text in a large window so you can read and edit all of it.")
-    b.setStyleSheet("QPushButton{color:#b39a55;background:transparent;border:1px solid #4a4332;border-radius:3px;font-size:10px;padding:0 6px;}QPushButton:hover{background:#2a261c;}")
+    b.setStyleSheet(_palette.theme_qss("QPushButton{color:#b39a55;background:transparent;border:1px solid #4a4332;border-radius:3px;font-size:10px;padding:0 6px;}QPushButton:hover{background:#2a261c;}"))
     b.clicked.connect(lambda _=False: big_editor(parent_widget, edit, title))
     return b
 

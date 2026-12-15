@@ -1,3 +1,10 @@
+## 1.1.004
+
+- New Graphite splash, Windows app identity and matching taskbar and shortcut icons. The installer is required for startup and shortcut changes.
+- Updated timeline controls, account indicators, dialogs, media previews and selection colours.
+- Render shows a preflight estimate. Workspace totals separate Comfy credits and OpenRouter dollars, include batch sizes and flag missing rates. Comfy ranges use the upper amount for budgeting.
+- OpenRouter video estimates use matching resolution, audio, duration and supported token rates. Estimates are indicative. Reference footage, provider fallback and final usage can change the amount charged.
+
 ## 1.1.003
 
 - Fixed a background job cleanup error that could leave video and image cards busy after completion. Cloud image progress now distinguishes uploading, waiting for Comfy and receiving the result.

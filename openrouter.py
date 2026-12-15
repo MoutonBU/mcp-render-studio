@@ -716,44 +716,30 @@ def _img_price(or_id):
         got = best
     except Exception:
         got = None
-    _PRICE[or_id] = (now, got)
+    if got is not None:
+        _PRICE[or_id] = (now, got)
     return got
 
 
 def quote_image(or_id, tier=None):
-    """USD for one picture, or None. Token-priced models (Nano Banana) use the usual picture size in tokens, so it is a close figure, not exact."""
+    """USD per picture when the provider publishes a per-output price."""
     p = _img_price(or_id)
     if not p:
         return None
     unit, usd = p
-    if unit == "token":
-        k = str(tier or "").upper()
-        usd *= 2000 if "4K" in k else 1120
-    return usd
+    if unit not in ("image", "output_image", "request", "generation"):
+        return None
+    from render_pricing import amount
+    return amount(usd)
 
 
-def quote_video(or_id, res, seconds):
-    """USD for one clip from the model's price per second at that resolution, or None."""
-    sk = (video_models(net=False).get(or_id) or {}).get("pricing_skus") or {}
-    best = None
-    for k, v in sk.items():
-        if k.startswith("duration_seconds"):
-            try:
-                v = float(v)
-            except Exception:
-                continue
-            if res and k.lower().endswith(str(res).lower()):
-                best = v
-                break
-            if best is None and k == "duration_seconds":
-                best = v
-    if best is None:
-        vals = []
-        for k, v in sk.items():
-            if k.startswith("duration_seconds"):
-                try:
-                    vals.append(float(v))
-                except Exception:
-                    pass
-        best = min(vals) if vals else None
-    return None if best is None else best * max(1, int(seconds or 1))
+def quote_video(or_id, res, seconds, sound=False, images=0, video=False, ratio="16:9"):
+    from render_pricing import video_rate
+    spec = video_models().get(or_id) or {}
+    choices = spec.get("supported_resolutions") or []
+    if choices and str(res).lower() not in [x.lower() for x in choices]:
+        res = min(choices, key=lambda x: abs(_tier_num(x)-_tier_num(res or "720p")))
+    ratios = spec.get("supported_aspect_ratios") or []
+    if ratios and ratio not in ratios:
+        ratio = min(ratios,key=lambda x: abs(_ratio_num(x)-_ratio_num(ratio))) if ":" in ratio else ("16:9" if "16:9" in ratios else ratios[0])
+    return video_rate(spec, res, seconds, sound, images, video, ratio)

@@ -513,6 +513,8 @@ class MainWindow(QMainWindow):
             self.sb_page.setText(next((n for n, _i, a in self.NAV if getattr(self, a, None) is p), ""))
         self.section_lab.setText(("Forge" if SETTINGS.get("suite_tab") == "forge" else "Studio AI")
                                  if p is self.home_page else "Director’s Cut" if p is self.director_page else self.sb_page.text())
+        if p is self.render_page:
+            self._wf_hint()
         if p is self.gallery_page:
             self.refresh_gallery()
         if p is self.models_page:
@@ -1178,17 +1180,54 @@ class MainWindow(QMainWindow):
         l3.addWidget(self.results)
         pv.addWidget(g3, 1)
         h.addWidget(panel)
-        self.canvas.changed.connect(lambda: None)
+        self._quote_timer = QTimer(self)
+        self._quote_timer.setSingleShot(True)
+        self._quote_timer.timeout.connect(self._render_quote)
+        self.canvas.changed.connect(self._wf_hint)
         return w
 
     def _wf_hint(self):
         w = self.current_wf()
         if not w:
             self.wf_hint.setText("No workflows found. Add one with Models > Import ComfyUI workflow.")
+        elif w.get("router"):
+            self.wf_hint.setText("Checking generation price…")
+            self._quote_revision = getattr(self,"_quote_revision",0)+1
+            if hasattr(self,"_quote_timer"):
+                self._quote_timer.start(400)
         elif w["cloud"]:
-            self.wf_hint.setText("Cloud model: uses your Comfy API key and credits.")
+            self.wf_hint.setText("Cloud workflow · price unavailable")
         else:
             self.wf_hint.setText("Runs on your own graphics card.")
+
+    def _render_quote(self):
+        import render_pricing
+        w = self.current_wf()
+        if not w or not w.get("router") or not getattr(self,"render_page",None) or not self.render_page.isVisible():
+            return
+        key = self.cloud_key()
+        if not key:
+            self.wf_hint.setText("Connect a provider to check pricing.")
+            return
+        revision = self._quote_revision
+        img = self.canvas.base_image if self.canvas.has_image() else None
+        size = (img.width(),img.height()) if img is not None else (1024,1024)
+        def quote():
+            # Keep the original image local. Only its dimensions affect this quote.
+            refs = []
+            if img is not None:
+                blank = QImage(*size,QImage.Format.Format_Grayscale8)
+                blank.fill(128)
+                refs.append(qimage_png(blank))
+            body = cloud_client.image_body(w["router"],"x",refs,1,cloud_client.size_for(*size))
+            return cloud_client.estimate(key,w["router"],body)
+        def display(result):
+            if self.current_wf() is w and revision == self._quote_revision:
+                self.wf_hint.setText("Estimate · " + render_pricing.describe(result))
+        worker = _Bg(quote,self)
+        worker.got.connect(display)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
 
     def current_wf(self):
         i = self.wf_cb.currentIndex()
@@ -2258,7 +2297,7 @@ class MainWindow(QMainWindow):
             col = "#d9822b" if low else "#cdb675"
             self.or_bal.setText(txt)
             self.or_bal.setToolTip(tip)
-            self.or_bal.setStyleSheet("QPushButton{background:transparent;border:1px solid #2a2721;border-radius:14px;color:%s;font-weight:600;padding:5px 14px;}QPushButton:hover{border-color:%s;}" % (col, col))
+            self.or_bal.setStyleSheet(look.theme_qss("QPushButton{background:transparent;border:1px solid #2a2721;border-radius:14px;color:%s;font-weight:600;padding:5px 14px;}QPushButton:hover{border-color:%s;}" % (col, col)))
             self.or_bal.show()
         th.got.connect(done)
         th.finished.connect(th.deleteLater)
@@ -2287,7 +2326,7 @@ class MainWindow(QMainWindow):
             col = "#d9822b" if low else "#cdb675"
             self.bal.setText("Comfy  \u00b7  %.0f cr  \u00b7  $%.2f left" % (b["credits"], b["usd"]))
             self.bal.setToolTip("Credits left on your Comfy account: $%.2f in total (top-ups $%.2f, plan $%.2f). Click to refresh." % (b["usd"], b["prepaid_usd"], b["plan_usd"]))
-            self.bal.setStyleSheet("QPushButton{background:transparent;border:1px solid #2a2721;border-radius:14px;color:%s;font-weight:600;padding:5px 14px;}QPushButton:hover{border-color:%s;}" % (col, col))
+            self.bal.setStyleSheet(look.theme_qss("QPushButton{background:transparent;border:1px solid #2a2721;border-radius:14px;color:%s;font-weight:600;padding:5px 14px;}QPushButton:hover{border-color:%s;}" % (col, col)))
             self.bal.show()
         th.got.connect(done)
         th.finished.connect(th.deleteLater)
@@ -2308,7 +2347,7 @@ class MainWindow(QMainWindow):
         if not openrouter.has_key():
             self.or_bal.hide()
         col, tx = ("#b39a55", "#1a1608") if ok else ("#8a4b3a", "#ffffff")
-        self.pill.setStyleSheet("QPushButton{background:%s;border:1px solid %s;border-radius:14px;color:%s;font-weight:600;padding:5px 16px;}" % (col, col, tx))
+        self.pill.setStyleSheet(look.theme_qss("QPushButton{background:%s;border:1px solid %s;border-radius:14px;color:%s;font-weight:600;padding:5px 16px;}" % (col, col, tx)))
 
     def refresh_comfy_state(self):
         if getattr(self, "_st_busy", False):
@@ -2796,8 +2835,8 @@ class MainWindow(QMainWindow):
         """Administrator only: the Users button (with the number of people waiting); the panel opens by itself when someone is waiting."""
         n = self._adm_n
         self.users_btn.setText("Admin  \u2022  %d waiting" % n if n else "Admin")
-        self.users_btn.setStyleSheet("QPushButton{background:#2e2818;border:1px solid #b39a55;border-radius:14px;color:#f3ecd5;font-weight:700;padding:5px 14px;}"
-                                     "QPushButton:hover{background:#3a3320;border:1px solid #e0cf94;}" if n else "")
+        self.users_btn.setStyleSheet(look.theme_qss("QPushButton{background:#2e2818;border:1px solid #b39a55;border-radius:14px;color:#f3ecd5;font-weight:700;padding:5px 14px;}"
+                                     "QPushButton:hover{background:#3a3320;border:1px solid #e0cf94;}" if n else ""))
         self.users_btn.show()
         if n and not getattr(self, "_adm_opened", False):
             self._adm_opened = True
@@ -2833,6 +2872,7 @@ def main():
         pass
     app = QApplication.instance() or QApplication(sys.argv)
     load_settings()
+    app.setWindowIcon(look.app_icon())
     try:
         import engine_guard
         engine_guard.clear_orphan(DATA_DIR)                # an engine left running by an earlier run (crash, forced close) is stopped
@@ -2878,7 +2918,7 @@ def main():
             an.start()
             spl._fade = an
     if spl is not None and hasattr(spl, "t"):
-        QTimer.singleShot(max(0, 4800 - spl.t.elapsed()), reveal)      # the splash stays long enough to enjoy the animation
+        QTimer.singleShot(max(0, 850 - spl.t.elapsed()), reveal)      # the splash stays long enough to enjoy the animation
     else:
         reveal()
     if FROZEN:

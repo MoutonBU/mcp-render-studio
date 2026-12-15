@@ -69,7 +69,7 @@ class Inputs(QWidget):
         lay = QVBoxLayout(f)
         lay.setContentsMargins(10, 8, 10, 10)
         lay.setSpacing(6)
-        t = QLabel("<span style='color:#e0cf94;font-weight:700;'>%s</span>" % title)
+        t = QLabel(look.theme_qss("<span style='color:#e0cf94;font-weight:700;'>%s</span>" % title))
         lay.addWidget(t)
         h = QLabel(hint)
         h.setWordWrap(True)

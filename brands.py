@@ -1,5 +1,6 @@
 """A small gold badge for each company behind a model, in the same style as the MOT logo (a hexagon with a letter).
 These are our own monogram badges, not the companies' trademarks."""
+import look as _palette
 import re
 
 from PySide6.QtCore import QPointF, Qt
@@ -92,13 +93,13 @@ def badge(letters, size=36, name=""):
     c, r = size / 2.0, size / 2.0 - 2
     hexa = QPolygonF([QPointF(c + r * math.sin(math.radians(a)), c - r * math.cos(math.radians(a))) for a in range(0, 360, 60)])
     p.setBrush(QColor("#1a1608"))
-    p.setPen(QPen(QColor("#b39a55"), max(1.6, size / 18.0)))
+    p.setPen(QPen(QColor(_palette.theme_qss("#b39a55")), max(1.6, size / 18.0)))
     p.drawPolygon(hexa)
     f = QFont("Segoe UI", 1)
     f.setBold(True)
     f.setPixelSize(int(size * (0.42 if len(letters) < 2 else 0.33)))
     p.setFont(f)
-    p.setPen(QColor("#e0cf94"))
+    p.setPen(QColor(_palette.theme_qss("#e0cf94")))
     p.drawText(pm.rect(), Qt.AlignmentFlag.AlignCenter, letters or "·")
     p.end()
     ic = QIcon(pm)

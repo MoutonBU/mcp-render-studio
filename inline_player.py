@@ -1,5 +1,6 @@
 """Plays videos inside their card in the Workspace (picture and sound), instead of the computer's own player.
 One video plays at a time. Click to play / pause; it stops at the end. Falls back to the computer's player when Qt's media part is missing."""
+import look as _palette
 import os
 
 from PySide6.QtCore import QObject, QUrl
@@ -322,7 +323,7 @@ def paint_frame(node, p, ir):
     p.drawImage(r, img)
     pos, dur = getattr(node, "_pos", (0, 1))
     p.fillRect(QRectF(ir.x(), ir.bottom() - 4, ir.width(), 4), QColor(0, 0, 0, 160))
-    p.fillRect(QRectF(ir.x(), ir.bottom() - 4, ir.width() * min(1.0, pos / float(dur)), 4), QColor("#b39a55"))
+    p.fillRect(QRectF(ir.x(), ir.bottom() - 4, ir.width() * min(1.0, pos / float(dur)), 4), QColor(_palette.theme_qss("#b39a55")))
     if getattr(node, "_paused", False):
         cx, cy = ir.center().x(), ir.center().y()
         p.setPen(Qt.PenStyle.NoPen)

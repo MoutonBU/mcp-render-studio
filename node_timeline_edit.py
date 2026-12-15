@@ -5,6 +5,7 @@ Edit part (a new action on the Video Timeline card): only a named or painted par
   - crop to the area: only a crop around the area goes to MiniMax H3 (so it is made at full detail), and it is put back into the full clip
   - long clips are made in windows: each window starts from the last frames of the one before, so a 30 s edit stays one continuous piece
 The editor button opens the multi-track timeline (timeline_editor.py): several video and audio tracks, trims, splits, fades, Ref and Mask tracks."""
+import look as _palette
 import json
 import math
 import os
@@ -559,7 +560,7 @@ class _Player(QWidget):
         elif self._text:
             p.setPen(QColor("#6c7078"))
             p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self._text)
-        p.setPen(QColor("#3a352b"))
+        p.setPen(QColor(_palette.theme_qss("#3a352b")))
         p.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 6, 6)
 
 
@@ -905,7 +906,7 @@ def _takes_rebuild(self):
         b.setChecked(k == self.tk_sel)
         b.setIcon(QIcon(_take_icon(t.get("preview") or t["path"], 1.0)))
         b.setIconSize(QSize(128, 72))
-        b.setStyleSheet("QPushButton{text-align:bottom;padding:3px;} QPushButton:checked{border:1px solid #b39a55;}")
+        b.setStyleSheet(_palette.theme_qss("QPushButton{text-align:bottom;padding:3px;} QPushButton:checked{border:1px solid #b39a55;}"))
         b.clicked.connect(lambda _=False, k=k: (setattr(self, "tk_sel", k), _takes_rebuild(self), _take_show(self), _take_play(self, True)))
         lay.addWidget(b)
     if pend and pend.get("live") and int(pend.get("total_takes", 0) or 0) > len(tk):      # seed hunt still running: show the takes that are not ready yet
@@ -913,7 +914,7 @@ def _takes_rebuild(self):
             w = QLabel("Take %d\nbeing made..." % (k + 1))
             w.setAlignment(Qt.AlignmentFlag.AlignCenter)
             w.setFixedSize(140, 96)
-            w.setStyleSheet("color:#b39a55;border:1px dashed #6c7078;font-size:11px;")
+            w.setStyleSheet(_palette.theme_qss("color:#b39a55;border:1px dashed #6c7078;font-size:11px;"))
             lay.addWidget(w)
     lay.addStretch(1)
 
@@ -1182,9 +1183,9 @@ def _section(num, title, sub):
     v.setSpacing(2)
     line = QWidget()
     line.setFixedHeight(1)
-    line.setStyleSheet("background:#3a352b;")
+    line.setStyleSheet(_palette.theme_qss("background:#3a352b;"))
     v.addWidget(line)
-    h = QLabel("<span style='color:#b39a55;font-size:15px;font-weight:700;'>%s</span>&nbsp;&nbsp;<span style='color:#eceef0;font-size:14px;font-weight:700;'>%s</span>" % (num, title))
+    h = QLabel(_palette.theme_qss("<span style='color:#b39a55;font-size:15px;font-weight:700;'>%s</span>&nbsp;&nbsp;<span style='color:#eceef0;font-size:14px;font-weight:700;'>%s</span>" % (num, title)))
     v.addWidget(h)
     if sub:
         t = QLabel(sub)
@@ -1303,7 +1304,7 @@ def _restructure(self):
         pb = QPushButton("\u25b2 " + txt if dlt > 0 else "\u25bc " + txt)
         pb.setFixedHeight(18)
         pb.setToolTip(tip)
-        pb.setStyleSheet("QPushButton{color:#b39a55;background:transparent;border:1px solid #4a4332;border-radius:3px;font-size:10px;padding:0 6px;}QPushButton:hover{background:#2a261c;}")
+        pb.setStyleSheet(_palette.theme_qss("QPushButton{color:#b39a55;background:transparent;border:1px solid #4a4332;border-radius:3px;font-size:10px;padding:0 6px;}QPushButton:hover{background:#2a261c;}"))
         pb.clicked.connect(lambda _=False, d=dlt: self.set_prompt_h(self.prompt_h + d))
         pbar.addWidget(pb)
     l3.addLayout(pbar)
@@ -1379,14 +1380,14 @@ def _takes_panel(self):
         head.addWidget(b)
     v.addLayout(head)
     holder = QWidget()
-    holder.setStyleSheet("background:#121110;")
+    holder.setStyleSheet("background:#141619;")
     self.tk_lay = QHBoxLayout(holder)
     self.tk_lay.setContentsMargins(0, 0, 0, 0)
     sc = QScrollArea()
     sc.setWidget(holder)
     sc.setWidgetResizable(True)
     sc.setFixedHeight(122)
-    sc.setStyleSheet("QScrollArea{background:#121110;border:1px solid #3a352b;border-radius:6px;} QScrollArea>QWidget>QWidget{background:#121110;} QScrollBar:horizontal{background:#121110;height:10px;} QScrollBar::handle:horizontal{background:#3a352b;border-radius:4px;}")
+    sc.setStyleSheet(_palette.theme_qss("QScrollArea{background:#121110;border:1px solid #3a352b;border-radius:6px;} QScrollArea>QWidget>QWidget{background:#121110;} QScrollBar:horizontal{background:#121110;height:10px;} QScrollBar::handle:horizontal{background:#3a352b;border-radius:4px;}"))
     v.addWidget(sc)
     box.setMinimumHeight(170)
     return box
@@ -1529,7 +1530,7 @@ def _embed(self):
     sc.setWidget(self.tl_view)
     sc.setWidgetResizable(False)
     sc.setFixedHeight(214)
-    sc.setStyleSheet("QScrollArea{background:#121110;border:1px solid #3a352b;border-radius:6px;} QScrollArea>QWidget>QWidget{background:#121110;} QScrollBar:vertical{background:#121110;width:10px;} QScrollBar::handle:vertical{background:#3a352b;border-radius:4px;min-height:20px;} QScrollBar:horizontal{background:#121110;height:10px;} QScrollBar::handle:horizontal{background:#3a352b;border-radius:4px;min-width:20px;} QScrollBar::add-line,QScrollBar::sub-line{width:0;height:0;} QScrollBar::add-page,QScrollBar::sub-page{background:transparent;}")
+    sc.setStyleSheet(_palette.theme_qss("QScrollArea{background:#121110;border:1px solid #3a352b;border-radius:6px;} QScrollArea>QWidget>QWidget{background:#121110;} QScrollBar:vertical{background:#121110;width:10px;} QScrollBar::handle:vertical{background:#3a352b;border-radius:4px;min-height:20px;} QScrollBar:horizontal{background:#121110;height:10px;} QScrollBar::handle:horizontal{background:#3a352b;border-radius:4px;min-width:20px;} QScrollBar::add-line,QScrollBar::sub-line{width:0;height:0;} QScrollBar::add-page,QScrollBar::sub-page{background:transparent;}"))
     v.addWidget(sc)
     ctl = QHBoxLayout()
     self.tl_prev = _Player(lambda sec: _tl_pos(self, sec), lambda: _tl_end(self), lambda: _tl_fail(self))

@@ -1,5 +1,6 @@
 """Camera button on the cards (outside the prompt): choose the lens, and the Room viewer takes the same shot again from the same spot and direction with that lens, with a new depth map.
 The lens is never described to the AI model: the picture it is given already has that perspective."""
+import look as _palette
 import json
 import os
 
@@ -48,8 +49,8 @@ class CameraDialog(QDialog):
     def __init__(self, parent, mm):
         super().__init__(parent)
         self.setWindowTitle("Camera lens")
-        self.setStyleSheet("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QListWidget{background:#14130f;color:#eceef0;border:1px solid #3a352b;border-radius:8px;} QListWidget::item{padding:6px 10px;} "
-                           "QListWidget::item:selected{background:#b39a55;color:#1a1608;} QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:6px 14px;}")
+        self.setStyleSheet(_palette.theme_qss("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QListWidget{background:#14130f;color:#eceef0;border:1px solid #3a352b;border-radius:8px;} QListWidget::item{padding:6px 10px;} "
+                           "QListWidget::item:selected{background:#b39a55;color:#1a1608;} QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:6px 14px;}"))
         v = QVBoxLayout(self)
         t = QLabel("Choose the lens. The Room viewer takes the shot again from the same spot and direction with this lens, with its depth map. "
                    "The lens is not written into the prompt: the picture the AI model gets already has this perspective.")
@@ -68,7 +69,7 @@ class CameraDialog(QDialog):
         b = QHBoxLayout()
         b.addStretch(1)
         ok = QPushButton("Take the shot with this lens")
-        ok.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
+        ok.setStyleSheet(_palette.theme_qss("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;"))
         ok.clicked.connect(self.accept)
         b.addWidget(ok)
         v.addLayout(b)

@@ -1,6 +1,7 @@
 """Shared polish for every card: a quiet progress bar under the status line, plain-language messages instead of technical errors, gentle fades,
 helpful empty cards (hint + example button) and a small "finished" notification for long runs."""
 import re
+import look
 import time
 
 from PySide6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QTimer, QVariantAnimation
@@ -198,7 +199,7 @@ class StatusLine(QLabel):
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(128, 128, 128, 55))
         p.drawRoundedRect(QRectF(0, 0, w, h), 1, 1)
-        p.setBrush(QColor(GOLD))
+        p.setBrush(look.tc(GOLD))
         if self._frac is not None or not self._active:
             p.drawRoundedRect(QRectF(0, 0, max(2.0, w * min(1.0, self._shown)), h), 1, 1)
         else:
@@ -311,10 +312,10 @@ def paint_empty(p, ir, c, node):
         bw = p.fontMetrics().horizontalAdvance(label) + 28
         br = QRectF(cx - bw / 2, tr.bottom() + 6, bw, 26)
         hov = bool(getattr(node, "_sample_hover", False))
-        p.setPen(QPen(QColor(GOLD), 1))
+        p.setPen(QPen(look.tc(GOLD), 1))
         p.setBrush(QColor(179, 154, 85, 60 if hov else 28))
         p.drawRoundedRect(br, 13, 13)
-        p.setPen(QColor(GOLD))
+        p.setPen(look.tc(GOLD))
         p.drawText(br, Qt.AlignmentFlag.AlignCenter, label)
         node._sample_rect = br
     p.restore()

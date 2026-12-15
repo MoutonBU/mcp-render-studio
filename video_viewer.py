@@ -1,5 +1,6 @@
 """Full size video viewer: a large window that plays a clip with sound, a scrub bar, and the space key for play / pause.
 Uses Qt's own player (the same one the cards use); when it is missing the computer's video player opens instead."""
+import look as _palette
 import os
 
 from PySide6.QtCore import Qt, QUrl
@@ -64,9 +65,9 @@ class _Split(QWidget):
             p.setClipRect(QRectF(r.x(), r.y(), x - r.x(), r.height()))
             p.drawImage(r, self.a)
             p.restore()
-        p.setPen(QPen(QColor("#b39a55"), 2))
+        p.setPen(QPen(QColor(_palette.theme_qss("#b39a55")), 2))
         p.drawLine(int(x), int(r.top()), int(x), int(r.bottom()))
-        p.setBrush(QColor("#b39a55"))
+        p.setBrush(QColor(_palette.theme_qss("#b39a55")))
         p.drawEllipse(QRectF(x - 9, r.center().y() - 9, 18, 18))
         p.setPen(QColor("#fff"))
         p.setBrush(QColor(0, 0, 0, 150))

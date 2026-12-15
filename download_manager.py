@@ -1,5 +1,6 @@
 """The download window: every file with its own line (what it is, where it goes, size, state), overall progress, speed, time left,
 32 / 64 / 128 connections, and Pause / Resume / Cancel. A paused or stopped download carries on where it stopped, also after a restart."""
+import look as _palette
 import os
 import subprocess
 import sys
@@ -79,14 +80,14 @@ class DownloadDialog(QDialog):
         self.items, self.dest, self.result_text = items, dest, ""
         self.setWindowTitle(title)
         self.resize(900, 520)
-        self.setStyleSheet("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QTableWidget{background:#151412;color:#eceef0;border:1px solid #3a352b;border-radius:8px;gridline-color:#2a2721;}"
+        self.setStyleSheet(_palette.theme_qss("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QTableWidget{background:#151412;color:#eceef0;border:1px solid #3a352b;border-radius:8px;gridline-color:#2a2721;}"
                            "QHeaderView::section{background:#1e1c18;color:#cdb675;border:none;padding:5px;} QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;"
                            "border-radius:8px;padding:6px 14px;} QPushButton:hover{border-color:#b39a55;} QPushButton:disabled{color:#666;}"
                            "QComboBox{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:4px 8px;}"
-                           "QProgressBar{background:#1e1c18;border:1px solid #3a352b;border-radius:6px;color:#eceef0;text-align:center;height:18px;} QProgressBar::chunk{background:#b39a55;border-radius:5px;}")
+                           "QProgressBar{background:#1e1c18;border:1px solid #3a352b;border-radius:6px;color:#eceef0;text-align:center;height:18px;} QProgressBar::chunk{background:#b39a55;border-radius:5px;}"))
         v = QVBoxLayout(self)
         self.head = QLabel(title)
-        self.head.setStyleSheet("font-size:15px;font-weight:700;color:#e0cf94;")
+        self.head.setStyleSheet(_palette.theme_qss("font-size:15px;font-weight:700;color:#e0cf94;"))
         v.addWidget(self.head)
         where = QHBoxLayout()
         self.where = QLabel("Saving to:  " + dest)
@@ -125,7 +126,7 @@ class DownloadDialog(QDialog):
         self.total.setRange(0, 1000)
         v.addWidget(self.total)
         self.info = QLabel("")
-        self.info.setStyleSheet("color:#cdb675;")
+        self.info.setStyleSheet(_palette.theme_qss("color:#cdb675;"))
         v.addWidget(self.info)
         bt = QHBoxLayout()
         bt.addWidget(QLabel("Connections"))
@@ -146,7 +147,7 @@ class DownloadDialog(QDialog):
         self.hide_b.setToolTip("Go on working in the program. The download carries on; click the download button at the top to see this window again.")
         self.hide_b.clicked.connect(self.hide)
         self.done_b = QPushButton("Close")
-        self.done_b.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
+        self.done_b.setStyleSheet(_palette.theme_qss("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;"))
         self.done_b.clicked.connect(self.accept)
         self.done_b.setVisible(False)
         for b in (self.hide_b, self.pause_b, self.resume_b, self.cancel_b, self.done_b):

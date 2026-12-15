@@ -1,4 +1,5 @@
 """The how-to for sharp, upscaled clips, shown inside the program (button "How to" on the Video Timeline card)."""
+import look as _palette
 from PySide6.QtWidgets import QDialog, QPushButton, QTextBrowser, QVBoxLayout
 
 HTML = """
@@ -62,7 +63,7 @@ td,th{padding:4px 10px;border:1px solid #3a352b;} th{color:#b39a55;text-align:le
 def show(g):
     d = QDialog(g.canvas.window())
     d.setWindowTitle("How to: sharp, upscaled clips")
-    d.setStyleSheet("QDialog{background:#121110;} QTextBrowser{background:#121110;border:1px solid #3a352b;color:#d8d6d0;}")
+    d.setStyleSheet(_palette.theme_qss("QDialog{background:#121110;} QTextBrowser{background:#121110;border:1px solid #3a352b;color:#d8d6d0;}"))
     v = QVBoxLayout(d)
     t = QTextBrowser()
     t.setHtml(HTML)

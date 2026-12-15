@@ -1,4 +1,5 @@
 """The Upscale options panel of the Video Timeline: size, detail, upscaler, hold people still, face close-ups, which reference pictures are used, and Try 2 seconds first."""
+import look as _palette
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QSlider, QSpinBox, QVBoxLayout
 
@@ -26,7 +27,7 @@ def show(g):
     d.setStyleSheet(STYLE)
     d.setMinimumWidth(520)
     v = QVBoxLayout(d)
-    v.addWidget(QLabel("<b style='color:#b39a55;font-size:15px;'>Upscale clip</b><br><span style='color:#8a8f98;'>Pick the clip on the timeline first. Everything here is also used by the Upscale clip button.</span>"))
+    v.addWidget(QLabel(_palette.theme_qss("<b style='color:#b39a55;font-size:15px;'>Upscale clip</b><br><span style='color:#8a8f98;'>Pick the clip on the timeline first. Everything here is also used by the Upscale clip button.</span>")))
     try:
         import timeline_upscale
         dt = timeline_upscale.detect_text(g.canvas, g)
@@ -35,7 +36,7 @@ def show(g):
     if dt:
         ml = QLabel(dt)
         ml.setWordWrap(True)
-        ml.setStyleSheet("color:#b39a55;")
+        ml.setStyleSheet(_palette.theme_qss("color:#b39a55;"))
         v.addWidget(ml)
     from PySide6.QtWidgets import QPlainTextEdit
     import mot_studio_render as M

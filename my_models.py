@@ -3,6 +3,7 @@
 - extra paths: ComfyUI, when this program starts it, is told to look in those folders too
 - checkpoints become picture models in the program (a ready-made screenshot-to-picture workflow per file)
 - saved ComfyUI workflows found in the ComfyUI folder can be imported when they are in API format"""
+import look as _palette
 import copy
 import glob
 import json
@@ -231,8 +232,8 @@ class GatedDialog(QDialog):
         self.g, self.url = gated, url
         self.setWindowTitle("One-time setup for " + gated["name"])
         self.setMinimumWidth(560)
-        self.setStyleSheet("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QLineEdit{background:#151412;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:6px;} "
-                           "QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:6px 12px;}")
+        self.setStyleSheet(_palette.theme_qss("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QLineEdit{background:#151412;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:6px;} "
+                           "QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:6px 12px;}"))
         v = QVBoxLayout(self)
         intro = QLabel("<b>%s</b> is free to download, but its maker asks everyone to accept the licence first. This takes two minutes and you only do it once. "
                        "You need a free Hugging Face account (the page offers to make one)." % gated["name"])
@@ -251,14 +252,14 @@ class GatedDialog(QDialog):
         v.addWidget(self.ed)
         self.msg = QLabel(self._text(status))
         self.msg.setWordWrap(True)
-        self.msg.setStyleSheet("color:#cdb675;")
+        self.msg.setStyleSheet(_palette.theme_qss("color:#cdb675;"))
         v.addWidget(self.msg)
         bt = QHBoxLayout()
         bt.addStretch(1)
         c = QPushButton("Cancel")
         c.clicked.connect(self.reject)
         self.ok = QPushButton("Save and check")
-        self.ok.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
+        self.ok.setStyleSheet(_palette.theme_qss("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;"))
         self.ok.clicked.connect(self.check)
         bt.addWidget(c)
         bt.addWidget(self.ok)
@@ -314,9 +315,9 @@ class VideoBuilder(QDialog):
         self.setWindowTitle("My own video model")
         self.resize(760, 720)
         self.rows = rows
-        self.setStyleSheet("QDialog,QScrollArea,QWidget#host{background:#0d0d0c;} QLabel,QCheckBox{color:#eceef0;} "
+        self.setStyleSheet(_palette.theme_qss("QDialog,QScrollArea,QWidget#host{background:#0d0d0c;} QLabel,QCheckBox{color:#eceef0;} "
                            "QComboBox,QLineEdit,QSpinBox,QDoubleSpinBox{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:4px 8px;}"
-                           "QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;} QPushButton:hover{border-color:#b39a55;}")
+                           "QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;} QPushButton:hover{border-color:#b39a55;}"))
         outer = QVBoxLayout(self)
         sc = QScrollArea()
         sc.setWidgetResizable(True)
@@ -412,7 +413,7 @@ class VideoBuilder(QDialog):
         c = QPushButton("Cancel")
         c.clicked.connect(self.reject)
         self.ok = QPushButton("Save my video model")
-        self.ok.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
+        self.ok.setStyleSheet(_palette.theme_qss("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;"))
         self.ok.clicked.connect(self.accept)
         bt.addWidget(c)
         bt.addWidget(self.ok)
@@ -428,7 +429,7 @@ class VideoBuilder(QDialog):
 
     def _head(self, t):
         lb = QLabel(t)
-        lb.setStyleSheet("color:#cdb675;font-weight:700;margin-top:10px;")
+        lb.setStyleSheet(_palette.theme_qss("color:#cdb675;font-weight:700;margin-top:10px;"))
         return lb
 
     def row(self):
@@ -739,9 +740,9 @@ class MyModelsWidget(QWidget):
         d = QDialog(self)
         d.setWindowTitle("Get a model")
         d.resize(860, 600)
-        d.setStyleSheet("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QListWidget{background:#151412;color:#eceef0;border:1px solid #3a352b;border-radius:8px;} QListWidget::item{padding:7px;} "
+        d.setStyleSheet(_palette.theme_qss("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QListWidget{background:#151412;color:#eceef0;border:1px solid #3a352b;border-radius:8px;} QListWidget::item{padding:7px;} "
                         "QListWidget::item:selected{background:#3a3320;} QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;}"
-                        "QListWidget::indicator{width:15px;height:15px;border:1px solid #8a7a4a;border-radius:4px;background:#0d0d0c;} QListWidget::indicator:checked{background:#b39a55;border-color:#b39a55;}")
+                        "QListWidget::indicator{width:15px;height:15px;border:1px solid #8a7a4a;border-radius:4px;background:#0d0d0c;} QListWidget::indicator:checked{background:#b39a55;border-color:#b39a55;}"))
         v = QVBoxLayout(d)
         v.addWidget(QLabel("1. Pick a model. Everything it needs comes with it (text encoder, VAEs, speed LoRA, upscaler) and is set up by itself. Nothing to search for.\n"
                            "A green \u2713 means it fits your graphics card, ! is tight, a red \u2717 does not fit."))
@@ -765,7 +766,7 @@ class MyModelsWidget(QWidget):
         rl = QListWidget()
         v.addWidget(rl, 1)
         tot = QLabel("")
-        tot.setStyleSheet("color:#cdb675;")
+        tot.setStyleSheet(_palette.theme_qss("color:#cdb675;"))
         v.addWidget(tot)
         sv = QHBoxLayout()
         save_lbl = QLabel("")
@@ -834,7 +835,7 @@ class MyModelsWidget(QWidget):
         c = QPushButton("Cancel")
         c.clicked.connect(d.reject)
         ok = QPushButton("Download and set up")
-        ok.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
+        ok.setStyleSheet(_palette.theme_qss("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;"))
         ok.clicked.connect(d.accept)
         bt.addWidget(c)
         bt.addWidget(ok)

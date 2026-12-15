@@ -1,5 +1,6 @@
 """Lens FX button: bloom, glare (aperture rays, scratches, dust) and lens flare, in the way of V-Ray's LensFX. Settings live in the card's dof dict under "lfx";
 they are added after the depth of field, to every new picture, and the dialog shows them live on the latest picture."""
+import look as _palette
 import os
 
 from PySide6.QtCore import Qt, QTimer
@@ -76,7 +77,7 @@ class LensFxDialog(QDialog):
     def __init__(self, parent, img_path, fx):
         super().__init__(parent)
         self.setWindowTitle("Lens FX: bloom, glare and flare")
-        self.setStyleSheet("QDialog{background:#0d0d0c;} QLabel,QCheckBox{color:#eceef0;} QSpinBox,QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;} QPushButton:hover{border-color:#b39a55;} QTabWidget::pane{background:#14130f;border:1px solid #3a352b;} QTabBar::tab{background:#1e1c18;color:#eceef0;padding:6px 14px;border:1px solid #3a352b;} QTabBar::tab:selected{background:#2a261d;color:#e6cf8a;} QComboBox{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:6px;padding:3px 8px;} QWidget#pg{background:#14130f;}")
+        self.setStyleSheet(_palette.theme_qss("QDialog{background:#0d0d0c;} QLabel,QCheckBox{color:#eceef0;} QSpinBox,QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;} QPushButton:hover{border-color:#b39a55;} QTabWidget::pane{background:#14130f;border:1px solid #3a352b;} QTabBar::tab{background:#1e1c18;color:#eceef0;padding:6px 14px;border:1px solid #3a352b;} QTabBar::tab:selected{background:#2a261d;color:#e6cf8a;} QComboBox{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:6px;padding:3px 8px;} QWidget#pg{background:#14130f;}"))
         self.fx = lensfx.merged(fx)
         self.off = False
         self.on_change = None
@@ -156,7 +157,7 @@ class LensFxDialog(QDialog):
         off = QPushButton("Turn off")
         off.clicked.connect(self._off)
         ok = QPushButton("Apply")
-        ok.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
+        ok.setStyleSheet(_palette.theme_qss("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;"))
         ok.clicked.connect(self.accept)
         b.addWidget(rs)
         b.addWidget(off)

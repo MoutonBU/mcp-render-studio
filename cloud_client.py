@@ -215,20 +215,20 @@ _CQ = {}
 def _comfy_quote(key, model_id, body, tag):
     """USD that Comfy's Router quotes for this run, or None when it gives no firm figure. Kept for ten minutes per model and settings."""
     import time as _t
-    k = (model_id, tag)
+    import hashlib
+    k = (model_id, tag, hashlib.sha256(json.dumps(body,sort_keys=True).encode()).digest())
     hit = _CQ.get(k)
     if hit and _t.time() - hit[0] < 600:
         return hit[1]
     usd = None
     try:
         _c, d, _h = _call(key, BASE + model_id + "/estimate", "POST", body)
-        src = str(d.get("source", "unknown"))
-        if src in ("exact", "free"):
-            usd = float(d.get("amount", 0) or 0)
-        elif src == "estimated":
-            lo, hi = float(d["min_amount"]), float(d["max_amount"])
-            if lo > 0 and hi <= 6 * lo:
-                usd = (lo + hi) / 2
+        from render_pricing import comfy
+        q = comfy(d, CREDITS_PER_USD)
+        if q["source"] in ("free", "exact"):
+            usd = q["usd"]
+        elif q["source"] == "estimated":
+            usd = q["hi"]
     except Exception:
         usd = None
     _CQ[k] = (_t.time(), usd)
@@ -337,46 +337,38 @@ def generate(key, model_id, prompt, images_png, seed, size, progress=None, opts=
     return fit_tier(out, opts, model_id)
 
 
-def estimate(key, model_id, body, variant="", seconds=0, tier=""):
+def estimate(key, model_id, body, variant="", seconds=0, tier="", opts=None):
     """What a run would cost, without running it (the Router's /estimate; OpenRouter's own price list when the run goes through OpenRouter).
     Returns {'source', 'credits', 'usd', 'lo', 'hi', 'reason', 'provider'} or raises CloudError."""
     import openrouter
     if model_id in (UPSCALER, ASSISTANT, REMOVE_BG) and openrouter.has_key() and openrouter.prefer():
         return {"source": "unknown", "reason": "Billed by OpenRouter at its own price (see your OpenRouter activity page)."}
-    vname = next((n for n, s in VIDEO_MODELS.items() if s.get("id") == model_id or s.get("id_t2v") == model_id), None)
-    on_or = openrouter.is_sentinel(key) or str(model_id).startswith("openrouter/") or openrouter.route(model_id, None, key)[0] == "or" or bool(vname and openrouter.video_route(vname, model_id))
-    if on_or:
-        usd = None
-        try:
-            if vname or str(model_id).startswith("openrouter/") and openrouter.video_models(net=False).get(str(model_id)[len("openrouter/"):]):
-                oid = openrouter.video_route(vname, model_id) if vname else str(model_id)[len("openrouter/"):]
-                usd = openrouter.quote_video(oid, str(variant).split("|")[0], seconds)
-            else:
-                oid = str(model_id)[len("openrouter/"):] if str(model_id).startswith("openrouter/") else openrouter.or_id_for(model_id)
-                usd = openrouter.quote_image(oid, tier) if oid else None
-        except Exception:
-            usd = None
-        if usd is not None and not str(model_id).startswith("openrouter/") and comfy_is_cheaper(key, model_id, body, usd, "%s|%s|%s" % (variant, seconds, tier)):
-            usd = None
-            on_or = False                                       # Comfy is the cheaper one: quote and run it there
-        if usd is not None:
-            return {"source": "exact", "usd": usd, "credits": usd * CREDITS_PER_USD, "provider": "openrouter", "reason": ""}
-        if on_or:
-            return {"source": "unknown", "reason": "Billed by OpenRouter at its own price (see your OpenRouter activity page)."}
-    _c, d, _h = _call(key, BASE + model_id + "/estimate", "POST", body)
-    src = str(d.get("source", "unknown"))
-    out = {"source": src, "reason": d.get("reason", "")}
-    try:
-        if src in ("exact", "free"):
-            out["usd"] = float(d.get("amount", 0) or 0)
-            out["credits"] = float(d["credits"]) if d.get("credits") is not None else out["usd"] * CREDITS_PER_USD
-        elif src == "estimated":
-            out["lo"], out["hi"] = float(d["min_amount"]), float(d["max_amount"])
-            out["usd"] = (out["lo"] + out["hi"]) / 2
-            out["credits"] = out["usd"] * CREDITS_PER_USD
-    except Exception:
-        out["source"] = "unknown"
-    return out
+    import render_pricing
+    opts = opts or {}
+    vname = opts.get("video_name") or next((n for n, s in VIDEO_MODELS.items() if model_id in (s.get("id"),s.get("id_t2v"))),None)
+    if vname:
+        oid = openrouter.video_route(vname, VIDEO_MODELS.get(vname,{}).get("id",model_id))
+    else:
+        route, oid = openrouter.route(model_id,opts,key)
+        if route != "or":
+            oid = None
+    if oid:
+        if vname:
+            parts = variant.split("|")
+            usd = openrouter.quote_video(oid,parts[0],seconds,"snd" in parts,opts.get("images",0),opts.get("video",False),opts.get("ratio","16:9"))
+        else:
+            usd = openrouter.quote_image(oid,tier)
+        if not comfy_is_cheaper(key,model_id,body,usd,"%s|%s|%s"%(variant,seconds,tier)):
+            if usd is None:
+                rate = None if vname else openrouter._img_price(oid)
+                note = ("OpenRouter · $%.4f per 1K output tokens · total varies" % (rate[1]*1000)
+                        if rate and rate[0]=="token" else "OpenRouter · total unavailable")
+                return dict(source="unknown",provider="openrouter",reason=note)
+            return dict(source="catalog",provider="openrouter",usd=usd,credits=usd*CREDITS_PER_USD)
+    if str(model_id).startswith("openrouter/") or openrouter.is_sentinel(key):
+        return dict(source="unknown",provider="openrouter",reason="Provider unavailable")
+    _c, data, _h = _call(key, BASE + model_id + "/estimate", "POST", body)
+    return render_pricing.comfy(data, CREDITS_PER_USD)
 
 
 UPSCALER = "freepik/ai-image-upscaler-precision-v2"
@@ -584,7 +576,7 @@ def video(key, model_name, prompt, first=None, last=None, refs=None, duration=5,
     if oid and spec.get("id") and not str(spec.get("id", "")).startswith("openrouter/"):
         try:                                                    # both services can do it: the cheaper one at this moment
             mid_, bd = video_body(model_name, prompt, first, last, refs or [], duration, ratio, resolution, vids or [], auds or [], sound)
-            if comfy_is_cheaper(key, mid_, bd, openrouter.quote_video(oid, resolution, duration), "%s|%s|%s" % (resolution, duration, "ref" if refs else "frm")):
+            if comfy_is_cheaper(key, mid_, bd, openrouter.quote_video(oid, resolution, duration, sound, int(bool(first))+int(bool(last))+len(refs or []), bool(vids), ratio), "%s|%s|%s" % (resolution, duration, "ref" if refs else "frm")):
                 if progress:
                     progress("Comfy is cheaper for this one right now: using Comfy.")
                 oid = None

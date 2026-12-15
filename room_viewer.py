@@ -2,6 +2,7 @@
 The shot (a plain view of the model, plus its depth map) is put on the canvas and connected to a Match Angle card together with your finished picture,
 so the AI repaints that exact camera with the same furniture and materials as the finished picture. The model decides where everything stands.
 Uses the program's own software renderer (viewer3d), so it needs no graphics card."""
+import look as _palette
 import math
 import os
 import time
@@ -1311,7 +1312,7 @@ class RoomViewer(QDialog):
         self.lock_clr.clicked.connect(self.unlock_ref)
         r5.addWidget(self.lock_clr)
         self.lock_lbl = QLabel("")
-        self.lock_lbl.setStyleSheet("color:#d9c27a;")
+        self.lock_lbl.setStyleSheet(_palette.theme_qss("color:#d9c27a;"))
         r5.addWidget(self.lock_lbl)
         r5.addStretch(1)
         pass
@@ -1486,7 +1487,7 @@ class RoomViewer(QDialog):
             bt.setIconSize(QSize(20, 20) if bt is self.shot_btn else QSize(16, 16))
         self.fov_lbl.setObjectName("rvfov")
         self.fov_lbl.setStyleSheet("")
-        self.lock_lbl.setStyleSheet("color:#d9c27a;")
+        self.lock_lbl.setStyleSheet(_palette.theme_qss("color:#d9c27a;"))
         _q = look.light_qss(RV_QSS) if look.light() else RV_QSS
         panel.setStyleSheet(_q)
         wrap.setStyleSheet(_q)

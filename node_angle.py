@@ -2,6 +2,7 @@
 The plants, trees, lawn, paving, materials and light of the reference are carried onto the new angle, in the same places around the house.
 Step 1 (automatic): a vision model compares both pictures and works out where every planted element sits relative to the house and where it now falls.
 Step 2: the image model makes the new angle from the new capture (geometry) with the reference beside it (look and surroundings)."""
+import look as _palette
 import hashlib
 import json
 import os
@@ -1732,7 +1733,7 @@ def install():
             f.setPixelSize(11)
             f.setBold(True)
             p.setFont(f)
-            p.setPen(QColor("#e0cf94"))
+            p.setPen(QColor(_palette.theme_qss("#e0cf94")))
             p.drawText(r, Qt.AlignmentFlag.AlignCenter, "DEPTH MAP" if getattr(self, "depth", False) else "SITE CONTEXT")
             p.restore()
     ImageNode.paint_body = paint_body

@@ -283,7 +283,7 @@ class LoginDialog(QDialog):
         for b in (self.l1, self.l2):
             b.setFlat(True)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setStyleSheet("QPushButton{background:transparent;border:none;color:#9b968a;text-decoration:underline;}QPushButton:hover{color:#e0cf94;}")
+            b.setStyleSheet(look.theme_qss("QPushButton{background:transparent;border:none;color:#9b968a;text-decoration:underline;}QPushButton:hover{color:#e0cf94;}"))
             row.addWidget(b)
         lay.addLayout(row)
         self.l1.clicked.connect(lambda: self.set_mode("register" if self.mode == "login" else "login"))
@@ -527,11 +527,11 @@ class UsersDialog(QDialog):
         logo = QLabel()
         logo.setPixmap(look.logo_pixmap().scaledToHeight(44, Qt.TransformationMode.SmoothTransformation))
         top.addWidget(logo)
-        tt = QLabel("<span style='font-size:19px;font-weight:700;letter-spacing:2px'>ADMINISTRATOR</span><br>"
-                    "<span style='color:#9b968a'>Signed in as %s</span>" % (SETTINGS.get("acct_email") or ""))
+        tt = QLabel(look.theme_qss("<span style='font-size:19px;font-weight:700;letter-spacing:2px'>ADMINISTRATOR</span><br>"
+                    "<span style='color:#9b968a'>Signed in as %s</span>" % (SETTINGS.get("acct_email") or "")))
         top.addWidget(tt, 1)
         self.live = QLabel("")
-        self.live.setStyleSheet("color:#9b968a;")
+        self.live.setStyleSheet(look.theme_qss("color:#9b968a;"))
         top.addWidget(self.live)
         rb = QPushButton("Refresh")
         rb.clicked.connect(lambda: self.reload())
@@ -547,7 +547,7 @@ class UsersDialog(QDialog):
             n = QLabel("0")
             n.setStyleSheet("font-size:26px;font-weight:700;color:%s;" % col)
             v.addWidget(n)
-            v.addWidget(QLabel("<span style='color:#9b968a;font-size:11px;letter-spacing:1px'>%s</span>" % label))
+            v.addWidget(QLabel(look.theme_qss("<span style='color:#9b968a;font-size:11px;letter-spacing:1px'>%s</span>" % label)))
             self.tile[key] = n
             tiles.addWidget(f)
         lay.addLayout(tiles)
@@ -651,14 +651,14 @@ class UsersDialog(QDialog):
             ini.setFixedSize(40, 40)
             ini.setAlignment(Qt.AlignmentFlag.AlignCenter)
             colr = {"approved": "#8fcf9a", "denied": "#ff8f9c", "expired": "#ffb86b"}.get(st, "#e0cf94")
-            ini.setStyleSheet("background:#24211a;border:1px solid %s;border-radius:20px;font-weight:700;color:%s;" % (colr, colr))
+            ini.setStyleSheet(look.theme_qss("background:#24211a;border:1px solid %s;border-radius:20px;font-weight:700;color:%s;" % (colr, colr)))
             row.addWidget(ini)
-            info = QLabel("<b style='font-size:14px'>%s</b>%s<br><span style='color:#9b968a'>%s</span><br>"
+            info = QLabel(look.theme_qss("<b style='font-size:14px'>%s</b>%s<br><span style='color:#9b968a'>%s</span><br>"
                           "<span style='color:#77736a;font-size:11px'>asked %s  -  last seen %s%s</span>%s"
                           % (u.get("name") or u["email"], "  <span style='color:#b39a55'>(you)</span>" if u["email"].lower() == me else "",
                              u["email"], _ago(u.get("requested_at")), _ago(u.get("last_seen")),
                              ("  -  access until " + _until(u["expires_at"])) if u.get("expires_at") else "",
-                             ("<br><span style='color:#cdb675;font-size:11px'>Note: %s</span>" % (u["note"].replace("<", "&lt;"))) if u.get("note") else ""))
+                             ("<br><span style='color:#cdb675;font-size:11px'>Note: %s</span>" % (u["note"].replace("<", "&lt;"))) if u.get("note") else "")))
             info.setWordWrap(True)
             info.setMinimumWidth(120)
             row.addWidget(info, 1)

@@ -1,5 +1,6 @@
 """Depth of field for the picture cards: choose the lens opening and click the depth map where the focus should sit; the prompt then asks the model for a real optical blur that follows the depth map.
 The depth map from the Room viewer is white = near, black = far on a log scale; a small file next to it keeps its near and far distance, so the click turns into metres."""
+import look as _palette
 import json
 import math
 import os
@@ -167,7 +168,7 @@ class DofDialog(QDialog):
     def __init__(self, parent, depth_path, dof, pic_path="", on_depth=None):
         super().__init__(parent)
         self.setWindowTitle("Depth of field")
-        self.setStyleSheet("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QComboBox,QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;} QPushButton:hover{border-color:#b39a55;}")
+        self.setStyleSheet(_palette.theme_qss("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QComboBox,QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;} QPushButton:hover{border-color:#b39a55;}"))
         self.path = depth_path if depth_path and os.path.exists(depth_path) else ""
         self.rng = depth_range(self.path) if self.path else None
         self.dof = dict(dof or {})
@@ -260,7 +261,7 @@ class DofDialog(QDialog):
         off = QPushButton("Turn off")
         off.clicked.connect(self.turn_off)
         ok = QPushButton("Apply")
-        ok.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
+        ok.setStyleSheet(_palette.theme_qss("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;"))
         ok.clicked.connect(self.accept)
         b.addWidget(clr)
         b.addWidget(off)

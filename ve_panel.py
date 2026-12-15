@@ -1,4 +1,5 @@
 """The Enhancer settings window of the Video Upscaler card: the Visual Enhancer tool set (see ve_tools). Settings are kept on the card (g.ve)."""
+import look as _palette
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QGroupBox, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSlider, QSpinBox, QVBoxLayout, QWidget)
 
@@ -165,7 +166,7 @@ def show(g):
     d.setStyleSheet(STYLE)
     d.resize(560, 760)
     outer = QVBoxLayout(d)
-    outer.addWidget(QLabel("<b style='color:#b39a55;font-size:15px;'>Enhancer settings</b>"))
+    outer.addWidget(QLabel(_palette.theme_qss("<b style='color:#b39a55;font-size:15px;'>Enhancer settings</b>")))
     sc, collect = make_body(g)
     outer.addWidget(sc, 1)
     row = QHBoxLayout()

@@ -1,5 +1,6 @@
 """More workspace nodes, modelled on Magnific Spaces: the video nodes (Video Generator, Video Combiner, Video Upscaler) and the picture-editing
 nodes (Crop, Adjust, Expand, Remove Background, Variations). node_canvas imports this file at its very end and it registers everything there."""
+import look as _palette
 import json
 import math
 import os
@@ -198,7 +199,7 @@ def live_paint(self, p, ir, c):
     shade.setColorAt(0, QColor(0, 0, 0, 0))
     shade.setColorAt(1, QColor(0, 0, 0, 190))
     p.fillRect(QRectF(frame.left(), frame.bottom() - bar_h, frame.width(), bar_h), shade)
-    gold, pale = QColor("#b39a55"), QColor("#e0cf94")
+    gold, pale = QColor(_palette.theme_qss("#b39a55")), QColor(_palette.theme_qss("#e0cf94"))
     frac = min(1.0, st / float(mx)) if mx else 0.0
     bx, bw, by = frame.left() + 14, frame.width() - 28, frame.bottom() - 16
     p.setPen(Qt.PenStyle.NoPen)
@@ -210,7 +211,7 @@ def live_paint(self, p, ir, c):
         grad = QLinearGradient(bx, 0, bx + fw, 0)
         grad.setColorAt(0, QColor(139, 117, 58))
         grad.setColorAt(1, pale)
-        p.setBrush(QColor(179, 154, 85, int(40 + 50 * pulse)))
+        p.setBrush(_palette.tc("#b39a55", int(40 + 50 * pulse)))
         p.drawRoundedRect(QRectF(bx - 2, by - 3, fw + 4, 10), 5, 5)
         p.setBrush(QBrush(grad))
         p.drawRoundedRect(QRectF(bx, by, fw, 4), 2, 2)
@@ -238,7 +239,7 @@ def live_paint(self, p, ir, c):
     p.setPen(pale)
     p.drawText(QRectF(frame.x() + 30, frame.y() + 10, tw - 22, 20), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, tag)
     p.setBrush(Qt.BrushStyle.NoBrush)
-    p.setPen(QPen(QColor(179, 154, 85, 150), 1.2))                                           # the gold hairline frame
+    p.setPen(QPen(_palette.tc("#b39a55", 150), 1.2))                                           # the gold hairline frame
     p.drawRect(frame.adjusted(0.6, 0.6, -0.6, -0.6))
     p.restore()
     return True
@@ -1323,7 +1324,7 @@ class VideoUpscaleNode(GenNode):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(20, 18, 14, 210))
             p.drawRoundedRect(r, 11, 11)
-            p.setPen(QColor("#e0cf94"))
+            p.setPen(QColor(_palette.theme_qss("#e0cf94")))
             f = QFont(p.font())
             f.setPixelSize(11)
             f.setBold(True)
@@ -1374,10 +1375,10 @@ class VideoUpscaleNode(GenNode):
         root = QWidget()
         root.setObjectName("vepanel")
         root.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        root.setStyleSheet(ve_panel.STYLE.replace("QDialog{background:#121110;}", "") + "#vepanel{background:#161410;border:1px solid #3a352b;border-radius:10px;}")
+        root.setStyleSheet(_palette.theme_qss(ve_panel.STYLE.replace("QDialog{background:#121110;}", "") + "#vepanel{background:#161410;border:1px solid #3a352b;border-radius:10px;}"))
         v = QVBoxLayout(root)
         v.setContentsMargins(10, 10, 10, 10)
-        v.addWidget(QLabel("<b style='color:#b39a55;font-size:14px;'>Visual Enhancer</b>  <span style='color:#8a8f98;'>the picture on the left follows these controls</span>"))
+        v.addWidget(QLabel(_palette.theme_qss("<b style='color:#b39a55;font-size:14px;'>Visual Enhancer</b>  <span style='color:#8a8f98;'>the picture on the left follows these controls</span>")))
         row = QHBoxLayout()
         cmp_ = QPushButton("Show original")
         cmp_.setCheckable(True)
@@ -2051,15 +2052,34 @@ def _img_cost(c, g, ordered_cnt=None, runs=None):
     if not w:
         return None
     if not w.get("router"):
-        return "Free (this computer)"
+        return "Cloud workflow · price unavailable" if w.get("cloud") else "Free (this computer)"
     pics = pics_in(c, g)
+    if hasattr(g,"prompt"):
+        pics = c._mentioned_first(pics,g.prompt.toPlainText())
     wd = ht = None
     if pics:
         _p, wd, ht = c._png_of(pics[0].path)
-    body = cloud_client.image_body(w["router"], "x", [standin_png(c, q) for q in pics[:10]], 1, cloud_client.size_for(wd, ht), g.image_opts() if hasattr(g, "image_opts") else None)
+    opts = dict(g.image_opts() or {}) if hasattr(g,"image_opts") else {}
+    inputs = [standin_png(c,q) for q in pics[:10]]
+    editing = opts.get("cont") and g.history and 0 <= g.hi < len(g.history) and os.path.exists(str(g.history[g.hi]))
+    if editing:
+        from types import SimpleNamespace
+        prev = SimpleNamespace(path=str(g.history[g.hi]))
+        _, wd, ht = c._png_of(prev.path)
+        inputs = [standin_png(c,prev)] + inputs[:9]
     texts, lists, _pp = c._gather(g)
     n = max(1, len(lists[0]) if lists else 1) * (g.count.value() if runs is None else runs)
-    return w["router"], body, n
+    if editing and n==1 and not lists:
+        base = "\n".join(texts+[g.prompt.toPlainText()])
+        n = max(1,len([line for line in base.splitlines() if line.strip()]))
+    final_tier = None
+    if editing and opts.get("tier") in ("4K","8K") and not opts.get("up"):
+        if n>1 and not lists and g.count.value()==1:
+            final_tier = opts["tier"]
+        opts["tier"] = "2K"
+    size = cloud_client.size_for(wd,ht)
+    body = cloud_client.image_body(w["router"],"x",inputs,1,size,opts)
+    return w["router"], body, n, 1, "", dict(opts,final_tier=final_tier,estimate_size=size)
 
 
 _STAND = {}
@@ -2106,7 +2126,9 @@ def cost_video(c, g):
         return str(ex)[:40]
     _t, lists, _pp = c._gather(g)
     dur = int(g.dur.currentText().split()[0])
-    return mid, body, max(1, len(lists[0]) if lists else 1) * g.count.value(), dur, "%s|%s|%s" % (g.res.currentText(), "snd" if g.sound.isChecked() else "mute", "ref" if use == 2 else "frm")
+    variant = "%s|%s|%s" % (g.res.currentText(), "snd" if g.sound.isChecked() else "mute", "ref" if use == 2 else "frm")
+    opts = dict(video_name=g.model.currentText(),ratio=g.ratio.currentText(),images=int(bool(first))+int(bool(last))+len(refs),video=bool(vids))
+    return mid, body, max(1, len(lists[0]) if lists else 1) * g.count.value(), dur, variant, opts
 
 
 def cost_upscale(c, g):

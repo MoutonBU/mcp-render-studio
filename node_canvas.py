@@ -249,7 +249,7 @@ class Corners(QGraphicsItem):
         if look.light():
             return
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor(179, 154, 85, 235 if n.isSelected() else 150), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.setPen(QPen(look.tc("#b39a55", 235 if n.isSelected() else 150), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
         p.setBrush(Qt.BrushStyle.NoBrush)
         R, O, L = self.R, self.O, self.L
         ro = R - O
@@ -453,18 +453,19 @@ class Node(QGraphicsItem):
         fm = p.fontMetrics()
         cw = 0
         if self.cost_text:
-            cw = fm.horizontalAdvance(self.cost_text) + 8
+            cost = fm.elidedText(self.cost_text, Qt.TextElideMode.ElideRight, max(90,int(self.w)-120))
+            cw = fm.horizontalAdvance(cost) + 8
             p.setPen(QColor(accent()))
-            p.drawText(QRectF(self.w - cw - 2, -24, cw, 18), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, self.cost_text)
+            p.drawText(QRectF(self.w - cw - 2, -24, cw, 18), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, cost)
             p.setPen(QColor(c["sub"]))
         tt = self.time_text() if hasattr(self, "time_text") else ""
         if tt:                                                  # how long this result took (or the time so far while it runs)
             tw = fm.horizontalAdvance(tt) + 16
             tr = QRectF(self.w - cw - tw - 6, -24, tw, 18)
-            p.setPen(QPen(QColor("#3a352b"), 1))
+            p.setPen(QPen(QColor(look.theme_qss("#3a352b")), 1))
             p.setBrush(QColor("#1e1c18"))
             p.drawRoundedRect(tr, 9, 9)
-            p.setPen(QColor("#cdb675"))
+            p.setPen(QColor(look.theme_qss("#cdb675")))
             p.drawText(tr, Qt.AlignmentFlag.AlignCenter, tt)
             p.setPen(QColor(c["sub"]))
             cw += tw + 6
@@ -630,9 +631,9 @@ class ImageNode(Node):
                 btns.insert(0, (self._auto_rect(), "\u25CE  Auto-mark", False))
             for r, label, gold in btns:
                 p.setPen(QPen(QColor(255, 255, 255, 90), 1))
-                p.setBrush(QColor(179, 154, 85, 235) if gold else QColor(20, 18, 14, 215))
+                p.setBrush(look.tc("#b39a55", 235) if gold else QColor(20, 18, 14, 215))
                 p.drawRoundedRect(r, 13, 13)
-                p.setPen(QColor("#1a1608") if gold else QColor("#e0cf94"))
+                p.setPen(QColor("#1a1608") if gold else QColor(look.theme_qss("#e0cf94")))
                 p.drawText(r, Qt.AlignmentFlag.AlignCenter, label)
             p.restore()
 
@@ -755,7 +756,7 @@ class PromptGrip(QLabel):
         self.setFixedHeight(16)
         self.setCursor(Qt.CursorShape.SizeVerCursor)
         self.setToolTip("Drag to make the prompt box taller (or shorter). Double-click to reset.")
-        self.setStyleSheet("color:#b39a55;font-size:12px;background:#1b1a17;border-radius:3px;")
+        self.setStyleSheet(look.theme_qss("color:#b39a55;font-size:12px;background:#1b1a17;border-radius:3px;"))
 
     def mousePressEvent(self, e):
         self._y, self._h = e.globalPosition().y(), self.g.prompt_h
@@ -824,7 +825,7 @@ class GenNode(Node):
             b.setFixedSize(26, 16)
             b.setToolTip(tip)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setStyleSheet("QPushButton{color:#b39a55;background:transparent;border:1px solid #4a4332;border-radius:3px;font-size:10px;padding:0;}QPushButton:hover{background:#2a261c;}")
+            b.setStyleSheet(look.theme_qss("QPushButton{color:#b39a55;background:transparent;border:1px solid #4a4332;border-radius:3px;font-size:10px;padding:0;}QPushButton:hover{background:#2a261c;}"))
             b.clicked.connect(lambda _=False, d=dlt: self.set_prompt_pt(self.prompt.font().pointSizeF() + d))
             grow.addWidget(b)
         v.addLayout(grow)
@@ -1860,7 +1861,7 @@ class StartCard(QFrame):
         c = pal()
         self.setStyleSheet("QFrame#startCard{background:%s;border:1px solid %s;border-radius:16px;}"
                            "QLabel{background:transparent;color:%s;font-size:12px;}" % (c["card"], c["edge"], c["sub"]))
-        self.t.setStyleSheet("font-size:19px;font-weight:700;color:%s;background:transparent;" % ("#151412" if look.light() else "#eceef0"))
+        self.t.setStyleSheet(look.theme_qss("font-size:19px;font-weight:700;color:%s;background:transparent;" % ("#151412" if look.light() else "#eceef0")))
         self.adjustSize()
 
     def place(self):
@@ -2119,7 +2120,7 @@ def _shadow_pm(w, h, R, sel):
             q.drawRoundedRect(r.adjusted(-k, -k + 6, k, k + 8), R + k, R + k)
         if sel:
             for k, a in ((10, 14), (6, 22), (3, 34)):
-                q.setBrush(QColor(179, 154, 85, a))
+                q.setBrush(look.tc("#b39a55", a))
                 q.drawRoundedRect(r.adjusted(-k, -k, k, k), R + k, R + k)
         q.end()
         if len(_SHADOW) > 300:
@@ -2199,7 +2200,7 @@ class NodeCanvas(QGraphicsView):
         self.hint.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom)
         self.start = StartCard(self)
         self.credit_lab = QLabel("", self)
-        self.credit_lab.setStyleSheet("color:#b39a55;font-size:12px;background:transparent;")
+        self.credit_lab.setStyleSheet(look.theme_qss("color:#b39a55;font-size:12px;background:transparent;"))
         self.credit_lab.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.minimap = MiniMap(self)
         self.total_lab = QLabel("", self)
@@ -3389,12 +3390,12 @@ class NodeCanvas(QGraphicsView):
         return sorted(nodes, key=lambda n: len(self._upstream(n)))
 
     def run_workflow(self):
-        tot, unk = self.workflow_cost()
-        if tot > 0 or unk:
+        tot, unk = self.workflow_cost(validate=True)
+        if tot > 0 or unk or self._router_total:
             from PySide6.QtWidgets import QMessageBox
-            msg = "Run every generator in order?\n\nEstimated cost: %s" % self.money(tot)
+            msg = "Run every generator in order?\n\nEstimated cost: %s" % self._total_text(tot)
             if unk:
-                msg += "\n(%d generator%s without a price yet: shown after its first run)" % (unk, "s" if unk > 1 else "")
+                msg += "\n(%d generator%s without a confirmed price)" % (unk, "s" if unk > 1 else "")
             if QMessageBox.question(self, "Run workflow", msg) != QMessageBox.StandardButton.Yes:
                 return
         self._stopped = False
@@ -3744,19 +3745,31 @@ class NodeCanvas(QGraphicsView):
 
     def cost_sig(self, n):
         try:
-            return json.dumps([n.extra_json(), [(x.nid, x.path, x.title) for x in self.inputs_of(n)]], sort_keys=True, default=str)
+            import openrouter
+            return json.dumps([openrouter.prefer(), openrouter.cheapest(), getattr(self,"_provider_state",None),
+                               n.extra_json(), [(x.nid, x.path, x.title, x.text() if x.kind in ("text","list") else None)
+                                                for x in self.inputs_of(n)]], sort_keys=True, default=str)
         except Exception:
             return ""
 
     def refresh_costs(self):
         key = self.win.cloud_key()
+        import openrouter
+        self._provider_state = (openrouter.has_key(),bool(key and not openrouter.is_sentinel(key)))
         for n in self.nodes:
-            if not isinstance(n, GenNode) or n in self._cost_busy:
+            if not isinstance(n, GenNode):
                 continue
             sig = self.cost_sig(n)
-            if sig == getattr(n, "_cost_sig", None):
+            if n in self._cost_busy:
+                if sig != getattr(n,"_cost_sig",None):
+                    n._cr, n._or_usd, n.est = None, 0, "Updating…"
+                    self._show_cost(n)
+                continue
+            if sig == getattr(n, "_cost_sig", None) and time.monotonic()-getattr(n,"_quoted_at",0)<300:
                 continue
             n._cost_sig = sig
+            n._quoted_at = time.monotonic()
+            n._cr, n._or_usd, n._cost_req, n._is_range = None, 0, None, False
             fn = COSTERS.get(n.kind)
             try:
                 req = fn(self, n) if fn else None
@@ -3768,17 +3781,30 @@ class NodeCanvas(QGraphicsView):
                 self._show_cost(n)
                 continue
             if not req or not key:
-                n.est = ""
+                n.est = "Price unavailable" if req or fn else ""
                 self._show_cost(n)
                 continue
             mid, body, mult = req[:3]
             unit, variant = (req[3], req[4]) if len(req) >= 5 else (1, "")
-            n._cost_req = (mid + "|" + variant, mult * unit)
+            import render_pricing
+            opts = req[5] if len(req)>5 else (n.image_opts() or {}) if hasattr(n,"image_opts") else {}
+            n.est = "Checking price…"
+            self._show_cost(n)
+            n._cost_req = (mid + "|" + (variant or str(opts.get("tier",""))), mult * unit)
             self._cost_busy.add(n)
-            th = _Work(lambda prog, key=key, mid=mid, body=body, variant=variant, unit=unit, five=len(req) >= 5, tier=self._tier_of(n): cloud_client.estimate(key, mid, body, variant, unit if five else 0, tier), self)
+            th = _Work(lambda prog, key=key, mid=mid, body=body, variant=variant, seconds=unit if variant else 0,
+                       opts=opts, mult=mult: render_pricing.batch(key,mid,body,mult,variant,seconds,opts),self)
 
             def fin(res, err, n=n, mult=mult, sig=sig, mid=mid, body=body):
                 self._cost_busy.discard(n)
+                if n not in self.nodes:
+                    return
+                if sig != self.cost_sig(n):
+                    n._cost_sig = None
+                    n._cr, n._or_usd, n.est = None, 0, "Updating…"
+                    self._show_cost(n)
+                    self._cost_t.start(150)
+                    return
                 try:                                      # a short log of every quote, so an odd one can be traced to its card and model
                     if res:
                         import datetime
@@ -3792,52 +3818,30 @@ class NodeCanvas(QGraphicsView):
                 except Exception:
                     pass
                 self._threads = [t for t in self._threads if t.isRunning()]
-                learned = self.learned_rate(n)
-                n._cr = None
-                if not err and res and res["source"] == "estimated" and res.get("lo", 0) > 0 and res.get("hi", 0) > 6 * res["lo"] and (learned or self.table_price(n)):
-                    res = dict(res, source="unknown", reason="range too wide")        # a range like 0.2-767 cr tells nothing: use the price list or your last run instead
-                if not err and res and res["source"] in ("exact", "free"):
-                    n._cr = 0.0 if res["source"] == "free" else res["credits"] * mult
-                elif not err and res and res["source"] == "estimated":
-                    n._cr = (res["hi"] if res["hi"] > 6 * max(res["lo"], 0.0001) else (res["lo"] + res["hi"]) / 2) * cloud_client.CREDITS_PER_USD * mult      # a wide range counts at its top, so the total never under-states a run
-                elif self.table_price(n):
-                    n._cr = self.table_price(n)
-                elif learned:
-                    n._cr = learned
-                if err or not res or res["source"] == "unknown":
-                    why = "" if not res else res.get("reason", "")
-                    table = self.table_price(n)
-                    if table:
-                        import comfy_prices as _cp
-                        n.est = ("%s (unconfirmed estimate: Kling has not published a price; exact once Comfy quotes it)" if _cp.is_estimate(mid) else "%s (ComfyUI price list)") % self.money(table)
-                    elif learned:
-                        n.est = "about %s (from your last run)" % self.money(learned)
-                    elif err:
-                        n.est = "price not available"
-                    else:
-                        n.est = "no quote from Comfy, shown after the first run"
-                elif res.get("provider") == "openrouter":
-                    n.est = "%s$%.*f  on OpenRouter" % ("x%d  " % mult if mult > 1 else "", 3 if res["usd"] * mult < 0.1 else 2, res["usd"] * mult)
-                elif res["source"] in ("exact", "free"):
-                    n.est = ("Free" if res["source"] == "free" else ("x%d  " % mult if mult > 1 else "") + self.money(res["credits"] * mult) + "  on ComfyUI")
-                elif res["source"] == "estimated":
-                    lo_, hi_ = res["lo"] * cloud_client.CREDITS_PER_USD * mult, res["hi"] * cloud_client.CREDITS_PER_USD * mult
-                    n.est = ("about %.1f-%.1f cr" % (lo_, hi_)) if hi_ <= 6 * max(lo_, 0.01) else ("between %s and %s (the Router cannot see the input clip length; exact after the run, then remembered)" % (self.money(lo_), self.money(hi_)))
+                if err or not res or res["source"]=="unknown":
+                    n.est = (res or {}).get("text") or "Price unavailable"
+                    n._cr = None
+                    n._quoted_at = 0
                 else:
-                    n.est = "no quote from Comfy"
+                    n._cr, n._or_usd, n._is_range = res["comfy"],res["router"],res["range"]
+                    n.est = res["text"]
                 self._show_cost(n)
-                if getattr(n, "_cost_sig", None) != self.cost_sig(n):
-                    self._cost_t.start(300)
             th.done.connect(fin)
             th.finished.connect(th.deleteLater)
             self._threads.append(th)
             th.start()
 
-    def workflow_cost(self):
+    def workflow_cost(self, validate=False):
         """(credits, number of generators without a price) for everything that Run workflow would start."""
         tot, unk = 0.0, 0
+        self._router_total, self._has_range = 0., False
         for n in self.nodes:
             if isinstance(n, GenNode) and not n.busy:
+                if validate and (getattr(n,"_cost_sig",None) != self.cost_sig(n) or time.monotonic()-getattr(n,"_quoted_at",0)>300):
+                    unk += 1
+                    continue
+                self._router_total += getattr(n,"_or_usd",0)
+                self._has_range |= getattr(n,"_is_range",False)
                 cr = getattr(n, "_cr", None)
                 if cr is None:
                     unk += 1 if getattr(n, "est", "") not in ("",) or n.kind in ("gen", "video") else 0
@@ -3845,11 +3849,19 @@ class NodeCanvas(QGraphicsView):
                     tot += cr
         return tot, unk
 
+    def _total_text(self, tot):
+        parts = []
+        if tot:
+            parts.append(("up to " if self._has_range else "") + ("%.2f cr · $%.4f Comfy" % (tot,tot/cloud_client.CREDITS_PER_USD)))
+        if self._router_total:
+            parts.append("~$%.4f OpenRouter" % self._router_total)
+        return " + ".join(parts) or "Price pending"
+
     def _update_total(self):
         tot, unk = self.workflow_cost()
         txt = ""
-        if tot > 0 or unk:
-            txt = "Whole workflow: %s%s" % (self.money(tot), ("  (+%d without a price yet)" % unk) if unk else "")
+        if tot > 0 or unk or self._router_total:
+            txt = "Workflow estimate · %s%s" % (self._total_text(tot), ("  (+%d without a price yet)" % unk) if unk else "")
         self.total_lab.setText(txt)
         try:
             self.win.set_cost(txt)
@@ -3862,6 +3874,8 @@ class NodeCanvas(QGraphicsView):
         used = getattr(n, "used", None)
         self._update_total()
         n.cost_text = "  |  ".join(x for x in (("est. " + n.est) if getattr(n, "est", "") else "", ("used " + self.money(used)) if used else "") if x)
+        if getattr(n,"run_btn",None) is not None:
+            n.run_btn.setToolTip(("Stop" if n.busy else "Run this card") + ("\n" + n.cost_text if n.cost_text else ""))
         n.update()
 
     def _rates_file(self):

@@ -13,7 +13,8 @@ class _Fx:
 
     def __init__(self, btn):
         self.btn = btn
-        self.col = GLOW
+        import look
+        self.col = look.tc(GLOW).getRgb()[:3]
         try:
             c_ = QColor(btn.property("glow") or "")            # a button can carry its own glow colour (the start tiles take their tool's colour)
             if c_.isValid():

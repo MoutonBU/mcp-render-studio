@@ -26,8 +26,8 @@ PrivilegesRequired=lowest
 Source: "dist\MOT_Studio_Render\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 Source: "engine\core\*"; DestDir: "{app}\engine\core"; Flags: recursesubdirs ignoreversion
 [Icons]
-Name: "{group}\MOT Studio Render"; Filename: "{app}\MOT_Studio_Render.exe"
-Name: "{autodesktop}\MOT Studio Render"; Filename: "{app}\MOT_Studio_Render.exe"
+Name: "{group}\MOT Studio Render"; Filename: "{app}\MOT_Studio_Render.exe"; IconFilename: "{app}\MOT_Studio_Render.exe"; AppUserModelID: "MOT.Studio.Render"
+Name: "{autodesktop}\MOT Studio Render"; Filename: "{app}\MOT_Studio_Render.exe"; IconFilename: "{app}\MOT_Studio_Render.exe"; AppUserModelID: "MOT.Studio.Render"
 [Run]
 Filename: "{app}\MOT_Studio_Render.exe"; Parameters: "--after-update"; Flags: nowait postinstall skipifsilent runasoriginaluser
 Filename: "{app}\MOT_Studio_Render.exe"; Parameters: "--after-update"; Flags: nowait runasoriginaluser; Check: WizardSilent

@@ -1,4 +1,5 @@
 """The markup canvas: an ArchiCAD screenshot with a mask brush (the area the AI may change), a pen, arrows, boxes and text notes."""
+import look as _palette
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (QApplication, QLabel, QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem, QGraphicsPixmapItem, QGraphicsPolygonItem,
@@ -86,7 +87,7 @@ class Label(QGraphicsItem):
             p.setBrush(self.color)
             p.drawPath(path)
         if self.isSelected():
-            p.setPen(QPen(QColor("#b39a55"), 0, Qt.PenStyle.DashLine))
+            p.setPen(QPen(QColor(_palette.theme_qss("#b39a55")), 0, Qt.PenStyle.DashLine))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRect(self.boundingRect())
 

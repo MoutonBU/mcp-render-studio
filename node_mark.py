@@ -1,4 +1,5 @@
 """Mark & Edit, Area Upscale, Last frame, and the prompt builder (presets and RAL colours) for the Workspace."""
+import look as _palette
 import math
 import os
 import time
@@ -346,7 +347,7 @@ class MarkView(QGraphicsView):
         self.item = QGraphicsPixmapItem()
         self.scene().addItem(self.item)
         self.setRenderHints(QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.Antialiasing)
-        self.setStyleSheet("background:#0a0a09;border:1px solid #2a2721;")
+        self.setStyleSheet(_palette.theme_qss("background:#0a0a09;border:1px solid #2a2721;"))
         self._start = None
         self._cur = None
         self.setCursor(Qt.CursorShape.CrossCursor)
@@ -424,9 +425,9 @@ class MarkDialog(QDialog):
         self.img, self.region = img, region
         self.marks = [dict(m) for m in marks]
         self.tool = "box" if region else ("select" if canvas is not None else "pin")
-        self.setStyleSheet("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QLineEdit,QPlainTextEdit{background:#0a0a09;color:#eceef0;border:1px solid #2a2721;border-radius:8px;padding:4px;}"
+        self.setStyleSheet(_palette.theme_qss("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QLineEdit,QPlainTextEdit{background:#0a0a09;color:#eceef0;border:1px solid #2a2721;border-radius:8px;padding:4px;}"
                            "QPushButton,QToolButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;}"
-                           "QPushButton:hover,QToolButton:hover{border-color:#b39a55;} QToolButton:checked{background:#b39a55;color:#1a1608;border-color:#b39a55;}")
+                           "QPushButton:hover,QToolButton:hover{border-color:#b39a55;} QToolButton:checked{background:#b39a55;color:#1a1608;border-color:#b39a55;}"))
         lay = QHBoxLayout(self)
         left = QVBoxLayout()
         bar = QHBoxLayout()
@@ -452,7 +453,7 @@ class MarkDialog(QDialog):
             self.word.setToolTip("Optional. Leave empty: clicking an object selects it instantly. Type a word (for example 'duvet' or 'table lamp') to have the SAM 3 engine find everything of that name instead; that is slower.")
             bar.addWidget(self.word)
         self.sam_msg = QLabel("")
-        self.sam_msg.setStyleSheet("color:#d9c27a;")
+        self.sam_msg.setStyleSheet(_palette.theme_qss("color:#d9c27a;"))
         bar.addWidget(self.sam_msg)
         bar.addStretch(1)
         hint = QLabel("Drag on the picture to select the area you want to upscale." if region else "Pick a tool, mark an object, then type what should happen to it on the right.")
@@ -490,7 +491,7 @@ class MarkDialog(QDialog):
         clear = QPushButton("Clear")
         clear.clicked.connect(self.clear_all)
         ok = QPushButton("Done")
-        ok.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
+        ok.setStyleSheet(_palette.theme_qss("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;"))
         ok.clicked.connect(self.accept)
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(self.reject)
@@ -505,7 +506,7 @@ class MarkDialog(QDialog):
             self.gen_combo.setToolTip("The AI model that makes the new picture from your marks")
             gl.addWidget(self.gen_combo, 1)
             gb = self.gen_btn = QPushButton("Generate")
-            gb.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
+            gb.setStyleSheet(_palette.theme_qss("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;"))
             gb.setToolTip("Done, and send the marked picture straight to an Image Generator with this model and generate")
             gb.clicked.connect(self._generate)
             gl.addWidget(gb)
@@ -1096,7 +1097,7 @@ class MarkRow(QWidget):
         super().__init__()
         self.dlg, self.i, self.m = dlg, i, m
         self.setObjectName("rh")
-        self.setStyleSheet("QWidget#rh{background:#151412;border:1px solid #2a2721;border-radius:10px;}")
+        self.setStyleSheet(_palette.theme_qss("QWidget#rh{background:#151412;border:1px solid #2a2721;border-radius:10px;}"))
         v = QVBoxLayout(self)
         v.setContentsMargins(8, 6, 8, 6)
         v.setSpacing(4)
@@ -1402,7 +1403,7 @@ class AreaUpscaleNode(SourceOverlay, UpscaleNode):
     def overlay(self, p, r):
         if self.region:
             x, y, x2, y2 = self.region
-            col = QColor("#b39a55")
+            col = QColor(_palette.theme_qss("#b39a55"))
             p.setPen(QPen(col, 2))
             p.setBrush(QColor(134, 201, 160, 40))
             p.drawRect(QRectF(x * r.width(), y * r.height(), (x2 - x) * r.width(), (y2 - y) * r.height()))
@@ -1546,9 +1547,9 @@ class PromptDialog(QDialog):
         self.kind = kind
         self.setWindowTitle("Prompt builder")
         self.resize(780, 620)
-        self.setStyleSheet("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QLineEdit,QPlainTextEdit,QListWidget,QComboBox{background:#0a0a09;color:#eceef0;border:1px solid #2a2721;border-radius:8px;padding:4px;}"
+        self.setStyleSheet(_palette.theme_qss("QDialog{background:#0d0d0c;} QLabel{color:#eceef0;} QLineEdit,QPlainTextEdit,QListWidget,QComboBox{background:#0a0a09;color:#eceef0;border:1px solid #2a2721;border-radius:8px;padding:4px;}"
                            "QPushButton{background:#1e1c18;color:#eceef0;border:1px solid #3a352b;border-radius:8px;padding:5px 12px;} QPushButton:hover{border-color:#b39a55;}"
-                           "QTabWidget::pane{border:1px solid #2a2721;} QTabBar::tab{background:#151412;color:#eceef0;padding:6px 14px;} QTabBar::tab:selected{background:#211f1a;}")
+                           "QTabWidget::pane{border:1px solid #2a2721;} QTabBar::tab{background:#151412;color:#eceef0;padding:6px 14px;} QTabBar::tab:selected{background:#211f1a;}"))
         v = QVBoxLayout(self)
         ar = QHBoxLayout()
         self.ask = QLineEdit()
@@ -1628,7 +1629,7 @@ class PromptDialog(QDialog):
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(self.reject)
         ok = QPushButton("Use this prompt")
-        ok.setStyleSheet("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;")
+        ok.setStyleSheet(_palette.theme_qss("background:#b39a55;color:#1a1608;border-color:#b39a55;font-weight:700;"))
         ok.clicked.connect(self.accept)
         bt.addWidget(cancel)
         bt.addWidget(ok)

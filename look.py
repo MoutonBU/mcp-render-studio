@@ -40,6 +40,10 @@ def look_key():
 
 # The mark itself always stays lime. Only interface colours change.
 GRAPHITE = {
+    "#4a4332":"#40454d", "#2a261c":"#283029", "#24211a":"#22252a", "#27241c":"#24272c",
+    "#211f1a":"#1c1e22", "#181610":"#141619", "#201d16":"#191b1f", "#11100c":"#101215",
+    "#5a5238":"#505661", "#9b968a":"#9ca3ad", "#1b1710":"#14170e", "#e3dcc0":"#edeef1",
+    "#bba15a":"#d3f879", "#c8ad62":"#d3f879", "#d0b86c":"#d3f879", "#dabb68":"#d3f879",
     "#1b1a17":"#191b1f", "#24211c":"#22252a", "#e8d28a":"#d3f879", "#0e0d0c":"#101215", "#2a2518":"#344127", "#4a6a8a":"#304151",
     "#0a0a09":"#101114", "#0d0d0c":"#0d0f11", "#121110":"#141619",
     "#151412":"#191b1f", "#171510":"#101215", "#1e1c18":"#22252a",
@@ -390,7 +394,23 @@ def logo_pixmap():
 def app_icon():
     """Window/taskbar icon: the logo itself."""
     from PySide6.QtGui import QIcon
-    return QIcon(logo_pixmap())
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QPixmap
+    icon = QIcon()
+    for size in (16, 20, 24, 32, 40, 48, 64, 128, 256):
+        square = QPixmap(size,size)
+        square.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(square)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#141619"))
+        painter.drawRoundedRect(0,0,size,size,size*.21,size*.21)
+        edge = round(size*.86)
+        painter.drawPixmap(round(size*.09),round((size-edge*.75)/2),edge,round(edge*.75),logo_pixmap())
+        painter.end()
+        icon.addPixmap(square)
+    return icon
 
 
 STUDIO_QSS = """
@@ -519,14 +539,14 @@ def _arrow_png(up):
 
 
 def _tick_png():
-    """Write a small white check mark image for ticked boxes; returns its path."""
+    """Write a contrasting check mark image for ticked boxes; returns its path."""
     from PySide6.QtGui import QPixmap
-    path = os.path.join(tempfile.gettempdir(), "mcp_lv_tick.png")
+    path = os.path.join(tempfile.gettempdir(), "mot_graphite_tick.png" if graphite() else "mcp_lv_tick.png")
     pm = QPixmap(40, 40)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    pen = QPen(QColor(255, 255, 255), 5)
+    pen = QPen(QColor("#14170e") if graphite() else QColor(255, 255, 255), 5)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     p.setPen(pen)
@@ -608,6 +628,12 @@ QPushButton:checked,QToolButton:checked { background:#344127; color:#d3f879; bor
 QComboBox,QLineEdit,QSpinBox,QDoubleSpinBox,QPlainTextEdit,QTextEdit { background:#101215; border:1px solid #373c44; border-radius:6px; selection-background-color:#40532e; selection-color:white; }
 QLineEdit:focus,QComboBox:focus,QPlainTextEdit:focus,QTextEdit:focus,QPushButton:focus { border-color:#a7c95b; }
 QGroupBox#xaGroup { background:#191b1f; border:1px solid #303339; border-radius:8px; }
+QGroupBox#xaGroup::title { background:#24272c; color:#edeef1; padding:3px 10px; border-radius:5px; }
+QToolTip { background:#22252a; color:#edeef1; border:1px solid #454951; padding:5px; }
+QProgressBar { border:1px solid #303339; background:#101215; color:#edeef1; border-radius:5px; }
+QProgressBar::chunk { background:#586d35; border-radius:4px; }
+QScrollBar::handle:vertical,QScrollBar::handle:horizontal { background:#464d58; border-radius:4px; }
+QScrollBar::handle:vertical:hover,QScrollBar::handle:horizontal:hover { background:#68717d; }
 QTabBar::tab:selected { color:#d3f879; border-bottom:2px solid #d3f879; background:#22252a; }
 QMenuBar,QStatusBar {background:#101114;}
 QMenu::item:selected,QAbstractItemView::item:selected {background:#39472b; color:#ecffd0;}
