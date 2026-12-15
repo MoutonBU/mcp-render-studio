@@ -38,19 +38,6 @@ def show(g):
         ml.setWordWrap(True)
         ml.setStyleSheet(_palette.theme_qss("color:#b39a55;"))
         v.addWidget(ml)
-    from PySide6.QtWidgets import QPlainTextEdit
-    import mot_studio_render as M
-    import topaz_up
-    tz = QPlainTextEdit()
-    tz.setPlaceholderText("Optional custom FFmpeg command. Presets run directly in MOT.")
-    tz.setPlainText(M.SETTINGS.get("topaz_cmd", ""))
-    tz.setFixedHeight(64)
-    v.addLayout(_row("Topaz command", tz, "MOT supplies the input and output paths."))
-    tx_ = topaz_up.find_exe(M.SETTINGS)
-    tl_ = QLabel(("Topaz found: " + tx_) if tx_ else "Topaz's ffmpeg.exe was not found in the usual folders. Install Topaz Video, or set \"topaz_ffmpeg\" in settings.json.")
-    tl_.setWordWrap(True)
-    tl_.setStyleSheet("color:#8a8f98;font-size:11px;")
-    v.addWidget(tl_)
     size = QDoubleSpinBox()
     size.setRange(1.1, 4.0)
     size.setSingleStep(0.1)
@@ -62,27 +49,9 @@ def show(g):
     stp.setValue(g.up_steps.value())
     v.addLayout(_row("Steps", stp, "Stepped latent upscaling with MiniMax H3: 1 = one jump. 2 or 3 = the size grows in smaller jumps inside the latent space, with a light redraw of the detail after each (sharper fine detail on big sizes, slower)."))
     det = QComboBox()
-    det.addItems(["Faithful: only sharpens", "Balanced (default)", "Maximum: most detail, slower", "Crisp: NVIDIA Open-H3 refiner (Tela only; needs Get extra H3 LoRAs)", "Topaz Video: command, runs by itself (Proteus...)", "Starlight settings…", "Topaz Proteus 4 · 2× local (NVIDIA)"])
-    import starlight
-    det.addItems(list(starlight.MODELS))
+    det.addItems(["Faithful: only sharpens", "Balanced (default)", "Maximum: most detail, slower", "Crisp: NVIDIA Open-H3 refiner (Tela only; needs Get extra H3 LoRAs)"])
     det.setCurrentIndex(g.up_detail.currentIndex())
     v.addLayout(_row("Detail", det))
-    note = QLabel("Proteus 4 uses installed Topaz weights and NVIDIA encoding. Fixed 2× size, no extra H3 or Finish pass.")
-    note.setWordWrap(True)
-    note.setVisible(det.currentIndex()==6)
-    det.currentIndexChanged.connect(lambda index: note.setVisible(index==6))
-    v.addWidget(note)
-    def detail_changed(index):
-        if starlight.choice(index):
-            note.setText(starlight.description(starlight.choice(index)))
-        else:
-            note.setText("Proteus 4 uses installed Topaz weights and NVIDIA encoding. Fixed 2× size, no extra H3 or Finish pass.")
-        note.setVisible(index >= 6)
-        for control in (size,stp):
-            control.setEnabled(index < 4)
-        tz.setEnabled(index == 4)
-    det.currentIndexChanged.connect(detail_changed)
-    detail_changed(det.currentIndex())
     upk = QComboBox()
     for i in range(g.upk.count()):
         upk.addItem(g.upk.itemText(i))
@@ -152,8 +121,6 @@ def show(g):
     v.addWidget(lst)
 
     def apply():
-        M.SETTINGS["topaz_cmd"] = tz.toPlainText().strip()
-        M.save_settings()
         g.up_scale.setValue(size.value())
         g.up_steps.setValue(stp.value())
         g.up_detail.setCurrentIndex(det.currentIndex())
@@ -177,9 +144,6 @@ def show(g):
             b.setObjectName(name)
         b.clicked.connect(lambda _=False, t=trial: (apply(), d.accept(), __import__("node_timeline_edit")._up_clip(g, t)))
         row.addWidget(b)
-    star = QPushButton("Starlight…")
-    star.clicked.connect(lambda: (apply(),d.accept(),starlight.show(g)))
-    row.addWidget(star)
     cl = QPushButton("Close")
     cl.clicked.connect(lambda: (apply(), d.accept()))
     row.addWidget(cl)

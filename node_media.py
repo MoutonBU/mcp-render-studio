@@ -1302,7 +1302,7 @@ def run_combine(c, g):
 
 
 class VideoUpscaleNode(GenNode):
-    """Video Upscaler: bigger and optionally smoother. Runs on this computer (ffmpeg); the Topaz and Magnific engines are not reachable with a Comfy key."""
+    """Video Upscaler: bigger and optionally smoother. Runs on this computer (ffmpeg)."""
     kind = "vupscale"
     out_type = "video"
     in_types = ("video",)
@@ -1343,9 +1343,6 @@ class VideoUpscaleNode(GenNode):
         self.ve_btn = QPushButton("Find Visual Enhancer...")
         self.ve_btn.setToolTip("Pick VE_CLI.exe from your Visual Enhancer folder (once). Not bundled: download it yourself from github.com/Merserk/dlss5-visual-enhancer.")
         self.ve_btn.clicked.connect(lambda: pick_ve_cli(self))
-        self.tz_btn = QPushButton("Topaz command...")
-        self.tz_btn.setToolTip("Optional custom FFmpeg filter command. Local presets need no command.")
-        self.tz_btn.clicked.connect(lambda: __import__("topaz_up").ask_command(self.canvas.window()))
         self.ve = {}
         self.ve_set = QPushButton("Controls")
         self.ve_set.setCheckable(True)
@@ -1362,9 +1359,8 @@ class VideoUpscaleNode(GenNode):
         self.row.insertWidget(0, self.target)
         self.row.insertWidget(1, self.mode, 1)
         self.row.insertWidget(2, self.ve_btn)
-        self.row.insertWidget(3, self.tz_btn)
-        self.row.insertWidget(4, self.ve_set)
-        self.row.insertWidget(5, self.fps)
+        self.row.insertWidget(3, self.ve_set)
+        self.row.insertWidget(4, self.fps)
 
     def build_side(self):
         """The Enhancer controls, docked to the right of the card (the area beside it on the canvas). Every control that moves asks for a new live preview."""
@@ -1428,11 +1424,15 @@ class VideoUpscaleNode(GenNode):
     fill_models = lambda self, names, keep="": None             # noqa: E731
 
     def extra_json(self):
-        return dict(target=self.target.currentIndex(), mode=self.mode.currentIndex(), fps=self.fps.isChecked(), ve=dict(self.ve), ve_open=self.ve_set.isChecked())
+        import video_enhance as VE
+        return dict(target=self.target.currentIndex(), mode=VE.ENGINE_IDS[self.mode.currentIndex()], fps=self.fps.isChecked(), ve=dict(self.ve), ve_open=self.ve_set.isChecked())
 
     def load_extra(self, d):
         self.target.setCurrentIndex(int(d.get("target", 0)))
-        self.mode.setCurrentIndex(int(d.get("mode", 0)))
+        # Keep the existing project IDs for the remaining engines.
+        import video_enhance as VE
+        engine_id = int(d.get("mode", 0))
+        self.mode.setCurrentIndex(VE.ENGINE_IDS.index(engine_id) if engine_id in VE.ENGINE_IDS else 0)
         self.fps.setChecked(bool(d.get("fps", False)))
         self.ve = dict(d.get("ve") or {})
         old = self.side
@@ -1462,23 +1462,7 @@ def run_vupscale(c, g):
         import video_enhance as VE
         prog("Upscaling to %dp on this computer... this can take a few minutes." % hgt)
         mid = out if not fps60 else os.path.splitext(out)[0] + "_pre.mp4"
-        if eng in (3, 4):                                        # Topaz Video: its own ffmpeg runs the command pasted from Topaz (the size and model come from it)
-            import topaz_up
-            import mot_studio_render as M
-            err = topaz_up.run(src, mid, topaz_up.proteus_command() if eng == 4 else M.SETTINGS.get("topaz_cmd", ""), M.SETTINGS, prog, lambda: c._stopped)
-            if err:
-                raise RuntimeError(err)
-            note = ""
-            import ve_tools as VT
-            o_ = VT.merged(ve_o)
-            if o_["grain_on"] or o_["sharp"] != "off":           # sharpen and grain work after Topaz too
-                import node_vedit
-                tz = mid
-                mid = os.path.splitext(mid)[0] + "_fx.mp4"
-                _s, w_, h_ = node_vedit._clip_info(tz)
-                o_["target"] = 0
-                VT.finish(tz, mid, o_, w_, h_, VT.fps_of(tz), run_ffmpeg)
-        elif eng == 5:                                           # MOT Enhancer: our own system (ESRGAN upscale, RIFE / FILM frame generation, sharpen, grain), no third-party program
+        if eng == 3:                                           # MOT Enhancer: our own system (ESRGAN upscale, RIFE / FILM frame generation, sharpen, grain), no third-party program
             note = VE.enhance_own(src, mid, ve_o, prog, lambda: c._stopped, run_ffmpeg)
         else:
             note = VE.enhance_pro(src, mid, eng, ve_o, prog, lambda: c._stopped, run_ffmpeg)

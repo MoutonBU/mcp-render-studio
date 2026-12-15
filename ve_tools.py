@@ -5,7 +5,7 @@ Every setting here is passed to VE_CLI.exe (the user's own copy of Visual Enhanc
   2. Upscale            VE_CLI upscale      --engine rtx|dlss|ai  --size WxH | --scale 2|4  --mode  --model  --imagination  --tile
   3. Frame generation   VE_CLI interpolate  --fps | --multiplier  --interpolator dlss|fsr3|glide
   4. Finish (ffmpeg)    exact size, sharpening (AMD CAS or unsharp), film grain (amount, size, colour, animated, seed), then the encode
-Grain and sharpening are done by ffmpeg so they work with any upscaler (Smooth, RTX, Topaz) and need nothing from Visual Enhancer.
+Grain and sharpening are done by ffmpeg so they work with any upscaler (Smooth, RTX) and need nothing from Visual Enhancer.
 """
 import glob
 import os

@@ -55,16 +55,6 @@ def run_upscale(c, g):
     import video_workflows as VW
     from comfy_client import ComfyClient, ComfyError, fill_workflow
     from node_media import local_call, pics_in, run_ffmpeg, save_clip
-    import starlight
-    detail = g.up_detail.currentIndex() if hasattr(g,"up_detail") else 0
-    if detail == 5:
-        g._up_trial = False
-        starlight.show(g)
-        return False
-    if starlight.choice(detail):
-        trial = bool(getattr(g,"_up_trial",False))
-        g._up_trial = False
-        return starlight.send(g,trial)
     items = [dict(it) for it in g.items if os.path.exists(it["path"]) and not it.get("ref")]
     row = g.lst.currentRow()
     pk = g.items[row]["path"] if 0 <= row < len(g.items) else ""
@@ -74,8 +64,7 @@ def run_upscale(c, g):
         return False
     names = g.h3_names()
     pick = g.h3.currentText() if g.h3.currentIndex() > 0 else ""
-    topaz = detail in (4, 6)                # Topaz Video does the upscale (no MiniMax model needed)
-    w = {"wf": {}} if topaz else next((c.win.workflow_by_name(nm) for nm in ([pick] if pick else names)), None)
+    w = next((c.win.workflow_by_name(nm) for nm in ([pick] if pick else names)), None)
     if not w:
         g.status.setText("Install a MiniMax H3 reference model first (Models page: MiniMax H3 - reference to video).")
         return False
@@ -137,37 +126,6 @@ def run_upscale(c, g):
     wf_text = json.dumps(w["wf"])
     steps_, loras_ = g.local_extras()
     __import__("tela_engine").use_card(loras_, steps_)
-
-    if trial and detail == 4:
-        if getattr(g, "_up_prev", None) is not None:
-            g.action.setCurrentIndex(g._up_prev)
-            g._up_prev = None
-        g.status.setText("Choose Topaz Proteus 4 for a two-second test. Custom commands are full-clip only.")
-        return False
-
-    def topaz_work(prog):
-        import topaz_up
-        if detail == 6:
-            if not topaz_up.find_exe(M.SETTINGS):
-                raise ComfyError("Install Topaz Video and its Proteus 4 model first.")
-            with tempfile.TemporaryDirectory() as folder:
-                dst = os.path.join(folder, "proteus.mp4")
-                err = topaz_up.run(src, dst, topaz_up.proteus_command(trial), M.SETTINGS, prog, lambda: c._stopped)
-                if err:
-                    raise ComfyError(err)
-                with open(dst, "rb") as result:
-                    gp = save_clip(c, result.read(), None)
-                return dict(path=gp, orig=picked, lo=src, base=gp, trial=trial, note="Topaz Proteus 4 · 2×")
-        tmp = tempfile.mkdtemp()
-        dst = os.path.join(tmp, "topaz_up.mp4")
-        err = topaz_up.run(src, dst, M.SETTINGS.get("topaz_cmd", ""), M.SETTINGS, prog, lambda: c._stopped)
-        if err:
-            if err == "Stopped.":
-                raise ComfyError("Stopped.")
-            raise ComfyError(err)
-        gp = save_clip(c, open(dst, "rb").read(), None)
-        out = node_vedit._finish(c, g, gp, prog)
-        return dict(path=out, orig=picked, lo=src, base=gp, trial=False, note="Made with Topaz Video.")
 
     def work(prog):
         nonlocal sig, frac, samp_name                                   # the Crisp branch below changes them; without this the other paths found them empty ("cannot access free variable 'sig'")
@@ -410,4 +368,4 @@ def run_upscale(c, g):
             g.items.append(it)
         g.refresh()
         g.add_result(r["path"])
-    return local_call(c, g, topaz_work if topaz else work, done, lambda r: "Test of the first 2 seconds is at the top. Happy with it? Press Upscale clip for the whole clip. Your clip is unchanged." if r.get("trial") else ("Done. The clip is upscaled inside the model, with its own sound. The original file is still on disk." + ((" " + r["note"]) if r.get("note") else "")))
+    return local_call(c, g, work, done, lambda r: "Test of the first 2 seconds is at the top. Happy with it? Press Upscale clip for the whole clip. Your clip is unchanged." if r.get("trial") else ("Done. The clip is upscaled inside the model, with its own sound. The original file is still on disk." + ((" " + r["note"]) if r.get("note") else "")))

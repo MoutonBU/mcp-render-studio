@@ -6,7 +6,8 @@ import subprocess
 import sys
 import time
 
-ENGINES = ["Smooth (Lanczos, built in)", "Sharpen (built in)", "RTX Super Resolution (Visual Enhancer, this computer)", "Topaz Video (command, runs by itself)", "Topaz Proteus 4 · local 2× (NVIDIA)", "MOT Enhancer (our own: AI upscale, frame generation, sharpen, grain)"]
+ENGINE_IDS = (0, 1, 2, 5)  # Stable IDs in saved projects. IDs 3 and 4 are retired.
+ENGINES = ["Smooth (Lanczos, built in)", "Sharpen (built in)", "RTX Super Resolution (Visual Enhancer, this computer)", "MOT Enhancer (our own: AI upscale, frame generation, sharpen, grain)"]
 TARGETS = [("1080p", 1080), ("1440p", 1440), ("2160p (4K)", 2160), ("720p", 720)]
 
 

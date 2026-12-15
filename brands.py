@@ -28,7 +28,6 @@ BRANDS = [
     (r"moonvalley|marey", "Mv", "Moonvalley"),
     (r"pixverse", "Px", "PixVerse"),
     (r"magi|sandbase|sand\.ai", "Sa", "Sand AI"),
-    (r"topaz", "Tz", "Topaz"),
     (r"hidream", "Hd", "HiDream"),
     (r"anthropic|claude", "C", "Anthropic"),
     (r"mochi|genmo", "Gm", "Genmo"),

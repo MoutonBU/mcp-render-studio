@@ -432,15 +432,6 @@ def _up_clip(self, trial=False):
     if getattr(self, "busy", False) or self.run_btn.text() == "Stop":
         self.status.setText("Wait for the current job to finish, or press Stop.")
         return
-    import starlight
-    detail = self.up_detail.currentIndex()
-    if detail == 5:
-        starlight.show(self)
-        return
-    if starlight.choice(detail):
-        self.canvas._stopped = False
-        starlight.send(self,trial)
-        return
     c = self.tl_view.get(self.tl_view.sel) if self.tl_view.sel is not None else None
     path = c["path"] if c and c.get("path") else ""
     if path and os.path.exists(path):
@@ -1445,9 +1436,7 @@ def _embed(self):
     self.up_steps.valueChanged.connect(lambda _=0: self.canvas.touch())
     bar.addWidget(self.up_steps)
     self.up_detail = QComboBox()
-    self.up_detail.addItems(["Detail: faithful", "Detail: balanced", "Detail: maximum", "Detail: crisp (Open-H3 refiner, Tela)", "Topaz Video (command)", "Starlight settings…", "Topaz Proteus 4 · 2× local (NVIDIA)"])
-    import starlight
-    self.up_detail.addItems(list(starlight.MODELS))
+    self.up_detail.addItems(["Detail: faithful", "Detail: balanced", "Detail: maximum", "Detail: crisp (Open-H3 refiner, Tela)"])
     self.up_detail.setCurrentIndex(1)
     self.up_detail.setToolTip("How much the upscale may redraw. Faithful keeps the clip as it is and only sharpens. Balanced (default) brings back faces and surfaces from your reference pictures. Maximum redraws the most: the most detail and the closest faces to the references, with a little more change from the original. It also takes longer.")
     self.up_detail.currentIndexChanged.connect(lambda _=0: self.canvas.touch())
@@ -1757,7 +1746,8 @@ def load_extra(self, d):
     self.ed_win.setValue(int(d.get("ed_win", 8)))
     self.up_scale.setValue(float(d.get("up_scale", 2.0) or 2.0))
     self.up_steps.setValue(int(d.get("up_steps", 1) or 1))
-    self.up_detail.setCurrentIndex(int(d.get("up_detail", 1)))
+    detail = int(d.get("up_detail", 1))
+    self.up_detail.setCurrentIndex(detail if 0 <= detail < self.up_detail.count() else 1)
     self.up_hold.setValue(int(d.get("up_hold", 70)))
     self.up_match.setValue(int(d.get("up_match", 70)))
     self.up_ptex.setValue(int(d.get("up_ptex", 60)))

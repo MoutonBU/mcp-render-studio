@@ -10,7 +10,7 @@ ICONS = {                       # attribute name on the card -> icon
     "cont_cb": "refresh", "cut_cb": "cutout", "up_cb": "upscale", "dof_btn": "dof", "lfx_btn": "lensfx",
     # video
     "sound": "sound", "add_lora_btn": "add", "find_lora_btn": "search", "more_btn": "settings", "h3fmt": "film", "camref": "camera",
-    "ve_btn": "search", "tz_btn": "settings", "ve_set": "sliders", "fps": "bolt", "cmp_btn": "eye", "split": "layers", "full_btn": "expand",
+    "ve_btn": "search", "ve_set": "sliders", "fps": "bolt", "cmp_btn": "eye", "split": "layers", "full_btn": "expand",
     # match angle (room / exterior) and match angle
     "ref_btn": "image", "swap_btn": "refresh", "view_btn": "roomview", "edit_cb": "edit", "chain_btn": "import", "read_btn": "eye",
     "lock_cb": "pin", "sheet_cb": "clipboard", "two_cb": "layers", "fix_cb": "check_circle",

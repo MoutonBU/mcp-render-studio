@@ -186,8 +186,6 @@ class Desk(W.QWidget):
         self.library.itemClicked.connect(self.pick)
         media.addWidget(self.library,1)
         button(media,"Add reference images",self.images)
-        import starlight
-        button(media,"Topaz Starlight…",lambda:starlight.show(self.node))
         button(media,"Film Studio",self.film)
         centre, screen = panel(top,1)
         centre.setMinimumWidth(280)

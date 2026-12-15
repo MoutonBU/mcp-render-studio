@@ -1,3 +1,8 @@
+## Unreleased
+
+- Removed the Topaz integration throughout Studio. Older projects using retired engines load with Balanced timeline detail or Smooth video upscaling.
+- Windows installation shortcuts use a dedicated lime MOT icon.
+
 ## 1.1.005
 
 - Experimental offline Starlight controls in Director’s Cut use the installed local engine. Requires a disconnected PC, installed models and a cached licence. Offline rendering still needs verification. No external editor or cloud fallback.
