@@ -28,12 +28,17 @@ def draft_filter(w,h):
             f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,format=yuv420p")
 
 
-def filters(opts):
+def filters(opts, *, adaptive=False):
     chain = [
         "hqdn3d=0.5:0.4:1.0:0.8,unsharp=5:5:0.22:3:3:0",
         "hqdn3d=0.45:0.35:0.8:0.6,unsharp=5:5:0.46:3:3:0",
         "hqdn3d=1.6:1.2:2.5:1.8,unsharp=5:5:0.24:3:3:0",
     ][opts["style"]]
+    # Sharpen luminance only. Keep temporal smoothing for noisy clips
+    # and the existing finishing chain for AI outputs.
+    if adaptive and opts["style"] in (0,1):
+        strength = ("0.15","0.30")[opts["style"]]
+        chain = f"cas=strength={strength}:planes=1"
     if opts.get("motion_finished"):
         chain = "null"
     fps = (0,24,30,60)[opts["rate"]]
@@ -71,9 +76,16 @@ def process(exe, clip, dest, opts, preview, progress, stopped):
             return mot_ai.restore(exe,args,dest,opts,progress,stopped)
         except Exception as exc:
             raise RuntimeError(str(exc)) from exc
-    args += ["-map","0:v:0","-map","0:a:0?","-vf",filters(opts),"-c:a","aac","-b:a","192k",
+    args += ["-map","0:v:0","-map","0:a:0?","-vf",filters(opts,adaptive=True),"-c:a","aac","-b:a","192k",
              "-movflags","+faststart"]
-    return encode(exe,args,dest,opts,progress,stopped)
+    try:
+        return encode(exe,args,dest,opts,progress,stopped)
+    except RuntimeError as exc:
+        if "No such filter" not in str(exc) or "cas" not in str(exc):
+            raise
+        # Older external FFmpeg builds can lack contrast adaptive sharpening.
+        args[args.index("-vf")+1] = filters(opts)
+        return encode(exe,args,dest,opts,progress,stopped)
 
 
 def encode(exe,args,dest,opts,progress,stopped):
@@ -183,7 +195,7 @@ def show(node):
     note.setWordWrap(True)
     form.addRow(note)
     def describe(i):
-        desc = ("Fast uses local filters only.", "Pro restores each frame separately. Fine textures may shimmer.",
+        desc = ("Fast sharpens fine detail using local contrast. Choose Clean up noise for grainy footage.", "Pro restores each frame separately. Fine textures may shimmer.",
                 "Ultra uses neighbouring frames and matches colour. Generated details can differ from the original.")[i]
         if i:
             desc += " Local AI up to 1080p, then Lanczos resizing. Missing weights download on first use."

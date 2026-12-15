@@ -11,6 +11,26 @@ class EnhanceTests(unittest.TestCase):
         self.assertEqual(me.settings(), dict(protect=True, mode=0, style=1, size=0, rate=0, auto=False))
         self.assertEqual(me.settings(dict(style=9, rate=-1, auto="false")), me.settings())
 
+    def test_adaptive_sharpening(self):
+        for style in (0,1):
+            opts = me.settings(dict(style=style))
+            self.assertIn("cas=strength=", me.filters(opts,adaptive=True))
+            self.assertIn("planes=1", me.filters(opts,adaptive=True))
+            self.assertNotIn("cas=", me.filters(opts))
+            opts["motion_finished"] = True
+            self.assertTrue(me.filters(opts,adaptive=True).startswith("null,"))
+        self.assertIn("hqdn3d", me.filters(me.settings(dict(style=2)),adaptive=True))
+
+    def test_older_ffmpeg(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(me,"encode") as encode:
+            src = Path(tmp)/"video.mp4"
+            src.touch()
+            encode.side_effect = [RuntimeError("No such filter: 'cas'"), "ok"]
+            result = me.process("ffmpeg",dict(path=src),Path(tmp)/"out.mp4",
+                                me.settings(),False,Mock(),lambda:False)
+            self.assertEqual(result,"ok")
+            self.assertIn(me.filters(me.settings()),encode.call_args.args[1])
+
     def test_output_controls(self):
         original = me.filters(me.settings())
         self.assertNotIn("scale=", original)
