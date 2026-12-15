@@ -1,5 +1,7 @@
 ## 1.1.004
 
+- Director’s Cut can prepare a two-second sample or a selected clip for Starlight Precise 2.6, Mini, Sharp, Fast 3 or HQ. Choose the named model and export in Topaz Video, then import the result as a new clip.
+
 - Added optional local Topaz Proteus 4 at 2× with a two-second preview. Requires Topaz Video, installed Proteus weights and NVIDIA encoding.
 - Softer sage controls, dark selection backgrounds and higher-contrast labels. The lime MOT mark stays unchanged.
 

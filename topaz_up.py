@@ -190,4 +190,4 @@ def send(src, settings=None):
             subprocess.Popen(["explorer", "/select,", os.path.normpath(dst)])
         except Exception:
             pass
-    return ("The clip is in %s%s. In Topaz Video choose the model (for example Starlight Precise 2.5) and press Export." % (dst_dir, " and Topaz Video is opening on it" if opened else ""))
+    return ("The clip is in %s%s. In Topaz Video choose the model (for example Starlight Precise 2.6) and press Export." % (dst_dir, " and Topaz Video is opening on it" if opened else ""))

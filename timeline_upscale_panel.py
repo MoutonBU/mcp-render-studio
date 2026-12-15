@@ -62,7 +62,9 @@ def show(g):
     stp.setValue(g.up_steps.value())
     v.addLayout(_row("Steps", stp, "Stepped latent upscaling with MiniMax H3: 1 = one jump. 2 or 3 = the size grows in smaller jumps inside the latent space, with a light redraw of the detail after each (sharper fine detail on big sizes, slower)."))
     det = QComboBox()
-    det.addItems(["Faithful: only sharpens", "Balanced (default)", "Maximum: most detail, slower", "Crisp: NVIDIA Open-H3 refiner (Tela only; needs Get extra H3 LoRAs)", "Topaz Video: command, runs by itself (Proteus...)", "Send to Topaz Video (opens the app, e.g. Starlight Precise 2.5)", "Topaz Proteus 4 · 2× local (NVIDIA)"])
+    det.addItems(["Faithful: only sharpens", "Balanced (default)", "Maximum: most detail, slower", "Crisp: NVIDIA Open-H3 refiner (Tela only; needs Get extra H3 LoRAs)", "Topaz Video: command, runs by itself (Proteus...)", "Send to Topaz Video (opens the app, e.g. Starlight Precise 2.6)", "Topaz Proteus 4 · 2× local (NVIDIA)"])
+    import starlight
+    det.addItems(["Send to " + name for name in starlight.MODELS])
     det.setCurrentIndex(g.up_detail.currentIndex())
     v.addLayout(_row("Detail", det))
     note = QLabel("Proteus 4 uses installed Topaz weights and NVIDIA encoding. Fixed 2× size, no extra H3 or Finish pass.")
@@ -71,6 +73,11 @@ def show(g):
     det.currentIndexChanged.connect(lambda index: note.setVisible(index==6))
     v.addWidget(note)
     def detail_changed(index):
+        if starlight.choice(index):
+            note.setText("Select " + starlight.choice(index) + " in Topaz after the clip opens. Choose Device for local export. Cloud exports can cost credits.")
+        else:
+            note.setText("Proteus 4 uses installed Topaz weights and NVIDIA encoding. Fixed 2× size, no extra H3 or Finish pass.")
+        note.setVisible(index >= 6)
         for control in (size,stp):
             control.setEnabled(index < 4)
         tz.setEnabled(index == 4)
@@ -170,6 +177,9 @@ def show(g):
             b.setObjectName(name)
         b.clicked.connect(lambda _=False, t=trial: (apply(), d.accept(), __import__("node_timeline_edit")._up_clip(g, t)))
         row.addWidget(b)
+    star = QPushButton("Starlight / Import…")
+    star.clicked.connect(lambda: (apply(),d.accept(),starlight.show(g)))
+    row.addWidget(star)
     cl = QPushButton("Close")
     cl.clicked.connect(lambda: (apply(), d.accept()))
     row.addWidget(cl)

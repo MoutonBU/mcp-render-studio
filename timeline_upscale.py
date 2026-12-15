@@ -55,6 +55,12 @@ def run_upscale(c, g):
     import video_workflows as VW
     from comfy_client import ComfyClient, ComfyError, fill_workflow
     from node_media import local_call, pics_in, run_ffmpeg, save_clip
+    import starlight
+    detail = g.up_detail.currentIndex() if hasattr(g,"up_detail") else 0
+    if starlight.choice(detail):
+        trial = bool(getattr(g,"_up_trial",False))
+        g._up_trial = False
+        return starlight.send(g,trial)
     items = [dict(it) for it in g.items if os.path.exists(it["path"]) and not it.get("ref")]
     row = g.lst.currentRow()
     pk = g.items[row]["path"] if 0 <= row < len(g.items) else ""
@@ -64,7 +70,6 @@ def run_upscale(c, g):
         return False
     names = g.h3_names()
     pick = g.h3.currentText() if g.h3.currentIndex() > 0 else ""
-    detail = g.up_detail.currentIndex() if hasattr(g,"up_detail") else 0
     topaz = detail in (4, 5, 6)                # Topaz Video does the upscale (no MiniMax model needed)
     w = {"wf": {}} if topaz else next((c.win.workflow_by_name(nm) for nm in ([pick] if pick else names)), None)
     if not w:

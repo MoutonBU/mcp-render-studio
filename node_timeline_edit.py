@@ -432,6 +432,15 @@ def _up_clip(self, trial=False):
     if getattr(self, "busy", False) or self.run_btn.text() == "Stop":
         self.status.setText("Wait for the current job to finish, or press Stop.")
         return
+    import starlight
+    detail = self.up_detail.currentIndex()
+    if detail == 5:
+        starlight.show(self)
+        return
+    if starlight.choice(detail):
+        self.canvas._stopped = False
+        starlight.send(self,trial)
+        return
     c = self.tl_view.get(self.tl_view.sel) if self.tl_view.sel is not None else None
     path = c["path"] if c and c.get("path") else ""
     if path and os.path.exists(path):
@@ -677,9 +686,10 @@ def _tl_frame(self):
         self.tl_prev.setText("nothing here")
 
 
-def _tl_add(self):
+def _tl_add(self, paths=None):
     import timeline_editor as TE
-    paths, _ = QFileDialog.getOpenFileNames(self.canvas.window(), "Add clips", "", "Video and audio (*.mp4 *.mov *.mkv *.webm *.mp3 *.wav *.m4a)")
+    if paths is None:
+        paths, _ = QFileDialog.getOpenFileNames(self.canvas.window(), "Add clips", "", "Video and audio (*.mp4 *.mov *.mkv *.webm *.mp3 *.wav *.m4a)")
     m = _model(self)
     for pth in paths:
         secs = float(node_vedit._clip_info(pth)[0] or 0)
@@ -1436,6 +1446,8 @@ def _embed(self):
     bar.addWidget(self.up_steps)
     self.up_detail = QComboBox()
     self.up_detail.addItems(["Detail: faithful", "Detail: balanced", "Detail: maximum", "Detail: crisp (Open-H3 refiner, Tela)", "Topaz Video (command)", "Send to Topaz Video (Starlight)", "Topaz Proteus 4 · 2× local (NVIDIA)"])
+    import starlight
+    self.up_detail.addItems(["Send to " + name for name in starlight.MODELS])
     self.up_detail.setCurrentIndex(1)
     self.up_detail.setToolTip("How much the upscale may redraw. Faithful keeps the clip as it is and only sharpens. Balanced (default) brings back faces and surfaces from your reference pictures. Maximum redraws the most: the most detail and the closest faces to the references, with a little more change from the original. It also takes longer.")
     self.up_detail.currentIndexChanged.connect(lambda _=0: self.canvas.touch())
