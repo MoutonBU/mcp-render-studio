@@ -288,8 +288,8 @@ class LoginDialog(QDialog):
         lay.addLayout(row)
         self.l1.clicked.connect(lambda: self.set_mode("register" if self.mode == "login" else "login"))
         self.l2.clicked.connect(self.l2_click)
-        self.setStyleSheet("QPushButton#run{background:#b39a55;border:1px solid #b39a55;color:#1a1608;font-weight:700;border-radius:8px;}"
-                           "QPushButton#run:hover{background:#e0cf94;}")
+        self.setStyleSheet(look.theme_qss("QPushButton#run{background:#b39a55;border:1px solid #b39a55;color:#1a1608;font-weight:700;border-radius:8px;}"
+                           "QPushButton#run:hover{background:#e0cf94;}"))
         self.set_mode("login")
 
     def say(self, text, good=False):
@@ -518,7 +518,7 @@ class UsersDialog(QDialog):
         self.setWindowIcon(look.app_icon())
         self.setMinimumSize(820, 560)
         self.resize(900, 680)
-        self.setStyleSheet(PANEL_CSS)
+        self.setStyleSheet(look.theme_qss(PANEL_CSS))
         self.tok, self.users, self.filter, self.busy = None, [], "all", False
         lay = QVBoxLayout(self)
         lay.setContentsMargins(26, 22, 26, 20)

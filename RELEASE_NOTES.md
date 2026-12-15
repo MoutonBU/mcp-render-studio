@@ -1,6 +1,6 @@
 ## 1.1.002
 
-- Graphite brings dark panels, lime controls and the original gold MOT mark across the suite. Classic gold remains available.
+- Graphite brings dark panels, lime controls and the new lime MOT mark and white wordmark across the suite. Classic gold remains available.
 - Director’s Cut now combines media, the player, shot controls and an editable sequence. Advanced tools use the same timeline.
 - Inspect footage at source size and preview sharpening without altering the clip. Paused previews now scale to the viewer up to 1920 pixels wide.
 

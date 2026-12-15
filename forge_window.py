@@ -224,7 +224,7 @@ class _ViewMixin:
             self._draw_lines(p, line_data)
         for o, _W, S, _D, _T, E in data + ghosts:            # the selected shape's outline in gold
             if o is self.sc.sel and len(E):
-                p.setPen(QPen(QColor(GOLD), 1.3))
+                p.setPen(QPen(look.tc(GOLD), 1.3))
                 p.drawLines(self._lines(S, E, 20000))
         self._draw_sub(p, data)
         for o in self.sc.objs:
@@ -240,7 +240,7 @@ class _ViewMixin:
         p.setPen(QColor("#cfd3d9"))
         p.drawText(8, 16, "[+] [%s] [Path traced, %s]" % (self.kind, self.preview_info) if live else "[+] [%s] [%s]" % (self.kind, ("Shaded (graphics card)" if self.gl_on else "Shaded") if filled else "Wireframe"))
         if self.active:
-            p.setPen(QPen(QColor(GOLD), 2))
+            p.setPen(QPen(look.tc(GOLD), 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRect(self.rect().adjusted(1, 1, -1, -1))
 
@@ -466,7 +466,7 @@ class _ViewMixin:
         S, _ = self.project(o.pos[None, :])
         x, y = S[0]
         sel = o is self.sc.sel
-        p.setPen(QPen(QColor(GOLD) if sel else QColor("#e3dcc0"), 1.6 if sel else 1.2))
+        p.setPen(QPen(look.tc(GOLD) if sel else QColor("#e3dcc0"), 1.6 if sel else 1.2))
         p.setBrush(Qt.BrushStyle.NoBrush)
         if o.kind == "Camera":
             p.drawRect(QRectF(x - 9, y - 6, 18, 12))
@@ -480,7 +480,7 @@ class _ViewMixin:
         if o.kind in ("Spot", "Camera") and sel:
             t = np.array([[o.params.get("tx", 0), o.params.get("ty", 0), o.params.get("tz", 0)]], float)
             T, _ = self.project(t)
-            p.setPen(QPen(QColor(GOLD), 1, Qt.PenStyle.DashLine))
+            p.setPen(QPen(look.tc(GOLD), 1, Qt.PenStyle.DashLine))
             p.drawLine(QPointF(x, y), QPointF(*T[0]))
 
     def _grid(self, p):
@@ -1053,9 +1053,7 @@ class ForgeWindow(QMainWindow):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("MOT Forge")
-        lp = logo_path()
-        if lp:
-            self.setWindowIcon(QIcon(lp))
+        self.setWindowIcon(look.app_icon())
         self.resize(1360, 880)
         self.setStyleSheet(look.theme_qss(QSS))
         self.sc = Scene()
@@ -1152,11 +1150,12 @@ class ForgeWindow(QMainWindow):
         h = QHBoxLayout(f)
         h.setContentsMargins(10, 0, 10, 0)
         lg = QLabel()
-        lp = logo_path()
-        if lp:
-            lg.setPixmap(QPixmap(lp).scaledToHeight(26, Qt.TransformationMode.SmoothTransformation))
+        lg.setPixmap(look.logo_pixmap().scaledToHeight(29, Qt.TransformationMode.SmoothTransformation))
         h.addWidget(lg)
-        t = QLabel("MOT Forge")
+        brand = QLabel("MOT")
+        brand.setStyleSheet("color:#edeef1;font-family:'Arial Black', Arial;font-size:21px;font-weight:900;letter-spacing:-1px;padding-right:14px;border-right:1px solid #42464c;")
+        h.addWidget(brand)
+        t = QLabel("Forge")
         t.setStyleSheet("color:#fff; font-size:14px; font-weight:600;")
         h.addWidget(t)
         s = QLabel("part of MOT Studio")

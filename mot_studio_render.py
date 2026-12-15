@@ -501,6 +501,8 @@ class MainWindow(QMainWindow):
         if getattr(self, "_nav", None):
             self._style_sidebar()
             self.sb_page.setText(next((n for n, _i, a in self.NAV if getattr(self, a, None) is p), ""))
+        self.section_lab.setText(("Forge" if SETTINGS.get("suite_tab") == "forge" else "Studio AI")
+                                 if p is self.home_page else "Director’s Cut" if p is self.director_page else self.sb_page.text())
         if p is self.gallery_page:
             self.refresh_gallery()
         if p is self.models_page:
@@ -698,9 +700,12 @@ class MainWindow(QMainWindow):
         lay.setSpacing(9)
         self.logo_lab = QLabel()
         lay.addWidget(self.logo_lab)
-        self.title_lab = QLabel("MOT STUDIO")
-        self.title_lab.setStyleSheet("font-size:16px; font-weight:800; letter-spacing:1px; padding-right:14px;")
+        self.title_lab = QLabel("MOT")
+        self.title_lab.setStyleSheet("font-family:'Arial Black', Arial; font-size:21px; font-weight:900; letter-spacing:-1px; padding-right:14px; border-right:1px solid #42464c;")
         lay.addWidget(self.title_lab)
+        self.section_lab = QLabel("Studio AI")
+        self.section_lab.setStyleSheet("font-size:16px; font-weight:700; padding:0 10px 0 5px;")
+        lay.addWidget(self.section_lab)
         self._hdr = h
         self.mode_btn = QPushButton()
         self.mode_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -788,7 +793,7 @@ class MainWindow(QMainWindow):
 
     def _style_header(self):
         compact = getattr(self, "_compact", False)          # inside a tool the header shrinks, as in the Practice Suite
-        self.logo_lab.setPixmap(look.logo_pixmap().scaledToHeight(32 if compact else 38, Qt.TransformationMode.SmoothTransformation))
+        self.logo_lab.setPixmap(look.logo_pixmap().scaledToHeight(29 if compact else 32, Qt.TransformationMode.SmoothTransformation))
         self.title_lab.setVisible(True)
         self.mode_btn.setIcon(look.make_icon("sun", "#eceef0", 16))
         self.mode_btn.setText("  " + look.THEMES[look.look_key()][0])
@@ -886,6 +891,7 @@ class MainWindow(QMainWindow):
     def _suite_set(self, key, user):
         key = key if key in ("ai", "forge") else "ai"
         SETTINGS["suite_tab"] = key
+        self.section_lab.setText("Forge" if key == "forge" else "Studio AI")
         for k, b in self.suite_btns.items():
             b.setChecked(k == key)
         self.suite_stack.setCurrentIndex(0 if key == "ai" else 1)
@@ -924,7 +930,7 @@ class MainWindow(QMainWindow):
         col = QVBoxLayout()
         col.setSpacing(10)
         t = QLabel("MOT Forge")
-        t.setStyleSheet("font-size:24px;font-weight:700;color:#e0cf94;")
+        self.sheet(t, "font-size:24px;font-weight:700;color:#eceef0;")
         col.addWidget(t)
         d = QLabel("The 3D program of MOT Studio. Build shapes, move and change them in four views, and grow them with nodes and USD assets. "
                    "It opens in its own window so you have the whole screen.<br><br>"
@@ -939,7 +945,7 @@ class MainWindow(QMainWindow):
         b.setCursor(Qt.CursorShape.PointingHandCursor)
         b.setMinimumHeight(44)
         b.setMaximumWidth(260)
-        b.setStyleSheet("QPushButton{background:#c9b36e;color:#1b1710;border:0;border-radius:10px;font-weight:700;font-size:14px;}QPushButton:hover{background:#e0cf94;}")
+        self.sheet(b, "QPushButton{background:#c9b36e;color:#1b1710;border:0;border-radius:7px;font-weight:700;font-size:14px;}QPushButton:hover{background:#e0cf94;}")
         b.clicked.connect(lambda _=False: self.open_forge())
         col.addWidget(b)
         col.addStretch(1)
