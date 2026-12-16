@@ -53,4 +53,14 @@ def refine(workflow, profile, low, high):
 
 
 def guided(prompt):
-    return prompt.rstrip() + "\nKeep straight edges, window spacing and material grain stable through the camera move. Preserve fine texture without halos or flicker."
+    direction = ("Follow the specified camera path and timing. Within each shot maintain continuous "
+                 "perspective, smooth changes in speed and consistent screen direction unless directed otherwise. "
+                 "Keep surface texture attached to the moving subject and surroundings. Preserve fine patterns, "
+                 "natural focus and motion blur without edge halos or flickering detail.")
+    if direction in prompt:
+        return prompt
+    for field in ("overall_soundscape:", "background_music:"):
+        pos = prompt.find("\n"+field)
+        if pos>=0:
+            return prompt[:pos].rstrip()+"\n"+direction+"\n"+prompt[pos:]
+    return prompt.rstrip()+"\n"+direction

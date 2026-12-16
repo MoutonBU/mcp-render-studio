@@ -568,9 +568,23 @@ def h3_upscale(wf, lo_w, lo_h, hi_w, hi_h, reanchor=False, up2d=False):
         while isinstance(c, list) and isinstance(wf.get(c[0]), dict) and wf[c[0]].get("class_type") == "MiniMaxH3AddGuide":
             chain.append(c[0])
             c = wf[c[0]]["inputs"]["positive"]
-        if chain:
+        # The first conditioning encoded "match" references at draft area.
+        # Re-read the same LoadImage nodes for the full-size refinement, without
+        # changing the seed, latent motion, guide chain or original audio.
+        inputs = wf[cond]["inputs"]
+        images = sum(k.startswith("ref_images.") for k in inputs)
+        refresh = (images and wf[cond]["class_type"]=="MiniMaxH3ReferenceToVideo"
+                   and inputs.get("ref_image_size","match")=="match" and c==[cond,0]
+                   and hi_w*hi_h>lo_w*lo_h)
+        if chain or refresh:
             base_pos = [cond, 0]
-            nx = nxt + 5                                           # past the ids this function already took
+            nx = nxt + 5
+            if refresh:
+                node = str(nx)
+                nx += 1
+                wf[node] = {"class_type":wf[cond]["class_type"],
+                            "inputs":dict(inputs,width=int(hi_w),height=int(hi_h))}
+                base_pos = [node,0]
             for gid in reversed(chain):                         # oldest guide first, the way it was chained
                 ni = dict(wf[gid]["inputs"])
                 ni["positive"], ni["latent"] = base_pos, [up, 0]

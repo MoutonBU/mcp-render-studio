@@ -566,7 +566,7 @@ class Desk(W.QWidget):
             self.seed.blockSignals(False)
         self.take_box.setVisible(ready)
         if ready:
-            labels = ["%d · %s" % (i+1,(t.get("recipe") or {}).get("seed","—"))
+            labels = ["%d · %s" % (i+1,(t.get("recipe") or {}).get("seed","—")) + (" · Soft?" if t.get("soft") else "")
                       for i,t in enumerate(pending["takes"])]
             if labels != [self.take.itemText(i) for i in range(self.take.count())]:
                 self.take.clear()

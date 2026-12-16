@@ -834,11 +834,16 @@ def run_local_video(c, g, w):
     if h3 and (use_fmt or camref):
         import h3_prompt
         h3_mode = h3_prompt.mode_for(is_ref, len(ref_pics), len(ref_vids), len(ref_auds), camref, needs_pic)
-    png = c._png_of(ordered[0].path)[0] if (needs_pic and ordered) else None
+    import h3_quality as hq
+    def picture(path):
+        if h3:
+            return hq.reference(path,wd,ht,len(ref_pics) if is_ref else 1)
+        return c._png_of(path)[0]
     items = [it for it in (lists[0] if lists else [""]) for _ in range(g.count.value())]
     url, folder = M.comfy_target()
 
     def work(prog):
+        png = picture(ordered[0].path) if (needs_pic and ordered) else None
         prompt_text = base
         if h3_mode:
             import h3_prompt
@@ -873,6 +878,10 @@ def run_local_video(c, g, w):
             prompt_text = prompt_tools.add_to_prompt(prompt_text, neg_txt, True)      # the negative prompt: "Avoid showing: ..." inside the description
             g.last_prompt = prompt_text
             g.prompt.setToolTip("Prompt sent to MiniMax for the last clip:\n\n" + prompt_text)
+        if h3:
+            import h3_profiles
+            prompt_text = h3_profiles.guided(prompt_text)
+            g.last_prompt = prompt_text
         import tela_engine as TE
         if "MiniMaxH3" in wf_text:
             if TE.enabled():
@@ -911,7 +920,7 @@ def run_local_video(c, g, w):
                         open(fp, "wb").write(data)
                         return fp
                     if is_ref:
-                        refs_t += [dump(c._png_of(p_.path)[0], "p%d.png" % k) for k, p_ in enumerate(ref_pics)]
+                        refs_t += [dump(picture(p_.path), "p%d.png" % k) for k, p_ in enumerate(ref_pics)]
                         refs_t += [vn.path for vn in ref_vids] + [an.path for an in ref_auds]
                     elif png:
                         first_t = dump(png, "first.png")
@@ -972,12 +981,12 @@ def run_local_video(c, g, w):
         if is_ref:                     # MiniMax H3 reference: every connected picture, video and audio clip goes in (up to 9 / 3 / 3)
             prog("Sending the references...")
             stamp = int(time.time())
-            names_i = [cl.upload("rs_ref_%d_%d.png" % (stamp, k), c._png_of(p.path)[0]) for k, p in enumerate(ref_pics)]
+            names_i = [cl.upload("rs_ref_%d_%d.png" % (stamp, k), picture(p.path)) for k, p in enumerate(ref_pics)]
             names_v, names_a = [], []
             for k, vn in enumerate(ref_vids):
                 tmp = tempfile.mkdtemp()
                 dst = os.path.join(tmp, "v.mp4")
-                run_ffmpeg(["-i", vn.path, "-t", "15", "-r", "24", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", dst], 600)   # 24 fps, at most 15 s
+                run_ffmpeg(["-i", vn.path, "-t", "15", "-r", "24", "-c:v", "libx264", "-crf", "12", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", dst], 600)   # 24 fps, at most 15 s
                 names_v.append((cl.upload("rs_ref_%d_v%d.mp4" % (stamp, k), open(dst, "rb").read()), has_audio(dst) is not False))
             for k, an in enumerate(ref_auds):
                 names_a.append(cl.upload("rs_ref_%d_a%d%s" % (stamp, k, os.path.splitext(an.path)[1] or ".mp3"), open(an.path, "rb").read()))
@@ -1054,10 +1063,28 @@ def run_local_video(c, g, w):
             done.append((data, None))
         return done, ""
 
+    def checked(prog):
+        results,notice = work(prog)
+        if h3 and results and not c._stopped:
+            try:
+                with tempfile.TemporaryDirectory() as temp:
+                    path = os.path.join(temp,"take.mp4")
+                    soft = []
+                    for i,(video,_) in enumerate(results,1):
+                        with open(path,"wb") as file:
+                            file.write(video)
+                        if hq.soft_take(path):
+                            soft.append(str(i))
+                    if soft:
+                        notice = "Possible soft focus on clip " + ", ".join(soft) + ". Inspect before export."
+            except OSError:
+                notice = "Softness check unavailable. Review the saved clip."
+        return results,notice
+
     def got(res):
         for vid, lastb in res[0]:
             g.add_result(save_clip(c, vid, lastb))
-    return local_call(c, g, work, got, lambda res: "Stopped." if c._stopped else "Done. Saved in Pictures > MOT Studio Render. Double-click to play.")
+    return local_call(c, g, checked, got, lambda res: "Stopped." if c._stopped else res[1] or "Done. Saved in Pictures > MOT Studio Render. Double-click to play.")
 
 
 def run_kling_final(c, g, draft):

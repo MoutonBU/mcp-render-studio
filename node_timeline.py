@@ -5,6 +5,7 @@ anchored at the start of the new video and, for a bridge, the first CTX frames o
 exist, and the join is a dissolve over those shared frames, with the sound crossfaded the same way."""
 import json
 import h3_profiles as hp
+import h3_quality as hq
 import mot_enhance
 import arch_reference
 import os
@@ -92,11 +93,32 @@ def _frames(path):
     return int(m[-1]) if m else 0
 
 
+def _native_picture(src,wd,ht):
+    """Only bypass video encoding for compatible progressive 24 fps H.264."""
+    import node_media
+    info = subprocess.run([node_media.ffmpeg_exe(),"-hide_banner","-i",src],
+                          capture_output=True,creationflags=_flags()).stderr.decode(errors="replace")
+    video = next((line for line in info.splitlines() if "Video:" in line),"")
+    return ("Video: h264 " in video and "yuv420p" in video and f" {wd}x{ht}," in video
+            and " 24 fps, 24 tbr," in video and "start: 0.000000" in info
+            and "rotation" not in info and "interlaced" not in video
+            and "top first" not in video and "bottom first" not in video)
+
+
 def _norm(src, dst, wd, ht, *, draft_preview=False):
     """The clip at one size and 24 fps (with a sound track), so every clip can be dissolved into every other."""
-    vf = "scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,format=yuv420p" % (wd, ht, wd, ht)
+    vf = "scale=%d:%d:force_original_aspect_ratio=decrease:flags=lanczos+accurate_rnd,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,format=yuv420p" % (wd, ht, wd, ht)
     if draft_preview:
         vf = mot_enhance.draft_filter(wd,ht)
+    elif _native_picture(src,wd,ht):
+        audio = [] if has_audio(src) is not False else ["-f","lavfi","-i","anullsrc=r=44100:cl=stereo"]
+        try:
+            run_ffmpeg(["-i",src,*audio,"-map","0:v:0","-map","1:a:0" if audio else "0:a:0",
+                        "-c:v","copy","-c:a","aac","-b:a","192k","-ar","44100","-ac","2",
+                        *(["-shortest"] if audio else []),dst],900)
+            return
+        except RuntimeError:
+            pass  # unusual MP4 timestamps or a missing audio stream: use the normal path
     try:
         if has_audio(src) is False:                  # a silent clip gets a silent track, so one quiet piece does not take the sound off the whole joined clip
             run_ffmpeg(["-i", src, "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-vf", vf, "-map", "0:v:0", "-map", "1:a:0", "-shortest", "-c:v", "libx264", "-crf", "14", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-ac", "2", dst], 900)
@@ -114,7 +136,7 @@ def mux_sound(video, sound_src, out=None):
 
 
 def _cut(src, dst, start, count):
-    run_ffmpeg(["-i", src, "-vf", "trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS" % (start, start + count), "-an", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", dst], 600)
+    run_ffmpeg(["-i", src, "-vf", "trim=start_frame=%d:end_frame=%d,setpts=PTS-STARTPTS" % (start, start + count), "-an", "-c:v", "libx264", "-crf", "0", "-preset", "ultrafast", "-pix_fmt", "yuv420p", dst], 600)
 
 
 def join_pieces(pieces, out, drop_end=0):
@@ -133,6 +155,9 @@ def join_pieces(pieces, out, drop_end=0):
             fx += ",fade=t=out:st=%.3f:d=%.3f" % (max(0.0, pc[1] / 24.0 - fades[k][1]), fades[k][1])
         args += ["-i", p]
         vf.append("[%d:v]settb=AVTB,fps=24,format=yuv420p,setpts=PTS-STARTPTS%s[v%d]" % (k, fx, k))
+    if len(pieces)==1 and not drop_end and not any(fades[0]):
+        shutil.copyfile(pieces[0][0],out)
+        return pieces[0][1]
     cur, total = "[v0]", pieces[0][1]
     for k in range(1, len(pieces)):
         ov = pieces[k][2]
@@ -681,11 +706,16 @@ def run_timeline(c, g):
         base = VW.tag_prompt(base, pics, rvn, auds)
         if pics and "<Picture" not in base:                 # pictures not named in the description are still used as references
             base = "Reference pictures: " + ", ".join("<Picture %d>" % (i + 1) for i in range(len(pics))) + ". " + base
-    pngs = [c._png_of(p.path)[0] for p in pics]
+    vary_camera = hq.can_vary(own+" "+" ".join(texts),act,refs) and not g.pins
     lock = dict(g.arch_reference) if act != 3 else {}
     if act == 5:
         lock = dict(items[sel]["recipe"].get("arch_reference") or {})
     paths = [p.path for p in pics]
+    if act==5 and "original_images" in items[sel]["recipe"]:
+        paths = list(items[sel]["recipe"]["original_images"])
+        if not all(os.path.isfile(path) for path in paths):
+            g.status.setText("An original H3 image is missing. Restore it before remaking this take.")
+            return False
     original_images = list(paths)
     try:
         constraints, crop = arch_reference.guidance(lock,paths)
@@ -693,8 +723,6 @@ def run_timeline(c, g):
             if lock.get("order",paths) != paths:
                 raise ValueError("Restore the original reference order to remake this take.")
             lock["order"] = paths
-        if crop:
-            pngs.append(arch_reference.detail_png(pngs[paths.index(lock["path"])],crop))
     except (ValueError,KeyError,TypeError) as exc:
         g.status.setText(str(exc))
         return False
@@ -765,6 +793,14 @@ def run_timeline(c, g):
             norm.append(dst)
         new_items, new_norm = list(items), list(norm)
         recipe = dict(items[sel].get("recipe") or {}) if act == 5 else {}
+        soft = {}
+        pngs = []
+        if act != 3 and paths:
+            prog("Preparing H3 references from original images…")
+            count = len(paths)+bool(crop)
+            pngs = [hq.reference(path,wd,ht,count) for path in paths]
+            if crop:
+                pngs.append(hq.reference(lock["path"],wd,ht,count,crop))
         if act != 3:
             a = None if act in (4, 5, 6) else (len(items) - 1 if act == 2 else sel)
             b = sel if act == 4 else (0 if act == 2 else (sel + 1 if act == 1 else None))
@@ -834,7 +870,7 @@ def run_timeline(c, g):
                 names_v = []
                 for k, rv in enumerate(refs):
                     rt = os.path.join(tmp, "ref%d.mp4" % k)
-                    run_ffmpeg(["-i", rv["path"], "-t", "15", "-r", "24", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", rt], 600)
+                    run_ffmpeg(["-i", rv["path"], "-t", "15", "-r", "24", "-c:v", "libx264", "-crf", "12", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "aac", rt], 600)
                     names_v.append((cl.upload("rs_tl_%d_ref%d.mp4" % (stamp, k), open(rt, "rb").read()), has_audio(rt) is not False))
                 names_a = [cl.upload("rs_tl_%d_a%d%s" % (stamp, k, os.path.splitext(a_.path)[1] or ".mp3"), open(a_.path, "rb").read()) for k, a_ in enumerate(auds)]
                 if (pngs or names_v or names_a) and not any(isinstance(n_, dict) and n_.get("class_type") == "MiniMaxH3ReferenceToVideo" for n_ in wf_run.values()):
@@ -876,15 +912,15 @@ def run_timeline(c, g):
                 if wr != base0 and act in (0, 1, 2, 4):
                     wr = h3_prompt.continue_in_progress(wr, act)
                 base0 = wr
-                g.last_prompt = base0
-                g.prompt.setToolTip("Prompt sent to MiniMax for the last clip:\n\n" + base0)
             if neg_txt and act != 5:                                   # the negative prompt: "Avoid showing: ..." inside the MiniMax description
                 base0 = prompt_tools.add_to_prompt(base0, neg_txt, "MiniMaxH3" in wf_text)
             base_p = recipe.get("prompt", base0) if act == 5 else base0
-            if profile and act != 5:
+            if (profile or "MiniMaxH3" in wf_text) and act != 5:
                 base_p = hp.guided(base_p)
             if constraints and act != 5:
                 base_p += "\n" + constraints
+            g.last_prompt = base_p
+            g.prompt.setToolTip("Prompt sent to MiniMax for the last clip:\n\n"+base_p)
             # Chained extensions have no draft picker. Render each final directly.
             dr = draft and act != 5 and not (profile and n_chain > 1)
             nt, nc = (1, 1) if act == 5 else (n_takes, n_chain)
@@ -1007,15 +1043,16 @@ def run_timeline(c, g):
                 outs = []
                 for tk in range(nt):
                     sd = (seed0 + tk * 1000003 + step * 104729) % (2 ** 31 - 1) if act != 5 else seed0      # far apart seeds
-                    base_p = h3_prompt.vary(base_p0, tk) if (nt > 1 and act != 5 and M.SETTINGS.get("seed_hunt_vary", True) and "MiniMaxH3" in wf_text) else base_p0     # a different camera move per draft
+                    base_p = h3_prompt.vary(base_p0, tk) if (nt > 1 and vary_camera and M.SETTINGS.get("seed_hunt_vary", True) and "MiniMaxH3" in wf_text) else base_p0     # a different camera move per draft
                     gp_, gn_ = gen_one(hd, tail, sd, "step%d_take%d" % (step + 1, tk + 1) if (nt > 1 or nc > 1) else "0_0")
+                    soft[gp_] = hq.soft_take(gp_) if "MiniMaxH3" in wf_text else False
                     outs.append((gp_, gn_, sd, hd, base_p))
                     base_p = base_p0
                     if nt > 1 and nc == 1 and act in (0, 1, 2, 4, 6):          # seed hunt: this take goes into the takes tab as soon as it is made
                         try:
                             at_l = (sel + 1 if items else 0) if act == 6 else (len(items) if act == 2 else (sel if act == 4 else a + 1))
                             g._lt.got.emit(dict(act=act, at=at_l, draft=bool(dr), loop=(act == 2), ctx=ctx, head=bool(head) and a is not None, tail=bool(tail), live=True, total_takes=nt,
-                                                takes=[dict(path=o[0], recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=o[4], aspect=aspect, arch_reference=lock, original_images=original_images, pins=[(x["path"], x["sec"]) for x in pin_src])) for o in outs]))
+                                                takes=[dict(path=o[0], soft=soft[o[0]], recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=o[4], aspect=aspect, arch_reference=lock, original_images=original_images, pins=[(x["path"], x["sec"]) for x in pin_src])) for o in outs]))
                             prog("Take %d of %d is ready: look at it under Generate while the rest are made." % (len(outs), nt))
                         except Exception:
                             pass
@@ -1052,12 +1089,12 @@ def run_timeline(c, g):
                     else:
                         join_pieces(pcs, pv, drop_end=0)
                     make_poster(pv)
-                    takes_.append(dict(path=o[0], preview=pv, recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=o[4], aspect=aspect, arch_reference=lock, original_images=original_images, pins=[(x["path"], x["sec"]) for x in pin_src])))
+                    takes_.append(dict(path=o[0], preview=pv, soft=soft[o[0]], recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=o[4], aspect=aspect, arch_reference=lock, original_images=original_images, pins=[(x["path"], x["sec"]) for x in pin_src])))
                 return dict(items=items + refs, pending=dict(act=act, at=at, draft=bool(dr), loop=(act == 2), ctx=ctx, head=bool(head) and a is not None, tail=bool(tail), takes=takes_))
             for step, outs in enumerate(made):
                 tl_ = tail if step == len(made) - 1 else None
                 mk = lambda o: dict(head=o[3], tail=tl_, seed=o[2], total=total, prompt=o[4], aspect=aspect, arch_reference=lock, original_images=original_images, pins=[(x["path"], x["sec"]) for x in pin_src])
-                item = dict(path=outs[0][0], gen=True, head=bool(o_head(outs[0])), tail=bool(tl_), loop=(act == 2 or (act == 5 and items[sel].get("loop"))), recipe=mk(outs[0]), ctx=ctx, draft=bool(dr), alts=[dict(path=o[0], recipe=mk(o)) for o in outs[1:]])
+                item = dict(path=outs[0][0], soft=soft[outs[0][0]], gen=True, head=bool(o_head(outs[0])), tail=bool(tl_), loop=(act == 2 or (act == 5 and items[sel].get("loop"))), recipe=mk(outs[0]), ctx=ctx, draft=bool(dr), alts=[dict(path=o[0], recipe=mk(o)) for o in outs[1:]])
                 gn = outs[0][1]
                 if act == 5:
                     item["orig"] = items[sel]["path"]            # the timeline swaps the old file for this one
@@ -1091,6 +1128,8 @@ def run_timeline(c, g):
         join_pieces(pieces, out, drop_end=(new_items[-1].get("ctx", CTX) if loop else 0))
         make_poster(out)
         out, notice = mot_enhance.finish(c, g, out, prog, enhance_options)           # flicker calming and the 1080p / 4K enlargement (smooth or RTX)
+        if any(soft.get(i["path"]) for i in new_items):
+            notice = ("Possible soft focus in generated footage. Inspect before export. " + notice).strip()
         return dict(items=new_items + refs, final=out, notice=notice)
 
     def done(r):
@@ -1116,7 +1155,7 @@ def run_timeline(c, g):
         fresh = [i["path"] for i in r["items"] if i["path"] not in old_paths and not i.get("ref") and os.path.exists(i["path"])]
         if fresh:
             video_show(g, fresh[0])                               # the top shows the clip that was just made, not the whole row
-    return local_call(c, g, work, done, lambda r: ("%d takes are ready under Generate. Click one to watch it at the top, then press Add to timeline on the one you like." % len(r["pending"]["takes"])) if r.get("pending") else r.get("notice") or "Done. The clips are joined. Pick another clip to extend or bridge, or double-click to play.")
+    return local_call(c, g, work, done, hq.message)
 
 
 COSTERS["timeline"] = lambda c, g: "Free (this computer)"
