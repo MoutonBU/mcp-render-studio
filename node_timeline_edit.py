@@ -415,6 +415,8 @@ def _tl_selected(self, c):
         _tl_set_play_text(self)
         self._tl_timer.start(0)
     if c and c.get("path"):
+        if c.get("inspection_source"):
+            self.tl_prev.inspection = (c["inspection_source"],c["path"],False,"")
         _show_clip(self, c["path"])
     for sp, key in ((self.tl_fin, "fade_in"), (self.tl_fout, "fade_out"), (self.tl_vol, "vol")):
         sp.blockSignals(True)
@@ -494,6 +496,8 @@ class _Player(QWidget):
         self.proxy = _Proxy(self)
         self.on_pos, self.on_end, self.on_error = on_pos, on_end, on_error
         self.loaded = ""
+        self.loop_preview = False
+        self.proxy.ended = False
         self.previewing = False
         self.preview_cache = None
         self.last_preview = None
@@ -518,7 +522,11 @@ class _Player(QWidget):
         if act and not self.proxy._paused and self.proxy._frame is not None:
             self.on_pos(self.proxy._pos[0] / 1000.0)
         if self._was and not act:
-            self.on_end()
+            if self.previewing and self.loop_preview and self.proxy.ended and self.isVisible():
+                self.play_from(0)
+                act = self.active()
+            else:
+                self.on_end()
         self._was = act
 
     def setPixmap(self, pm):
@@ -546,6 +554,7 @@ class _Player(QWidget):
     def play_from(self, sec):
         ip = self._ip()
         ip.stop_node(self.proxy)
+        self.proxy.ended = False
         try:
             ip.toggle(self.proxy, self.loaded)
         except Exception:

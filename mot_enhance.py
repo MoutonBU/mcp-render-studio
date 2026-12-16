@@ -106,7 +106,7 @@ def process(exe, clip, dest, opts, preview, progress, stopped):
         import enhance_fusion
         references = opts.get("references")
         opts = enhance_fusion.plan(clip,duration,dict(opts,fusion_ai=False) if references else opts,progress,stopped)
-        if references:
+        if opts["mode"]==3 and (references or (opts.get("protect",True) and opts.get("fusion_temporal"))):
             import fusion_reference
             try:
                 if fusion_reference.render(exe,clip,args,dest,opts,progress,stopped):
@@ -165,6 +165,9 @@ def encode(exe,args,dest,opts,progress,stopped):
                 slot = command.index("-vf")+1
                 command[slot] = command[slot].removesuffix(",format=yuv420p")+",format=nv12,hwupload"
             start = time.monotonic()
+            stats = Path(tmp)/"speed.txt"
+            if "_meter" in opts:
+                command += ["-progress",str(stats),"-stats_period","0.25"]
             with tempfile.TemporaryFile() as log:
                 with subprocess.Popen(prefix+decoder+command+["-c:v",*encoder,"-y",str(out)],creationflags=flags,
                                       stdout=subprocess.DEVNULL,stderr=log) as job:
@@ -172,6 +175,12 @@ def encode(exe,args,dest,opts,progress,stopped):
                         while job.poll() is None:
                             if stopped():
                                 raise RuntimeError("Stopped.")
+                            if "_meter" in opts:
+                                try:
+                                    frame = int(stats.read_text().rsplit("frame=",1)[1].splitlines()[0])
+                                    opts["_meter"]["speed"] = f"Encode {frame/max(.01,time.monotonic()-start):.1f} fps"
+                                except (OSError,IndexError,ValueError):
+                                    pass
                             progress("MOT Enhance · %s · %s · %ds" % (description,
                                      label,time.monotonic()-start))
                             try:
@@ -191,6 +200,23 @@ def encode(exe,args,dest,opts,progress,stopped):
         raise RuntimeError("MOT Enhance failed. " + error[-300:])
 
 
+def measured(node,exe,clip,dst,options,preview,progress,stopped):
+    import cv2 as cv
+    meter = {"start":time.monotonic(),"speed":"Preparing"}
+    node._enhance_meter = meter
+    try:
+        path = process(exe,clip,dst,dict(options,_meter=meter),preview,progress,stopped)
+        elapsed = max(.001,time.monotonic()-meter["start"])
+        cap = cv.VideoCapture(str(path))
+        frames = cap.get(cv.CAP_PROP_FRAME_COUNT)
+        cap.release()
+        meter["speed"] = f"Render {frames/elapsed:.1f} fps" if frames>0 else ""
+        return path
+    except Exception:
+        meter["speed"] = ""
+        raise
+
+
 def finish(canvas,node,path,progress,opts):
     import node_media, node_vedit
     result = node_vedit._finish(canvas,node,path,progress)
@@ -198,11 +224,12 @@ def finish(canvas,node,path,progress,opts):
         return result, ""
     dst = node_media.new_video_path(canvas,"enhanced")
     try:
-        out = process(node_media.ffmpeg_exe(),dict(path=result),dst,opts,False,progress,lambda:canvas._stopped)
+        out = measured(node,node_media.ffmpeg_exe(),dict(path=result),dst,opts,False,progress,lambda:canvas._stopped)
     except (RuntimeError,OSError) as error:
         if canvas._stopped or str(error) == "Stopped.":
             raise
         return result, "Final saved without MOT Enhance. " + str(error)[:160]
+    node._auto_inspection = (dict(path=result),out,False,node._enhance_meter["speed"])
     node_media.make_poster(out)
     return out, "MOT Enhance finished. The original final is also on disk."
 
@@ -214,6 +241,8 @@ def replay_preview(node):
         return
     node._tl_timer.stop()
     path,data = player.preview_cache
+    if hasattr(player,"preview_pair"):
+        player.inspection = player.preview_pair
     player.load(path)
     player.previewing = True
     player.proxy._pos = (0,1)
@@ -333,8 +362,8 @@ def show(node):
         allow_ai.setEnabled(fields["style"].currentIndex()!=2)
         if fusion:
             protect.setEnabled(True)
-            protect.setText("Reduce flicker across nearby frames")
-            protect.setToolTip("Uses five frames and rejects large changes. Optional Pro processing always protects the source.")
+            protect.setText("Recover detail from aligned neighbouring frames")
+            protect.setToolTip("Track previous and next frames. Reject cuts and conflicting movement. Optional Pro processing always protects the source.")
             return
         motion = fields["style"].currentIndex()==1
         protect.setEnabled(bool(fields["mode"].currentIndex()))
@@ -364,14 +393,22 @@ def show(node):
         options = with_references(node,node.enhance_options,clip)
         dst = node_media.new_video_path(canvas,"enhance preview" if trial else "enhanced")
         def work(progress):
-            path = process(node_media.ffmpeg_exe(),clip,dst,options,trial,progress,lambda:canvas._stopped)
+            path = measured(node,node_media.ffmpeg_exe(),clip,dst,options,trial,progress,lambda:canvas._stopped)
             return (path,Path(path).read_bytes()) if trial else path
         def ready(path):
+            pair = (clip,path[0] if trial else path,trial,node._enhance_meter["speed"])
+            node.tl_prev.inspection = pair
             if trial:
+                node.tl_prev.preview_pair = pair
                 node.tl_prev.preview_cache = path
                 replay_preview(node)
             else:
                 edit._tl_add(node,[path])
+                # Save only the source mapping, never cached preview bytes.
+                for added in reversed(node.tl_view.m["clips"]):
+                    if added.get("path")==path:
+                        added["inspection_source"] = dict(path=clip["path"],**{"in":clip.get("in",0)})
+                        break
                 edit._tl_fit(node)
         node_media.local_call(canvas,node,work,ready,"Preview ready." if trial else "Enhanced copy added to the timeline.")
     buttons = W.QHBoxLayout()

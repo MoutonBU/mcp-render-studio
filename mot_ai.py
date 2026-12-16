@@ -180,7 +180,12 @@ def restore(exe, args, dest, opts, progress, stopped):
             pairs = (count+2*batch-1)//(2*batch)
             batch = (count+2*pairs-1)//(2*pairs)
         offsets = list(range(0,count,batch))
+        from threading import Lock
+        import time
+        completed = 0
+        counter = Lock()
         def run(cl,offset,label,cancelled):
+            nonlocal completed
             if cancelled():
                 raise RuntimeError("Stopped.")
             start = max(0,offset-context)
@@ -196,6 +201,11 @@ def restore(exe, args, dest, opts, progress, stopped):
                 progress(f"{label}{stage}{mot_enhance.MODES[mode]} · frames {offset+1}–{offset+keep} / {count} · {seconds}s")
             update(0)
             segment(cl,mode,piece,signal,width,height,fps,update,cancelled)
+            if "_meter" in opts:
+                with counter:
+                    completed += keep
+                    rate = completed/max(.01,time.monotonic()-opts["_meter"]["start"])
+                    opts["_meter"]["speed"] = f"AI {rate:.1f} fps"
             if motion:
                 return start,end,signal
             frames = ve._frames(signal)[2]

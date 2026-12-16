@@ -74,7 +74,12 @@ class _Player(QObject):
 
     def _status(self, st):
         if st == QMediaPlayer.MediaStatus.EndOfMedia:
-            self.stop()
+            self.complete()
+
+    def complete(self):
+        if self.node is not None and hasattr(self.node,"ended"):
+            self.node.ended = True
+        self.stop()
 
     def _fallback(self):
         """Qt could not play it: the program's own ffmpeg player takes over from now on."""
@@ -165,7 +170,13 @@ class _FfPlayer(QObject):
         self.paused = False
         self.pos_ms, self.dur_ms = 0, 1
         self.frame_ready.connect(self._show)
-        self.ended.connect(lambda g: self.stop() if g == self.gen else None)
+        self.ended.connect(self._complete)
+
+    def _complete(self,g):
+        if g==self.gen:
+            if self.node is not None and hasattr(self.node,"ended"):
+                self.node.ended = True
+            self.stop()
 
     def _show(self, node, img, pos, dur, generation):
         if node is self.node and generation == self.gen:
@@ -217,7 +228,7 @@ class _FfPlayer(QObject):
         import threading
         source = "pipe:0" if data else path
         def decoder(args):
-            proc = subprocess.Popen([exe,"-v","quiet",*ss,"-i",source,*args,"-"],
+            proc = subprocess.Popen([exe,"-v","quiet","-threads","4",*ss,"-i",source,*args,"-"],
                                     stdin=subprocess.PIPE if data else None,
                                     stdout=subprocess.PIPE,creationflags=flags)
             if data:
@@ -249,8 +260,11 @@ class _FfPlayer(QObject):
             h = max(2,round(h0*w/max(1,w0)/2)*2)
         ss = ["-ss", "%.3f" % (start_ms / 1000.0)] if start_ms else []
         vp = decoder(["-vf", "scale=%d:%d:flags=lanczos" % (w,h), "-f","rawvideo","-pix_fmt","rgb24"])
+        size = w*h*3
+        # Start the audio and playback clock only when video is ready.
+        first = vp.stdout.read(size)
         audio = None
-        if re.search(r"Audio:", info):
+        if self.gen==g and len(first)==size and re.search(r"Audio:", info):
             try:
                 import sounddevice as sd
                 stream = sd.RawOutputStream(samplerate=48000, channels=2, dtype="float32")
@@ -274,7 +288,6 @@ class _FfPlayer(QObject):
                 threading.Thread(target=pump, daemon=True).start()
             except Exception:
                 audio = None
-        size = w * h * 3
         t0, shown = time.time(), 0
         paused_for = 0.0
         while self.gen == g:
@@ -284,7 +297,7 @@ class _FfPlayer(QObject):
                     time.sleep(0.05)
                 paused_for += time.time() - ps
                 continue
-            buf = vp.stdout.read(size)
+            buf = first if not shown else vp.stdout.read(size)
             if len(buf) < size:
                 break
             shown += 1

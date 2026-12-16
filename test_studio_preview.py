@@ -32,3 +32,20 @@ class StudioPreviewTests(unittest.TestCase):
         edit._tl_pos(node,1.5)
         node.tl_view.set_playhead_quiet.assert_not_called()
         self.assertEqual(node._pv_file,"original.mp4")
+
+    def test_frame_mapping(self):
+        from studio_inspect import original_index
+        self.assertEqual([original_index(i,30,24,1) for i in range(5)],[24,25,26,26,27])
+        self.assertEqual(original_index(59,30,24,0),47)
+        self.assertEqual(original_index(0,24,24,2),48)
+
+    def test_reject_cut_and_track_motion(self):
+        import cv2 as cv
+        import numpy as np
+        from fusion_reference import motion_pair
+        flow = cv.DISOpticalFlow_create(cv.DISOPTICAL_FLOW_PRESET_ULTRAFAST)
+        frame = np.random.default_rng(3).integers(0,100,(180,320),dtype=np.uint8)
+        self.assertEqual(motion_pair(flow,frame,frame+100,640,360),(None,None))
+        a,b = motion_pair(flow,frame,np.roll(frame,2,axis=1),640,360)
+        self.assertAlmostEqual(float(np.median(a[...,0])),4,delta=1)
+        self.assertAlmostEqual(float(np.median(b[...,0])),-4,delta=1)

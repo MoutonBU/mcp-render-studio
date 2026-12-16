@@ -54,106 +54,9 @@ def clip_key(c):
     return (c["path"], round(c["in"], 3))
 
 
-class Inspection(W.QWidget):
-    """Source resolution wipe. The filter is a preview, never baked into the timeline."""
-    def __init__(self, source, filtered, parent):
-        super().__init__(parent)
-        self.images = (source, filtered)
-        self.split = .5
-        self.strength = 1.0
-        self.full = False
-        self.xoff = self.yoff = .5
-        self.setCursor(Qt.CursorShape.SplitHCursor)
-        self.setMinimumSize(320, 180)
-
-    def mousePressEvent(self, e):
-        self.drag = e.position()
-        self.pan = e.button() == Qt.MouseButton.RightButton
-        self.mouseMoveEvent(e)
-
-    def mouseMoveEvent(self, e):
-        if self.pan:
-            delta = e.position()-self.drag
-            self.drag = e.position()
-            self.xoff = max(0,min(1,self.xoff-delta.x()/max(1,self.images[0].width()-self.width())))
-            self.yoff = max(0,min(1,self.yoff-delta.y()/max(1,self.images[0].height()-self.height())))
-        else:
-            self.split = e.position().x()/self.width()
-        self.update()
-
-    def paintEvent(self, _):
-        p = QPainter(self)
-        p.fillRect(self.rect(), QColor("#101114"))
-        w,h = self.width(), self.height()
-        size = self.images[0].size()
-        if not self.full:
-            size.scale(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
-        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        r = QRect(int((w-size.width())*self.xoff), int((h-size.height())*self.yoff), size.width(), size.height())
-        x = int(self.split*w)
-        p.drawPixmap(r,self.images[0])
-        p.setClipRect(x,0,w,h)
-        p.setOpacity(self.strength)
-        p.drawPixmap(r,self.images[1])
-        p.setOpacity(1.0)
-        p.setClipping(False)
-        p.setPen(QPen(look.tc("#b39a55"),2))
-        p.drawLine(x,0,x,h)
-        p.end()
-
-
 def compare_frame(n):
-    import node_media
-    vw = n.tl_view
-    c = vw.get(vw.sel) if vw.sel is not None else None
-    if not c or not c["track"].startswith("V"):
-        n.status.setText("Select a video clip to inspect its original frame.")
-        return
-    n.tl_prev.pause()
-    sec = c["in"] + max(0, min(vw.t-c["start"], c["dur"]-.05))
-    dlg = W.QDialog(n.canvas.window())
-    dlg.setWindowTitle("Detail comparison  /  " + Path(c["path"]).name)
-    dlg.resize(1060,680)
-    box = W.QVBoxLayout(dlg)
-    bar = row(box)
-    label(bar, "Source", "cutTitle")
-    bar.addStretch()
-    label(bar, "Sharpening preview only", "cutTitle")
-    with tempfile.TemporaryDirectory() as folder:
-        files = [os.path.join(folder, k+".png") for k in ("source","preview")]
-        try:
-            node_media.run_ffmpeg(["-ss",str(sec),"-i",c["path"],"-filter_complex",
-                "[0:v]split=2[a][b];[b]unsharp=5:5:0.65:3:3:0[sharp]",
-                "-map","[a]","-frames:v","1",files[0],"-map","[sharp]","-frames:v","1",files[1]],30)
-            pix = [QPixmap(f) for f in files]
-            if any(pm.isNull() for pm in pix):
-                raise ValueError("No frame available here.")
-        except Exception as ex:
-            n.status.setText(str(ex)[:130])
-            return
-    wipe = Inspection(*pix,dlg)
-    box.addWidget(wipe,1)
-    tools = row(box)
-    label(tools, "Drag to compare   /   Right-drag at 100% to pan   /   Original file unchanged")
-    tools.addStretch()
-    label(tools, "Sharpness")
-    amount = W.QSlider(Qt.Orientation.Horizontal)
-    amount.setRange(0,100)
-    amount.setValue(100)
-    amount.setFixedWidth(120)
-    def adjust(value):
-        wipe.strength = value/100
-        wipe.update()
-    amount.valueChanged.connect(adjust)
-    tools.addWidget(amount)
-    def zoom():
-        wipe.full = not wipe.full
-        z.setText("Fit" if wipe.full else "100%")
-        wipe.update()
-    z = button(tools,"100%",zoom)
-    button(tools,"Done",dlg.accept,True)
-    dlg.exec()
-    dlg.deleteLater()
+    import studio_inspect
+    studio_inspect.show(n)
 
 
 class Desk(W.QWidget):
@@ -196,7 +99,14 @@ class Desk(W.QWidget):
         head = row(screen)
         label(head,"Program","cutTitle")
         head.addStretch()
-        button(head,"Compare  /  100%",lambda: compare_frame(self.node))
+        self.metrics = label(head,"")
+        self.metrics.setSizePolicy(W.QSizePolicy.Policy.Ignored,W.QSizePolicy.Policy.Preferred)
+        head.setStretchFactor(self.metrics,10)
+        self.inspect = button(head,"Inspect",lambda: compare_frame(self.node))
+        self.inspect.setToolTip("Compare the latest enhanced result with its original, frame by frame.")
+        self.loop_preview = W.QCheckBox("Loop")
+        self.loop_preview.setToolTip("Repeat the two-second Enhance preview")
+        head.addWidget(self.loop_preview)
         self.screen = W.QVBoxLayout()
         screen.addLayout(self.screen,1)
         ctl = row(screen)
@@ -521,6 +431,18 @@ class Desk(W.QWidget):
         self.time.setText("%02d:%02d:%02d:%02d"%(s//3600,s//60%60,s%60,int((vw.t-s)*fps+.0001)))
         self.length.setText("%.1f s"%TE.length(vw.m))
         self.total.setText("%d clips   /   %g fps"%(len(clips),fps))
+        import studio_inspect
+        player = n.tl_prev
+        if getattr(n,"_auto_inspection",None):
+            player.inspection = n._auto_inspection
+            n._auto_inspection = None
+        player.loop_preview = self.loop_preview.isChecked()
+        self.loop_preview.setVisible(bool(player.preview_cache))
+        self.inspect.setEnabled(bool(getattr(player,"inspection",None)))
+        speed = getattr(n,"_enhance_meter",{}).get("speed","")
+        gpu = studio_inspect.meter.sample() if self.isVisible() else ""
+        self.metrics.setText("    ".join(filter(None,[gpu,speed])))
+        self.metrics.setToolTip(self.metrics.text())
         self.preview_switch.setVisible(bool(n.tl_prev.preview_cache))
         self.preview_switch.setText("Timeline" if n.tl_prev.previewing else "Replay 2s")
         if n.tl_prev.previewing:

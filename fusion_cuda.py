@@ -8,7 +8,7 @@ from pathlib import Path
 # Blend only the difference in detail, never amplify the reference or video.
 _SOURCE = r"""
 extern "C" __global__ void warp(const unsigned char *r, float *out,
-    int rw,int rh,int w,int h,const float *m,const float2 *flow) {
+    int rw,int rh,int w,int h,const float *m,const float2 *flow,int temporal) {
     int x=blockIdx.x*blockDim.x+threadIdx.x, y=blockIdx.y*blockDim.y+threadIdx.y;
     if(x>=w||y>=h) return;
     float fx=__saturatef(((x+.5f)*128.f/w-.5f)/127.f)*126.999f;
@@ -21,22 +21,23 @@ extern "C" __global__ void warp(const unsigned char *r, float *out,
         float2 d=flow[(iy+b)*128+ix+a];
         X+=weight*d.x;Y+=weight*d.y;
     }
+    float travel=fabsf(X-x)+fabsf(Y-y);
     float z=m[6]*X+m[7]*Y+m[8];
     float u=(m[0]*X+m[1]*Y+m[2])/z, v=(m[3]*X+m[4]*Y+m[5])/z;
     int i=y*w+x;
-    if(!(u>=0&&v>=0&&u<rw-1&&v<rh-1)){out[i]=-1;return;}
+    if((temporal && travel>40)||!(u>=0&&v>=0&&u<rw-1&&v<rh-1)){out[i]=-1;return;}
     int a=(int)u,b=(int)v;
     float dx=u-a,dy=v-b;
     int j=b*rw+a;
-    out[i]=16.f+0.85882353f*((1-dy)*((1-dx)*r[j]+dx*r[j+1])
+    out[i]=(temporal?0.f:16.f)+(temporal?1.f:0.85882353f)*((1-dy)*((1-dx)*r[j]+dx*r[j+1])
                           +dy*((1-dx)*r[j+rw]+dx*r[j+rw+1]));
 }
 extern "C" __global__ void restore(const unsigned char *src,const float *ref,
-    unsigned char *dst,int w,int h,float amount) {
+    unsigned char *dst,int w,int h,float amount,float *acc,int temporal) {
     int x=blockIdx.x*blockDim.x+threadIdx.x,y=blockIdx.y*blockDim.y+threadIdx.y;
     if(x>=w||y>=h) return;
     int k=y*w+x;
-    dst[k]=src[k];
+    if(!temporal) dst[k]=src[k];
     if(x<2||y<2||x>=w-2||y>=h-2||ref[k]<0) return;
     float s=0,r=0,ss=0,rr=0,sr=0;
     for(int j=-2;j<=2;j++) for(int i=-2;i<=2;i++){
@@ -49,10 +50,27 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
     float va=fmaxf(0,ss*.04f-s*s),vb=fmaxf(0,rr*.04f-r*r);
     float corr=(sr*.04f-s*r)*rsqrtf((va+5)*(vb+5));
     float gate=__saturatef((corr-.34f)*2.f)*__saturatef(1.f-fabsf(r-s)/26.f);
+    if(temporal){
+        // Match structure, not just brightness. Reject occlusions and large
+        // contrast changes such as a sharp object passing across a blurred one.
+        float err=fmaxf(0,2*(sqrtf(va*vb)-(sr*.04f-s*r)));
+        float agree=__saturatef((corr-.65f)*3.8f)*__saturatef(1.f-fabsf(r-s)/12.f)
+                     *__saturatef(1.f-err/100.f)*__saturatef(1.f-fabsf(src[k]-ref[k])/22.f);
+        float gain=__saturatef((vb-va)/(vb+4.f)*2.f);
+        float detail=(ref[k]-r)-(src[k]-s);
+        acc[k]+=agree*(.12f+.28f*gain)*fminf(9.f,fmaxf(-9.f,detail));
+        return;
+    }
     gate*=__saturatef((vb-va)/(vb+1.f)*2.f);
     float delta=(ref[k]-r)-(src[k]-s);
     float change=amount*gate*fminf(11.f,fmaxf(-11.f,delta));
     dst[k]=(unsigned char)__float2int_rn(fminf(255.f,fmaxf(0.f,src[k]+change)));
+}
+extern "C" __global__ void finish(unsigned char *dst,const float *acc,int w,int h){
+    int x=blockIdx.x*blockDim.x+threadIdx.x,y=blockIdx.y*blockDim.y+threadIdx.y;
+    if(x>=w||y>=h) return;
+    int k=y*w+x;
+    dst[k]=(unsigned char)__float2int_rn(fminf(255.f,fmaxf(0.f,dst[k]+fminf(4.f,fmaxf(-4.f,acc[k])))));
 }
 """
 P = C.c_void_p
@@ -112,10 +130,10 @@ class Device:
             check(d.cuCtxPushCurrent_v2(self.ctx))
             try:
                 check(d.cuModuleLoadData(C.byref(self.mod),code))
-                self.warp,self.restore = P(),P()
-                for func,name in ((self.warp,b"warp"),(self.restore,b"restore")):
+                self.warp,self.restore,self.finish = P(),P(),P()
+                for func,name in ((self.warp,b"warp"),(self.restore,b"restore"),(self.finish,b"finish")):
                     check(d.cuModuleGetFunction(C.byref(func),self.mod,name))
-                for size in (reference.nbytes,w*h*4,w*h,w*h,36,128*96*8):
+                for size in (reference.nbytes,w*h*4,w*h,w*h,36,128*96*8,w*h,w*h*4):
                     ptr = P()
                     check(d.cuMemAlloc_v2(C.byref(ptr),C.c_size_t(size)))
                     self.buffers.append(ptr)
@@ -139,21 +157,37 @@ class Device:
     def apply(self,frame,matrix,amount):
         d = self.driver
         w,h = self.w,self.h
-        ref,warped,src,out,m,flow = self.buffers
-        matrix,field = matrix
-        if (matrix.nbytes!=36 or field.nbytes!=128*96*8 or frame.nbytes<w*h
-                or not all(a.flags.c_contiguous for a in (frame,matrix,field))):
+        ref,warped,src,out,m,flow,other,acc = self.buffers
+        still,neighbors = matrix
+        matrix,field = still if still is not None else (None,None)
+        if frame.nbytes<w*h or not frame.flags.c_contiguous or not frame.flags.writeable:
             raise ValueError("Invalid Fusion frame layout")
         def launch(fn,*args):
             params = (P*len(args))(*(C.addressof(a) for a in args))
             check(d.cuLaunchKernel(fn,(w+31)//32,(h+7)//8,1,32,8,1,0,None,params,None))
         check(d.cuCtxPushCurrent_v2(self.ctx))
         try:
-            check(d.cuMemcpyHtoD_v2(flow,P(field.ctypes.data),C.c_size_t(field.nbytes)))
-            check(d.cuMemcpyHtoD_v2(m,P(matrix.ctypes.data),C.c_size_t(36)))
+            def transfer(image,rw,rh,mat,offsets,temporal):
+                if (mat.nbytes!=36 or offsets.nbytes!=128*96*8 or
+                        not mat.flags.c_contiguous or not offsets.flags.c_contiguous):
+                    raise ValueError("Invalid motion map")
+                check(d.cuMemcpyHtoD_v2(flow,P(offsets.ctypes.data),C.c_size_t(offsets.nbytes)))
+                check(d.cuMemcpyHtoD_v2(m,P(mat.ctypes.data),C.c_size_t(36)))
+                launch(self.warp,image,warped,I(rw),I(rh),I(w),I(h),m,flow,I(temporal))
+                launch(self.restore,src,warped,out,I(w),I(h),C.c_float(amount),acc,I(temporal))
             check(d.cuMemcpyHtoD_v2(src,P(frame.ctypes.data),C.c_size_t(w*h)))
-            launch(self.warp,ref,warped,I(self.rw),I(self.rh),I(w),I(h),m,flow)
-            launch(self.restore,src,warped,out,I(w),I(h),C.c_float(amount))
+            if matrix is not None:
+                transfer(ref,self.rw,self.rh,matrix,field,0)
+            else:
+                check(d.cuMemcpyDtoD_v2(out,src,C.c_size_t(w*h)))
+            if neighbors:
+                check(d.cuMemsetD32_v2(acc,0,C.c_size_t(w*h)))
+                for image,identity,offsets in neighbors:
+                    if image.nbytes!=w*h or not image.flags.c_contiguous:
+                        raise ValueError("Invalid adjacent frame")
+                    check(d.cuMemcpyHtoD_v2(other,P(image.ctypes.data),C.c_size_t(w*h)))
+                    transfer(other,w,h,identity,offsets,1)
+                launch(self.finish,out,acc,I(w),I(h))
             check(d.cuMemcpyDtoH_v2(P(frame.ctypes.data),out,C.c_size_t(w*h)))
             return frame
         finally:

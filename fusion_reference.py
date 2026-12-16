@@ -1,5 +1,6 @@
 """Track a local still against the shot and restore supported texture on NVIDIA GPUs."""
 import os
+import time
 import subprocess
 import tempfile
 from pathlib import Path
@@ -118,9 +119,30 @@ class Tracker:
         return np.ascontiguousarray(full,dtype=np.float32),field
 
 
+def motion_pair(flow,a,b,w,h):
+    """Map each frame to its neighbour, rejecting cuts and inconsistent motion."""
+    if cv.absdiff(a,b).mean()>34:
+        return None,None
+    ab = flow.calc(a,b,None)
+    ba = flow.calc(b,a,None)
+    y,x = np.indices(a.shape,dtype=np.float32)
+    def checked(fwd,rev):
+        back = cv.remap(rev,x+fwd[:,:,0],y+fwd[:,:,1],cv.INTER_LINEAR)
+        err = cv.magnitude(*(fwd+back).transpose(2,0,1))
+        field = cv.resize(fwd,(128,96),interpolation=cv.INTER_AREA)
+        field *= (w/a.shape[1],h/a.shape[0])
+        field[cv.resize(err,(128,96),interpolation=cv.INTER_AREA)>.8] = 1000
+        return field
+    return checked(ab,ba),checked(ba,ab)
+
+
 def render(exe,clip,args,dest,opts,progress,stopped):
     import engine, fusion_cuda, mot_enhance
-    paths = opts["references"]
+    start = time.monotonic()
+    paths = opts.get("references") or []
+    temporal = opts.get("protect",True) and opts.get("fusion_temporal",False)
+    flow = cv.DISOpticalFlow_create(cv.DISOPTICAL_FLOW_PRESET_ULTRAFAST)
+    identity = np.eye(3,dtype=np.float32)
     tracker = Tracker(paths)
     cap = cv.VideoCapture(str(clip["path"]))
     w,h = (int(cap.get(prop)) for prop in (cv.CAP_PROP_FRAME_WIDTH,cv.CAP_PROP_FRAME_HEIGHT))
@@ -157,7 +179,8 @@ def render(exe,clip,args,dest,opts,progress,stopped):
             sound = ["-t",duration]+sound
         devices,lanes,queue = [],[],[]
         writer = None
-        used = total = 0
+        used = total = matched = 0
+        previous = None
         amount = (.65,.82,.42)[opts["style"]]
         def flush():
             frame,future = queue.pop(0)
@@ -184,18 +207,20 @@ def render(exe,clip,args,dest,opts,progress,stopped):
             n = reader.stdout.readinto(frame)
             if n==0: break
             if n!=size: raise OSError("Incomplete frame")
-            matrix = tracker.matrix(frame[:w*h].reshape(h,w))
+            y = frame[:w*h].reshape(h,w)
+            matrix = tracker.matrix(y) if paths else None
+            matched += int(matrix is not None)
             if writer is None:
-                if matrix is None:
+                if matrix is None and not temporal:
                     return False
+                if matrix is None:
+                    paths = []
                 for i in range(2 if dual else 1):
-                    device = fusion_cuda.Device(i,tracker.ref[0],w,h)
+                    device = fusion_cuda.Device(i,tracker.ref[0] if tracker.ref else np.zeros((1,1),np.uint8),w,h)
                     stack.callback(device.close)
                     devices.append(device)
                     lanes.append(stack.enter_context(ThreadPoolExecutor(max_workers=1)))
                 vf = mot_enhance.filters(dict(opts,motion_finished=True))
-                if opts.get("protect",True) and opts.get("fusion_temporal"):
-                    vf = "atadenoise=s=5:p=1:0a=0.012:0b=0.022,"+vf
                 if opts["style"]==2:
                     vf = "hqdn3d=1.1:0.9:1.0:0.8,"+vf
                 codec = "hevc_nvenc" if opts["size"]==3 else "h264_nvenc"
@@ -203,12 +228,31 @@ def render(exe,clip,args,dest,opts,progress,stopped):
                                  "-i","pipe:0",*sound,"-map","0:v:0","-map","1:a:0?","-vf",vf,
                                  "-c:v",codec,"-gpu","0","-preset","p4","-cq","15","-b:v","0",
                                  "-c:a","aac","-b:a","192k","-movflags","+faststart",out],stdin=subprocess.PIPE)
-            pending.append((frame,matrix))
+            # Each CUDA lane reads immutable neighbours, never another lane's output.
+            if temporal:
+                thumb = cv.resize(y,(min(w,448),min(h,288)),interpolation=cv.INTER_AREA)
+                neighbors = []
+                if previous:
+                    old,oldmat,oldy,oldthumb,oldneighbors = previous
+                    forward,back = motion_pair(flow,oldthumb,thumb,w,h)
+                    if forward is not None:
+                        oldneighbors.append((y,identity,forward))
+                        neighbors.append((oldy,identity,back))
+                    pending.append((old.copy(),(oldmat,oldneighbors)))
+                previous = frame,matrix,y,thumb,neighbors
+            else:
+                pending.append((frame,(matrix,[]) if matrix is not None else None))
             total += 1
             if len(pending)==len(devices):
                 dispatch()
-            if total%12==2:
-                progress(f"Fusion V2 · {len(devices)} GPU · {used}/{total} matched · {Path(tracker.path).name}")
+            if total%8==2:
+                fps_now = total/max(.01,time.monotonic()-start)
+                if "_meter" in opts:
+                    opts["_meter"]["speed"] = f"Fusion {fps_now:.1f} fps"
+                progress(f"Fusion V2 · {len(devices)} GPU · {matched}/{total} image matches · {fps_now:.1f} fps")
+        if previous:
+            old,oldmat,_,_,oldneighbors = previous
+            pending.append((old.copy(),(oldmat,oldneighbors)))
         dispatch()
         if reader.wait() or writer is None:
             raise OSError("Video decoding failed")
@@ -217,6 +261,6 @@ def render(exe,clip,args,dest,opts,progress,stopped):
         if writer.wait() or not Path(out).stat().st_size:
             raise OSError("Video encoding failed")
         if stopped(): raise RuntimeError("Stopped.")
-        progress(f"Fusion V2 · {used}/{total} frames matched on {len(devices)} GPU")
+        progress(f"Fusion V2 · {matched}/{total} frames matched on {len(devices)} GPU · {total/(time.monotonic()-start):.1f} fps")
         Path(out).rename(dest)
         return True
