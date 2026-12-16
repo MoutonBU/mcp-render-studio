@@ -196,6 +196,9 @@ class Desk(W.QWidget):
         button(take_row,"Play",lambda:self.play_take(self.take.currentIndex()))
         button(take_row,"Reuse seed",self.reuse_seed)
         inspector.addWidget(self.take_box)
+        self.ranking = label(inspector,"")
+        self.ranking.setWordWrap(True)
+        self.ranking.hide()
         self.review = button(inspector,"Review in Advanced",self.win.toggle_cut)
         self.finalize = button(inspector,"Finish selected take",lambda:edit._take_add(self.node),True)
         self.message = label(inspector,"")
@@ -488,12 +491,25 @@ class Desk(W.QWidget):
             self.seed.blockSignals(False)
         self.take_box.setVisible(ready)
         if ready:
-            labels = ["%d · %s" % (i+1,(t.get("recipe") or {}).get("seed","—")) + (" · Soft?" if t.get("soft") else "")
+            import h3_ranking
+            labels = [("★ " if t.get("rank")==1 else "")+"Take %d" % (i+1) + (f" · #{t['rank']}" if t.get("rank") else "") + (" · Soft?" if t.get("soft") else "")
                       for i,t in enumerate(pending["takes"])]
             if labels != [self.take.itemText(i) for i in range(self.take.count())]:
                 self.take.clear()
                 self.take.addItems(labels)
             self.take.setCurrentIndex(min(n.tk_sel,len(labels)-1))
+            for i,t in enumerate(pending["takes"]):
+                seed = (t.get("recipe") or {}).get("seed","—")
+                tip = f"Seed {seed}" + ("\n"+h3_ranking.explanation(t) if t.get("rank") else "")
+                self.take.setItemData(i,tip,Qt.ItemDataRole.ToolTipRole)
+            chosen = pending["takes"][self.take.currentIndex()]
+            self.take.setToolTip(self.take.currentData(Qt.ItemDataRole.ToolTipRole))
+            if chosen.get("rank"):
+                self.ranking.setText(h3_ranking.explanation(chosen).rsplit("\n",1)[0]+"\n"+self.take.toolTip().split("\n")[0])
+                self.ranking.setToolTip(self.take.toolTip())
+            self.ranking.setVisible(bool(chosen.get("rank")))
+        else:
+            self.ranking.hide()
         self.review.setVisible(ready)
         self.finalize.setVisible(ready)
         if ready:

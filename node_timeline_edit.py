@@ -962,7 +962,12 @@ def _takes_rebuild(self):
             lab = "Take %d%s" % (k + 1, " (draft)" if pend.get("draft") or t.get("draft") else "")
         else:                                                                       # no hunt waiting: the first button is the clip on the timeline, the rest are its other takes
             lab = "On the timeline" if k == 0 else "Other take %d" % k
+        if t.get("rank"):
+            lab += f" · Rank {t['rank']}"
         b = QPushButton(lab)
+        if t.get("rank"):
+            import h3_ranking
+            b.setToolTip(h3_ranking.explanation(t))
         b.setCheckable(True)
         b.setChecked(k == self.tk_sel)
         b.setIcon(QIcon(_take_icon(t.get("preview") or t["path"], 1.0)))

@@ -89,6 +89,11 @@ def message(result):
     pending = result.get("pending")
     if pending:
         takes = pending["takes"]
+        best = next((i+1 for i,t in enumerate(takes) if t.get("rank")==1),None)
+        if best:
+            if all(t.get("soft") for t in takes):
+                return f"All takes look soft. Take {best} ranked first. Consider regenerating before finishing."
+            return f"Take {best} ranked first. Review the motion and detail before finishing."
         soft = [str(i+1) for i,t in enumerate(takes) if t.get("soft")]
         if soft:
             return "Possible soft focus on take " + ", ".join(soft) + ". Inspect the original before finishing."

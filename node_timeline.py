@@ -6,6 +6,7 @@ exist, and the join is a dissolve over those shared frames, with the sound cross
 import json
 import h3_profiles as hp
 import h3_quality as hq
+import h3_ranking
 import mot_enhance
 import arch_reference
 import os
@@ -793,7 +794,7 @@ def run_timeline(c, g):
             norm.append(dst)
         new_items, new_norm = list(items), list(norm)
         recipe = dict(items[sel].get("recipe") or {}) if act == 5 else {}
-        soft = {}
+        soft,metrics = {},{}
         pngs = []
         if act != 3 and paths:
             prog("Preparing H3 references from original images…")
@@ -1039,13 +1040,19 @@ def run_timeline(c, g):
             hd = head
             base_p0 = base_p
             import h3_prompt
+            rater = h3_ranking.Rater(original_images) if nt>1 and "MiniMaxH3" in wf_text else None
             for step in range(nc):
                 outs = []
                 for tk in range(nt):
                     sd = (seed0 + tk * 1000003 + step * 104729) % (2 ** 31 - 1) if act != 5 else seed0      # far apart seeds
                     base_p = h3_prompt.vary(base_p0, tk) if (nt > 1 and vary_camera and M.SETTINGS.get("seed_hunt_vary", True) and "MiniMaxH3" in wf_text) else base_p0     # a different camera move per draft
                     gp_, gn_ = gen_one(hd, tail, sd, "step%d_take%d" % (step + 1, tk + 1) if (nt > 1 or nc > 1) else "0_0")
-                    soft[gp_] = hq.soft_take(gp_) if "MiniMaxH3" in wf_text else False
+                    if rater is not None:
+                        prog(f"Checking detail and motion on take {tk+1} of {nt}…")
+                        metrics[gp_] = rater.measure(gp_)
+                        soft[gp_] = metrics[gp_].get("soft",False)
+                    else:
+                        soft[gp_] = hq.soft_take(gp_) if "MiniMaxH3" in wf_text else False
                     outs.append((gp_, gn_, sd, hd, base_p))
                     base_p = base_p0
                     if nt > 1 and nc == 1 and act in (0, 1, 2, 4, 6):          # seed hunt: this take goes into the takes tab as soon as it is made
@@ -1089,7 +1096,8 @@ def run_timeline(c, g):
                     else:
                         join_pieces(pcs, pv, drop_end=0)
                     make_poster(pv)
-                    takes_.append(dict(path=o[0], preview=pv, soft=soft[o[0]], recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=o[4], aspect=aspect, arch_reference=lock, original_images=original_images, pins=[(x["path"], x["sec"]) for x in pin_src])))
+                    takes_.append(dict(path=o[0], preview=pv, soft=soft[o[0]], quality=metrics.get(o[0],{}), recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=o[4], aspect=aspect, arch_reference=lock, original_images=original_images, pins=[(x["path"], x["sec"]) for x in pin_src])))
+                h3_ranking.rank(takes_)
                 return dict(items=items + refs, pending=dict(act=act, at=at, draft=bool(dr), loop=(act == 2), ctx=ctx, head=bool(head) and a is not None, tail=bool(tail), takes=takes_))
             for step, outs in enumerate(made):
                 tl_ = tail if step == len(made) - 1 else None
@@ -1137,6 +1145,7 @@ def run_timeline(c, g):
         g.items = r["items"]
         if r.get("pending"):
             g.pending = r["pending"]
+            g.tk_sel = next((i for i,t in enumerate(g.pending["takes"]) if t.get("rank")==1),0)
             try:
                 import timeline_history
                 timeline_history.push(g, r["pending"], g.prompt.toPlainText())
@@ -1144,8 +1153,8 @@ def run_timeline(c, g):
                 pass
             g.refresh()
             try:
-                t0 = r["pending"]["takes"][0]
-                video_show(g, t0.get("preview") or t0["path"])         # the first take is on show at the top at once (click a take to play it)
+                t0 = r["pending"]["takes"][g.tk_sel]
+                video_show(g, t0.get("preview") or t0["path"])
             except Exception:
                 pass
             return

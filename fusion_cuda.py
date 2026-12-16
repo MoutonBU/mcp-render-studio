@@ -57,8 +57,15 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
         float agree=__saturatef((corr-.65f)*3.8f)*__saturatef(1.f-fabsf(r-s)/12.f)
                      *__saturatef(1.f-err/100.f)*__saturatef(1.f-fabsf(src[k]-ref[k])/22.f);
         float gain=__saturatef((vb-va)/(vb+4.f)*2.f);
+        // Reduce deblurring on already crisp edges. Favour temporal agreement
+        // over stronger edges, especially for the more distant neighbours.
+        float weight=agree*(temporal==2?.52f:1.f);
+        float crisp=__saturatef(1.f-va/1500.f);
         float detail=(ref[k]-r)-(src[k]-s);
-        acc[k]+=agree*(.12f+.28f*gain)*fminf(9.f,fmaxf(-9.f,detail));
+        float delta=weight*(.22f+.46f*gain*crisp)*fminf(8.f,fmaxf(-8.f,detail));
+        acc[k]+=delta;
+        acc[k+w*h]+=weight;
+        acc[k+2*w*h]+=fabsf(delta);
         return;
     }
     gate*=__saturatef((vb-va)/(vb+1.f)*2.f);
@@ -66,11 +73,15 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
     float change=amount*gate*fminf(11.f,fmaxf(-11.f,delta));
     dst[k]=(unsigned char)__float2int_rn(fminf(255.f,fmaxf(0.f,src[k]+change)));
 }
-extern "C" __global__ void finish(unsigned char *dst,const float *acc,int w,int h){
+extern "C" __global__ void finish(unsigned char *dst,const unsigned char *src,const float *acc,int w,int h){
     int x=blockIdx.x*blockDim.x+threadIdx.x,y=blockIdx.y*blockDim.y+threadIdx.y;
     if(x>=w||y>=h) return;
     int k=y*w+x;
-    dst[k]=(unsigned char)__float2int_rn(fminf(255.f,fmaxf(0.f,dst[k]+fminf(4.f,fmaxf(-4.f,acc[k])))));
+    float agreement=fabsf(acc[k])/fmaxf(.01f,acc[k+2*w*h]);
+    float change=agreement*acc[k]/fmaxf(1.65f,acc[k+w*h]);
+    // Never stack a large still correction and a temporal correction.
+    float net=dst[k]-src[k]+fminf(4.f,fmaxf(-4.f,change));
+    dst[k]=(unsigned char)__float2int_rn(fminf(255.f,fmaxf(0.f,src[k]+fminf(8.f,fmaxf(-8.f,net)))));
 }
 """
 P = C.c_void_p
@@ -133,7 +144,7 @@ class Device:
                 self.warp,self.restore,self.finish = P(),P(),P()
                 for func,name in ((self.warp,b"warp"),(self.restore,b"restore"),(self.finish,b"finish")):
                     check(d.cuModuleGetFunction(C.byref(func),self.mod,name))
-                for size in (reference.nbytes,w*h*4,w*h,w*h,36,128*96*8,w*h,w*h*4):
+                for size in (reference.nbytes,w*h*4,w*h,w*h,36,128*96*8,w*h,w*h*12):
                     ptr = P()
                     check(d.cuMemAlloc_v2(C.byref(ptr),C.c_size_t(size)))
                     self.buffers.append(ptr)
@@ -181,13 +192,15 @@ class Device:
             else:
                 check(d.cuMemcpyDtoD_v2(out,src,C.c_size_t(w*h)))
             if neighbors:
-                check(d.cuMemsetD32_v2(acc,0,C.c_size_t(w*h)))
-                for image,identity,offsets in neighbors:
+                check(d.cuMemsetD32_v2(acc,0,C.c_size_t(3*w*h)))
+                for item in neighbors:
+                    image,identity,offsets = item[:3]
+                    distance = item[3] if len(item)>3 else 1
                     if image.nbytes!=w*h or not image.flags.c_contiguous:
                         raise ValueError("Invalid adjacent frame")
                     check(d.cuMemcpyHtoD_v2(other,P(image.ctypes.data),C.c_size_t(w*h)))
-                    transfer(other,w,h,identity,offsets,1)
-                launch(self.finish,out,acc,I(w),I(h))
+                    transfer(other,w,h,identity,offsets,distance)
+                launch(self.finish,out,src,acc,I(w),I(h))
             check(d.cuMemcpyDtoH_v2(P(frame.ctypes.data),out,C.c_size_t(w*h)))
             return frame
         finally:
