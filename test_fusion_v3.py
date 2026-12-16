@@ -14,6 +14,23 @@ class FusionTests(unittest.TestCase):
         self.assertTrue((fusion.compose_motion(a,a,160,96)[2,2]==2).all())
         self.assertTrue((fusion.compose_motion(a,-4*a,160,96)[2,2]==1000).all())
 
+    def test_three_step_pan(self):
+        a = np.full((6,8,2),4,np.float32)
+        for start,end in ((1,2),(2,1)):
+            shift = fusion.compose_motion(start*a,end*a,160,96,start,end)
+            self.assertTrue((shift[2,2]==12).all())
+
+    def test_full_window(self):
+        z = np.zeros((6,8,2),np.float32)
+        win = fusion.Window(160,96,None)
+        with patch.object(fusion,"motion_pair",return_value=(z,z)):
+            for i in range(7):
+                ready = win.add(np.full(160*96,i,np.uint8),None)
+        frame,(_,neighbors) = ready
+        self.assertTrue(frame.flags.writeable)
+        self.assertEqual(sorted(n[3] for n in neighbors),[1,1,2,2,3,3])
+        self.assertTrue(all(not n[0].flags.writeable for n in neighbors))
+
     def window(self,cut=None):
         z = np.zeros((6,8,2),np.float32)
         pairs = [(None,None) if i==cut else (z,z) for i in range(1,6)]
@@ -25,7 +42,7 @@ class FusionTests(unittest.TestCase):
         return [sorted(int(n[0].flat[0]) for n in item[1][1]) for item in out if item]
 
     def test_window(self):
-        self.assertEqual(self.window(),[[1,2],[0,2,3],[0,1,3,4],[1,2,4,5],[2,3,5],[3,4]])
+        self.assertEqual(self.window(),[[1,2,3],[0,2,3,4],[0,1,3,4,5],[0,1,2,4,5],[1,2,3,5],[2,3,4]])
 
     def test_cut(self):
         self.assertEqual(self.window(3),[[1,2],[0,2],[0,1],[4,5],[3,5],[3,4]])
@@ -50,3 +67,36 @@ class RankingTests(unittest.TestCase):
     def test_failed_decode(self):
         with patch.object(ranking.cv,"VideoCapture",side_effect=ranking.cv.error()):
             self.assertEqual(ranking.Rater([]).measure("bad"),{})
+
+
+class NaturalDetailTests(unittest.TestCase):
+    def test_cuda_texture_and_edge_protection(self):
+        import os
+        if os.environ.get("MOT_TEST_DUAL_GPU")!="1":
+            self.skipTest("Set MOT_TEST_DUAL_GPU=1 on a dual CUDA system")
+        import cv2 as cv
+        import fusion_cuda
+        x = np.indices((360,640))[1]
+        texture = cv.GaussianBlur(np.where(x%7<4,140,40).astype(np.uint8),(0,0),.85)
+        soft = cv.GaussianBlur(texture,(0,0),1.05)
+        edge = np.where(x<320,40,190).astype(np.uint8)
+        offsets = np.zeros((96,128,2),np.float32)
+        identity = np.eye(3,dtype=np.float32)
+        results = []
+        for gpu in (0,1):
+            device = fusion_cuda.Device(gpu,np.zeros((1,1),np.uint8),640,360)
+            def recover(src,ref):
+                ref.flags.writeable = False
+                nearby = [(ref,identity,offsets,i) for i in (1,1,2,2,3,3)]
+                return device.apply(src.copy(),(None,nearby),.65)
+            try:
+                result = recover(soft,texture)
+                results.append(result)
+                self.assertLess(cv.absdiff(result,texture).mean(),cv.absdiff(soft,texture).mean())
+                self.assertLessEqual(cv.absdiff(result,soft).max(),5)
+                np.testing.assert_array_equal(recover(soft,255-texture),soft)
+                np.testing.assert_array_equal(recover(texture,texture),texture)
+                np.testing.assert_array_equal(recover(edge,np.where(x<320,20,220).astype(np.uint8)),edge)
+            finally:
+                device.close()
+        np.testing.assert_array_equal(*results)

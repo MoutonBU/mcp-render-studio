@@ -32,6 +32,18 @@ extern "C" __global__ void warp(const unsigned char *r, float *out,
     out[i]=(temporal?0.f:16.f)+(temporal?1.f:0.85882353f)*((1-dy)*((1-dx)*r[j]+dx*r[j+1])
                           +dy*((1-dx)*r[j+rw]+dx*r[j+rw+1]));
 }
+// Limit changes to real local contrast. Suppress ringing beside hard edges.
+__device__ float natural(const unsigned char *src,int k,int w,float delta){
+    float center=src[k],lo=center,hi=center;
+    for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){
+        float p=src[k+j*w+i];
+        lo=fminf(lo,p); hi=fmaxf(hi,p);
+    }
+    float span=hi-lo;
+    float protect=__saturatef((104.f-span)/64.f);
+    float margin=fminf(4.f,span*.18f)*protect;
+    return fminf(hi-center+margin,fmaxf(lo-center-margin,delta*protect));
+}
 extern "C" __global__ void restore(const unsigned char *src,const float *ref,
     unsigned char *dst,int w,int h,float amount,float *acc,int temporal) {
     int x=blockIdx.x*blockDim.x+threadIdx.x,y=blockIdx.y*blockDim.y+threadIdx.y;
@@ -59,10 +71,13 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
         float gain=__saturatef((vb-va)/(vb+4.f)*2.f);
         // Reduce deblurring on already crisp edges. Favour temporal agreement
         // over stronger edges, especially for the more distant neighbours.
-        float weight=agree*(temporal==2?.52f:1.f);
+        float weight=agree*(temporal==3?.30f:(temporal==2?.60f:1.f));
         float crisp=__saturatef(1.f-va/1500.f);
         float detail=(ref[k]-r)-(src[k]-s);
-        float delta=weight*(.22f+.46f*gain*crisp)*fminf(8.f,fmaxf(-8.f,detail));
+        // Prefer aligned finer texture to soft copies. Keep weak changes
+        // from washing out detail that only the current frame contains.
+        weight*=.55f+.45f*gain;
+        float delta=weight*(.12f+.76f*gain*crisp)*fminf(8.f,fmaxf(-8.f,detail));
         acc[k]+=delta;
         acc[k+w*h]+=weight;
         acc[k+2*w*h]+=fabsf(delta);
@@ -70,17 +85,19 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
     }
     gate*=__saturatef((vb-va)/(vb+1.f)*2.f);
     float delta=(ref[k]-r)-(src[k]-s);
-    float change=amount*gate*fminf(11.f,fmaxf(-11.f,delta));
+    float change=amount*gate*(1.f+.20f*__saturatef(1.f-va/500.f))*fminf(10.f,fmaxf(-10.f,delta));
+    change=natural(src,k,w,fminf(8.f,fmaxf(-8.f,change)));
     dst[k]=(unsigned char)__float2int_rn(fminf(255.f,fmaxf(0.f,src[k]+change)));
 }
 extern "C" __global__ void finish(unsigned char *dst,const unsigned char *src,const float *acc,int w,int h){
     int x=blockIdx.x*blockDim.x+threadIdx.x,y=blockIdx.y*blockDim.y+threadIdx.y;
     if(x>=w||y>=h) return;
     int k=y*w+x;
+    if(x<2||y<2||x>=w-2||y>=h-2||acc[k]==0.f) return;
     float agreement=fabsf(acc[k])/fmaxf(.01f,acc[k+2*w*h]);
-    float change=agreement*acc[k]/fmaxf(1.65f,acc[k+w*h]);
+    float change=agreement*acc[k]/fmaxf(1.35f,acc[k+w*h]);
     // Never stack a large still correction and a temporal correction.
-    float net=dst[k]-src[k]+fminf(4.f,fmaxf(-4.f,change));
+    float net=natural(src,k,w,dst[k]-src[k]+fminf(5.f,fmaxf(-5.f,change)));
     dst[k]=(unsigned char)__float2int_rn(fminf(255.f,fmaxf(0.f,src[k]+fminf(8.f,fmaxf(-8.f,net)))));
 }
 """
@@ -128,6 +145,7 @@ class Device:
         self.w,self.h = w,h
         self.rh,self.rw = reference.shape
         self.buffers = []
+        self.resident = {}
         self.driver = d = C.WinDLL("nvcuda.dll")
         code = program()
         check(d.cuInit(0))
@@ -144,7 +162,7 @@ class Device:
                 self.warp,self.restore,self.finish = P(),P(),P()
                 for func,name in ((self.warp,b"warp"),(self.restore,b"restore"),(self.finish,b"finish")):
                     check(d.cuModuleGetFunction(C.byref(func),self.mod,name))
-                for size in (reference.nbytes,w*h*4,w*h,w*h,36,128*96*8,w*h,w*h*12):
+                for size in (reference.nbytes,w*h*4,w*h,w*h,36,128*96*8,w*h,w*h*12,*([w*h]*6)):
                     ptr = P()
                     check(d.cuMemAlloc_v2(C.byref(ptr),C.c_size_t(size)))
                     self.buffers.append(ptr)
@@ -168,7 +186,7 @@ class Device:
     def apply(self,frame,matrix,amount):
         d = self.driver
         w,h = self.w,self.h
-        ref,warped,src,out,m,flow,other,acc = self.buffers
+        ref,warped,src,out,m,flow,other,acc,*slots = self.buffers
         still,neighbors = matrix
         matrix,field = still if still is not None else (None,None)
         if frame.nbytes<w*h or not frame.flags.c_contiguous or not frame.flags.writeable:
@@ -198,8 +216,23 @@ class Device:
                     distance = item[3] if len(item)>3 else 1
                     if image.nbytes!=w*h or not image.flags.c_contiguous:
                         raise ValueError("Invalid adjacent frame")
-                    check(d.cuMemcpyHtoD_v2(other,P(image.ctypes.data),C.c_size_t(w*h)))
-                    transfer(other,w,h,identity,offsets,distance)
+                    # Retain the host view until eviction so addresses cannot
+                    # be recycled. Mutable external inputs bypass the cache.
+                    key = image.ctypes.data
+                    if image.flags.writeable:
+                        buf = other
+                        check(d.cuMemcpyHtoD_v2(buf,P(key),C.c_size_t(w*h)))
+                    elif key in self.resident:
+                        view,buf = self.resident.pop(key)
+                        self.resident[key] = view,buf
+                    else:
+                        if len(self.resident)==len(slots):
+                            _,buf = self.resident.pop(next(iter(self.resident)))
+                        else:
+                            buf = slots[len(self.resident)]
+                        check(d.cuMemcpyHtoD_v2(buf,P(key),C.c_size_t(w*h)))
+                        self.resident[key] = image,buf
+                    transfer(buf,w,h,identity,offsets,distance)
                 launch(self.finish,out,src,acc,I(w),I(h))
             check(d.cuMemcpyDtoH_v2(P(frame.ctypes.data),out,C.c_size_t(w*h)))
             return frame

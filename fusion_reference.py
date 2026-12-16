@@ -136,7 +136,7 @@ def motion_pair(flow,a,b,w,h):
     return checked(ab,ba),checked(ba,ab)
 
 
-def compose_motion(first,second,w,h):
+def compose_motion(first,second,w,h,first_steps=1,second_steps=1):
     """Follow the first displacement into the next field. Never bridge a cut."""
     if first is None or second is None:
         return None
@@ -147,43 +147,52 @@ def compose_motion(first,second,w,h):
     combined = first+second_at
     # Reject reversals, accelerated foreground and occlusions rather than
     # transporting a texture two frames along a guessed trajectory.
-    error = cv.absdiff(first,second_at)
+    # Compare per-frame velocity when one field spans two intervals.
+    error = cv.absdiff(first if first_steps==1 else first/first_steps,
+                       second_at if second_steps==1 else second_at/second_steps)
     bad = (error[:,:,0]+error[:,:,1]>max(2.5,max(w,h)/500))
     combined[bad] = 1000
     return combined
 
 
 class Window:
-    """Two-frame lookahead with immutable luma planes shared by both CUDA lanes."""
+    """Three-frame lookahead with immutable luma planes shared by both CUDA lanes."""
     def __init__(self,w,h,flow):
         self.w,self.h,self.flow = w,h,flow
         self.frames = []
         self.identity = np.eye(3,dtype=np.float32)
-        self.last_pair = None
+        self.links = []
 
     def add(self,frame,matrix):
         w,h = self.w,self.h
         y = frame[:w*h].reshape(h,w)
         thumb = cv.resize(y,(min(w,448),min(h,288)),interpolation=cv.INTER_AREA)
+        # Only the output copy is writable. Workers can reuse these source
+        # planes across consecutive jobs without re-uploading them.
+        frame.flags.writeable = False
+        y.flags.writeable = False
         neighbors = []
         if self.frames:
-            prev = self.frames[-1]
-            forward,back = motion_pair(self.flow,prev[2],thumb,w,h)
-            if forward is not None:
-                prev[3].append((y,self.identity,forward,1))
-                neighbors.append((prev[0][:w*h],self.identity,back,1))
-                if len(self.frames)==2 and self.last_pair[0] is not None:
-                    older = self.frames[0]
-                    ahead = compose_motion(self.last_pair[0],forward,w,h)
-                    behind = compose_motion(back,self.last_pair[1],w,h)
-                    older[3].append((y,self.identity,ahead,2))
-                    neighbors.append((older[0][:w*h],self.identity,behind,2))
-            self.last_pair = forward,back
+            ahead,behind = motion_pair(self.flow,self.frames[-1][2],thumb,w,h)
+            self.links.append((ahead,behind))
+            for distance,older in enumerate(reversed(self.frames),1):
+                if distance>1:
+                    forward,back = self.links[-distance]
+                    if forward is None:
+                        break
+                    ahead = compose_motion(forward,ahead,w,h,second_steps=distance-1)
+                    behind = compose_motion(behind,back,w,h,first_steps=distance-1)
+                if ahead is None or behind is None:
+                    break
+                older[3].append((y,self.identity,ahead,distance))
+                neighbors.append((older[0][:w*h],self.identity,behind,distance))
         self.frames.append((frame,matrix,thumb,neighbors))
-        if len(self.frames)==3:
+        if len(self.frames)==4:
             return self.pop()
 
     def pop(self):
+        if self.links:
+            self.links.pop(0)
         frame,matrix,_,neighbors = self.frames.pop(0)
         return frame.copy(),(matrix,neighbors)
 
@@ -204,7 +213,7 @@ def render(exe,clip,args,dest,opts,progress,stopped):
     base = [exe,"-v","error","-nostdin"]
     flags = getattr(subprocess,"CREATE_NO_WINDOW",0)
     dual = engine.want_both_gpus()
-    progress("Fusion V3 · matching original image…")
+    progress("Fusion V4 · matching original image…")
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp, ExitStack() as stack:
         out = str(Path(tmp)/"result.mp4")
         def launch(cmd,**kwargs):
@@ -292,7 +301,7 @@ def render(exe,clip,args,dest,opts,progress,stopped):
                 fps_now = total/max(.01,time.monotonic()-start)
                 if "_meter" in opts:
                     opts["_meter"]["speed"] = f"Fusion {fps_now:.1f} fps"
-                progress(f"Fusion V3 · {len(devices)} GPU · {matched}/{total} image matches · {fps_now:.1f} fps")
+                progress(f"Fusion V4 · {len(devices)} GPU · {matched}/{total} image matches · {fps_now:.1f} fps")
         while window.frames:
             pending.append(window.pop())
             if len(pending)==len(devices):
@@ -305,6 +314,6 @@ def render(exe,clip,args,dest,opts,progress,stopped):
         if writer.wait() or not Path(out).stat().st_size:
             raise OSError("Video encoding failed")
         if stopped(): raise RuntimeError("Stopped.")
-        progress(f"Fusion V3 · {matched}/{total} frames matched on {len(devices)} GPU · {total/(time.monotonic()-start):.1f} fps")
+        progress(f"Fusion V4 · {matched}/{total} frames matched on {len(devices)} GPU · {total/(time.monotonic()-start):.1f} fps")
         Path(out).rename(dest)
         return True
