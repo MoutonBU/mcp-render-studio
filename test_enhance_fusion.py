@@ -40,3 +40,37 @@ class FusionTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,"Stopped"):
                 fusion.inspect_clip({"path":"sample.mp4"},2,lambda:True)
             cap.return_value.release.assert_called_once()
+
+    def test_reference_selection(self):
+        from types import SimpleNamespace
+        node = SimpleNamespace(canvas=None,items=[dict(path="take",recipe={"original_images":["a.png"]})])
+        opts = me.settings(dict(mode=3))
+        import node_canvas  # Initialise media plug-ins in application order.
+        with patch("node_media.pics_in",return_value=[SimpleNamespace(path="b.png")]):
+            self.assertEqual(me.with_references(node,opts,dict(path="take"))["references"],["a.png","b.png"])
+            self.assertEqual(me.with_references(node,dict(opts,fusion_image="off"))["references"],[])
+            self.assertEqual(me.with_references(node,dict(opts,fusion_image="c.png"))["references"],["c.png"])
+        self.assertNotIn("references",opts)
+
+    def test_motion_and_rejection(self):
+        from fusion_reference import Tracker
+        from pathlib import Path
+        import tempfile
+        import cv2 as cv
+        import numpy as np
+        rng = np.random.default_rng(2)
+        image = rng.integers(0,256,(360,640),dtype=np.uint8)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"ref.png"
+            cv.imencode(".png",image)[1].tofile(str(path))
+            track = Tracker([path])
+            self.assertIsNotNone(track.matrix(image))
+            matrix,flow = track.matrix(np.roll(image,3,axis=1))
+            self.assertAlmostEqual(matrix[0,2],-3,delta=.7)
+            self.assertEqual(flow.shape,(96,128,2))
+            self.assertIsNone(track.matrix(np.zeros_like(image)))
+            self.assertIsNone(Tracker([path]).matrix(rng.integers(0,256,image.shape,dtype=np.uint8)))
+
+    def test_no_sharpen_on_failed_match(self):
+        opts = self.options(("soft",True,True,True))
+        self.assertNotIn("cas=",fusion.chain(dict(opts,reference_skipped=True)))

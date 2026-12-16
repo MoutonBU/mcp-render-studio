@@ -65,6 +65,8 @@ def chain(opts):
         steps.append(f"atadenoise=s=5:p=1:0a={a}:0b={b}")
     if style==2:
         steps.append("hqdn3d=1.1:0.9:1.0:0.8")
+    if opts.get("reference_skipped"):
+        return ",".join(steps) or "null"
     strength = {"soft":(.37,.56,.18),"normal":(.16,.30,.10),"sharp":(.04,.10,.03)}[detail][style]
     steps.append(f"cas=strength={strength}:planes=1")
     return ",".join(steps)

@@ -977,7 +977,7 @@ def _final_join(c, g):
     refs = [it for it in g.items if it.get("ref")]
 
     import mot_enhance
-    enhance_options = dict(g.enhance_options)
+    enhance_options = mot_enhance.with_references(g,g.enhance_options)
 
     def work(prog):
         prog("Joining the clips...")

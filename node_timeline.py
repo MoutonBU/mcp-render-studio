@@ -686,6 +686,7 @@ def run_timeline(c, g):
     if act == 5:
         lock = dict(items[sel]["recipe"].get("arch_reference") or {})
     paths = [p.path for p in pics]
+    original_images = list(paths)
     try:
         constraints, crop = arch_reference.guidance(lock,paths)
         if constraints:
@@ -717,7 +718,7 @@ def run_timeline(c, g):
     draft = g.draft.currentIndex() in (1, 3)                 # previews at half size (seed hunt)
     dual = g.draft.currentIndex() in (2, 3)                  # whatever is made for real (every action, Remake, Add to timeline) goes through dual stage
     fixed_seed = g.fixed_seed
-    enhance_options = dict(g.enhance_options)
+    enhance_options = mot_enhance.with_references(g,g.enhance_options)
     n_takes = g.takes.currentIndex() + 1
     n_chain = (g.steps.currentIndex() + 1) if act == 0 else 1
     if n_chain > 1:
@@ -1014,7 +1015,7 @@ def run_timeline(c, g):
                         try:
                             at_l = (sel + 1 if items else 0) if act == 6 else (len(items) if act == 2 else (sel if act == 4 else a + 1))
                             g._lt.got.emit(dict(act=act, at=at_l, draft=bool(dr), loop=(act == 2), ctx=ctx, head=bool(head) and a is not None, tail=bool(tail), live=True, total_takes=nt,
-                                                takes=[dict(path=o[0], recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=o[4], aspect=aspect, arch_reference=lock, pins=[(x["path"], x["sec"]) for x in pin_src])) for o in outs]))
+                                                takes=[dict(path=o[0], recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=o[4], aspect=aspect, arch_reference=lock, original_images=original_images, pins=[(x["path"], x["sec"]) for x in pin_src])) for o in outs]))
                             prog("Take %d of %d is ready: look at it under Generate while the rest are made." % (len(outs), nt))
                         except Exception:
                             pass
@@ -1051,11 +1052,11 @@ def run_timeline(c, g):
                     else:
                         join_pieces(pcs, pv, drop_end=0)
                     make_poster(pv)
-                    takes_.append(dict(path=o[0], preview=pv, recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=o[4], aspect=aspect, arch_reference=lock, pins=[(x["path"], x["sec"]) for x in pin_src])))
+                    takes_.append(dict(path=o[0], preview=pv, recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=o[4], aspect=aspect, arch_reference=lock, original_images=original_images, pins=[(x["path"], x["sec"]) for x in pin_src])))
                 return dict(items=items + refs, pending=dict(act=act, at=at, draft=bool(dr), loop=(act == 2), ctx=ctx, head=bool(head) and a is not None, tail=bool(tail), takes=takes_))
             for step, outs in enumerate(made):
                 tl_ = tail if step == len(made) - 1 else None
-                mk = lambda o: dict(head=o[3], tail=tl_, seed=o[2], total=total, prompt=o[4], aspect=aspect, arch_reference=lock, pins=[(x["path"], x["sec"]) for x in pin_src])
+                mk = lambda o: dict(head=o[3], tail=tl_, seed=o[2], total=total, prompt=o[4], aspect=aspect, arch_reference=lock, original_images=original_images, pins=[(x["path"], x["sec"]) for x in pin_src])
                 item = dict(path=outs[0][0], gen=True, head=bool(o_head(outs[0])), tail=bool(tl_), loop=(act == 2 or (act == 5 and items[sel].get("loop"))), recipe=mk(outs[0]), ctx=ctx, draft=bool(dr), alts=[dict(path=o[0], recipe=mk(o)) for o in outs[1:]])
                 gn = outs[0][1]
                 if act == 5:

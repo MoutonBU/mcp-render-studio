@@ -1,0 +1,222 @@
+"""Track a local still against the shot and restore supported texture on NVIDIA GPUs."""
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+import cv2 as cv
+import numpy as np
+
+
+def small(y):
+    h,w = y.shape
+    ratio = min(1.,800/max(w,h))
+    return cv.resize(y,(round(w*ratio),round(h*ratio)),interpolation=cv.INTER_AREA)
+
+
+def transform(a,b):
+    if len(a)<15:
+        return None
+    m,mask = cv.findHomography(a,b,cv.RANSAC,2.,maxIters=400)
+    if m is None or mask.sum()<max(15,len(a)*.42):
+        return None
+    keep = mask.ravel().astype(bool)
+    if cv.contourArea(cv.convexHull(a[keep]))<1800:
+        return None
+    return m,keep
+
+
+def scale(small_shape,large_shape):
+    y,x = np.array(large_shape)/small_shape
+    return np.array([[x,0,(x-1)/2],[0,y,(y-1)/2],[0,0,1.]])
+
+
+class Tracker:
+    def __init__(self,paths):
+        self.flow = cv.DISOpticalFlow_create(cv.DISOPTICAL_FLOW_PRESET_ULTRAFAST)
+        self.paths = paths
+        self.orb = cv.ORB_create(1500,fastThreshold=9)
+        self.ref = None
+        self.points = None
+        self.misses = 0
+        self.prev = None
+
+    def match(self,frame):
+        k,d = self.orb.detectAndCompute(frame,None)
+        if d is None:
+            return False
+        best = 0
+        for path in self.paths:
+            if self.ref is None:
+                try:
+                    image = cv.imdecode(np.fromfile(path,np.uint8),cv.IMREAD_GRAYSCALE)
+                except (OSError,cv.error):
+                    continue
+                if image is None or min(image.shape)<32:
+                    continue
+                thumb = cv.resize(image,(frame.shape[1],frame.shape[0]),interpolation=cv.INTER_AREA)
+                p,b = self.orb.detectAndCompute(thumb,None)
+            else:
+                image,thumb,p,b = self.ref
+            if b is None or len(b)<2:
+                continue
+            matches = [i for i,j in cv.BFMatcher(cv.NORM_HAMMING).knnMatch(d,b,k=2)
+                       if i.distance < .77*j.distance]
+            a = np.float32([k[i.queryIdx].pt for i in matches])
+            r = np.float32([p[i.trainIdx].pt for i in matches])
+            fit = transform(a,r)
+            if fit and fit[1].sum()>best:
+                _,keep = fit
+                best = keep.sum()
+                self.points = a[keep][:300],r[keep][:300]
+                self.path = path
+                chosen = image,thumb,p,b
+        if best:
+            self.misses = 0
+            self.ref = chosen
+            self.paths = [self.path]
+        return bool(best)
+
+    def matrix(self,y):
+        f = small(y)
+        if self.points is None:
+            if self.misses%10 or not self.match(f):
+                self.misses += 1
+                return None
+        a,r = self.points
+        thumb = self.ref[1]
+        # Follow visible landmarks between frames. Refine local offsets against
+        # the original below, without blending pixels from successive frames.
+        if self.prev is None:
+            pts,good = a,np.ones(len(a),dtype=bool)
+        else:
+            pts,mask,diff = cv.calcOpticalFlowPyrLK(self.prev,f,a,None,winSize=(19,19),maxLevel=2)
+            good = (mask.ravel()!=0)&(diff.ravel()<18)
+        fit = transform(pts[good],r[good])
+        if not fit:
+            self.points = self.prev = None
+            self.misses = 0
+            return None
+        m,keep = fit
+        self.prev = f
+        self.points = pts[good][keep],r[good][keep]
+        # Skip implausible perspective changes and cuts.
+        h,w = f.shape
+        corners = np.float32([[0,0],[w,0],[w,h],[0,h]])
+        polygon = cv.perspectiveTransform(corners[None],m)[0]
+        if not cv.isContourConvex(polygon) or not .10*thumb.size<cv.contourArea(polygon,oriented=True)<6*thumb.size:
+            self.points = self.prev = None
+            return None
+        full = scale(thumb.shape,self.ref[0].shape) @ m @ np.linalg.inv(scale(f.shape,y.shape))
+        warped = cv.warpPerspective(thumb,m,(w,h),flags=cv.INTER_LINEAR|cv.WARP_INVERSE_MAP,
+                                    borderMode=cv.BORDER_REPLICATE)
+        field = self.flow.calc(f,warped,None)
+        field = cv.resize(field,(128,96),interpolation=cv.INTER_AREA)
+        np.clip(field,-5,5,out=field)
+        field *= (y.shape[1]/w,y.shape[0]/h)
+        return np.ascontiguousarray(full,dtype=np.float32),field
+
+
+def render(exe,clip,args,dest,opts,progress,stopped):
+    import engine, fusion_cuda, mot_enhance
+    paths = opts["references"]
+    tracker = Tracker(paths)
+    cap = cv.VideoCapture(str(clip["path"]))
+    w,h = (int(cap.get(prop)) for prop in (cv.CAP_PROP_FRAME_WIDTH,cv.CAP_PROP_FRAME_HEIGHT))
+    fps = cap.get(cv.CAP_PROP_FPS)
+    cap.release()
+    if os.name!="nt" or min(w,h)<64 or not 0<fps<=240 or w%2 or h%2:
+        return False
+    base = [exe,"-v","error","-nostdin"]
+    flags = getattr(subprocess,"CREATE_NO_WINDOW",0)
+    dual = engine.want_both_gpus()
+    progress("Fusion V2 · matching original image…")
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp, ExitStack() as stack:
+        out = str(Path(tmp)/"result.mp4")
+        def launch(cmd,**kwargs):
+            proc = subprocess.Popen(base+cmd,creationflags=flags,stderr=subprocess.DEVNULL,**kwargs)
+            def close():
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
+                if proc.stdout: proc.stdout.close()
+                if proc.stdin and not proc.stdin.closed:
+                    try: proc.stdin.close()
+                    except OSError: pass
+            stack.callback(close)
+            return proc
+        size = w*h*3//2
+        reader = launch(args+["-an","-vf",f"fps={fps}","-pix_fmt","yuv420p","-f","rawvideo","-"],stdout=subprocess.PIPE)
+        # Trim the audio input only. The decoded video already has the exact
+        # frame count and applying -t again can cut off a rounded output frame.
+        sound = list(args)
+        if "-t" in sound:
+            duration = sound.pop(sound.index("-t")+1)
+            sound.remove("-t")
+            sound = ["-t",duration]+sound
+        devices,lanes,queue = [],[],[]
+        writer = None
+        used = total = 0
+        amount = (.65,.82,.42)[opts["style"]]
+        def flush():
+            frame,future = queue.pop(0)
+            if future:
+                future.result()
+            writer.stdin.write(memoryview(frame))
+        pending = []
+        def dispatch():
+            nonlocal used
+            for frame,matrix in pending:
+                future = None
+                if matrix is not None:
+                    lane = used%len(devices)
+                    future = lanes[lane].submit(devices[lane].apply,frame,matrix,amount)
+                    used += 1
+                queue.append((frame,future))
+            pending.clear()
+            while len(queue)>len(devices):
+                flush()
+        while True:
+            if stopped():
+                raise RuntimeError("Stopped.")
+            frame = np.empty(size,np.uint8)
+            n = reader.stdout.readinto(frame)
+            if n==0: break
+            if n!=size: raise OSError("Incomplete frame")
+            matrix = tracker.matrix(frame[:w*h].reshape(h,w))
+            if writer is None:
+                if matrix is None:
+                    return False
+                for i in range(2 if dual else 1):
+                    device = fusion_cuda.Device(i,tracker.ref[0],w,h)
+                    stack.callback(device.close)
+                    devices.append(device)
+                    lanes.append(stack.enter_context(ThreadPoolExecutor(max_workers=1)))
+                vf = mot_enhance.filters(dict(opts,motion_finished=True))
+                if opts.get("protect",True) and opts.get("fusion_temporal"):
+                    vf = "atadenoise=s=5:p=1:0a=0.012:0b=0.022,"+vf
+                if opts["style"]==2:
+                    vf = "hqdn3d=1.1:0.9:1.0:0.8,"+vf
+                codec = "hevc_nvenc" if opts["size"]==3 else "h264_nvenc"
+                writer = launch(["-f","rawvideo","-pix_fmt","yuv420p","-s",f"{w}x{h}","-r",str(fps),
+                                 "-i","pipe:0",*sound,"-map","0:v:0","-map","1:a:0?","-vf",vf,
+                                 "-c:v",codec,"-gpu","0","-preset","p4","-cq","15","-b:v","0",
+                                 "-c:a","aac","-b:a","192k","-movflags","+faststart",out],stdin=subprocess.PIPE)
+            pending.append((frame,matrix))
+            total += 1
+            if len(pending)==len(devices):
+                dispatch()
+            if total%12==2:
+                progress(f"Fusion V2 · {len(devices)} GPU · {used}/{total} matched · {Path(tracker.path).name}")
+        dispatch()
+        if reader.wait() or writer is None:
+            raise OSError("Video decoding failed")
+        while queue: flush()
+        writer.stdin.close()
+        if writer.wait() or not Path(out).stat().st_size:
+            raise OSError("Video encoding failed")
+        if stopped(): raise RuntimeError("Stopped.")
+        progress(f"Fusion V2 · {used}/{total} frames matched on {len(devices)} GPU")
+        Path(out).rename(dest)
+        return True

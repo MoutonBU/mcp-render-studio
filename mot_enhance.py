@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import time
 
-MODES = ("Fast · local filters", "Pro · Real-ESRGAN", "Ultra · SeedVR2", "Fusion · adaptive detail")
+MODES = ("Fast · local filters", "Pro · Real-ESRGAN", "Ultra · SeedVR2", "Fusion V2 · original image")
 TEXTURES = ("Off","Balanced","Strong","Auto by detail preset")
 STYLES = ("Natural", "Architecture", "Clean up noise")
 SIZES = ("Original size", "1080p", "4K", "8K")
@@ -21,9 +21,32 @@ def settings(data=None):
                 rate=index("rate",RATES), auto=data.get("auto") is True)
     if data.get("texture") in (0,1,2):
         opts["texture"] = index("texture",TEXTURES,3)
+    if isinstance(data.get("fusion_image"),str) and data["fusion_image"]:
+        opts["fusion_image"] = data["fusion_image"]
     if data.get("fusion_ai") is True:
         opts["fusion_ai"] = True
     return opts
+
+
+def with_references(node,options,clip=None):
+    """Snapshot connected originals on the UI thread for manual and H3 jobs."""
+    if options.get("mode")!=3:
+        return dict(options)
+    import node_media
+    chosen = options.get("fusion_image")
+    if chosen:
+        images = [] if chosen=="off" else [chosen]
+    else:
+        images = [pic.path for pic in node_media.pics_in(node.canvas,node)][:9]
+        if clip:
+            for item in getattr(node,"items",[]):
+                if item.get("path")==clip["path"]:
+                    images = list((item.get("recipe") or {}).get("original_images",[]))+images
+                    break
+        lock = (getattr(node,"arch_reference",{}) or {}).get("path")
+        if lock and lock not in images:
+            images.append(lock)
+    return dict(options,references=list(dict.fromkeys(images)))
 
 
 def draft_filter(w,h):
@@ -81,7 +104,20 @@ def process(exe, clip, dest, opts, preview, progress, stopped):
         args += ["-t",str(duration)]
     if opts.get("mode")==3:
         import enhance_fusion
-        opts = enhance_fusion.plan(clip,duration,opts,progress,stopped)
+        references = opts.get("references")
+        opts = enhance_fusion.plan(clip,duration,dict(opts,fusion_ai=False) if references else opts,progress,stopped)
+        if references:
+            import fusion_reference
+            try:
+                if fusion_reference.render(exe,clip,args,dest,opts,progress,stopped):
+                    return str(dest)
+                reason = "No reliable image match"
+            except (OSError,RuntimeError,AttributeError,ValueError,enhance_fusion.cv.error) as exc:
+                if stopped() or str(exc)=="Stopped.":
+                    raise RuntimeError("Stopped.") from exc
+                reason = str(exc)[:100]
+            progress(f"{reason} · using local video only")
+            opts = dict(opts,reference_skipped=True)
     if opts.get("mode") in (1,2):
         import mot_ai
         try:
@@ -105,7 +141,7 @@ def encode(exe,args,dest,opts,progress,stopped):
     import engine
     description = STYLES[opts["style"]]
     if opts.get("mode")==3:
-        description = "Fusion · " + opts["fusion_detail"] + " input · " + description
+        description = ("Fusion V2 · video only · " + opts["fusion_detail"] + " input · " + description)
     dual = "-vf" in args and os.name=="nt" and engine.want_both_gpus()
     prefix = [exe,"-nostdin","-hide_banner","-loglevel","error"]
     flags = getattr(subprocess,"CREATE_NO_WINDOW",0)
@@ -238,20 +274,51 @@ def show(node):
     texture.setToolTip("Recover missing texture from the original without extra sharpening. Auto uses Strong for Architecture, Balanced for Natural and Off for noise cleanup. Strong may bring back grain.")
     form.addRow("Source texture",texture)
     fields["texture"] = texture
+    original = W.QComboBox()
+    original.addItem("Auto · linked originals","")
+    original.addItem("Video only","off")
+    images = with_references(node,{"mode":3},clip)["references"]
+    selected_image = opts.get("fusion_image","")
+    if selected_image and selected_image!="off" and selected_image not in images:
+        images.append(selected_image)
+    for path in images:
+        original.addItem(Path(path).name,path)
+    original.setCurrentIndex(max(0,original.findData(selected_image)))
+    original.setMinimumWidth(80)
+    original.setSizeAdjustPolicy(W.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    browse = W.QPushButton("Browse…")
+    def choose():
+        path,_ = W.QFileDialog.getOpenFileName(d,"Original image","","Images (*.jpg *.jpeg *.png *.webp *.tif *.tiff *.bmp)")
+        if path:
+            if original.findData(path)<0:
+                original.addItem(Path(path).name,path)
+            original.setCurrentIndex(original.findData(path))
+    browse.clicked.connect(choose)
+    image_row = W.QHBoxLayout()
+    image_row.addWidget(original,1)
+    image_row.addWidget(browse)
+    form.addRow("Original image",image_row)
     note = W.QLabel()
     note.setWordWrap(True)
     form.addRow(note)
     def describe(i):
         texture.setEnabled(i in (1,2))
+        form.setRowVisible(texture,i in (1,2))
+        form.setRowVisible(image_row,i==3)
         desc = ("Fast sharpens fine detail using local contrast. Choose Clean up noise for grainy footage.", "Pro restores each frame separately. Fine textures may shimmer.",
                 "Ultra uses neighbouring frames and matches colour. Generated details can differ from the original.",
-                "Fusion samples opening frames to adjust sharpening and reduce flicker. Choose Natural for people or Clean up noise for grainy clips.")[i]
+                "Fusion V2 blends matching texture without sharpening. Unmatched areas keep the video.")[i]
         if i in (1,2):
             desc += " AI up to 1080p. Source texture can recover finer detail before resizing. Missing weights download on first use."
-        if dual:
-            desc += (" GPU 2 decodes and GPU 1 encodes supported formats." if i in (0,3) else
+        if i==3 and (original.currentData()=="off" or not (images or original.currentData())):
+            desc = "Video only. Connect an original or browse for one to recover matching texture."
+        elif dual:
+            desc += (" Both GPUs share matched frames." if i==3 else " GPU 2 decodes and GPU 1 encodes supported formats." if i==0 else
                      " Two GPUs process separate sections when the built-in engine is free. Short clips may use one.")
         note.setText(desc+" Frame rate changes repeat or drop frames.")
+        note.setMinimumHeight(note.heightForWidth(410)+4)
+        if d.isVisible():
+            d.adjustSize()
     fields["mode"].currentIndexChanged.connect(describe)
     describe(opts["mode"])
     protect = W.QCheckBox()
@@ -261,7 +328,8 @@ def show(node):
     allow_ai.setChecked(opts.get("fusion_ai",False))
     def update_protection():
         fusion = fields["mode"].currentIndex()==3
-        allow_ai.setVisible(fusion)
+        uses_image = original.currentData()!="off" and bool(original.currentData() or images)
+        allow_ai.setVisible(fusion and not uses_image)
         allow_ai.setEnabled(fields["style"].currentIndex()!=2)
         if fusion:
             protect.setEnabled(True)
@@ -272,6 +340,8 @@ def show(node):
         protect.setEnabled(bool(fields["mode"].currentIndex()))
         protect.setText("Preserve structure and stabilise moving detail" if motion else "Keep source colour and 40% of original luminance")
         protect.setToolTip("Align nearby frames and limit unsupported AI detail. Uses additional CPU time." if motion else "Blend the source back into each restored frame.")
+    original.currentIndexChanged.connect(update_protection)
+    original.currentIndexChanged.connect(lambda *_: describe(fields["mode"].currentIndex()))
     fields["mode"].currentIndexChanged.connect(update_protection)
     fields["style"].currentIndexChanged.connect(update_protection)
     update_protection()
@@ -282,7 +352,7 @@ def show(node):
     form.addRow(auto)
     text("Runs after existing Finish settings. Drafts stay unchanged. Manual rendering appends a new clip.")
     def save():
-        node.enhance_options = dict(fusion_ai=allow_ai.isChecked(),protect=protect.isChecked(),auto=auto.isChecked(),**{k:w.currentIndex() for k,w in fields.items()})
+        node.enhance_options = dict(fusion_image=original.currentData(),fusion_ai=allow_ai.isChecked(),protect=protect.isChecked(),auto=auto.isChecked(),**{k:w.currentIndex() for k,w in fields.items()})
         node.canvas.touch()
         d.accept()
     def launch(trial):
@@ -291,7 +361,7 @@ def show(node):
         save()
         canvas = node.canvas
         canvas._stopped = False
-        options = dict(node.enhance_options)
+        options = with_references(node,node.enhance_options,clip)
         dst = node_media.new_video_path(canvas,"enhance preview" if trial else "enhanced")
         def work(progress):
             path = process(node_media.ffmpeg_exe(),clip,dst,options,trial,progress,lambda:canvas._stopped)
