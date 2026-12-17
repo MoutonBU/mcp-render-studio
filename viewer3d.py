@@ -1580,7 +1580,7 @@ def render_background(W, H, cam, backdrop=None, look="natural"):
     return img
 
 
-def render(parts, cam, W, H, backdrop=None, lod=False, look="natural", textures=True, mode="color", edge=9.0):
+def render(parts, cam, W, H, backdrop=None, lod=False, look="natural", textures=True, mode="color", edge=9.0, depth_out=None):
     """parts: list of (mesh, kind) with kind 'terrain' (the map's ground, drawn first), 'ground' (your own terrain model) or 'solid'; a solid may carry a ground clip height as a third item.
     Painter's algorithm (far to near), simple sun shading, texture-mapped triangles. mode "depth" draws a depth map instead (near is white, far is black, sky is black). Returns a QImage."""
     L = LOOKS.get(look, LOOKS["natural"])
@@ -1690,6 +1690,8 @@ def render(parts, cam, W, H, backdrop=None, lod=False, look="natural", textures=
         zn = max(1.0, min((t[0] for t in allt), default=1.0))
         ds = sorted(t[0] for t in allt)
         zf = max(zn * 3.0, ds[int(len(ds) * 0.93)] if ds else 100.0)          # the far end of the grey scale is where most of the picture ends, so the greys use their full range
+        if depth_out is not None:
+            depth_out.update(near=zn,far=zf)
         lg = math.log(zf / zn)
         p.setPen(Qt.PenStyle.NoPen)
         for dpt, poly, _c, _sh, _tx, _tex in allt:

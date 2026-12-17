@@ -1,0 +1,421 @@
+"""Edit persistent attachment points on a generation card."""
+import copy
+from pathlib import Path
+from PySide6.QtCore import Qt, QPointF, QRectF
+from PySide6.QtGui import QPainter, QColor, QImageReader
+from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,
+    QCheckBox,QInputDialog,QListWidget,QDoubleSpinBox,QWidget,QMessageBox)
+import scene_lock as sl
+
+
+def target_for(c,g):
+    if g.kind=="roomangle":
+        from node_roomangle import room_roles
+        return room_roles(c,g)[1]
+    if g.kind=="angle":
+        from node_angle import roles
+        return roles(c,g)[1]
+    return next((n for n in c.inputs_of(g) if n.out_type=="image" and n.path
+                 and not getattr(n,"depth",False) and not getattr(n,"room_proj",False)),None)
+
+
+class Preview(QWidget):
+    def __init__(self, path, click):
+        super().__init__()
+        self.click = click
+        self.setMinimumSize(480,320)
+        self.setCursor(Qt.CursorShape.CrossCursor)
+        self.points = {}
+        reader = QImageReader(path)
+        reader.setAutoTransform(True)
+        reader.setScaledSize(reader.size().scaled(1600,1000,Qt.AspectRatioMode.KeepAspectRatio))
+        self.image = reader.read()
+        if self.image.isNull():
+            raise ValueError("Could not open this target image.")
+
+    def frame(self):
+        size = self.image.size().scaled(self.size(),Qt.AspectRatioMode.KeepAspectRatio)
+        return QRectF((self.width()-size.width())/2,(self.height()-size.height())/2,
+                      size.width(),size.height())
+
+    def paintEvent(self,event):
+        p = QPainter(self)
+        p.fillRect(self.rect(),QColor("#101215"))
+        r = self.frame()
+        p.drawImage(r,self.image)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for number,(x,y) in self.points.items():
+            pt = QPointF(r.left()+x*r.width(),r.top()+y*r.height())
+            p.setPen(QColor("#101215"))
+            p.setBrush(QColor("#c7f570"))
+            p.drawEllipse(pt,11,11)
+            p.drawText(QRectF(pt.x()-11,pt.y()-11,22,22),Qt.AlignmentFlag.AlignCenter,str(number))
+        p.end()
+
+    def mousePressEvent(self,e):
+        r,q = self.frame(),e.position()
+        if r.contains(q) and e.button()==Qt.MouseButton.LeftButton:
+            self.click((q.x()-r.left())/r.width(),(q.y()-r.top())/r.height())
+
+
+def edit(c,g):
+    if g.busy:
+        return
+    target = target_for(c,g)
+    state = copy.deepcopy(getattr(g,"scene_lock",{}))
+    d = QDialog(c)
+    d.setWindowTitle("MOT Scene Lock")
+    d.resize(1060,650)
+    layout = QVBoxLayout(d)
+    enable = QCheckBox("Lock scene across camera angles")
+    enable.setChecked(state.get("enabled",True))
+    layout.addWidget(enable)
+    note = QLabel("Use the new camera view first, then finished references and the matching depth map. "
+                  "Only the camera moves. Pins guide the generator and cannot guarantee exact placement.")
+    note.setWordWrap(True)
+    layout.addWidget(note)
+    pins = state.setdefault("pins",[])
+    path = str(target.path) if target and target.path else ""
+    if path and Path(path).is_file():
+        depth = next((n.path for n in c.inputs_of(g) if getattr(n,"depth",False) and n.path),None)
+        key = sl.identity(path)
+        line = QHBoxLayout()
+        layout.addLayout(line,1)
+        panel = QVBoxLayout()
+        info = QLabel()
+        info.setFixedWidth(265)
+        info.setWordWrap(True)
+        panel.addWidget(info)
+        items = QListWidget()
+        items.setFixedWidth(265)
+        panel.addWidget(items,1)
+        lens = QDoubleSpinBox()
+        lens.setRange(15,135)
+        lens.setPrefix("Horizontal FOV   ")
+        lens.setSuffix("°")
+        lens.setValue(state.get("fov",65))
+        panel.addWidget(lens)
+        align = QCheckBox("Match existing points")
+        panel.addWidget(align)
+        matches = {}
+        native = sl.native(path)
+        view = sl.view_for(state,path) if pins else native
+
+        def button(title,fn):
+            b = QPushButton(title)
+            b.clicked.connect(fn)
+            panel.addWidget(b)
+            return b
+
+        def refresh():
+            row = items.currentRow()
+            items.clear()
+            preview.points = {}
+            for i,p in enumerate(pins):
+                xy = matches.get(i) if align.isChecked() else (view.project(p["xyz"]) if view else None)
+                items.addItem(f"{i+1}   {p['name']}"+("" if xy else "  ·  —"))
+                if xy:
+                    preview.points[i+1] = xy
+            items.setCurrentRow(max(0,min(row,len(pins)-1)))
+            preview.update()
+            lens.setEnabled(align.isChecked() or not pins and not native)
+            if align.isChecked():
+                text = (f"{len(matches)} matched. Select each landmark and click its new position. "
+                        "Use at least six spread across different depths, then fit the camera.")
+            elif view:
+                if state.get("pose") and state.get("target")==key and view is not native:
+                    text = f"Estimated camera · {state['pose']['error']:.2f}% mean fit error. Check all pins. Visibility is approximate."
+                elif view.scene.startswith("relative:"):
+                    text = "Estimated 3D from depth. Match landmarks for each new imported angle."
+                else:
+                    text = "3D camera and depth loaded. Hidden points are marked with a dash."
+            elif pins:
+                text = "Different camera. Match points to align this view or reset to start a new scene."
+            else:
+                text = ("Connected depth · set the horizontal lens angle before placing pins." if depth else
+                        "Prompt only. Add a depth map or capture with depth in the Room or Site viewer to place 3D points.")
+            info.setText(text)
+
+        def click(x,y):
+            nonlocal view
+            if align.isChecked():
+                i = items.currentRow()
+                if i>=0:
+                    matches[i] = [x,y]
+                    refresh()
+                    items.setCurrentRow(min(i+1,len(pins)-1))
+                return
+            try:
+                if not view and not pins and depth:
+                    view = sl.relative(path,depth,lens.value())
+                if not view or (state.get("pose") and state.get("target")==key):
+                    info.setText("Add points on the source view with its depth map.")
+                    return
+                xyz = view.lift(x,y)
+            except (OSError,ValueError) as ex:
+                info.setText(str(ex))
+                return
+            name,ok = QInputDialog.getText(d,"Name attachment point","Object and fixed point, e.g. sink tap base")
+            if ok and name.strip():
+                if not pins:
+                    state.update(scene=view.scene,source=key,target=key,fov=lens.value(),depth=depth)
+                    state.pop("pose",None)
+                pins.append(dict(name=" ".join(name.split())[:96],xyz=xyz))
+                refresh()
+                items.setCurrentRow(len(pins)-1)
+            elif not pins:
+                view = native
+
+        def fit():
+            nonlocal view
+            if not align.isChecked():
+                align.setChecked(True)
+                return
+            try:
+                pose = sl.align([pins[i]["xyz"] for i in matches],list(matches.values()),
+                                preview.image.width()/preview.image.height(),lens.value())
+            except ValueError as ex:
+                info.setText(str(ex))
+                return
+            state.update(target=key,pose=pose)
+            view = sl.view_for(state,path)
+            align.setChecked(False)
+            refresh()
+
+        def remove():
+            if items.currentRow()>=0:
+                pins.pop(items.currentRow())
+                matches.clear()
+                if not pins:
+                    reset()
+                refresh()
+
+        def reset():
+            nonlocal view
+            pins.clear()
+            keep = {k:state[k] for k in ("detail","detail_paths") if k in state}
+            state.clear()
+            state.update(keep)
+            state["pins"] = pins
+            matches.clear()
+            view = native
+            align.setChecked(False)
+            refresh()
+
+        preview = Preview(path,click)
+        line.addWidget(preview,1)
+        line.addLayout(panel)
+        align.toggled.connect(refresh)
+        button("Fit camera",fit)
+        button("Remove selected point",remove)
+        button("Reset points",reset)
+        layout.addWidget(QLabel("Click a fixed surface to name a point. Save on this card or duplicate it for another view."))
+        refresh()
+    else:
+        layout.addWidget(QLabel("Connect a camera image to place or inspect pins."))
+    row = QHBoxLayout()
+    layout.addLayout(row)
+    row.addStretch()
+    for name,fn in (("Cancel",d.reject),("Save",d.accept)):
+        b = QPushButton(name)
+        b.clicked.connect(fn)
+        row.addWidget(b)
+    if d.exec():
+        state["enabled"] = enable.isChecked()
+        g.scene_lock = state
+        update_button(g)
+        c.touch()
+
+
+def update_button(g):
+    if hasattr(g,"scene_btn"):
+        active = getattr(g,"scene_lock",{}).get("enabled")
+        g.scene_btn.setText("Lock on" if active else "Scene Lock")
+        g.scene_btn.setToolTip("MOT Scene Lock · set up 3D points and camera guidance")
+
+
+def open_editor(c,g):
+    try:
+        edit(c,g)
+    except (OSError,ValueError,KeyError) as ex:
+        QMessageBox.warning(c,"MOT Scene Lock",str(ex))
+
+
+def focus(c,g):
+    c.scene().clearSelection()
+    g.setSelected(True)
+    c.ensureVisible(g)
+    c.touch()
+    c.refresh_costs()
+
+
+def angle(c,source,exterior):
+    g = c.add_tool("roomangle",source.pos()+QPointF(source.w+110,0))
+    g.mode_cb.setCurrentIndex(int(exterior))
+    g.ref_path = source.path
+    g.ref_btn.setText("Reference: "+Path(source.path).name[:18])
+    g.scene_lock = copy.deepcopy(getattr(source,"scene_lock",{}))
+    g.scene_lock.pop("detail",None)
+    g.scene_lock.pop("detail_paths",None)
+    g.scene_lock["enabled"] = True
+    update_button(g)
+    g.update_roles()
+    g.status.setText("Reference saved. Connect the new camera view and depth or use the viewer.")
+    focus(c,g)
+    return g
+
+
+class Selection(Preview):
+    box = None
+    origin = None
+
+    def mousePressEvent(self,e):
+        if e.button()==Qt.MouseButton.LeftButton and self.frame().contains(e.position()):
+            self.origin = e.position()
+            self.box = None
+            self.update()
+
+    def mouseMoveEvent(self,e):
+        if self.origin is not None:
+            self.box = QRectF(self.origin,e.position()).normalized().intersected(self.frame())
+            self.update()
+
+    def mouseReleaseEvent(self,e):
+        self.mouseMoveEvent(e)
+        self.origin = None
+
+    def paintEvent(self,e):
+        super().paintEvent(e)
+        if self.box:
+            from PySide6.QtGui import QPen
+            p = QPainter(self)
+            p.setPen(QPen(QColor("#c7f570"),2))
+            p.setBrush(QColor(160,215,90,38))
+            p.drawRect(self.box)
+            p.end()
+
+    def region(self):
+        if not self.box or min(self.box.width(),self.box.height())<6:
+            return None
+        r = self.frame()
+        return ((self.box.left()-r.left())/r.width(),(self.box.top()-r.top())/r.height(),
+                self.box.width()/r.width(),self.box.height()/r.height())
+
+
+def detail(c,source):
+    from PySide6.QtWidgets import QLineEdit,QFormLayout,QProgressDialog
+    from node_canvas import _Work
+    import scene_detail
+    if getattr(source,"_detail_busy",False):
+        return
+    store,path = c.store,source.path
+    folder = Path(store).parent/"node_images"/"detail"
+    d = QDialog(c)
+    d.setWindowTitle("MOT Scene Lock · Detail shot")
+    d.resize(1120,640)
+    layout = QVBoxLayout(d)
+    layout.addWidget(QLabel("Draw a box around the subject. The complete image stays connected. The camera moves around your selection."))
+    row = QHBoxLayout()
+    layout.addLayout(row,1)
+    try:
+        preview = Selection(path,None)
+    except ValueError as ex:
+        QMessageBox.warning(c,"Detail shot",str(ex))
+        return
+    row.addWidget(preview,1)
+    form = QFormLayout()
+    row.addLayout(form)
+    subject = QLineEdit()
+    subject.setPlaceholderText("Tap, oven, outdoor light…")
+    form.addRow("Subject",subject)
+
+    def spin(title,lo,hi,value,suffix):
+        b = QDoubleSpinBox()
+        b.setRange(lo,hi)
+        b.setValue(value)
+        b.setSuffix(suffix)
+        form.addRow(title,b)
+        return b
+
+    side = spin("Left − / right +",-20,20,3,"°")
+    rise = spin("Lower − / higher +",-20,20,3,"°")
+    closer = spin("Move closer",0,40,0,"%")
+    centre = QCheckBox("Centre the selected subject")
+    form.addRow(centre)
+    if sl.native(path):
+        form.addRow(QLabel("Using the saved camera and depth"))
+        lens = None
+    else:
+        lens = spin("Horizontal FOV",20,120,65,"°")
+    notes = QLineEdit()
+    notes.setPlaceholderText("Keep the scullery in view…")
+    form.addRow("Direction",notes)
+    help_text = QLabel("Start with a small move. Unseen surfaces will need AI reconstruction. "
+                       "The guide uses local depth estimation when camera data is missing. "
+                       "Model files may download on first use. No generation runs until you press Generate.")
+    help_text.setWordWrap(True)
+    help_text.setMaximumWidth(310)
+    form.addRow(help_text)
+    make = QPushButton("Create camera guide")
+    form.addRow(make)
+    make.clicked.connect(lambda: d.accept() if preview.region() else help_text.setText("Draw a box first."))
+    if not d.exec():
+        return
+    args = (path,folder,preview.region(),side.value(),rise.value(),closer.value(),centre.isChecked(),
+            lens.value() if lens else 65,subject.text().strip(),notes.text().strip())
+    progress = QProgressDialog("Preparing full scene…","Hide",0,0,c)
+    progress.setWindowTitle("Detail shot")
+    progress.show()
+    worker = _Work(lambda report:scene_detail.build(*args,report),c)
+    source._detail_busy = True
+
+    def done(result,error):
+        source._detail_busy = False
+        progress.close()
+        progress.deleteLater()
+        if c.store!=store or source not in c.nodes or source.path!=path:
+            return
+        if error or not result:
+            QMessageBox.warning(c,"Detail shot",error or "No guide produced.")
+            return
+        place_detail(c,source,result)
+
+    worker.progress.connect(progress.setLabelText)
+    worker.done.connect(done)
+    worker.finished.connect(worker.deleteLater)
+    c._threads.append(worker)
+    worker.start()
+
+
+def place_detail(c,source,result):
+    guide,depth,text,share,measured = result
+    pos = source.pos()+QPointF(source.w+100,0)
+    inputs = []
+    for path,title in ((guide,"New camera · guide"),(source.path,"Approved full view"),(depth,"New camera · depth")):
+        card = c.add_image(path,pos,title=title)
+        if card is None:
+            QMessageBox.warning(c,"Detail shot","Could not open "+path)
+            return
+        inputs.append(card)
+        pos += QPointF(0,card.h+40)
+    inputs[2].site = inputs[2].depth = True
+    g = c.add_tool("gen",inputs[0].pos()+QPointF(inputs[0].w+110,0),title="Detail shot")
+    models = [g.model.itemText(i) for i in range(g.model.count())]
+    preferred = source.model.currentText() if hasattr(source,"model") else ""
+    for name in [preferred]+[s for s in models if "nano banana" in s.lower()]+models:
+        if name in models and (c.win.workflow_by_name(name) or {}).get("router"):
+            g.model.setCurrentText(name)
+            break
+    g.auto_cb.setChecked(False)
+    g.cont_cb.setChecked(False)
+    g.prompt.setPlainText(text)
+    g.scene_lock = dict(enabled=True,detail=True,detail_paths=[card.path for card in inputs])
+    previous = getattr(source,"scene_lock",{})
+    if previous.get("pins") and sl.view_for(previous,guide):
+        g.scene_lock.update(scene=previous["scene"],pins=copy.deepcopy(previous["pins"]))
+    update_button(g)
+    for i,card in enumerate(inputs):
+        c.connect_nodes(card,g,i)
+    g.status.setText(("Saved" if measured else "Estimated")+" depth · %.0f%% projected coverage. Review before generating."%(share*100))
+    focus(c,g)
+    return g

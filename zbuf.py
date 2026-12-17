@@ -45,7 +45,7 @@ LAST_Z = None
 LAST_SOLID = None
 
 
-def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True, glass=False, rng=None):
+def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True, glass=False, rng=None, depth_out=None):
     """The picture as a QImage. mode "color": flat-shaded surfaces in their colours on a pale sky, with glass laid over what is behind it. mode "depth": near is white, far is black, sky black;
     glass shows as its own grey value, mixed in by how see-through it is (like V-Ray's refraction/opacity in the Z-depth). ss = supersampling (2 = smoother edges, 4x the work)."""
     global LAST_SOLID
@@ -173,7 +173,10 @@ def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True, glass=F
         return img
     if mode == "depth":
         global LAST_Z
-        LAST_Z = (zbuf.reshape(h, w).copy(), w, h)
+        local_z = zbuf.reshape(h, w).copy()
+        LAST_Z = (local_z, w, h)
+        if depth_out is not None:
+            depth_out["z"] = local_z
         vis_z = zbuf[np.isfinite(zbuf)]
         out = np.zeros((h, w), dtype=np.uint8)
         if len(vis_z):

@@ -1266,6 +1266,8 @@ class SiteViewer(QDialog):
     def _make_depth(self, n, W, H):
         """A depth map of this exact camera (near white, far black), so the AI knows what is in front of what; added to the canvas and connected to the Match angle card."""
         parts = list(self._parts())
+        transforms = [tuple(o.get(k) for k in ("name","scale","rot","ox","oy","oz")) for o in self.objs]
+        scene_id = "site:" + str(((self.site["lat"],self.site["lon"]) if self.site else None, transforms))
         cam = V.Camera(self.cam.target, self.cam.yaw, self.cam.pitch, self.cam.dist, self.cam.fov)
         dw = min(W, 1280)
         dh = int(round(dw * H / float(W)))
@@ -1275,7 +1277,17 @@ class SiteViewer(QDialog):
 
         def work(prog):
             prog("Making the depth map...")
-            im = V.render(parts, cam, dw, dh, backdrop=bd, mode="depth")
+            limits = {}
+            im = V.render(parts, cam, dw, dh, backdrop=bd, mode="depth",depth_out=limits)
+            try:
+                import scene_lock, zbuf
+                import numpy as np
+                g = zbuf._rgb(im)[:,:,0].astype(float)/255
+                z = limits["near"]*(limits["far"]/limits["near"])**(1-g)
+                shot = os.path.join(S.cache_dir("captures"), "site_view_%03d.png" % n)
+                scene_lock.capture(shot,cam,np.where(g>0,z,np.inf),scene_id)
+            except OSError:
+                prog("Could not save Scene Lock camera data.")
             if dw != W:
                 im = im.scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
             fp = os.path.join(S.cache_dir("captures"), "site_depth_%03d.png" % n)

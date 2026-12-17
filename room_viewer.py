@@ -2334,6 +2334,10 @@ class RoomViewer(QDialog):
         lens = self.eye.lens_now()
         parts = self._parts()
         want_depth = self.depth_cb.isChecked()
+        import hashlib
+        vertices = self.mesh[0]
+        fingerprint = hashlib.sha256(vertices[::max(1,len(vertices)//512)].tobytes()).hexdigest()
+        scene_id = "room:" + str(self.name) + ":" + fingerprint
         want_fuse = self.fuse_cb.isChecked()
         rng_shot = self.depth_rng()
         lock = dict(self.ref_lock) if (self.ref_lock and self.ref_lock.get("path") == self._ref_path()) else None
@@ -2386,7 +2390,14 @@ class RoomViewer(QDialog):
                 prog("Making the depth map...")
                 dw = min(W, 1280)
                 dh = int(round(dw * H / float(W)))
-                di = lrender(parts, cam, lens, dw, dh, mode="depth", rng=rng_shot)
+                depth_data = {}
+                di = lrender(parts, cam, lens, dw, dh, mode="depth", rng=rng_shot, depth_out=depth_data)
+                if lens.plain() and "z" in depth_data:
+                    try:
+                        import scene_lock
+                        scene_lock.capture(fp,cam,depth_data["z"],scene_id)
+                    except OSError:
+                        prog("Could not save Scene Lock camera data.")
                 rng_used = Z.LAST_RANGE
                 if dw != W:
                     di = di.scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)

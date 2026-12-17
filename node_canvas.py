@@ -837,6 +837,13 @@ class GenNode(Node):
             grow.addWidget(b)
         v.addLayout(grow)
         self.grow_row = grow
+        if self.kind in ("gen","angle","roomangle"):
+            import scene_lock_ui
+            self.scene_btn = QPushButton()
+            self.scene_btn.setFixedSize(80,20)
+            self.scene_btn.clicked.connect(lambda: scene_lock_ui.open_editor(canvas,self))
+            grow.insertWidget(1,self.scene_btn)
+            scene_lock_ui.update_button(self)
         import prompt_tools
         if not self.prompt.isHidden():
             grow.insertWidget(1, prompt_tools.big_button(gw, self.prompt, "Prompt"))
@@ -1461,6 +1468,8 @@ class GenNode(Node):
 
     def to_json(self):
         d = super().to_json()
+        if getattr(self,"scene_lock",None):
+            d["scene_lock"] = self.scene_lock
         d.update(self.extra_json(), history=self.history, hi=self.hi, took=getattr(self, "took", {}))
         return d
 
@@ -2381,6 +2390,9 @@ class NodeCanvas(QGraphicsView):
                 self.scene().clearSelection()
                 it.setSelected(True)
             if isinstance(it, GenNode):
+                if hasattr(it,"scene_btn") and not it.busy:
+                    import scene_lock_ui
+                    m.addAction("MOT Scene Lock…", lambda checked=False,n=it: scene_lock_ui.open_editor(self,n))
                 m.addAction("Run this node", lambda n=it: self.run_or_stop(n))
                 m.addAction("Run from this node (and everything after it)", lambda n=it: self.run_from(n))
                 if it.kind == "gen" and not it.busy:
@@ -2403,6 +2415,11 @@ class NodeCanvas(QGraphicsView):
                 else:
                     m.addAction("Open preview", lambda n=it: self.preview(n.path))
                 if it.out_type == "image" and not it.is_video and not getattr(it, "depth", False):
+                    import scene_lock_ui
+                    m.addAction("Detail shot…", lambda checked=False,n=it: scene_lock_ui.detail(self,n))
+                    angles = m.addMenu("New angle")
+                    for exterior,label in enumerate(("Interior","Exterior")):
+                        angles.addAction(label,lambda checked=False,n=it,out=exterior: scene_lock_ui.angle(self,n,out))
                     action = m.addAction("Create depth map", lambda checked=False, n=it: self.create_depth_map(n))
                     action.setEnabled(not getattr(it, "_making_depth", False))
                     action.setToolTip("Estimate depth locally from a picture or CAD view. White is near, black is far.")
@@ -3529,11 +3546,22 @@ class NodeCanvas(QGraphicsView):
             return False
         texts, lists, pics = self._gather(g)
         own = g.prompt.toPlainText().strip()
+        locked = getattr(g,"scene_lock",{}).get("enabled")
         ordered = self._mentioned_first(pics, own)
+        if locked:
+            import scene_lock_ui
+            target = scene_lock_ui.target_for(self,g)
+            if target not in ordered:
+                g.status.setText("Scene Lock needs a connected camera image.")
+                return False
+            if getattr(g,"scene_lock",{}).get("detail"):
+                ordered = list(pics)
+            else:
+                ordered = [target]+[n for n in ordered if n is not target]
         for i, n in enumerate(ordered):                       # @name becomes "picture 1" etc. for the model
             own = re.sub(r"@" + re.escape(n.title.replace(" ", "_")) + r"\.?", "picture %d" % (i + 1), own, flags=re.I)
         base = "\n".join(texts + ([own] if own else []))
-        if not base and not lists:
+        if not base and not lists and not locked:
             g.status.setText("Write a prompt first (or connect a Text node).")
             return False
         if w["needs_image"] and not ordered:
@@ -3615,6 +3643,7 @@ class NodeCanvas(QGraphicsView):
         lo = g.local_opts() if hasattr(g, "local_opts") else None
         if lo:
             job["local"] = lo
+        lock_target = ordered[0] if ordered else None
         if ordered and any(getattr(o, "orig_path", "") for o in ordered):
             leg = [t for o in ordered if getattr(o, "orig_path", "") for t in (getattr(o, "mark_legend", None) or [])]
             o0 = ordered[0]
@@ -3659,12 +3688,34 @@ class NodeCanvas(QGraphicsView):
             if getattr(picture, "depth", False):
                 base += (f"\nUse picture {index} as a relative depth map for geometry and perspective. "
                          "White is near and black is far. Ignore its grayscale appearance for colour and materials.")
+        lock = getattr(g,"scene_lock",{})
+        if lock.get("detail") and (not w.get("router") or cont or
+                                  [p.path for p in ordered[:3]]!=lock.get("detail_paths")):
+            self._finish(g,False,"Detail shot needs the projected view, original and depth. Choose a multi-image model and turn off Keep editing.")
+            return False
+        if lock.get("enabled"):
+            import scene_lock
+            try:
+                sent = list(ordered[:limit-offset])
+                if sent and lock_target is not None:
+                    sent[0] = lock_target
+                if sent and g.kind in ("angle","roomangle"):
+                    import scene_lock_ui
+                    sent[0] = scene_lock_ui.target_for(self,g) or sent[0]
+                guidance = scene_lock.prompt(lock,sent,offset)
+            except (ValueError,OSError,KeyError) as ex:
+                self._finish(g,False,str(ex))
+                return False
+            base = guidance + "\n" + base
+            g.last_prompt = base
+            g.prompt.setToolTip(base)
         if lo and "{{width}}" in json.dumps(w.get("wf") or {}):
             job["width"], job["height"] = local_size(lo["ratio"], lo["tier"], (job["width"], job["height"]) if ordered else None)
         final = bool(chain and job.get("tier_final"))
         if final:                                             # the steps ran at 2K: one last pass enlarges the finished picture to the size you chose
             items = items + ["Upscale this picture without changing anything."]
-        g._batch = {"w": w, "job": job, "base": base, "items": items, "i": 0, "chain": chain, "last": "", "final": final}
+        g._batch = {"scene_target": getattr(lock_target,"path","") if lock.get("enabled") else "",
+                    "w": w, "job": job, "base": base, "items": items, "i": 0, "chain": chain, "last": "", "final": final}
         g.used = None
         g.set_busy(True, gen_note or "Starting...")
         self._run_next(g)
@@ -3721,6 +3772,9 @@ class NodeCanvas(QGraphicsView):
             self.win.save_results(imgs, bt["w"]["name"])
             raise
         saved = self.win.save_results(processed, bt["w"]["name"])
+        if bt.get("scene_target") and saved:
+            import scene_lock
+            scene_lock.inherit(bt["scene_target"],saved)
         try:
             import cloud_client
             svgs = cloud_client.take_svg()
@@ -4166,6 +4220,10 @@ class NodeCanvas(QGraphicsView):
                 self._unloaded = []
             self._unloaded.append(dict(d))                      # kept exactly as saved, written back with the workspace, so nothing is lost
             return None
+        if n is not None and hasattr(n,"scene_btn") and d.get("scene_lock"):
+            import scene_lock_ui
+            n.scene_lock = d["scene_lock"]
+            scene_lock_ui.update_button(n)
         if n is not None and d.get("sz"):
             n.apply_size(d["sz"][0], d["sz"][1])
         if n is not None and d.get("tag") in TAGS:
