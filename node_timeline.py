@@ -950,6 +950,18 @@ def run_timeline(c, g):
                           hq.repeating_lines(pngs[0]))
 
             line_finals = set()
+            v2_finals = set()
+            use_v2 = dual and not dr and not tela_only and "MiniMaxH3" in wf_text
+            if use_v2 and not hp.supports_v2(cl):
+                prog("H3 · standard dual stage · restart the local engine to enable V2")
+                use_v2 = False
+
+            def take_recipe(o, end):
+                return dict(head=o[3], tail=end, seed=o[2], total=total, prompt=o[4],
+                            aspect=aspect, arch_reference=lock, original_images=original_images,
+                            line_final=o[0] in line_finals, generation_v2=o[0] in v2_finals,
+                            draft_quality=metrics.get(o[0],{}) if dr else recipe.get("draft_quality",{}),
+                            pins=[(x["path"], x["sec"]) for x in pin_src])
 
             def gen_one(hd, tl, seed, label):
                 import tela_engine as TE
@@ -1001,6 +1013,8 @@ def run_timeline(c, g):
                 if wf is None:
                     raise RuntimeError("This MiniMax H3 workflow cannot be used for the timeline. Pick a MiniMax H3 reference model.")
                 wf = VW.h3_pins(wf, pin_names)
+                original_ids = set(wf)
+                refined = False
                 lw, lh = wd, ht
                 if dr or dual:
                     lw, lh = low if profile else node_vedit._fast_sizes(wd, ht)
@@ -1015,6 +1029,10 @@ def run_timeline(c, g):
                         wf = hp.line_final(wf,(lw,lh),(wd,ht))
                     elif dual and not dr:
                         wf = hp.refine(wf, profile, low, (wd,ht)) if profile else VW.h3_dual(wf, lw, lh, wd, ht, up2d=upk)
+                    if use_v2:
+                        refined = hp.adaptive(wf, original_ids, recipe.get("draft_quality"), adapted)
+                        if refined:
+                            prog("H3 Generation V2 · adaptive second stage")
                     if profile:
                         prog(profile.name + (" draft" if dr else " dual stage · Sharp LMS") + " %dx%d" % ((lw,lh) if dr else (wd,ht)))
                 wf = VW.anyflow(wf)
@@ -1053,6 +1071,8 @@ def run_timeline(c, g):
                 gn = os.path.join(tmp, "gen_%s.mp4" % label)
                 if dual and not dr and adapted:
                     line_finals.add(gp)
+                if refined:
+                    v2_finals.add(gp)
                 _norm(gp, gn, wd, ht, draft_preview=bool(profile and dr))
                 return gp, gn
 
@@ -1083,7 +1103,7 @@ def run_timeline(c, g):
                         try:
                             at_l = (sel + 1 if items else 0) if act == 6 else (len(items) if act == 2 else (sel if act == 4 else a + 1))
                             g._lt.got.emit(dict(act=act, at=at_l, draft=bool(dr), loop=(act == 2), ctx=ctx, head=bool(head) and a is not None, tail=bool(tail), live=True, total_takes=nt,
-                                                takes=[dict(path=o[0], soft=soft[o[0]], recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=o[4], aspect=aspect, arch_reference=lock, original_images=original_images, line_final=o[0] in line_finals, pins=[(x["path"], x["sec"]) for x in pin_src])) for o in outs]))
+                                                takes=[dict(path=o[0], soft=soft[o[0]], recipe=take_recipe(o, tail)) for o in outs]))
                             prog("Take %d of %d is ready: look at it under Generate while the rest are made." % (len(outs), nt))
                         except Exception:
                             pass
@@ -1120,12 +1140,12 @@ def run_timeline(c, g):
                     else:
                         join_pieces(pcs, pv, drop_end=0)
                     make_poster(pv)
-                    takes_.append(dict(path=o[0], preview=pv, soft=soft[o[0]], quality=metrics.get(o[0],{}), recipe=dict(head=o[3], tail=tail, seed=o[2], total=total, prompt=o[4], aspect=aspect, arch_reference=lock, original_images=original_images, line_final=o[0] in line_finals, pins=[(x["path"], x["sec"]) for x in pin_src])))
+                    takes_.append(dict(path=o[0], preview=pv, soft=soft[o[0]], quality=metrics.get(o[0],{}), recipe=take_recipe(o, tail)))
                 h3_ranking.rank(takes_)
                 return dict(items=items + refs, pending=dict(act=act, at=at, draft=bool(dr), loop=(act == 2), ctx=ctx, head=bool(head) and a is not None, tail=bool(tail), takes=takes_))
             for step, outs in enumerate(made):
                 tl_ = tail if step == len(made) - 1 else None
-                mk = lambda o: dict(head=o[3], tail=tl_, seed=o[2], total=total, prompt=o[4], aspect=aspect, arch_reference=lock, original_images=original_images, line_final=o[0] in line_finals, pins=[(x["path"], x["sec"]) for x in pin_src])
+                mk = lambda o: take_recipe(o, tl_)
                 item = dict(path=outs[0][0], soft=soft[outs[0][0]], gen=True, head=bool(o_head(outs[0])), tail=bool(tl_), loop=(act == 2 or (act == 5 and items[sel].get("loop"))), recipe=mk(outs[0]), ctx=ctx, draft=bool(dr), alts=[dict(path=o[0], recipe=mk(o)) for o in outs[1:]])
                 gn = outs[0][1]
                 if act == 5:
@@ -1160,7 +1180,7 @@ def run_timeline(c, g):
         join_pieces(pieces, out, drop_end=(new_items[-1].get("ctx", CTX) if loop else 0))
         make_poster(out)
         # The original was used only as H3 conditioning. Keep auto finish video-only.
-        if any((it.get("recipe") or {}).get("line_final") for it in new_items):
+        if any(any((it.get("recipe") or {}).get(k) for k in ("line_final","generation_v2")) for it in new_items):
             enhance_options.update(references=[],fusion_ai=False)
         out, notice = mot_enhance.finish(c, g, out, prog, enhance_options)           # flicker calming and the 1080p / 4K enlargement (smooth or RTX)
         if any(metrics.get(i["path"],{}).get("sky_grid") for i in new_items):

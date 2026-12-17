@@ -1004,7 +1004,7 @@ def _final_join(c, g):
 
     import mot_enhance
     enhance_options = mot_enhance.with_references(g,g.enhance_options)
-    if any((it.get("recipe") or {}).get("line_final") for it in items):
+    if any(any((it.get("recipe") or {}).get(k) for k in ("line_final","generation_v2")) for it in items):
         enhance_options.update(references=[],fusion_ai=False)
     elif enhance_options.get("mode") in (2,3) and enhance_options.get("fusion_image")!="off":
         originals = [path for it in items for path in (it.get("recipe") or {}).get("original_images",[])]

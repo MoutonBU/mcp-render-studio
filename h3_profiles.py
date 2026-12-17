@@ -106,3 +106,70 @@ def line_final(workflow,low,high):
     guides[0]["conditioning"] = [guide,0]
     graph[sampler["sigmas"][0]]["inputs"]["sigmas"] = "0.8000, 0.3158, 0.0000"
     return graph
+
+
+V2_NODE = "MOT_H3RefinementV2"
+
+
+def install_v2(folder):
+    """Install only in Studio's managed engine before launching it."""
+    import os
+    import tempfile
+    from pathlib import Path
+    root = Path(folder)
+    if not (root / "main.py").is_file():
+        root /= "ComfyUI"
+    target = root / "custom_nodes" / "mot_h3_v2.py"
+    try:
+        data = Path(__file__).with_name(target.name).read_bytes()
+        if target.exists():
+            old = target.read_bytes()
+            if old == data:
+                return True
+            if not old.startswith(b'"""MOT Studio H3 Generation V2.'):
+                return False
+        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
+            tmp.write(data)
+        try:
+            os.replace(tmp.name, target)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def supports_v2(client):
+    import json
+    try:
+        with client._req("/object_info/" + V2_NODE, timeout=2) as response:
+            return V2_NODE in json.load(response)
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def adaptive(graph, original_ids, scores=None, lines=False):
+    """Route only Studio's new second sampler through the latent analyser."""
+    import video_workflows as vw
+    added = {k:n for k,n in graph.items() if k not in original_ids}
+    samplers = [n["inputs"] for n in added.values() if n["class_type"]=="SamplerCustomAdvanced"]
+    if len(samplers)!=1:
+        return False
+    sampler = samplers[0]
+    base = sampler["sigmas"]
+    if added.get(base[0],{}).get("class_type")!="ManualSigmas":
+        return False
+    up = added.get(sampler["latent_image"][0],{})
+    if up.get("class_type") not in ("MiniMaxH3LatentUpscaleWithModel",vw.UP2D_NODE):
+        return False
+    draft = up["inputs"].get("samples") or up["inputs"].get("latent")
+    if not draft or draft[0] not in original_ids or graph[draft[0]]["class_type"]!="SamplerCustomAdvanced":
+        return False
+    def score(key):
+        value = (scores or {}).get(key)
+        return int(value) if isinstance(value,(int,float)) and 0<=value<=100 else -1
+    key = str(max(int(k) for k in graph if k.isdigit())+1)
+    graph[key] = {"class_type":V2_NODE,"inputs":dict(draft=draft,base=base,
+                  detail=score("detail"),motion=score("motion"),lines=bool(lines))}
+    sampler["sigmas"] = [key,0]
+    return True
