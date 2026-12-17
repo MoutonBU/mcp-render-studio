@@ -24,12 +24,20 @@ class FusionTests(unittest.TestCase):
         z = np.zeros((6,8,2),np.float32)
         win = fusion.Window(160,96,None)
         with patch.object(fusion,"motion_pair",return_value=(z,z)):
-            for i in range(7):
+            for i in range(9):
                 ready = win.add(np.full(160*96,i,np.uint8),None)
         frame,(_,neighbors) = ready
         self.assertTrue(frame.flags.writeable)
-        self.assertEqual(sorted(n[3] for n in neighbors),[1,1,2,2,3,3])
+        self.assertEqual(sorted(n[3] for n in neighbors),[1,1,2,2,3,3,4,4])
         self.assertTrue(all(not n[0].flags.writeable for n in neighbors))
+
+    def test_fast_motion_shortens_window(self):
+        fast = np.full((6,8,2),17,np.float32)
+        win = fusion.Window(160,96,None)
+        with patch.object(fusion,"motion_pair",return_value=(fast,-fast)):
+            for i in range(9):
+                ready = win.add(np.full(160*96,i,np.uint8),None)
+        self.assertEqual([n[3] for n in ready[1][1]],[1,1])
 
     def window(self,cut=None):
         z = np.zeros((6,8,2),np.float32)
@@ -42,7 +50,7 @@ class FusionTests(unittest.TestCase):
         return [sorted(int(n[0].flat[0]) for n in item[1][1]) for item in out if item]
 
     def test_window(self):
-        self.assertEqual(self.window(),[[1,2,3],[0,2,3,4],[0,1,3,4,5],[0,1,2,4,5],[1,2,3,5],[2,3,4]])
+        self.assertEqual(self.window(),[[j for j in range(6) if 0<abs(i-j)<=4] for i in range(6)])
 
     def test_cut(self):
         self.assertEqual(self.window(3),[[1,2],[0,2],[0,1],[4,5],[3,5],[3,4]])
@@ -70,6 +78,30 @@ class RankingTests(unittest.TestCase):
 
 
 class NaturalDetailTests(unittest.TestCase):
+    def test_combined_reference_and_temporal_limits(self):
+        import os
+        if os.environ.get("MOT_TEST_DUAL_GPU")!="1":
+            self.skipTest("Set MOT_TEST_DUAL_GPU=1 on a dual CUDA system")
+        import cv2 as cv
+        import fusion_cuda
+        rng = np.random.default_rng(101)
+        ref = cv.GaussianBlur(rng.integers(0,256,(360,640),dtype=np.uint8),(0,0),1.2)
+        target = cv.convertScaleAbs(ref,alpha=219/255,beta=16)
+        src = cv.GaussianBlur(target,(0,0),1.)
+        ident = np.eye(3,dtype=np.float32)
+        flow = np.zeros((96,128,2),np.float32)
+        neighbors = [(target,ident,flow,i) for i in (1,1,2,2,3,3,4,4)]
+        for gpu in (0,1):
+            device = fusion_cuda.Device(gpu,ref,640,360)
+            try:
+                out = device.apply(src.copy(),((ident,flow),neighbors),.65)
+                self.assertLess(cv.absdiff(out,target).mean(),cv.absdiff(src,target).mean())
+                self.assertLessEqual(cv.absdiff(out,src).max(),8)
+                overshoot = (out.astype(float)-target)*(target.astype(float)-src)>0
+                self.assertLess(overshoot.mean(),.04)
+            finally:
+                device.close()
+
     def test_cuda_texture_and_edge_protection(self):
         import os
         if os.environ.get("MOT_TEST_DUAL_GPU")!="1":

@@ -51,17 +51,28 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
     int k=y*w+x;
     if(!temporal) dst[k]=src[k];
     if(x<2||y<2||x>=w-2||y>=h-2||ref[k]<0) return;
-    float s=0,r=0,ss=0,rr=0,sr=0;
+    float s=0,r=0,ss=0,rr=0,sr=0,inner=0;
     for(int j=-2;j<=2;j++) for(int i=-2;i<=2;i++){
         int n=k+j*w+i;
         float a=src[n],b=ref[n];
         if(b<0) return;
+        if(i>=-1 && i<=1 && j>=-1 && j<=1) inner+=b-a;
         s+=a;r+=b;ss+=a*a;rr+=b*b;sr+=a*b;
     }
     s*=.04f;r*=.04f;
     float va=fmaxf(0,ss*.04f-s*s),vb=fmaxf(0,rr*.04f-r*r);
     float corr=(sr*.04f-s*r)*rsqrtf((va+5)*(vb+5));
     float gate=__saturatef((corr-.34f)*2.f)*__saturatef(1.f-fabsf(r-s)/26.f);
+    // Separate the 3x3 fine residual from the surrounding 5x5 band.
+    // Transfer extra medium detail only where both bands agree in sign.
+    float fine=(ref[k]-src[k])-inner/9.f;
+    float mid=inner/9.f-(r-s);
+    float aligned=__saturatef(corr*5.f-3.6f);
+    float support=(fine*mid>=0.f)?aligned:0.f;
+    float texture=fine+mid+support*.22f*mid;
+    // When the two exposures match, do not pass the observed sample.
+    float limit=fabsf(ref[k]-src[k])+.22f*fabsf(r-s);
+    texture=fminf(limit,fmaxf(-limit,texture));
     if(temporal){
         // Match structure, not just brightness. Reject occlusions and large
         // contrast changes such as a sharp object passing across a blurred one.
@@ -71,21 +82,27 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
         float gain=__saturatef((vb-va)/(vb+4.f)*2.f);
         // Reduce deblurring on already crisp edges. Favour temporal agreement
         // over stronger edges, especially for the more distant neighbours.
-        float weight=agree*(temporal==3?.30f:(temporal==2?.60f:1.f));
+        float weight=agree*(temporal>=4?.18f:temporal==3?.30f:(temporal==2?.60f:1.f));
         float crisp=__saturatef(1.f-va/1500.f);
-        float detail=(ref[k]-r)-(src[k]-s);
+        float detail=texture;
         // Prefer aligned finer texture to soft copies. Keep weak changes
         // from washing out detail that only the current frame contains.
         weight*=.55f+.45f*gain;
-        float delta=weight*(.12f+.76f*gain*crisp)*fminf(8.f,fmaxf(-8.f,detail));
+        float delta=weight*(.10f+.90f*gain*crisp)*fminf(9.f,fmaxf(-9.f,detail));
         acc[k]+=delta;
         acc[k+w*h]+=weight;
         acc[k+2*w*h]+=fabsf(delta);
+        acc[k+3*w*h]+=weight*limit;
         return;
     }
     gate*=__saturatef((vb-va)/(vb+1.f)*2.f);
-    float delta=(ref[k]-r)-(src[k]-s);
-    float change=amount*gate*(1.f+.20f*__saturatef(1.f-va/500.f))*fminf(10.f,fmaxf(-10.f,delta));
+    // Low correlation and phase reversals indicate a displaced texture.
+    float sourceFine=src[k]-.25f*(src[k-1]+src[k+1]+src[k-w]+src[k+w]);
+    float refFine=ref[k]-.25f*(ref[k-1]+ref[k+1]+ref[k-w]+ref[k+w]);
+    if(sourceFine*refFine<-4.f) gate*=.35f;
+
+    float delta=texture;
+    float change=amount*gate*(1.f+.32f*__saturatef(1.f-va/500.f))*fminf(10.f,fmaxf(-10.f,delta));
     change=natural(src,k,w,fminf(8.f,fmaxf(-8.f,change)));
     dst[k]=(unsigned char)__float2int_rn(fminf(255.f,fmaxf(0.f,src[k]+change)));
 }
@@ -97,7 +114,18 @@ extern "C" __global__ void finish(unsigned char *dst,const unsigned char *src,co
     float agreement=fabsf(acc[k])/fmaxf(.01f,acc[k+2*w*h]);
     float change=agreement*acc[k]/fmaxf(1.35f,acc[k+w*h]);
     // Never stack a large still correction and a temporal correction.
-    float net=natural(src,k,w,dst[k]-src[k]+fminf(5.f,fmaxf(-5.f,change)));
+    float still=dst[k]-src[k];
+    float video=fminf(5.f,fmaxf(-5.f,change));
+    // Allow agreement to recover a weak signal, but never add two
+    // corrections past the observed texture envelope.
+    float observed=acc[k+3*w*h]/fmaxf(.01f,acc[k+w*h]);
+    float net=still+video;
+    if(still*video>0.f){
+        float shared=fminf(fabsf(still),fabsf(video));
+        net-=copysignf(.22f*shared,net);
+        net=copysignf(fminf(fabsf(net),fmaxf(fabsf(still),observed)),net);
+    }
+    net=natural(src,k,w,net);
     dst[k]=(unsigned char)__float2int_rn(fminf(255.f,fmaxf(0.f,src[k]+fminf(8.f,fmaxf(-8.f,net)))));
 }
 """
@@ -162,7 +190,7 @@ class Device:
                 self.warp,self.restore,self.finish = P(),P(),P()
                 for func,name in ((self.warp,b"warp"),(self.restore,b"restore"),(self.finish,b"finish")):
                     check(d.cuModuleGetFunction(C.byref(func),self.mod,name))
-                for size in (reference.nbytes,w*h*4,w*h,w*h,36,128*96*8,w*h,w*h*12,*([w*h]*6)):
+                for size in (reference.nbytes,w*h*4,w*h,w*h,36,128*96*8,w*h,w*h*16,*([w*h]*8)):
                     ptr = P()
                     check(d.cuMemAlloc_v2(C.byref(ptr),C.c_size_t(size)))
                     self.buffers.append(ptr)
@@ -210,7 +238,7 @@ class Device:
             else:
                 check(d.cuMemcpyDtoD_v2(out,src,C.c_size_t(w*h)))
             if neighbors:
-                check(d.cuMemsetD32_v2(acc,0,C.c_size_t(3*w*h)))
+                check(d.cuMemsetD32_v2(acc,0,C.c_size_t(4*w*h)))
                 for item in neighbors:
                     image,identity,offsets = item[:3]
                     distance = item[3] if len(item)>3 else 1

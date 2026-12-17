@@ -36,6 +36,7 @@ def scale(small_shape,large_shape):
 class Tracker:
     def __init__(self,paths):
         self.flow = cv.DISOpticalFlow_create(cv.DISOPTICAL_FLOW_PRESET_ULTRAFAST)
+        self.grid = np.meshgrid((np.arange(128,dtype=np.float32)+.5)/128,(np.arange(96,dtype=np.float32)+.5)/96)
         self.paths = paths
         self.orb = cv.ORB_create(1500,fastThreshold=9)
         self.ref = None
@@ -113,7 +114,18 @@ class Tracker:
         warped = cv.warpPerspective(thumb,m,(w,h),flags=cv.INTER_LINEAR|cv.WARP_INVERSE_MAP,
                                     borderMode=cv.BORDER_REPLICATE)
         field = self.flow.calc(f,warped,None)
+        # Check local parallax against the perspective fit. Ignore a local
+        # displacement if it makes the neighbourhood less like this frame.
         field = cv.resize(field,(128,96),interpolation=cv.INTER_AREA)
+        x,y = self.grid
+        x = x*w-.5
+        y = y*h-.5
+        def residual(dx,dy):
+            sample = cv.remap(warped,x+dx,y+dy,cv.INTER_LINEAR,borderMode=cv.BORDER_REPLICATE)
+            return cv.blur(cv.absdiff(base,sample),(3,3))
+        base = cv.remap(f,x,y,cv.INTER_LINEAR)
+        worse = residual(field[:,:,0],field[:,:,1]).astype(np.int16)-residual(0,0)
+        field *= np.clip(1.25-worse*.25,0.,1.).astype(np.float32)[:,:,None]
         np.clip(field,-5,5,out=field)
         field *= (y.shape[1]/w,y.shape[0]/h)
         return np.ascontiguousarray(full,dtype=np.float32),field
@@ -156,7 +168,7 @@ def compose_motion(first,second,w,h,first_steps=1,second_steps=1):
 
 
 class Window:
-    """Three-frame lookahead with immutable luma planes shared by both CUDA lanes."""
+    """Four-frame lookahead with immutable luma planes shared by both CUDA lanes."""
     def __init__(self,w,h,flow):
         self.w,self.h,self.flow = w,h,flow
         self.frames = []
@@ -174,10 +186,20 @@ class Window:
         neighbors = []
         if self.frames:
             ahead,behind = motion_pair(self.flow,self.frames[-1][2],thumb,w,h)
-            self.links.append((ahead,behind))
+            radius = 1
+            if ahead is not None:
+                # Distant samples are useful only on well-tracked slow motion.
+                speed = cv.magnitude(ahead[:,:,0],ahead[:,:,1])
+                if np.mean(speed<9)>.78:
+                    radius = 4 if np.mean(speed<3)>.88 else 3
+                elif np.mean(speed<16)>.7:
+                    radius = 2
+            self.links.append((ahead,behind,radius))
             for distance,older in enumerate(reversed(self.frames),1):
                 if distance>1:
-                    forward,back = self.links[-distance]
+                    if any(link[2]<distance for link in self.links[-distance:]):
+                        break
+                    forward,back,_ = self.links[-distance]
                     if forward is None:
                         break
                     ahead = compose_motion(forward,ahead,w,h,second_steps=distance-1)
@@ -187,7 +209,7 @@ class Window:
                 older[3].append((y,self.identity,ahead,distance))
                 neighbors.append((older[0][:w*h],self.identity,behind,distance))
         self.frames.append((frame,matrix,thumb,neighbors))
-        if len(self.frames)==4:
+        if len(self.frames)==5:
             return self.pop()
 
     def pop(self):
@@ -213,7 +235,7 @@ def render(exe,clip,args,dest,opts,progress,stopped):
     base = [exe,"-v","error","-nostdin"]
     flags = getattr(subprocess,"CREATE_NO_WINDOW",0)
     dual = engine.want_both_gpus()
-    progress("Fusion V4 · matching original image…")
+    progress("Fusion V5 · matching original image…")
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp, ExitStack() as stack:
         out = str(Path(tmp)/"result.mp4")
         def launch(cmd,**kwargs):
@@ -248,13 +270,23 @@ def render(exe,clip,args,dest,opts,progress,stopped):
                 future.result()
             writer.stdin.write(memoryview(frame))
         pending = []
+        active = [[],[]]
         def dispatch():
             nonlocal used
             for frame,matrix in pending:
                 future = None
                 if matrix is not None:
+                    # Prefer alternating GPUs for cache locality. Shift work
+                    # when a busy device still has outstanding frames.
                     lane = used%len(devices)
+                    if len(devices)==2:
+                        for tasks in active:
+                            tasks[:] = [t for t in tasks if not t.done()]
+                        if len(active[lane])>len(active[1-lane]):
+                            lane = 1-lane
                     future = lanes[lane].submit(devices[lane].apply,frame,matrix,amount)
+                    if len(devices)==2:
+                        active[lane].append(future)
                     used += 1
                 queue.append((frame,future))
             pending.clear()
@@ -301,7 +333,7 @@ def render(exe,clip,args,dest,opts,progress,stopped):
                 fps_now = total/max(.01,time.monotonic()-start)
                 if "_meter" in opts:
                     opts["_meter"]["speed"] = f"Fusion {fps_now:.1f} fps"
-                progress(f"Fusion V4 · {len(devices)} GPU · {matched}/{total} image matches · {fps_now:.1f} fps")
+                progress(f"Fusion V5 · {len(devices)} GPU · {matched}/{total} image matches · {fps_now:.1f} fps")
         while window.frames:
             pending.append(window.pop())
             if len(pending)==len(devices):
@@ -314,6 +346,6 @@ def render(exe,clip,args,dest,opts,progress,stopped):
         if writer.wait() or not Path(out).stat().st_size:
             raise OSError("Video encoding failed")
         if stopped(): raise RuntimeError("Stopped.")
-        progress(f"Fusion V4 · {matched}/{total} frames matched on {len(devices)} GPU · {total/(time.monotonic()-start):.1f} fps")
+        progress(f"Fusion V5 · {matched}/{total} frames matched on {len(devices)} GPU · {total/(time.monotonic()-start):.1f} fps")
         Path(out).rename(dest)
         return True
