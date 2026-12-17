@@ -202,7 +202,7 @@ class DetailAnchor:
 class SurfaceTracker:
     """Follow patches to a clean source keyframe, independent of the image warp."""
     def __init__(self,w,h,fps):
-        self.life = max(12,min(24,round(fps*.75)))
+        self.life = max(10,min(20,round(fps*.58)))
         self.w,self.h = w,h
         scale = min(1.,960/max(w,h))
         self.size = round(w*scale),round(h*scale)
@@ -254,6 +254,31 @@ class SurfaceTracker:
         fade = min(1.,(self.life-self.age)/4.)
         return self.plane,self.identity,field,-2,fade
 
+
+
+class SurfaceBlend:
+    """Start the next patch track before the previous one expires."""
+    def __init__(self,w,h,fps):
+        self.args = w,h,fps
+        self.current = SurfaceTracker(*self.args)
+        self.next = None
+
+    def patches(self,plane):
+        old = self.current.track(plane)
+        if old is None:
+            self.next = None
+            return []
+        if self.current.age < self.current.life-4:
+            return [old]
+        if self.next is None:
+            self.next = SurfaceTracker(*self.args)
+        new = self.next.track(plane)
+        if old[-1]<=0:
+            self.current,self.next = self.next,None
+            return [new] if new else []
+        if new is None:
+            return [old]
+        return [old,(*new[:-1],1.-old[-1])]
 
 
 class Window:
@@ -400,7 +425,7 @@ def render(exe,clip,args,dest,opts,progress,stopped):
         used = total = matched = 0
         window = Window(w,h,flow)
         stabilize = temporal and opts.get("drift",opts["style"]==1)
-        surfaces = SurfaceTracker(w,h,fps) if stabilize else None
+        surfaces = SurfaceBlend(w,h,fps) if stabilize else None
         amount = (.65,.82,.42)[opts["style"]]
         if opts.get("fusion_detail")=="sharp":
             amount *= .72
@@ -424,9 +449,7 @@ def render(exe,clip,args,dest,opts,progress,stopped):
             for frame,matrix in pending:
                 if surfaces:
                     plane = frame[:w*h].reshape(h,w)
-                    patch = surfaces.track(plane)
-                    if patch is not None:
-                        matrix[1].append(patch)
+                    matrix[1].extend(surfaces.patches(plane))
                 if prediction:
                     ok,estimate = sections.read()
                     if not ok:

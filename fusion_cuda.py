@@ -111,12 +111,18 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
     if(!temporal) dst[k]=src[k];
     if(x<2||y<2||x>=w-2||y>=h-2||ref[k]<0) return;
     float s=0,r=0,ss=0,rr=0,sr=0,inner=0;
-    for(int j=-2;j<=2;j++) for(int i=-2;i<=2;i++){
+    int radius=temporal==-2?3:2;
+    if(x<radius||y<radius||x>=w-radius||y>=h-radius) return;
+    for(int j=-radius;j<=radius;j++) for(int i=-radius;i<=radius;i++){
         int n=k+j*w+i;
         float a=src[n],b=ref[n];
         if(b<0) return;
         if(i>=-1 && i<=1 && j>=-1 && j<=1) inner+=b-a;
         s+=a;r+=b;ss+=a*a;rr+=b*b;sr+=a*b;
+    }
+    if(temporal==-2){
+        float scale=25.f/49.f;
+        s*=scale;r*=scale;ss*=scale;rr*=scale;sr*=scale;
     }
     s*=.04f;r*=.04f;
     float va=fmaxf(0,ss*.04f-s*s),vb=fmaxf(0,rr*.04f-r*r);
@@ -140,18 +146,18 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
         // colour, strong silhouettes and independent movement.
         float norm=fminf(1.20f,fmaxf(.80f,sqrtf((va+9.f)/(vb+9.f))));
         float band=norm*(ref[k]-r)-(src[k]-s);
-        float trust=__saturatef((corr-.12f)*2.1f)*__saturatef(1.f-fabsf(r-s)/24.f)
-                  *__saturatef(va/24.f)*__saturatef(vb/24.f)*__saturatef(1.f-va/2000.f);
+        float trust=__saturatef((corr-.02f)*2.9f)*__saturatef(1.f-fabsf(r-s)/42.f)
+                  *__saturatef(va/24.f)*__saturatef(vb/24.f)*__saturatef(1.f-va/3400.f);
         float base=dst[k]-src[k];
         // A weighted average loses texture energy when samples differ.
         // Compensate only for that loss, within both local contrast limits.
         float alpha=trust*amount;
         float mix=(src[k]-s)+alpha*band;
-        float energy=fminf(1.18f,rsqrtf(fmaxf(.5f,1.f-2.f*alpha*(1.f-alpha)*(1.f-corr))));
+        float energy=fminf(1.25f,rsqrtf(fmaxf(.5f,1.f-2.f*alpha*(1.f-alpha)*(1.f-corr))));
         float changeBand=alpha*fminf(20.f,fmaxf(-20.f,band))+(energy-1.f)*mix;
         float net=base+changeBand;
         float change=natural(src,k,w,net,base);
-        dst[k]=(unsigned char)__float2int_rn(fminf(255.f,fmaxf(0.f,src[k]+fminf(8.f,fmaxf(-8.f,change)))));
+        dst[k]=(unsigned char)__float2int_rn(fminf(255.f,fmaxf(0.f,src[k]+fminf(17.f,fmaxf(-17.f,change)))));
         return;
     }
     if(temporal){
@@ -366,14 +372,14 @@ class Device:
                 check(d.cuMemcpyDtoD_v2(out,src,C.c_size_t(w*h)))
             if neighbors:
                 check(d.cuMemsetD32_v2(acc,0,C.c_size_t(4*w*h)))
-                surface = None
+                surfaces = []
                 for item in neighbors:
                     image,identity,offsets = item[:3]
                     distance = item[3] if len(item)>3 else 1
                     if image.nbytes!=w*h or not image.flags.c_contiguous:
                         raise ValueError("Invalid adjacent frame")
                     if distance==-2:
-                        surface = item
+                        surfaces.append(item)
                         continue
                     # Retain the host view until eviction so addresses cannot
                     # be recycled. Mutable external inputs bypass the cache.
@@ -393,10 +399,9 @@ class Device:
                         self.resident[key] = image,buf
                     transfer(buf,w,h,identity,offsets,distance)
                 launch(self.finish,out,src,acc,I(w),I(h))
-                if surface is not None:
-                    image,identity,offsets,_,fade = surface
+                for image,identity,offsets,_,fade in surfaces:
                     check(d.cuMemcpyHtoD_v2(other,P(image.ctypes.data),C.c_size_t(w*h)))
-                    transfer(other,w,h,identity,offsets,-2,.86*fade)
+                    transfer(other,w,h,identity,offsets,-2,.98*fade)
             if self.target:
                 import numpy as np
                 W,H = self.target
