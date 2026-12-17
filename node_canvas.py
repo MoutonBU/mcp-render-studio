@@ -2402,6 +2402,10 @@ class NodeCanvas(QGraphicsView):
                     m.addAction("Open in my video player", lambda n=it: QDesktopServices.openUrl(QUrl.fromLocalFile(n.path)))
                 else:
                     m.addAction("Open preview", lambda n=it: self.preview(n.path))
+                if it.out_type == "image" and not it.is_video and not getattr(it, "depth", False):
+                    action = m.addAction("Create depth map", lambda checked=False, n=it: self.create_depth_map(n))
+                    action.setEnabled(not getattr(it, "_making_depth", False))
+                    action.setToolTip("Estimate depth locally from a picture or CAD view. White is near, black is far.")
                 m.addAction("Download...", self.save_selected)
                 if it.is_video:
                     if getattr(it, "poster", ""):
@@ -2821,6 +2825,56 @@ class NodeCanvas(QGraphicsView):
         p, _ = QFileDialog.getSaveFileName(self, "Save picture", os.path.join(os.path.expanduser("~"), "Pictures", os.path.basename(sel[0].path)), "PNG (*.png)")
         if p:
             QImage(sel[0].path).save(p, "PNG")
+
+    def create_depth_map(self, source):
+        import uuid
+        from PySide6.QtWidgets import QProgressDialog, QMessageBox
+        if getattr(source, "_making_depth", False):
+            return
+        path, store = source.path, self.store
+        title = "Depth map · " + source.title
+        output = os.path.join(os.path.dirname(store), "node_images", uuid.uuid4().hex + "_zdepth.png")
+
+        def generate(progress):
+            import node_dof
+            os.makedirs(os.path.dirname(output), exist_ok=True)
+            return node_dof.make_depth_pass(path, output, progress=progress, detail=2)
+
+        dialog = QProgressDialog("Estimating depth locally…", "Hide", 0, 0, self)
+        dialog.setWindowTitle("Create depth map")
+        dialog.setMinimumDuration(0)
+        dialog.show()
+        source._making_depth = True
+        worker = _Work(generate, self)
+
+        def finish(result, error):
+            dialog.close()
+            dialog.deleteLater()
+            source._making_depth = False
+            if store != self.store or source not in self.nodes or source.path != path:
+                return
+            if not error and result:
+                pos = source.pos() + QPointF(source.w + 60, 0)
+                for _ in range(12):
+                    if not any(isinstance(x, Node) for x in self.scene().items(QRectF(pos.x(), pos.y(), 320, 320))):
+                        break
+                    pos += QPointF(0, 360)
+                card = self.add_image(result, pos, title=title)
+                if card:
+                    card.site = card.depth = True
+                    card.setToolTip("Estimated depth · white is near, black is far. Connect to Image Generator as a reference.")
+                    self.scene().clearSelection()
+                    card.setSelected(True)
+                    self.touch()
+                    self.ensureVisible(card)
+                    return
+            QMessageBox.warning(self, "Create depth map", error or "Could not load the depth map.")
+
+        worker.progress.connect(dialog.setLabelText)
+        worker.done.connect(finish)
+        worker.finished.connect(worker.deleteLater)
+        self._threads.append(worker)
+        worker.start()
 
     def _frame_node(self, n):
         """Chain clips: the picture node made here can feed the start frame of the next video."""
@@ -3598,6 +3652,13 @@ class NodeCanvas(QGraphicsView):
             cpng, cw, ch = self._png_of(str(g.history[g.hi]))
             rest = job.get("images") or ([job["image"]] if job.get("image") else [])
             job.update(width=cw, height=ch, image=cpng, markup=cpng, images=[cpng] + rest[:9])
+        # Number the actual image references after markup and previous edits.
+        offset = int(bool(cont))
+        limit = 10 if w.get("router") else 1
+        for index, picture in enumerate(ordered[:limit-offset], 1+offset):
+            if getattr(picture, "depth", False):
+                base += (f"\nUse picture {index} as a relative depth map for geometry and perspective. "
+                         "White is near and black is far. Ignore its grayscale appearance for colour and materials.")
         if lo and "{{width}}" in json.dumps(w.get("wf") or {}):
             job["width"], job["height"] = local_size(lo["ratio"], lo["tier"], (job["width"], job["height"]) if ordered else None)
         final = bool(chain and job.get("tier_final"))
