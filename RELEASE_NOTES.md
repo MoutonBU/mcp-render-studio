@@ -1,3 +1,8 @@
+## 1.1.011
+
+- Fusion V7 and Ultra V2 can stabilise moving surface textures. Overlapping local tracks reduce crawling detail on stone, foliage and fabric. Architecture enables this by default. Clear Stabilise surface texture if fine detail looks too soft.
+- Windows setup has new MOT Studio artwork, dark controls and refreshed welcome and finish screens. Silent updates still run without showing the wizard.
+
 ## 1.1.010
 
 - Ultra V2 combines local SeedVR2 restoration with Fusion V7. It checks predicted textures against the source video and can use a matching original image.
