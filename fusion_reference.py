@@ -272,6 +272,14 @@ def upscale_size(w,h,opts):
     return tuple(max(2,2*int(n*ratio/2+.5)) for n in (w,h))
 
 
+def prediction_luma(frame,w,h):
+    """Comfy decodes full-range BGR. Match the source's limited-range Y plane."""
+    gray = cv.cvtColor(frame,cv.COLOR_BGR2GRAY)
+    if gray.shape!=(h,w):
+        gray = cv.resize(gray,(w,h),interpolation=cv.INTER_LINEAR)
+    return cv.convertScaleAbs(gray,alpha=219/255,beta=16)
+
+
 def render(exe,clip,args,dest,opts,progress,stopped):
     import engine, fusion_cuda, mot_enhance
     start = time.monotonic()
@@ -288,7 +296,17 @@ def render(exe,clip,args,dest,opts,progress,stopped):
     base = [exe,"-v","error","-nostdin"]
     flags = getattr(subprocess,"CREATE_NO_WINDOW",0)
     dual = engine.want_both_gpus()
+    prediction = opts.get("_seed_sections")
+    scale = ""
     target = upscale_size(w,h,opts) if temporal else None
+    if prediction:
+        # Keep native source detail when inference ran at a smaller size.
+        aw,ah = opts["_seed_size"]
+        if aw*ah>w*h:
+            w,h = aw,ah
+            scale = f",scale={w}:{h}:flags=bicubic"
+    if target==(w,h):
+        target = None
     ow,oh = target or (w,h)
     progress("Fusion V7 · matching original image…")
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp, ExitStack() as stack:
@@ -305,8 +323,14 @@ def render(exe,clip,args,dest,opts,progress,stopped):
                     except OSError: pass
             stack.callback(close)
             return proc
+        if prediction:
+            import mot_detail
+            sections = mot_detail.Sections(prediction)
+            stack.callback(sections.release)
+            fixed = np.eye(3,dtype=np.float32)
+            zero = np.zeros((96,128,2),np.float32)
         size = w*h*3//2
-        reader = launch(args+["-an","-vf",f"fps={fps}","-pix_fmt","yuv420p","-f","rawvideo","-"],stdout=subprocess.PIPE)
+        reader = launch(args+["-an","-vf",f"fps={fps}"+scale,"-pix_fmt","yuv420p","-f","rawvideo","-"],stdout=subprocess.PIPE)
         # Trim the audio input only. The decoded video already has the exact
         # frame count and applying -t again can cut off a rounded output frame.
         sound = list(args)
@@ -339,6 +363,13 @@ def render(exe,clip,args,dest,opts,progress,stopped):
         def dispatch():
             nonlocal used
             for frame,matrix in pending:
+                if prediction:
+                    ok,estimate = sections.read()
+                    if not ok:
+                        raise RuntimeError("SeedVR2 returned too few frames.")
+                    # Only compare matching indices. Never feed AI pixels back
+                    # into the source tracker, motion fields or detail anchor.
+                    matrix[1].append((prediction_luma(estimate,w,h),fixed,zero,-1))
                 future = None
                 if matrix is not None:
                     # Prefer alternating GPUs for cache locality. Shift work
@@ -405,6 +436,8 @@ def render(exe,clip,args,dest,opts,progress,stopped):
             if len(pending)==len(devices):
                 dispatch()
         dispatch()
+        if prediction and total!=opts["_seed_count"]:
+            raise RuntimeError("Source and SeedVR2 frame counts differ.")
         if reader.wait() or writer is None:
             raise OSError("Video decoding failed")
         while queue: flush()

@@ -5,7 +5,8 @@ import subprocess
 import tempfile
 import time
 
-MODES = ("Fast · local filters", "Pro · Real-ESRGAN", "Ultra · SeedVR2", "Fusion V7 · motion and texture")
+MODES = ("Fast · local filters", "Pro · Real-ESRGAN", "Ultra V2 · SeedVR2 + Fusion V7", "Fusion V7 · motion and texture")
+ULTRA = ("Turbo","Balanced","Master")
 TEXTURES = ("Off","Balanced","Strong","Auto by detail preset")
 STYLES = ("Natural", "Architecture", "Clean up noise")
 SIZES = ("Original size", "1080p", "4K", "8K")
@@ -19,6 +20,8 @@ def settings(data=None):
         return value if isinstance(value,int) and 0 <= value < len(choices) else default
     opts = dict(protect=data.get("protect",True) is not False, mode=index("mode",MODES), style=index("style",STYLES,1), size=index("size",SIZES),
                 rate=index("rate",RATES), auto=data.get("auto") is True)
+    if opts["mode"]==2:
+        opts["ultra"] = index("ultra",ULTRA,1)
     if data.get("texture") in (0,1,2):
         opts["texture"] = index("texture",TEXTURES,3)
     if isinstance(data.get("fusion_image"),str) and data["fusion_image"]:
@@ -30,13 +33,13 @@ def settings(data=None):
 
 def with_references(node,options,clip=None):
     """Snapshot connected originals on the UI thread for manual and H3 jobs."""
-    if options.get("mode")!=3:
+    if options.get("mode") not in (2,3):
         return dict(options)
-    import node_media
     chosen = options.get("fusion_image")
     if chosen:
         images = [] if chosen=="off" else [chosen]
     else:
+        import node_media
         images = [pic.path for pic in node_media.pics_in(node.canvas,node)][:9]
         if clip:
             for item in getattr(node,"items",[]):
@@ -205,7 +208,12 @@ def measured(node,exe,clip,dst,options,preview,progress,stopped):
     meter = {"start":time.monotonic(),"speed":"Preparing"}
     node._enhance_meter = meter
     try:
-        path = process(exe,clip,dst,dict(options,_meter=meter),preview,progress,stopped)
+        job = dict(options,_meter=meter)
+        if preview and options["mode"]==2:
+            if not hasattr(node,"_ultra_cache"):
+                node._ultra_cache = {}
+            job["_ultra_cache"] = node._ultra_cache
+        path = process(exe,clip,dst,job,preview,progress,stopped)
         elapsed = max(.001,time.monotonic()-meter["start"])
         cap = cv.VideoCapture(str(path))
         frames = cap.get(cv.CAP_PROP_FRAME_COUNT)
@@ -232,6 +240,17 @@ def finish(canvas,node,path,progress,opts):
     node._auto_inspection = (dict(path=result),out,False,node._enhance_meter["speed"])
     node_media.make_poster(out)
     return out, "MOT Enhance finished. The original final is also on disk."
+
+
+def preview_signature(clip,options):
+    try:
+        stamps = []
+        for path in [clip["path"],*options.get("references",[])]:
+            info = Path(path).stat()
+            stamps.append((str(path),info.st_size,info.st_mtime_ns))
+    except (OSError,TypeError):
+        return None
+    return (stamps,clip.get("in"),clip.get("dur"),dict(options))
 
 
 def replay_preview(node):
@@ -303,6 +322,12 @@ def show(node):
     texture.setToolTip("Recover missing texture from the original without extra sharpening. Auto uses Strong for Architecture, Balanced for Natural and Off for noise cleanup. Strong may bring back grain.")
     form.addRow("Source texture",texture)
     fields["texture"] = texture
+    ultra = W.QComboBox()
+    ultra.addItems(ULTRA)
+    ultra.setCurrentIndex(opts.get("ultra",1))
+    ultra.setToolTip("SeedVR2 works up to 480p in Turbo, 720p in Balanced and 1080p in Master. Fusion preserves native source detail.")
+    form.addRow("Ultra quality",ultra)
+    fields["ultra"] = ultra
     original = W.QComboBox()
     original.addItem("Auto · linked originals","")
     original.addItem("Video only","off")
@@ -331,23 +356,30 @@ def show(node):
     note.setWordWrap(True)
     form.addRow(note)
     def describe(i):
-        texture.setEnabled(i in (1,2))
-        form.setRowVisible(texture,i in (1,2))
-        form.setRowVisible(image_row,i==3)
+        texture.setEnabled(i==1)
+        form.setRowVisible(texture,i==1)
+        form.setRowVisible(ultra,i==2)
+        form.setRowVisible(image_row,i in (2,3))
         desc = ("Fast sharpens fine detail using local contrast. Choose Clean up noise for grainy footage.", "Pro restores each frame separately. Fine textures may shimmer.",
-                "Ultra uses neighbouring frames and matches colour. Generated details can differ from the original.",
+                "",  # Ultra description depends on the selected inference size.
                 "Fusion V7 uses small frame shifts to recover texture when upscaling. Unmatched areas keep the video.")[i]
-        if i in (1,2):
+        if i==1:
             desc += " AI up to 1080p. Source texture can recover finer detail before resizing. Missing weights download on first use."
         if i==3 and (original.currentData()=="off" or not (images or original.currentData())):
             desc = "Video only. Connect an original or browse for one to recover matching texture."
         elif dual:
             desc += (" Both GPUs share matched frames." if i==3 else " GPU 2 decodes and GPU 1 encodes supported formats." if i==0 else
                      " Two GPUs process separate sections when the built-in engine is free. Short clips may use one.")
+        if i==2:
+            limit = ("480p","720p","1080p")[ultra.currentIndex()]
+            desc = f"SeedVR2 up to {limit}, then Fusion V7 at your chosen size. AI can change detail. Missing weights download on first use."
+            if dual:
+                desc += " Both GPUs share eligible clips."
         note.setText(desc+" Frame rate changes repeat or drop frames.")
-        note.setMinimumHeight(note.heightForWidth(410)+4)
+        note.setMinimumHeight(note.heightForWidth(385)+10)
         if d.isVisible():
             d.adjustSize()
+    ultra.currentIndexChanged.connect(lambda *_: describe(fields["mode"].currentIndex()))
     fields["mode"].currentIndexChanged.connect(describe)
     describe(opts["mode"])
     protect = W.QCheckBox()
@@ -360,6 +392,7 @@ def show(node):
         uses_image = original.currentData()!="off" and bool(original.currentData() or images)
         allow_ai.setVisible(fusion and not uses_image)
         allow_ai.setEnabled(fields["style"].currentIndex()!=2)
+        protect.setVisible(fields["mode"].currentIndex()!=2)
         if fusion:
             protect.setEnabled(True)
             protect.setText("Track detail and recover subpixel texture")
@@ -391,6 +424,14 @@ def show(node):
         canvas = node.canvas
         canvas._stopped = False
         options = with_references(node,node.enhance_options,clip)
+        preview_key = None
+        if trial and options["mode"]==2:
+            preview_key = preview_signature(clip,options)
+            if (preview_key and getattr(node.tl_prev,"_ultra_preview",None)==preview_key
+                    and node.tl_prev.preview_cache and getattr(node.tl_prev,"preview_pair",None)
+                    and Path(node.tl_prev.preview_cache[0]).is_file()):
+                replay_preview(node)
+                return
         dst = node_media.new_video_path(canvas,"enhance preview" if trial else "enhanced")
         def work(progress):
             path = measured(node,node_media.ffmpeg_exe(),clip,dst,options,trial,progress,lambda:canvas._stopped)
@@ -399,6 +440,7 @@ def show(node):
             pair = (clip,path[0] if trial else path,trial,node._enhance_meter["speed"])
             node.tl_prev.inspection = pair
             if trial:
+                node.tl_prev._ultra_preview = preview_key
                 node.tl_prev.preview_pair = pair
                 node.tl_prev.preview_cache = path
                 replay_preview(node)

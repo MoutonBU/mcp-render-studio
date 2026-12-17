@@ -30,6 +30,11 @@ def workflow(mode, name, width, height, fps):
         latent_image=["10",0],seed=959948902156062,steps=1,cfg=1.,sampler_name="euler",scheduler="simple",denoise=1.)
     add("13","SeedVR2TemporalMerge",latents=["12",0],temporal_overlap=["10",1])
     add("14","VAEDecodeTiled",samples=["13",0],**tile)
+    # For smaller frames let Comfy choose the VAE memory strategy. Its
+    # automatic tiling fallback avoids processing overlapping tiles by default.
+    if width*height<=1280*720:
+        add("9","VAEEncode",pixels=["8",0],vae=["3",0])
+        add("14","VAEDecode",samples=["13",0],vae=["3",0])
     add("15","SeedVR2PostProcessing",images=["14",0],original_resized_images=["5",0],color_correction_method="lab")
     graph["6"]["inputs"]["images"] = ["15",0]
     graph["7"]["inputs"]["filename_prefix"] = "RenderStudio/seedvr2"
@@ -149,6 +154,22 @@ def texture_graph(opts,w,h,width,height,motion=False):
     return graph+mot_enhance.filters(dict(opts,motion_finished=True))+"[final]"
 
 
+def preview_key(args,width,height,count,batch,context):
+    src = Path(args[args.index("-i")+1])
+    st = src.stat()
+    return (tuple(args),st.st_size,st.st_mtime_ns,width,height,count,batch,context,DIT,VAE)
+
+
+def ultra_plan(w,h,size,preset):
+    # Limit per-worker latent volume. More time context for Master, fewer
+    # duplicated frames for Turbo. Do not shrink full-size source detail.
+    edge,batch,context = ((480,33,2),(720,25,4),(1080,17,4))[preset]
+    factor = min(edge/min(w,h),round(edge*16/9)/max(w,h))
+    if not size:
+        factor = min(1.,factor)
+    return (tuple(max(2,round(n*factor/2)*2) for n in (w,h)),batch,context)
+
+
 def restore(exe, args, dest, opts, progress, stopped):
     import node_media as media
     import video_enhance as ve
@@ -172,7 +193,12 @@ def restore(exe, args, dest, opts, progress, stopped):
         width,height = dimensions(w,h,opts["size"])
         import enhance_gpu
         batch = 25 if mode==2 else (4 if w*h>1500000 else 12)
-        context = 4 if mode==2 else 0
+        context = 0
+        ultra = mode==2
+        if ultra:
+            preset = opts.get("ultra",1)
+            (width,height),batch,context = ultra_plan(w,h,opts["size"],preset)
+            progress(f"Ultra V2 · {mot_enhance.ULTRA[preset]} · SeedVR2 {width}×{height}")
         motion = opts.get("protect",True) and opts["style"]==1
         dual = enhance_gpu.eligible(count)
         if dual and (mode==1 or count>=12):
@@ -194,8 +220,15 @@ def restore(exe, args, dest, opts, progress, stopped):
             piece = str(tmp/f"input{offset}.mp4")
             signal = str(tmp/f"output{offset}.mp4")
             part = tmp/f"part{offset}.mp4"
-            ff(["-ss",str(start/fps),"-i",src,"-an","-frames:v",str(end-start),
-                "-c:v","libx264","-crf","10","-preset","veryfast",piece],600)
+            # Downsample once before upload. Keep the native source for
+            # motion and final reconstruction, including 4K/8K exports.
+            resize = ultra and w*h>width*height
+            if ultra and not resize and start==0 and end==count:
+                piece = src
+            else:
+                scale = ["-vf",f"scale={width}:{height}:flags=lanczos"] if resize else []
+                ff(["-ss",str(start/fps),"-i",src,"-an","-frames:v",str(end-start),*scale,
+                    "-c:v","libx264","-crf","10","-preset","veryfast",piece],600)
             def update(seconds,queued=None):
                 stage = "Queued · " if queued else ""
                 progress(f"{label}{stage}{mot_enhance.MODES[mode]} · frames {offset+1}–{offset+keep} / {count} · {seconds}s")
@@ -206,7 +239,7 @@ def restore(exe, args, dest, opts, progress, stopped):
                     completed += keep
                     rate = completed/max(.01,time.monotonic()-opts["_meter"]["start"])
                     opts["_meter"]["speed"] = f"AI {rate:.1f} fps"
-            if motion:
+            if motion or ultra:
                 return start,end,signal
             frames = ve._frames(signal)[2]
             # Pro produces independent sections. Keep the original AI output
@@ -218,10 +251,44 @@ def restore(exe, args, dest, opts, progress, stopped):
             ff(["-i",signal,"-vf",f"trim=start_frame={offset-start}:end_frame={offset-start+keep},setpts=PTS-STARTPTS",
                 "-an","-c:v","libx264","-crf","0","-preset","ultrafast",str(part)],900)
             return "file '"+part.name+"'"
-        with enhance_gpu.workers(mode,len(offsets),progress,stopped) as clients:
-            parts = enhance_gpu.distribute(clients,offsets,run,stopped)
+        # Cache just one short preview's compressed SeedVR2 sections per
+        # timeline. Changing the reference or finish can reuse neural work.
+        cache = opts.get("_ultra_cache") if ultra else None
+        key = preview_key(args,width,height,count,batch,context) if cache is not None else None
+        hit = cache.get("last") if cache is not None else None
+        if hit and hit[0]==key:
+            progress("Reusing SeedVR2 preview from memory…")
+            parts = []
+            for start,end,data in hit[1]:
+                path = tmp/f"cached{start}.mp4"
+                path.write_bytes(data)
+                parts.append((start,end,str(path)))
+        else:
+            with enhance_gpu.workers(mode,len(offsets),progress,stopped) as clients:
+                parts = enhance_gpu.distribute(clients,offsets,run,stopped)
         if stopped():
             raise RuntimeError("Stopped.")
+        if ultra:
+            import fusion_reference
+            progress("Ultra V2 · checking predicted texture against the source with Fusion V7…")
+            fusion = dict(opts,mode=3,protect=True,fusion_temporal=True,fusion_detail="normal",
+                          _seed_sections=parts,_seed_size=(width,height),_seed_count=count)
+            try:
+                if fusion_reference.render(exe,dict(path=src),["-i",src],dest,fusion,progress,stopped):
+                    if cache is not None and not (hit and hit[0]==key):
+                        try:
+                            if sum(Path(f).stat().st_size for _,_,f in parts)<=64*1024*1024:
+                                cache["last"] = key,[(a,b,Path(f).read_bytes()) for a,b,f in parts]
+                        except OSError:
+                            pass  # A cache failure cannot invalidate a completed render.
+                    return str(dest)
+                reason = "Unsupported video format"
+            except (OSError,RuntimeError,AttributeError,ValueError,fusion_reference.cv.error) as exc:
+                if stopped() or str(exc)=="Stopped.":
+                    raise RuntimeError("Stopped.") from exc
+                reason = str(exc)[:120]
+            progress(f"{reason} · Fusion unavailable, finishing SeedVR2 with source protection")
+            motion = True
         joined = str(tmp/"joined.mp4")
         # Preserve the original dimensions when a large source was reduced for inference.
         options = dict(opts,mode=0)

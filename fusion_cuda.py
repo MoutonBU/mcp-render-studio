@@ -153,7 +153,13 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
         float crisp=__saturatef(1.f-va/1500.f);
         // The anchor is older. Require stronger local structure agreement,
         // positive detail gain, and matching edge direction at this pixel.
-        if(temporal>4){
+        if(temporal<0){
+            // Ultra V2: one same-frame neural prediction, never an extra
+            // motion sample. Reject mismatched contours and unsupported detail.
+            if(corr<.72f || phase<0.f || gain<.05f || err>65.f) return;
+            weight=1.85f*agree*__saturatef((corr-.72f)*5.f)*crisp;
+            texture=fminf(6.f,fmaxf(-6.f,texture));
+        } else if(temporal>4){
             if(phase<0.f || corr<.82f || gain<.12f || err>32.f) return;
             weight=agree*gain*crisp*__saturatef((corr-.82f)*9.f)
                    *__saturatef(1.f-err/32.f)*(1.65f-.05f*temporal);

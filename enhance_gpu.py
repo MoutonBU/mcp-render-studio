@@ -156,7 +156,7 @@ def workers(mode,count,progress,stopped):
         for _,cl in pair:
             mot_ai.check_models(cl,mode,progress,stopped)
         yield [cl for _,cl in pair]
-        _timer = threading.Timer(IDLE_SECONDS,_expire)
+        _timer = threading.Timer(180 if mode==2 else IDLE_SECONDS,_expire)
         _timer.daemon = True
         _timer.start()
     except BaseException:
