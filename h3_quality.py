@@ -99,3 +99,31 @@ def message(result):
             return "Possible soft focus on take " + ", ".join(soft) + ". Inspect the original before finishing."
         return f"{len(takes)} takes ready. Select one to review before adding it to the timeline."
     return result.get("notice") or "Done. The clips are joined."
+
+def repeating_lines(png):
+    """Find broad fields of repeated parallel edges, ignoring isolated silhouettes."""
+    import cv2 as cv
+    import numpy as np
+    try:
+        gray = cv.imdecode(np.frombuffer(png,np.uint8),cv.IMREAD_GRAYSCALE)
+    except (ValueError,TypeError,cv.error):
+        return False
+    if gray is None or min(gray.shape)<96:
+        return False
+    ratio = min(1.,1440/max(gray.shape))
+    if ratio<1:
+        gray = cv.resize(gray,None,fx=ratio,fy=ratio,interpolation=cv.INTER_AREA)
+    x = cv.Sobel(gray,cv.CV_32F,1,0,scale=.125)
+    y = cv.Sobel(gray,cv.CV_32F,0,1,scale=.125)
+    def avg(v):
+        return cv.blur(v,(25,25))
+    xx,yy,xy = avg(x*x),avg(y*y),avg(x*y)
+    consistent = (xx-yy)**2+4*xy*xy > .72*(xx+yy+1)**2
+    def repeats(g):
+        # Several rising and falling edges per window, on the same axis.
+        return (avg((g>5).astype('f'))>.16)&(avg((g< -5).astype('f'))>.16)
+    mask = consistent & (xx+yy>90) & (repeats(x)|repeats(y))
+    mask = cv.morphologyEx(mask.astype('uint8'),cv.MORPH_OPEN,np.ones((13,13),'uint8'))
+    _,_,stats,_ = cv.connectedComponentsWithStats(mask)
+    return any(n>max(4500,gray.size*.012) and min(w,h)>36 and n>.35*w*h
+               for _,_,w,h,n in stats[1:])

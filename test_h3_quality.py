@@ -60,3 +60,36 @@ class H3QualityTests(unittest.TestCase):
                     self.assertEqual((params["width"],params["height"]),size)
                     self.assertEqual(params["ref_images.ref_image_0"],base["6"]["inputs"]["ref_images.ref_image_0"])
         self.assertEqual(base["6"]["inputs"]["width"],"{{width}}")
+
+    def test_repeating_line_detection(self):
+        y,x = np.indices((384,640))
+        def detect(a):
+            return quality.repeating_lines(cv.imencode(".png",a.astype(np.uint8))[1])
+        self.assertTrue(detect(((x+y)//5%2)*160))
+        self.assertFalse(detect((x>280)*220))
+        self.assertFalse(detect(np.random.default_rng(43).integers(0,256,x.shape)))
+        self.assertFalse(quality.repeating_lines(b"invalid"))
+
+    def test_line_stage_preserves_manual_steps(self):
+        wf = vw.minimax_h3_ref("m","c","v","a",lora="H3/minimax_h3_ref2v_lightx2v_turbo_4step_v0.1.safetensors")
+        wf["9"]["inputs"].update(steps=8,scheduler="beta")
+        low,high = (960,544),(1920,1088)
+        self.assertEqual(hp.line_stage(wf,low,high,8),low)
+        self.assertEqual(wf["9"]["inputs"]["steps"],8)
+        self.assertEqual(hp.line_stage(wf,low,high),(1280,736))
+        self.assertEqual(wf["9"]["inputs"]["steps"],4)
+
+    def test_repeating_line_workflow(self):
+        base = vw.minimax_h3_ref("m","c","v","a")
+        base = vw.multigpu(vw.set_references(base,["frame.png"]),2)
+        out = hp.line_final(base,(1280,736),(1920,1088))
+        cls = lambda name:[n["inputs"] for n in out.values() if n["class_type"]==name]
+        self.assertEqual(len(cls("SamplerCustomAdvanced")),2)
+        self.assertEqual(len(cls("SelectVAEDevice")),2)
+        self.assertEqual(cls("SelectCLIPDevice")[0]["device"],"gpu:1")
+        anchor, = cls("MiniMaxH3AddGuide")
+        self.assertEqual(anchor["frame_idx"],0)
+        self.assertEqual(out[anchor["positive"][0]]["inputs"]["width"],1920)
+        self.assertEqual(out[anchor["latent"][0]]["class_type"],"MiniMaxH3LatentUpscaleWithModel")
+        self.assertEqual(out[cls("VAEDecode")[0]["samples"][0]]["class_type"],"SamplerCustomAdvanced")
+        self.assertEqual(cls("CreateVideo")[0]["images"],["12",0])

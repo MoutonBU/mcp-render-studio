@@ -64,3 +64,45 @@ def guided(prompt):
         if pos>=0:
             return prompt[:pos].rstrip()+"\n"+direction+"\n"+prompt[pos:]
     return prompt.rstrip()+"\n"+direction
+
+def line_stage(workflow, low, high, manual_steps=0):
+    """Spend more of the draft budget on spatial samples for ribbed materials."""
+    import re
+    if min(high)<960 or min(low)>=736:
+        return low
+    nodes = [n for n in workflow.values() if isinstance(n,dict)]
+    if not any(n.get("class_type")=="MiniMaxH3ReferenceToVideo" for n in nodes):
+        return low
+    # Only shorten the automatic schedule for this specific four-step adapter.
+    # Preserve custom schedules, manual overrides and other base models.
+    adapters = [n["inputs"].get("lora_name","") for n in nodes if n.get("class_type")=="LoraLoaderModelOnly"]
+    schedules = [n["inputs"] for n in nodes if n.get("class_type")=="BasicScheduler"]
+    if (not manual_steps and len(schedules)==1 and len(adapters)==1 and
+            re.search(r"minimax_h3_ref2v_lightx2v_turbo_4step(?:_|\.)",adapters[0],re.I)
+            and schedules[0].get("steps")==8 and schedules[0].get("scheduler")=="beta"):
+        schedules[0].update(steps=4,scheduler="simple")
+        return tuple(round(v*2/3/32)*32 for v in high)
+    return low
+
+def line_final(workflow,low,high):
+    """Condition the second pass at frame zero, never composite reference pixels."""
+    import video_workflows as vw
+    graph = vw.h3_dual(workflow,*low,*high,up2d=0)
+    new = {k:v for k,v in graph.items() if k not in workflow}
+    cond = next((k for k,n in new.items() if n["class_type"]=="MiniMaxH3ReferenceToVideo"),None)
+    if cond is None:
+        return graph
+    inputs = graph[cond]["inputs"]
+    image = inputs.get("ref_images.ref_image_0")
+    guides = [n["inputs"] for n in new.values() if n["class_type"]=="BasicGuider"
+              and n["inputs"].get("conditioning")==[cond,0]]
+    samples = [n["inputs"] for n in new.values() if n["class_type"]=="SamplerCustomAdvanced"]
+    if not image or len(guides)!=1 or len(samples)!=1 or not inputs.get("vae"):
+        return graph
+    sampler = samples[0]
+    guide = str(1+max(int(k) for k in graph if k.isdigit()))
+    graph[guide] = {"class_type":"MiniMaxH3AddGuide","inputs":dict(
+        positive=[cond,0],vae=inputs["vae"],latent=sampler["latent_image"],image=image,frame_idx=0)}
+    guides[0]["conditioning"] = [guide,0]
+    graph[sampler["sigmas"][0]]["inputs"]["sigmas"] = "0.8000, 0.3158, 0.0000"
+    return graph
