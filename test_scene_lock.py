@@ -85,3 +85,32 @@ class SceneTests(unittest.TestCase):
         self.assertEqual(sl.native(shot).scene,"site")
         with Image.open(depth) as im:
             self.assertEqual(im.size,(200,100))
+
+    def test_arrow_camera_modes(self):
+        side,up = detail.arrow_angles((.2,.7),(.45,.3),2)
+        self.assertEqual((side,up),(5,4))
+        eye,axes = detail.direct(self.view,side,up,0,"move")
+        self.assertTrue(eye[0]>0 and eye[1]<0 and eye[2]==0)
+        np.testing.assert_allclose(axes,self.view.axes)
+        eye,axes = detail.direct(self.view,side,up,0,"turn")
+        np.testing.assert_allclose(eye,self.view.eye)
+        self.assertTrue(axes[2,0]>0 and axes[2,1]<0)
+        np.testing.assert_allclose(axes@axes.T,np.eye(3),atol=1.e-7)
+
+    def test_travel_distance_and_direction(self):
+        near,_ = detail.direct(self.view,0,0,0,"travel",((.65,.45),(.75,.25)))
+        far,_ = detail.direct(self.view,0,0,0,"travel",((.25,.7),(.75,.25)))
+        self.assertGreater(far[2],near[2])
+        np.testing.assert_allclose(far/far[2],[.5,-.25,1])
+        with self.assertRaises(ValueError):
+            detail.direct(self.view,0,0,0,"travel")
+
+    def test_arrow_only_guide(self):
+        sl.save_view(self.pic,"site",self.z,np.zeros(3),np.eye(3),90)
+        shot,depth,text,share,measured = detail.build(
+            self.pic,self.folder.name,None,0,0,0,False,65,"","",lambda _:None,
+            mode="travel",arrow=((.5,.8),(.55,.4)))
+        self.assertIn("advances toward x 55.0%",text)
+        self.assertNotIn("selected detail",text)
+        self.assertGreater(sl.native(shot).eye[2],0)
+        self.assertTrue(measured)

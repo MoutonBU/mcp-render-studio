@@ -284,44 +284,79 @@ def angle(c,source,exterior):
 
 
 class Selection(Preview):
-    box = None
-    origin = None
+    mode = "move"
+    origin = end = None
+    dragging = False
+
+    def reset(self):
+        self.origin = self.end = None
+        self.dragging = False
+        self.update()
+
+    def normalized(self,pos):
+        r = self.frame()
+        return (min(1,max(0,(pos.x()-r.left())/r.width())),
+                min(1,max(0,(pos.y()-r.top())/r.height())))
 
     def mousePressEvent(self,e):
         if e.button()==Qt.MouseButton.LeftButton and self.frame().contains(e.position()):
-            self.origin = e.position()
-            self.box = None
+            self.origin = self.end = self.normalized(e.position())
+            self.dragging = True
             self.update()
 
     def mouseMoveEvent(self,e):
-        if self.origin is not None:
-            self.box = QRectF(self.origin,e.position()).normalized().intersected(self.frame())
+        if self.dragging:
+            self.end = self.normalized(e.position())
+            if self.mode!="orbit" and self.click:
+                from scene_detail import arrow_angles
+                self.click(*arrow_angles(self.origin,self.end,self.image.width()/self.image.height()))
             self.update()
 
     def mouseReleaseEvent(self,e):
         self.mouseMoveEvent(e)
-        self.origin = None
+        self.dragging = False
 
     def paintEvent(self,e):
         super().paintEvent(e)
-        if self.box:
-            from PySide6.QtGui import QPen
-            p = QPainter(self)
+        if self.end is None:
+            return
+        from PySide6.QtGui import QPen,QPolygonF
+        r = self.frame()
+        a,b = [QPointF(r.left()+x*r.width(),r.top()+y*r.height()) for x,y in (self.origin,self.end)]
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self.mode=="orbit":
             p.setPen(QPen(QColor("#c7f570"),2))
             p.setBrush(QColor(160,215,90,38))
-            p.drawRect(self.box)
-            p.end()
+            p.drawRect(QRectF(a,b).normalized())
+        else:
+            v = b-a
+            length = (v.x()**2+v.y()**2)**.5
+            if length>4:
+                v = v*(min(19,length*.45)/length)
+                n = QPointF(-v.y(),v.x())*.52
+                for color,width in (("#101415",7),("#c7f570",3)):
+                    p.setPen(QPen(QColor(color),width))
+                    p.setBrush(QColor(color))
+                    p.drawLine(a,b-v*.7)
+                    p.drawEllipse(a,5,5)
+                    p.drawPolygon(QPolygonF([b,b-v+n,b-v-n]))
+        p.end()
 
     def region(self):
-        if not self.box or min(self.box.width(),self.box.height())<6:
+        if self.end is None:
             return None
-        r = self.frame()
-        return ((self.box.left()-r.left())/r.width(),(self.box.top()-r.top())/r.height(),
-                self.box.width()/r.width(),self.box.height()/r.height())
+        x,y = self.origin
+        a,b = self.end
+        if self.mode!="orbit":
+            return None
+        if min(abs(x-a)*self.frame().width(),abs(y-b)*self.frame().height())<6:
+            return None
+        return min(x,a),min(y,b),abs(x-a),abs(y-b)
 
 
 def detail(c,source):
-    from PySide6.QtWidgets import QLineEdit,QFormLayout,QProgressDialog
+    from PySide6.QtWidgets import QLineEdit,QFormLayout,QProgressDialog,QComboBox
     from node_canvas import _Work
     import scene_detail
     if getattr(source,"_detail_busy",False):
@@ -332,7 +367,8 @@ def detail(c,source):
     d.setWindowTitle("MOT Scene Lock · Detail shot")
     d.resize(1120,640)
     layout = QVBoxLayout(d)
-    layout.addWidget(QLabel("Draw a box around the subject. The complete image stays connected. The camera moves around your selection."))
+    hint = QLabel()
+    layout.addWidget(hint)
     row = QHBoxLayout()
     layout.addLayout(row,1)
     try:
@@ -343,6 +379,9 @@ def detail(c,source):
     row.addWidget(preview,1)
     form = QFormLayout()
     row.addLayout(form)
+    mode = QComboBox()
+    mode.addItems(["Move toward arrow","Slide camera","Turn camera","Orbit a subject"])
+    form.addRow("Movement",mode)
     subject = QLineEdit()
     subject.setPlaceholderText("Tap, oven, outdoor light…")
     form.addRow("Subject",subject)
@@ -367,7 +406,35 @@ def detail(c,source):
         lens = spin("Horizontal FOV",20,120,65,"°")
     notes = QLineEdit()
     notes.setPlaceholderText("Keep the scullery in view…")
-    form.addRow("Direction",notes)
+    form.addRow("Notes (optional)",notes)
+    reset = QPushButton("Clear direction")
+    form.addRow(reset)
+
+    def direction(horizontal,vertical):
+        side.setValue(horizontal)
+        rise.setValue(vertical)
+
+    preview.click = direction
+
+    def change_mode(*args):
+        preview.reset()
+        preview.mode = ("travel","move","turn","orbit")[mode.currentIndex()]
+        orbiting = preview.mode=="orbit"
+        form.setRowVisible(closer,preview.mode!="travel")
+        form.setRowVisible(subject,orbiting)
+        form.setRowVisible(centre,orbiting)
+        form.setRowVisible(side,orbiting)
+        form.setRowVisible(rise,orbiting)
+        direction(3 if orbiting else 0,3 if orbiting else 0)
+        closer.setValue(0)
+        centre.setChecked(False)
+        hint.setText({"travel":"Drag toward where you want to go. The arrowhead aims the camera move. Drag farther to travel farther.",
+                      "move":"Drag an arrow to move the camera left, right, higher or lower. A longer arrow moves farther.",
+                      "turn":"Drag an arrow to look in that direction. Leave Move closer at zero to turn in place.",
+                      "orbit":"Draw a box around the subject, then set the camera angles."}[preview.mode])
+    mode.currentIndexChanged.connect(change_mode)
+    reset.clicked.connect(change_mode)
+    change_mode()
     help_text = QLabel("Start with a small move. Unseen surfaces will need AI reconstruction. "
                        "The guide uses local depth estimation when camera data is missing. "
                        "Model files may download on first use. No generation runs until you press Generate.")
@@ -382,7 +449,18 @@ def detail(c,source):
     form.addRow(scene_help(d,detail=True))
     make = QPushButton("Create camera guide")
     form.addRow(make)
-    make.clicked.connect(lambda: d.accept() if preview.region() else help_text.setText("Draw a box first."))
+    def accept():
+        if preview.mode=="orbit" and not preview.region():
+            help_text.setText("Draw a box around the subject first.")
+        elif preview.mode!="orbit" and not closer.value() and (not preview.end or
+                max(abs(a-b) for a,b in zip(preview.origin,preview.end))<.01):
+            help_text.setText("Drag across the image to draw a direction arrow.")
+        elif not any((side.value(),rise.value(),closer.value(),centre.isChecked())):
+            help_text.setText("Drag an arrow or increase Move closer.")
+        else:
+            d.accept()
+    make.clicked.connect(accept)
+    make.setDefault(True)
     if not d.exec():
         return
     args = (path,folder,preview.region(),side.value(),rise.value(),closer.value(),centre.isChecked(),
@@ -391,7 +469,9 @@ def detail(c,source):
     progress = QProgressDialog("Preparing full scene…","Hide",0,0,c)
     progress.setWindowTitle("Detail shot")
     progress.show()
-    worker = _Work(lambda report:scene_detail.build(*args,report),c)
+    movement = preview.mode
+    arrow = (preview.origin,preview.end) if preview.end else None
+    worker = _Work(lambda report:scene_detail.build(*args,report,mode=movement,arrow=arrow),c)
     source._detail_busy = True
 
     def done(result,error):

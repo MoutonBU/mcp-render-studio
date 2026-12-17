@@ -27,12 +27,12 @@ CARDS = [
         ("Match the same places","Select a name in the list. Click that exact landmark in the new picture. Repeat for at least six visible points. Skip hidden ones."),
         ("Check the fit","Set Horizontal FOV to the CAD camera’s horizontal angle in degrees. Press Fit camera. Check every marker, correct mismatches and Save.")],
         "If too few points overlap, use the 3D viewer or a closer camera angle. Do not guess hidden locations."),
-    ("Detail shot · camera move","Move around a detail", "Choose what the camera moves around. The whole scene stays connected.",[
-        ("Pick the subject","Right-click the finished render → Detail shot. Draw a box around a tap, oven, outdoor light or plant. Type its name in Subject."),
-        ("Move a little","Try 3° right and 3° higher. Leave Move closer at 0% to keep your distance. Leave Centre off to keep the subject in the same part of the frame."),
-        ("Describe what to keep","In Direction, try “Keep the scullery in view.” Press Create camera guide. Check the new angle, full original and depth cards."),
-        ("Review before spending","Grey gaps are newly visible areas. If they are large, make a smaller move. Choose a multi-image model and press Generate when ready.")],
-        "The box selects the subject. It does not crop the original. The optional cloud scan runs on Generate.")
+    ("Detail shot · camera move","Point the way", "Drag an arrow on the picture. No text or subject selection is required.",[
+        ("Choose the camera move","Right-click a finished render → Detail shot. Choose Move toward arrow to travel into the scene."),
+        ("Draw the direction","Drag from the foreground toward a doorway or garden path. The arrowhead shows where you want to go. A longer arrow moves farther. Draw again to change it."),
+        ("Try another movement","Slide camera moves sideways or vertically. Turn camera looks in the direction you drag. Orbit a subject lets you draw a box and move around it."),
+        ("Review before spending","Press Create camera guide. Grey gaps show unseen areas. Try a shorter arrow if needed. Select a multi-image model and press Generate when ready.")],
+        "The full original stays connected. The arrow only guides the camera and never appears in the submitted images.")
 ]
 
 
@@ -112,9 +112,12 @@ def draw(index):
         line(937,334,937,351,white,8)
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(QColor(lime),3))
-        p.drawRect(864,313,94,102)
-        text(757,497,266,50,"Subject   Kitchen tap",19,white,True)
-        text(757,557,266,106,"Right     +3°\nHigher   +3°\nCloser     0%",19,muted)
+        line(806,448,978,326,lime,5)
+        dot(806,448)
+        line(975,327,944,332,lime,5)
+        line(975,327,963,355,lime,5)
+        text(757,497,266,50,"Move toward arrow",19,white,True)
+        text(757,557,266,106,"Short drag for a small move.\\nLong drag for a larger move.",17,muted)
     rect(38,742,1024,84,"#293828")
     text(60,748,980,72,tip,18,lime,True)
     p.end()

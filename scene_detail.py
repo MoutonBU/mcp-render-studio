@@ -70,7 +70,44 @@ def project(view, rgb, eye, axes):
     return color, depth
 
 
-def build(path, folder, box, side, above, closer, centre, fov, subject, notes, progress):
+def arrow_angles(start,end,aspect):
+    """A quarter-frame drag gives about five degrees, independent of preview size."""
+    dx,dy = end[0]-start[0],(start[1]-end[1])/aspect
+    scale = 20*min(1.,aspect)
+    return round(dx*scale,2), round(dy*scale,2)
+
+
+def direct(view,side,above,closer,mode,arrow=None):
+    """Translate in camera space or turn in place without changing the lens."""
+    a,b = np.radians([side,above])
+    valid = view.z[np.isfinite(view.z)&(view.z>0)]
+    if not valid.size:
+        raise ValueError("This camera has no visible surfaces.")
+    distance = float(np.percentile(valid,30))
+    offset = np.array([0.,0.,closer/100.])
+    axes = view.axes
+    if mode=="travel":
+        if not arrow:
+            raise ValueError("Draw the travel direction first.")
+        start,end = arrow
+        u,v = end
+        length = math.hypot(u-start[0],(v-start[1])*view.h/view.w)
+        # The arrowhead defines a ray through the lens. A conservative travel
+        # distance keeps objects near the camera from crossing its near plane.
+        forward = min(.25,length*.4)
+        offset = forward*np.array([(u-.5)/view.f,(v-.5)*view.h/view.w/view.f,1.])
+    elif mode=="move":
+        offset[:2] = np.tan(a), -np.tan(b)
+    elif mode=="turn":
+        c,s = np.cos(a),np.sin(a)
+        t,u = np.cos(b),np.sin(b)
+        axes = np.array([[1,0,0],[0,t,u],[0,-u,t]]) @ np.array([[c,0,-s],[0,1,0],[s,0,c]]) @ axes
+    else:
+        raise ValueError("Unknown camera movement.")
+    return view.eye+distance*(offset@view.axes),axes
+
+
+def build(path, folder, box, side, above, closer, centre, fov, subject, notes, progress, mode="orbit", arrow=None):
     from PIL import Image
     import cv2 as cv
     import img3d
@@ -90,7 +127,7 @@ def build(path, folder, box, side, above, closer, centre, fov, subject, notes, p
         # depth errors that otherwise tear thin fixtures and foliage apart.
         raw = img3d.to_depth(cv.resize(disp,(w,h)),1,5).astype(np.float32)
         z = cv.bilateralFilter(raw,9,.20,5)
-        x,y,bw,bh = box
+        x,y,bw,bh = box if mode=="orbit" else (0,0,1,1)
         x0,y0,x1,y1 = int(x*w),int(y*h),int((x+bw)*w),int((y+bh)*h)
         roi = z[y0:y1,x0:x1]
         if roi.size and max(bw,bh)<.4:
@@ -103,12 +140,15 @@ def build(path, folder, box, side, above, closer, centre, fov, subject, notes, p
         view.z = cv.resize(view.z,(w,h),interpolation=cv.INTER_NEAREST)
         view.w,view.h = w,h
     progress("Projecting the full scene into the new camera…")
-    eye,axes,anchor = orbit(view,box,side,above,closer,centre)
-    aim = axes @ (anchor-eye)
-    tx,ty = .5+view.f*aim[0]/aim[2], .5+view.f*w*aim[1]/h/aim[2]
+    if mode=="orbit":
+        eye,axes,anchor = orbit(view,box,side,above,closer,centre)
+        aim = axes @ (anchor-eye)
+        tx,ty = .5+view.f*aim[0]/aim[2], .5+view.f*w*aim[1]/h/aim[2]
+    else:
+        eye,axes = direct(view,side,above,closer,mode,arrow)
+    if np.linalg.norm(eye-view.eye)<1e-6 and np.allclose(axes,view.axes):
+        raise ValueError("Set a camera move before creating the guide.")
     image,z = project(view,rgb,eye,axes)
-    if np.linalg.norm(eye-view.eye)<1e-6 and not centre:
-        raise ValueError("Set a camera move or centre the subject before creating the guide.")
     visible = np.isfinite(z)
     share = visible.mean()
     if share<.45:
@@ -124,16 +164,30 @@ def build(path, folder, box, side, above, closer, centre, fov, subject, notes, p
     if not measured:
         sl.save_view(guide,view.scene,view.z,view.eye,view.axes,fov,".source.npz")
     sl.save_view(guide,view.scene,z,eye,axes,math.degrees(2*math.atan(.5/view.f)))
-    x,y,bw,bh = box
-    text = (f"Photograph the same scene from the new camera in picture 1. The subject is {subject or 'the selected detail'} "
-            f"in the complete original (picture 2), within x {100*x:.1f}–{100*(x+bw):.1f}% and "
-            f"y {100*y:.1f}–{100*(y+bh):.1f}% from top left. This area identifies the object only. "
-            f"Keep the subject centred near x {tx*100:.1f}%, y {ty*100:.1f}% in the new view. "
-            f"The camera moves {abs(side):g} degrees to the {'right' if side>=0 else 'left'}, "
-            f"{abs(above):g} degrees {'above' if above>=0 else 'below'} its old position, {closer:g}% closer. "
-            "Keep the full composition of picture 1 and the same lens. Preserve the entire visible environment. "
-            "Picture 1 is a rough spatial projection. Reconstruct grey gaps, stretched or broken edges from "
-            "picture 2 and the surrounding geometry. Use picture 3 for depth, ignoring empty black regions. "
-            "Keep the subject fixed on its support and preserve nearby objects, background, lights and materials. "
-            "Do not crop to the selection or draw boxes. "+notes)
+    text = "Photograph the same scene from the new camera in picture 1. "
+    if mode=="orbit":
+        x,y,bw,bh = box
+        text += (f"The subject is {subject or 'the selected detail'} in the complete original (picture 2), "
+                 f"within x {100*x:.1f}–{100*(x+bw):.1f}% and y {100*y:.1f}–{100*(y+bh):.1f}% from top left. "
+                 f"Keep it near x {tx*100:.1f}%, y {ty*100:.1f}% in the new view. ")
+    if mode=="travel":
+        u,v = arrow[1]
+        text += (f"The camera advances toward x {100*u:.1f}%, y {100*v:.1f}% in the original, "
+                 "measured from top left. Keep the lens fixed and show natural foreground parallax. ")
+        side = above = closer = 0
+    verb = {"travel":"advances","turn":"turns","move":"travels","orbit":"orbits"}[mode]
+    directions = []
+    if side:
+        directions.append(f"{abs(side):g}° {'right' if side>0 else 'left'}")
+    if above:
+        directions.append(f"{abs(above):g}° {'up' if above>0 else 'down'}")
+    if directions:
+        text += f"The camera {verb} "+" and ".join(directions)+". "
+    if closer:
+        text += f"Move {closer:g}% closer. "
+    text += ("Keep the full composition of picture 1 and the same lens. "
+             "Picture 1 is a rough spatial projection. Reconstruct grey gaps and broken edges from "
+             "the original in picture 2 and surrounding geometry. Use picture 3 for depth, ignoring empty black regions. "
+             "Keep every object stationary. Preserve the background, lights and materials. "
+             "Do not crop or draw annotations. "+notes)
     return str(guide),str(dp),text,float(share),measured
