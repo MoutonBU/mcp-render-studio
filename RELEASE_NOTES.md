@@ -1,3 +1,9 @@
+## 1.1.010
+
+- Ultra V2 combines local SeedVR2 restoration with Fusion V7. It checks predicted textures against the source video and can use a matching original image.
+- Choose Turbo, Balanced or Master for SeedVR2 processing up to 480p, 720p or 1080p. The final output size is controlled separately.
+- Eligible clips use both NVIDIA GPUs. Ultra keeps workers ready for three minutes and can reuse cached two-second preview sections when you change the reference image or finishing settings.
+
 ## 1.1.009
 
 - Fusion V7 uses aligned frames and an optional original image to recover texture. On compatible NVIDIA GPUs, upscaling uses subpixel motion to reconstruct detail up to 4K. Larger exports use a final resize.
