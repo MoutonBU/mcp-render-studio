@@ -77,13 +77,17 @@ extern "C" __global__ void warp(const unsigned char *r, float *out,
     float z=m[6]*X+m[7]*Y+m[8];
     float u=(m[0]*X+m[1]*Y+m[2])/z, v=(m[3]*X+m[4]*Y+m[5])/z;
     int i=y*w+x;
-    if((temporal && travel>40)||!(u>=0&&v>=0&&u<rw-1&&v<rh-1)){out[i]=-1;return;}
+    if((temporal && temporal!=-2 && travel>40)||!(u>=0&&v>=0&&u<rw-1&&v<rh-1)){out[i]=-1;return;}
     int a=(int)u,b=(int)v;
     float dx=u-a,dy=v-b;
     int j=b*rw+a;
     // A raw adjacent pixel falls at this fractional position in the
     // current frame. Keep its position instead of rounding it away.
     if(sample) sample[i]=make_float4(1-dx,1-dy,r[j+rw+1],0);
+    if(temporal==-2 && a>0 && b>0 && a<rw-2 && b<rh-2){
+        out[i]=interpolate(r,j,rw,dx,dy);
+        return;
+    }
     out[i]=(temporal?0.f:16.f)+(temporal?1.f:0.85882353f)*((1-dy)*((1-dx)*r[j]+dx*r[j+1])
                           +dy*((1-dx)*r[j+rw]+dx*r[j+rw+1]));
 }
@@ -131,6 +135,25 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
     float sourceFine=src[k]-.25f*(src[k-1]+src[k+1]+src[k-w]+src[k+w]);
     float refFine=ref[k]-.25f*(ref[k-1]+ref[k+1]+ref[k-w]+ref[k+w]);
     float phase=sourceFine*refFine;
+    if(temporal==-2){
+        // Only stabilize the texture band. Preserve current-frame lighting,
+        // colour, strong silhouettes and independent movement.
+        float norm=fminf(1.20f,fmaxf(.80f,sqrtf((va+9.f)/(vb+9.f))));
+        float band=norm*(ref[k]-r)-(src[k]-s);
+        float trust=__saturatef((corr-.12f)*2.1f)*__saturatef(1.f-fabsf(r-s)/24.f)
+                  *__saturatef(va/24.f)*__saturatef(vb/24.f)*__saturatef(1.f-va/2000.f);
+        float base=dst[k]-src[k];
+        // A weighted average loses texture energy when samples differ.
+        // Compensate only for that loss, within both local contrast limits.
+        float alpha=trust*amount;
+        float mix=(src[k]-s)+alpha*band;
+        float energy=fminf(1.18f,rsqrtf(fmaxf(.5f,1.f-2.f*alpha*(1.f-alpha)*(1.f-corr))));
+        float changeBand=alpha*fminf(20.f,fmaxf(-20.f,band))+(energy-1.f)*mix;
+        float net=base+changeBand;
+        float change=natural(src,k,w,net,base);
+        dst[k]=(unsigned char)__float2int_rn(fminf(255.f,fmaxf(0.f,src[k]+fminf(8.f,fmaxf(-8.f,change)))));
+        return;
+    }
     if(temporal){
         // Match structure, not just brightness. Reject occlusions and large
         // contrast changes such as a sharp object passing across a blurred one.
@@ -323,7 +346,7 @@ class Device:
             check(d.cuLaunchKernel(fn,(grid[0]+31)//32,(grid[1]+7)//8,1,32,8,1,0,None,params,None))
         check(d.cuCtxPushCurrent_v2(self.ctx))
         try:
-            def transfer(image,rw,rh,mat,offsets,temporal):
+            def transfer(image,rw,rh,mat,offsets,temporal,strength=amount):
                 if (mat.nbytes!=36 or offsets.nbytes!=128*96*8 or
                         not mat.flags.c_contiguous or not offsets.flags.c_contiguous):
                     raise ValueError("Invalid motion map")
@@ -335,7 +358,7 @@ class Device:
                     phase = samples[count]
                     count += 1
                 launch(self.warp,image,warped,I(rw),I(rh),I(w),I(h),m,flow,I(temporal),phase)
-                launch(self.restore,src,warped,out,I(w),I(h),C.c_float(amount),acc,I(temporal),phase)
+                launch(self.restore,src,warped,out,I(w),I(h),C.c_float(strength),acc,I(temporal),phase)
             check(d.cuMemcpyHtoD_v2(src,P(frame.ctypes.data),C.c_size_t(w*h)))
             if matrix is not None:
                 transfer(ref,self.rw,self.rh,matrix,field,0)
@@ -343,11 +366,15 @@ class Device:
                 check(d.cuMemcpyDtoD_v2(out,src,C.c_size_t(w*h)))
             if neighbors:
                 check(d.cuMemsetD32_v2(acc,0,C.c_size_t(4*w*h)))
+                surface = None
                 for item in neighbors:
                     image,identity,offsets = item[:3]
                     distance = item[3] if len(item)>3 else 1
                     if image.nbytes!=w*h or not image.flags.c_contiguous:
                         raise ValueError("Invalid adjacent frame")
+                    if distance==-2:
+                        surface = item
+                        continue
                     # Retain the host view until eviction so addresses cannot
                     # be recycled. Mutable external inputs bypass the cache.
                     key = image.ctypes.data
@@ -366,6 +393,10 @@ class Device:
                         self.resident[key] = image,buf
                     transfer(buf,w,h,identity,offsets,distance)
                 launch(self.finish,out,src,acc,I(w),I(h))
+                if surface is not None:
+                    image,identity,offsets,_,fade = surface
+                    check(d.cuMemcpyHtoD_v2(other,P(image.ctypes.data),C.c_size_t(w*h)))
+                    transfer(other,w,h,identity,offsets,-2,.86*fade)
             if self.target:
                 import numpy as np
                 W,H = self.target

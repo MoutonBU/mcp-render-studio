@@ -199,6 +199,63 @@ class DetailAnchor:
         return None
 
 
+class SurfaceTracker:
+    """Follow patches to a clean source keyframe, independent of the image warp."""
+    def __init__(self,w,h,fps):
+        self.life = max(12,min(24,round(fps*.75)))
+        self.w,self.h = w,h
+        scale = min(1.,960/max(w,h))
+        self.size = round(w*scale),round(h*scale)
+        self.scale = np.float32([w/self.size[0],h/self.size[1]])
+        self.grid = np.stack(np.meshgrid((np.arange(64)+.5)*self.size[0]/64-.5,
+                                        (np.arange(48)+.5)*self.size[1]/48-.5),axis=-1).astype(np.float32)
+        self.key = None
+        self.identity = np.eye(3,dtype=np.float32)
+
+    def reset(self,thumb,y):
+        self.key = self.prev = thumb
+        self.plane = y.copy()
+        self.plane.flags.writeable = False
+        self.guess = self.grid.copy()
+        self.age = 0
+
+    def track(self,y):
+        thumb = cv.resize(y,self.size,interpolation=cv.INTER_AREA)
+        # Judge cuts on coarse structure. Fine stone can change substantially
+        # after a small pan even though the same wall remains in view.
+        if (self.key is None or self.age>=self.life or
+                cv.absdiff(cv.resize(thumb,(64,48),interpolation=cv.INTER_AREA),
+                           cv.resize(self.prev,(64,48),interpolation=cv.INTER_AREA)).mean()>24):
+            self.reset(thumb,y)
+            return None
+        self.prev = thumb
+        self.age += 1
+        # Track directly to the keyframe to avoid accumulating small errors.
+        # A median field follows a surface instead of individual flickering pixels.
+        pts = self.grid.reshape(-1,1,2)
+        def follow(a,b,p,q):
+            return cv.calcOpticalFlowPyrLK(a,b,p,q,winSize=(19,19),maxLevel=1,
+                flags=cv.OPTFLOW_USE_INITIAL_FLOW,criteria=(cv.TERM_CRITERIA_COUNT|cv.TERM_CRITERIA_EPS,10,.03))
+        moved,ok,err = follow(thumb,self.key,pts,self.guess.copy().reshape(-1,1,2))
+        back,valid,_ = follow(self.key,thumb,moved,pts.copy())
+        delta = (moved-pts).reshape(self.grid.shape)
+        middle = cv.medianBlur(delta,3)
+        good = ((ok*valid).ravel()!=0)&(err.ravel()<17)&(np.linalg.norm(back-pts,axis=2).ravel()<1.1)
+        good = good.reshape(delta.shape[:2]) & (np.linalg.norm(delta-middle,axis=2)<2.5)
+        if good.mean()<.11:
+            self.reset(thumb,y)
+            return None
+        self.guess = self.grid+middle
+        field = (.82*middle+.18*delta)*self.scale
+        field[~good] = 0
+        # Interpolate only through reliable patches. Mark holes after resizing.
+        field = cv.resize(field,(128,96))
+        field[cv.resize(good.astype(np.float32),(128,96))<.99] = 1000
+        fade = min(1.,(self.life-self.age)/4.)
+        return self.plane,self.identity,field,-2,fade
+
+
+
 class Window:
     """Four-frame lookahead with immutable luma planes shared by both CUDA lanes."""
     def __init__(self,w,h,flow):
@@ -342,6 +399,8 @@ def render(exe,clip,args,dest,opts,progress,stopped):
         writer = None
         used = total = matched = 0
         window = Window(w,h,flow)
+        stabilize = temporal and opts.get("drift",opts["style"]==1)
+        surfaces = SurfaceTracker(w,h,fps) if stabilize else None
         amount = (.65,.82,.42)[opts["style"]]
         if opts.get("fusion_detail")=="sharp":
             amount *= .72
@@ -363,6 +422,11 @@ def render(exe,clip,args,dest,opts,progress,stopped):
         def dispatch():
             nonlocal used
             for frame,matrix in pending:
+                if surfaces:
+                    plane = frame[:w*h].reshape(h,w)
+                    patch = surfaces.track(plane)
+                    if patch is not None:
+                        matrix[1].append(patch)
                 if prediction:
                     ok,estimate = sections.read()
                     if not ok:

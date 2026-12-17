@@ -20,6 +20,8 @@ def settings(data=None):
         return value if isinstance(value,int) and 0 <= value < len(choices) else default
     opts = dict(protect=data.get("protect",True) is not False, mode=index("mode",MODES), style=index("style",STYLES,1), size=index("size",SIZES),
                 rate=index("rate",RATES), auto=data.get("auto") is True)
+    if opts["mode"] in (2,3) and isinstance(data.get("drift"),bool):
+        opts["drift"] = data["drift"]
     if opts["mode"]==2:
         opts["ultra"] = index("ultra",ULTRA,1)
     if data.get("texture") in (0,1,2):
@@ -387,7 +389,16 @@ def show(node):
     allow_ai = W.QCheckBox("Use slower Pro AI for soft clips up to 720p",d)
     allow_ai.setToolTip("Uses the local Real-ESRGAN model with source protection. Missing weights download on first use. Skipped for noise cleanup.")
     allow_ai.setChecked(opts.get("fusion_ai",False))
+    drift = W.QCheckBox("Stabilise surface texture",d)
+    drift.setChecked(opts.get("drift",opts["style"]==1))
+    drift.setToolTip("Reduce crawling stone, fabric and foliage. Follow local motion and ignore unreliable matches. Turn off if fine textures look too soft.")
+    def sync_drift():
+        drift.setVisible(fields["mode"].currentIndex() in (2,3))
+        drift.setEnabled(fields["mode"].currentIndex()==2 or protect.isChecked())
+    protect.toggled.connect(lambda *_: sync_drift())
+    fields["style"].currentIndexChanged.connect(lambda index: drift.setChecked(index==1))
     def update_protection():
+        sync_drift()
         fusion = fields["mode"].currentIndex()==3
         uses_image = original.currentData()!="off" and bool(original.currentData() or images)
         allow_ai.setVisible(fusion and not uses_image)
@@ -408,13 +419,14 @@ def show(node):
     fields["style"].currentIndexChanged.connect(update_protection)
     update_protection()
     form.addRow(protect)
+    form.addRow(drift)
     form.addRow(allow_ai)
     auto = W.QCheckBox("Enhance joined H3 finals automatically")
     auto.setChecked(opts["auto"])
     form.addRow(auto)
     text("Runs after existing Finish settings. Drafts stay unchanged. Manual rendering appends a new clip.")
     def save():
-        node.enhance_options = dict(fusion_image=original.currentData(),fusion_ai=allow_ai.isChecked(),protect=protect.isChecked(),auto=auto.isChecked(),**{k:w.currentIndex() for k,w in fields.items()})
+        node.enhance_options = dict(drift=drift.isChecked(),fusion_image=original.currentData(),fusion_ai=allow_ai.isChecked(),protect=protect.isChecked(),auto=auto.isChecked(),**{k:w.currentIndex() for k,w in fields.items()})
         node.canvas.touch()
         d.accept()
     def launch(trial):
