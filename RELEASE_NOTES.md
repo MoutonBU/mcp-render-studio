@@ -1,3 +1,9 @@
+## 1.1.016
+
+- MOT Scene Memory reuses an inventory of visible objects from your approved render across interior, exterior and detail shots. The first scan uses cloud vision credits.
+- Open Scene Lock or Lock on to review remembered objects. Studio projects positions when camera and depth data allow and uses nearby landmarks when alignment is uncertain.
+- Right-click an image and choose How to use Scene Memory for five illustrated guides covering new views, attachment points, CAD alignment and camera moves.
+
 ## 1.1.015
 
 - Right-click a finished image and choose Detail shot. Draw a box around the subject, adjust the camera and review the projected guide before generating. The complete original and the new depth map stay connected.
