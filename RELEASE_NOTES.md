@@ -1,3 +1,10 @@
+## 1.1.009
+
+- Fusion V7 uses aligned frames and an optional original image to recover texture. On compatible NVIDIA GPUs, upscaling uses subpixel motion to reconstruct detail up to 4K. Larger exports use a final resize.
+- Fusion can distribute frames across two GPUs and overlap encoding with motion analysis. Local edge limits help prevent halos.
+- Director's Cut refreshes H3 references for final renders, flags soft takes and recommends a take using sampled detail, motion and reference matches. All takes and seeds remain available.
+- Inspect the original and enhanced video together with zoom, a draggable comparison and looping previews.
+
 ## 1.1.008
 
 - MOT Enhance can use both NVIDIA GPUs. Pro and Ultra process sections in parallel with the built-in engine and keep workers ready for 75 seconds. Fast can decode on one card and encode on the other. Filters and motion alignment still use the CPU.
