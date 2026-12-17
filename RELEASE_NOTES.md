@@ -1,3 +1,10 @@
+## 1.1.013
+
+- H3 Generation V2 adjusts the second stage using motion measured in the first pass and detail and motion scores from selected drafts when available.
+- Director's Cut keeps the existing sampling step count and dual-GPU routing. Automatic finishing uses video alone for V2 shots.
+- Restart Studio and its local engine to load the new refinement node. Other engines without the node continue with standard dual-stage generation.
+- Fine repeating patterns can still ripple in the opening frames.
+
 ## 1.1.012
 
 - Director's Cut can record a screen region directly to a motion reference. Workspace can capture video and screenshots.
