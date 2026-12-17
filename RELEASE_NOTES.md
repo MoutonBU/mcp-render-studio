@@ -1,3 +1,11 @@
+## 1.1.012
+
+- Director's Cut can record a screen region directly to a motion reference. Workspace can capture video and screenshots.
+- Dual-stage MiniMax H3 adapts to repeating lines on single-image shots with the 4-step LightX2V adapter and default 3D upscaler. H3 uses the image as guidance during generation. Inspect the opening frame for ripples.
+- MOT Surface Lock follows stable details in Fusion and Ultra. Take ranking checks for a grid in the sky.
+- Open Audio and 3D Model from Home or Workspace. Generate audio from Director's Cut and review cloud cost estimates before submitting.
+- Faster project switching, safer audio playback and background task shutdown, and a skippable animated splash.
+
 ## 1.1.011
 
 - Fusion V7 and Ultra V2 can stabilise moving surface textures. Overlapping local tracks reduce crawling detail on stone, foliage and fabric. Architecture enables this by default. Clear Stabilise surface texture if fine detail looks too soft.
