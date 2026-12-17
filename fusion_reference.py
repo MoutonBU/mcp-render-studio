@@ -258,6 +258,20 @@ class Window:
         return frame.copy(),(matrix,neighbors)
 
 
+def upscale_size(w,h,opts):
+    """Reconstruct up to 4K. Leave native, downscaled and restored sizes alone."""
+    height = (0,1080,2160,2160)[opts["size"]]
+    if not height or opts.get("restore_size"):
+        return None
+    width = height*16//9
+    if h>w:
+        width,height = height,width
+    ratio = min(width/w,height/h)
+    if ratio<=1:
+        return None
+    return tuple(max(2,2*int(n*ratio/2+.5)) for n in (w,h))
+
+
 def render(exe,clip,args,dest,opts,progress,stopped):
     import engine, fusion_cuda, mot_enhance
     start = time.monotonic()
@@ -274,7 +288,9 @@ def render(exe,clip,args,dest,opts,progress,stopped):
     base = [exe,"-v","error","-nostdin"]
     flags = getattr(subprocess,"CREATE_NO_WINDOW",0)
     dual = engine.want_both_gpus()
-    progress("Fusion V6 · matching original image…")
+    target = upscale_size(w,h,opts) if temporal else None
+    ow,oh = target or (w,h)
+    progress("Fusion V7 · matching original image…")
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp, ExitStack() as stack:
         out = str(Path(tmp)/"result.mp4")
         def launch(cmd,**kwargs):
@@ -303,11 +319,21 @@ def render(exe,clip,args,dest,opts,progress,stopped):
         used = total = matched = 0
         window = Window(w,h,flow)
         amount = (.65,.82,.42)[opts["style"]]
-        def flush():
-            frame,future = queue.pop(0)
+        if opts.get("fusion_detail")=="sharp":
+            amount *= .72
+        elif opts.get("fusion_detail")=="soft" and not opts.get("fusion_motion"):
+            amount = min(.85,amount*1.08)
+        # Keep the pipe to NVENC moving while the next motion fields are
+        # computed. A single bounded writer retains presentation order.
+        writes = []
+        def send(frame,future):
             if future:
-                future.result()
+                frame = future.result()
             writer.stdin.write(memoryview(frame))
+        def flush():
+            if len(writes)>=3:
+                writes.pop(0).result()
+            writes.append(sender.submit(send,*queue.pop(0)))
         pending = []
         active = [[],[]]
         def dispatch():
@@ -347,18 +373,19 @@ def render(exe,clip,args,dest,opts,progress,stopped):
                 if matrix is None:
                     paths = []
                 for i in range(2 if dual else 1):
-                    device = fusion_cuda.Device(i,tracker.ref[0] if tracker.ref else np.zeros((1,1),np.uint8),w,h)
+                    device = fusion_cuda.Device(i,tracker.ref[0] if tracker.ref else np.zeros((1,1),np.uint8),w,h,target)
                     stack.callback(device.close)
                     devices.append(device)
                     lanes.append(stack.enter_context(ThreadPoolExecutor(max_workers=1)))
-                vf = mot_enhance.filters(dict(opts,motion_finished=True))
+                vf = mot_enhance.filters(dict(opts,motion_finished=True,size=0 if target and opts["size"]!=3 else opts["size"]))
                 if opts["style"]==2:
                     vf = "hqdn3d=1.1:0.9:1.0:0.8,"+vf
                 codec = "hevc_nvenc" if opts["size"]==3 else "h264_nvenc"
-                writer = launch(["-f","rawvideo","-pix_fmt","yuv420p","-s",f"{w}x{h}","-r",str(fps),
+                writer = launch(["-f","rawvideo","-pix_fmt","yuv420p","-s",f"{ow}x{oh}","-r",str(fps),
                                  "-i","pipe:0",*sound,"-map","0:v:0","-map","1:a:0?","-vf",vf,
-                                 "-c:v",codec,"-gpu","0","-preset","p4","-cq","15","-b:v","0",
+                                 "-c:v",codec,"-gpu","1" if dual else "0","-preset","p4","-cq","15","-b:v","0",
                                  "-c:a","aac","-b:a","192k","-movflags","+faststart",out],stdin=subprocess.PIPE)
+                sender = stack.enter_context(ThreadPoolExecutor(max_workers=1))
             if temporal:
                 ready = window.add(frame,matrix)
                 if ready is not None:
@@ -372,7 +399,7 @@ def render(exe,clip,args,dest,opts,progress,stopped):
                 fps_now = total/max(.01,time.monotonic()-start)
                 if "_meter" in opts:
                     opts["_meter"]["speed"] = f"Fusion {fps_now:.1f} fps"
-                progress(f"Fusion V6 · {len(devices)} GPU · {matched}/{total} image matches · {fps_now:.1f} fps")
+                progress(f"Fusion V7 · {len(devices)} GPU · {matched}/{total} image matches · {fps_now:.1f} fps")
         while window.frames:
             pending.append(window.pop())
             if len(pending)==len(devices):
@@ -381,10 +408,11 @@ def render(exe,clip,args,dest,opts,progress,stopped):
         if reader.wait() or writer is None:
             raise OSError("Video decoding failed")
         while queue: flush()
+        for task in writes: task.result()
         writer.stdin.close()
         if writer.wait() or not Path(out).stat().st_size:
             raise OSError("Video encoding failed")
         if stopped(): raise RuntimeError("Stopped.")
-        progress(f"Fusion V6 · {matched}/{total} frames matched on {len(devices)} GPU · {total/(time.monotonic()-start):.1f} fps")
+        progress(f"Fusion V7 · {matched}/{total} frames matched on {len(devices)} GPU · {total/(time.monotonic()-start):.1f} fps")
         Path(out).rename(dest)
         return True

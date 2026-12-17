@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import time
 
-MODES = ("Fast · local filters", "Pro · Real-ESRGAN", "Ultra · SeedVR2", "Fusion V6 · motion and texture")
+MODES = ("Fast · local filters", "Pro · Real-ESRGAN", "Ultra · SeedVR2", "Fusion V7 · motion and texture")
 TEXTURES = ("Off","Balanced","Strong","Auto by detail preset")
 STYLES = ("Natural", "Architecture", "Clean up noise")
 SIZES = ("Original size", "1080p", "4K", "8K")
@@ -141,7 +141,7 @@ def encode(exe,args,dest,opts,progress,stopped):
     import engine
     description = STYLES[opts["style"]]
     if opts.get("mode")==3:
-        description = ("Fusion V6 · video only · " + opts["fusion_detail"] + " input · " + description)
+        description = ("Fusion V7 · video only · " + opts["fusion_detail"] + " input · " + description)
     dual = "-vf" in args and os.name=="nt" and engine.want_both_gpus()
     prefix = [exe,"-nostdin","-hide_banner","-loglevel","error"]
     flags = getattr(subprocess,"CREATE_NO_WINDOW",0)
@@ -336,7 +336,7 @@ def show(node):
         form.setRowVisible(image_row,i==3)
         desc = ("Fast sharpens fine detail using local contrast. Choose Clean up noise for grainy footage.", "Pro restores each frame separately. Fine textures may shimmer.",
                 "Ultra uses neighbouring frames and matches colour. Generated details can differ from the original.",
-                "Fusion V6 recovers matching texture and protects sharp edges. Unmatched areas keep the video.")[i]
+                "Fusion V7 uses small frame shifts to recover texture when upscaling. Unmatched areas keep the video.")[i]
         if i in (1,2):
             desc += " AI up to 1080p. Source texture can recover finer detail before resizing. Missing weights download on first use."
         if i==3 and (original.currentData()=="off" or not (images or original.currentData())):
@@ -362,7 +362,7 @@ def show(node):
         allow_ai.setEnabled(fields["style"].currentIndex()!=2)
         if fusion:
             protect.setEnabled(True)
-            protect.setText("Track and recover natural detail")
+            protect.setText("Track detail and recover subpixel texture")
             protect.setToolTip("Align up to nine frames and track a clearer source frame for up to 18 frames. Reject cuts and conflicting movement. Optional Pro processing always protects the source.")
             return
         motion = fields["style"].currentIndex()==1

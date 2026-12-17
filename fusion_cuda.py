@@ -7,10 +7,60 @@ from pathlib import Path
 # Warp the reference once. Compare local contrast in aligned 5x5 neighbourhoods.
 # Blend only the difference in detail, never amplify the reference or video.
 _SOURCE = r"""
+// Catmull-Rom interpolation, bounded to the local sample range at output.
+__device__ float cubic(float a,float b,float c,float d,float t){
+    return b+.5f*t*(c-a+t*(2*a-5*b+4*c-d+t*(3*(b-c)+d-a)));
+}
+__device__ float interpolate(const unsigned char *src,int k,int w,float x,float y){
+    float row[4];
+    #pragma unroll
+    for(int j=0;j<4;j++){
+        const unsigned char *p=src+k+(j-1)*w;
+        row[j]=cubic(p[-1],p[0],p[1],p[2],x);
+    }
+    return cubic(row[0],row[1],row[2],row[3],y);
+}
+__device__ float linear(const unsigned char *p,int w,float x,float y){
+    return (1-y)*((1-x)*p[0]+x*p[1])+y*((1-x)*p[w]+x*p[w+1]);
+}
+extern "C" __global__ void reconstruct(const unsigned char *src,unsigned char *dst,
+    int w,int h,int W,int H,const float4 *first,const float4 *second,int count,float strength){
+    int x=blockIdx.x*blockDim.x+threadIdx.x,y=blockIdx.y*blockDim.y+threadIdx.y;
+    if(x>=W||y>=H) return;
+    float u=fmaxf(0.f,(x+.5f)*w/W-.5f),v=fmaxf(0.f,(y+.5f)*h/H-.5f);
+    int a=min(w-2,(int)u),b=min(h-2,(int)v),k=b*w+a;
+    float dx=u-a,dy=v-b;
+    float lo=fminf(fminf(src[k],src[k+1]),fminf(src[k+w],src[k+w+1]));
+    float hi=fmaxf(fmaxf(src[k],src[k+1]),fmaxf(src[k+w],src[k+w+1]));
+    float value=linear(src+k,w,dx,dy);
+    if(a>=1&&b>=1&&a<w-2&&b<h-2){
+        value=interpolate(src,k,w,dx,dy);
+        float sum=0,weight=0,mass=0;
+        for(int i=0;i<count;i++){
+            float4 p=(i?second:first)[k];
+            float q=p.w*__saturatef(1-2*fabsf(dx-p.x))*__saturatef(1-2*fabsf(dy-p.y));
+            sum+=q*p.z; weight+=q; mass+=q*fabsf(p.z);
+        }
+        float support=fabsf(sum)/fmaxf(.01f,mass);
+        float extra=strength*support*sum/fmaxf(.65f,weight);
+        value+=__saturatef((96.f-hi+lo)/56.f)*fminf(4.f,fmaxf(-4.f,extra));
+    }
+    dst[y*W+x]=(unsigned char)__float2int_rn(fminf(hi,fmaxf(lo,value)));
+    if(x<W/2&&y<H/2){
+        float cx=fmaxf(0.f,(x+.5f)*w/W-.5f),cy=fmaxf(0.f,(y+.5f)*h/H-.5f);
+        int i=min(w/2-2,(int)cx),j=min(h/2-2,(int)cy);
+        for(int c=0;c<2;c++){
+            const unsigned char *p=src+w*h+c*w*h/4+j*(w/2)+i;
+            dst[W*H+c*W*H/4+y*(W/2)+x]=(unsigned char)__float2int_rn(linear(p,w/2,cx-i,cy-j));
+        }
+    }
+}
+
 extern "C" __global__ void warp(const unsigned char *r, float *out,
-    int rw,int rh,int w,int h,const float *m,const float2 *flow,int temporal) {
+    int rw,int rh,int w,int h,const float *m,const float2 *flow,int temporal,float4 *sample) {
     int x=blockIdx.x*blockDim.x+threadIdx.x, y=blockIdx.y*blockDim.y+threadIdx.y;
     if(x>=w||y>=h) return;
+    if(sample) sample[y*w+x]=make_float4(0,0,0,0);
     float fx=__saturatef(((x+.5f)*128.f/w-.5f)/127.f)*126.999f;
     float fy=__saturatef(((y+.5f)*96.f/h-.5f)/95.f)*94.999f;
     int ix=(int)fx,iy=(int)fy;
@@ -31,6 +81,9 @@ extern "C" __global__ void warp(const unsigned char *r, float *out,
     int a=(int)u,b=(int)v;
     float dx=u-a,dy=v-b;
     int j=b*rw+a;
+    // A raw adjacent pixel falls at this fractional position in the
+    // current frame. Keep its position instead of rounding it away.
+    if(sample) sample[i]=make_float4(1-dx,1-dy,r[j+rw+1],0);
     out[i]=(temporal?0.f:16.f)+(temporal?1.f:0.85882353f)*((1-dy)*((1-dx)*r[j]+dx*r[j+1])
                           +dy*((1-dx)*r[j+rw]+dx*r[j+rw+1]));
 }
@@ -47,7 +100,7 @@ __device__ float natural(const unsigned char *src,int k,int w,float delta,float 
     return fminf(hi-center+margin,fmaxf(lo-center-margin,baseline+(delta-baseline)*protect));
 }
 extern "C" __global__ void restore(const unsigned char *src,const float *ref,
-    unsigned char *dst,int w,int h,float amount,float *acc,int temporal) {
+    unsigned char *dst,int w,int h,float amount,float *acc,int temporal,float4 *sample) {
     int x=blockIdx.x*blockDim.x+threadIdx.x,y=blockIdx.y*blockDim.y+threadIdx.y;
     if(x>=w||y>=h) return;
     int k=y*w+x;
@@ -84,6 +137,15 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
         float err=fmaxf(0,2*(sqrtf(va*vb)-(sr*.04f-s*r)));
         float agree=__saturatef((corr-.65f)*3.8f)*__saturatef(1.f-fabsf(r-s)/12.f)
                      *__saturatef(1.f-err/100.f)*__saturatef(1.f-fabsf(src[k]-ref[k])/22.f);
+        if(sample && agree>.12f && phase>=0.f){
+            float4 p=sample[k];
+            float shift=fmaxf(p.x*(1-p.x),p.y*(1-p.y))*4.f;
+            float predicted=interpolate(src,k,w,p.x,p.y);
+            float residual=p.z-predicted-(r-s);
+            // Skip integer motion, exposure jumps and ambiguous surfaces.
+            float trust=shift*agree*__saturatef(1.f-fabsf(residual)/16.f);
+            sample[k]=make_float4(p.x,p.y,residual,trust);
+        }
         float gain=__saturatef((vb-va)/(vb+4.f)*2.f);
         // Reduce deblurring on already crisp edges. Favour temporal agreement
         // over stronger edges, especially for the more distant neighbours.
@@ -102,6 +164,10 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
         // Near-identical soft copies carry little evidence for or against
         // a sharper observation. Retain some weight to damp flicker.
         weight*=.14f+.86f*__saturatef(1.25f*gain);
+        // Recover blur only when the aligned neighbour resolves the
+        // same contour more clearly, without boosting isolated noise.
+        float resolved=__saturatef((fabsf(refFine)-fabsf(sourceFine))*.35f);
+        if(phase>0.f) detail*=1.f+.16f*aligned*resolved*crisp;
         float delta=weight*(.10f+.90f*gain*crisp)*fminf(9.f,fmaxf(-9.f,detail));
         acc[k]+=delta;
         acc[k+w*h]+=weight;
@@ -116,7 +182,7 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
     // resolves finer detail. Leave flat areas and strong contours alone.
     float missing=__saturatef((fabsf(refFine)-fabsf(sourceFine))*.4f);
     float safe=aligned*missing*__saturatef(1.f-fabsf(sourceFine)/9.f);
-    gate*=1.f+.22f*safe;
+    gate*=1.f+.30f*safe;
 
     float delta=texture;
     float change=amount*gate*(1.f+.32f*__saturatef(1.f-va/500.f))*fminf(10.f,fmaxf(-10.f,delta));
@@ -189,7 +255,8 @@ def program():
 
 class Device:
     """Private allocations, one primary context per worker. Never reset a shared GPU."""
-    def __init__(self,index,reference,w,h):
+    def __init__(self,index,reference,w,h,target=None):
+        self.target = target
         self.gpu = index
         self.w,self.h = w,h
         self.rh,self.rw = reference.shape
@@ -208,10 +275,13 @@ class Device:
             check(d.cuCtxPushCurrent_v2(self.ctx))
             try:
                 check(d.cuModuleLoadData(C.byref(self.mod),code))
+                self.reconstruct = P()
+                check(d.cuModuleGetFunction(C.byref(self.reconstruct),self.mod,b"reconstruct"))
                 self.warp,self.restore,self.finish = P(),P(),P()
                 for func,name in ((self.warp,b"warp"),(self.restore,b"restore"),(self.finish,b"finish")):
                     check(d.cuModuleGetFunction(C.byref(func),self.mod,name))
-                for size in (reference.nbytes,w*h*4,w*h,w*h,36,128*96*8,w*h,w*h*16,*([w*h]*9)):
+                extra = [16*w*h,16*w*h,target[0]*target[1]*3//2] if target else []
+                for size in (reference.nbytes,w*h*4,w*h,w*h*3//2,36,128*96*8,w*h,w*h*16,*([w*h]*9),*extra):
                     ptr = P()
                     check(d.cuMemAlloc_v2(C.byref(ptr),C.c_size_t(size)))
                     self.buffers.append(ptr)
@@ -235,14 +305,16 @@ class Device:
     def apply(self,frame,matrix,amount):
         d = self.driver
         w,h = self.w,self.h
-        ref,warped,src,out,m,flow,other,acc,*slots = self.buffers
+        ref,warped,src,out,m,flow,other,acc,*slots = self.buffers[:17]
+        samples = self.buffers[17:19]
+        count = 0
         still,neighbors = matrix
         matrix,field = still if still is not None else (None,None)
-        if frame.nbytes<w*h or not frame.flags.c_contiguous or not frame.flags.writeable:
+        if frame.nbytes<(w*h*3//2 if self.target else w*h) or not frame.flags.c_contiguous or not frame.flags.writeable:
             raise ValueError("Invalid Fusion frame layout")
-        def launch(fn,*args):
+        def launch(fn,*args,grid=(w,h)):
             params = (P*len(args))(*(C.addressof(a) for a in args))
-            check(d.cuLaunchKernel(fn,(w+31)//32,(h+7)//8,1,32,8,1,0,None,params,None))
+            check(d.cuLaunchKernel(fn,(grid[0]+31)//32,(grid[1]+7)//8,1,32,8,1,0,None,params,None))
         check(d.cuCtxPushCurrent_v2(self.ctx))
         try:
             def transfer(image,rw,rh,mat,offsets,temporal):
@@ -251,8 +323,13 @@ class Device:
                     raise ValueError("Invalid motion map")
                 check(d.cuMemcpyHtoD_v2(flow,P(offsets.ctypes.data),C.c_size_t(offsets.nbytes)))
                 check(d.cuMemcpyHtoD_v2(m,P(mat.ctypes.data),C.c_size_t(36)))
-                launch(self.warp,image,warped,I(rw),I(rh),I(w),I(h),m,flow,I(temporal))
-                launch(self.restore,src,warped,out,I(w),I(h),C.c_float(amount),acc,I(temporal))
+                nonlocal count
+                phase = P()
+                if temporal==1 and count<len(samples):
+                    phase = samples[count]
+                    count += 1
+                launch(self.warp,image,warped,I(rw),I(rh),I(w),I(h),m,flow,I(temporal),phase)
+                launch(self.restore,src,warped,out,I(w),I(h),C.c_float(amount),acc,I(temporal),phase)
             check(d.cuMemcpyHtoD_v2(src,P(frame.ctypes.data),C.c_size_t(w*h)))
             if matrix is not None:
                 transfer(ref,self.rw,self.rh,matrix,field,0)
@@ -283,6 +360,15 @@ class Device:
                         self.resident[key] = image,buf
                     transfer(buf,w,h,identity,offsets,distance)
                 launch(self.finish,out,src,acc,I(w),I(h))
+            if self.target:
+                import numpy as np
+                W,H = self.target
+                result = np.empty(W*H*3//2,np.uint8)
+                check(d.cuMemcpyHtoD_v2(P(out.value+w*h),P(frame.ctypes.data+w*h),C.c_size_t(w*h//2)))
+                launch(self.reconstruct,out,self.buffers[-1],I(w),I(h),I(W),I(H),*samples,
+                       I(count),C.c_float(amount),grid=self.target)
+                check(d.cuMemcpyDtoH_v2(P(result.ctypes.data),self.buffers[-1],C.c_size_t(result.nbytes)))
+                return result
             check(d.cuMemcpyDtoH_v2(P(frame.ctypes.data),out,C.c_size_t(w*h)))
             return frame
         finally:

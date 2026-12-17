@@ -37,6 +37,15 @@ class FusionTests(unittest.TestCase):
             self.assertIsNone(anchor.track(soft,back,radius))
             self.assertIs(anchor.source,soft)
 
+    def test_upscale_sizes(self):
+        fit = fusion.upscale_size
+        self.assertEqual(fit(2304,1312,dict(size=2)),(3794,2160))
+        self.assertEqual(fit(720,1280,dict(size=1)),(1080,1920))
+        self.assertEqual(fit(1280,720,dict(size=3)),(3840,2160))
+        self.assertIsNone(fit(1920,1080,dict(size=1)))
+        self.assertIsNone(fit(1920,1080,dict(size=0)))
+        self.assertIsNone(fit(1280,720,dict(size=2,restore_size=(1920,1080))))
+
     def test_motion(self):
         a = np.ones((6,8,2),np.float32)
         self.assertIsNone(fusion.compose_motion(a,None,160,96))
@@ -130,6 +139,45 @@ class NaturalDetailTests(unittest.TestCase):
                 self.assertLess(overshoot.mean(),.04)
             finally:
                 device.close()
+
+    def test_subpixel_reconstruction_on_both_gpus(self):
+        import os
+        if os.environ.get("MOT_TEST_DUAL_GPU")!="1":
+            self.skipTest("Set MOT_TEST_DUAL_GPU=1 on a dual CUDA system")
+        import cv2 as cv
+        import fusion_cuda
+        w,h = 320,180
+        identity = np.eye(3,dtype=np.float32)
+        y,x = np.indices((h,w))
+        def signal(x,y):
+            return np.rint(125+23*np.sin(x*np.pi/2)+17*np.cos(y*2*np.pi/5)).astype(np.uint8)
+        target = signal(np.arange(2*w)[None,:]/2-.25,np.arange(2*h)[:,None]/2-.25)
+        src = signal(x,y)
+        results = []
+        for gpu in (0,1):
+            device = fusion_cuda.Device(gpu,np.zeros((1,1),np.uint8),w,h,(w*2,h*2))
+            def render(neighbors):
+                frame = np.full(w*h*3//2,128,np.uint8)
+                frame[:w*h] = src.ravel()
+                out = device.apply(frame,(None,neighbors),.65)
+                self.assertEqual(out.size,6*w*h)
+                self.assertTrue(np.all(out[4*w*h:]==128))
+                return out[:4*w*h].reshape(2*h,2*w)
+            try:
+                plain = render([])
+                shifted = [(signal(x-d,y-d),identity,np.full((96,128,2),d,np.float32),1)
+                           for d in (.25,-.25)]
+                recovered = render(shifted)
+                self.assertLess(cv.absdiff(target,recovered).mean(),cv.absdiff(target,plain).mean())
+                self.assertLessEqual(cv.absdiff(plain,recovered).max(),4)
+                results.append(recovered)
+                # No stale samples on the next cut or rejected motion field.
+                np.testing.assert_array_equal(render([]),plain)
+                invalid = np.full((96,128,2),1000,np.float32)
+                np.testing.assert_array_equal(render([(src,identity,invalid,1)]),plain)
+            finally:
+                device.close()
+        np.testing.assert_array_equal(*results)
 
     def test_cuda_texture_and_edge_protection(self):
         import os
