@@ -8,6 +8,35 @@ import h3_ranking as ranking
 
 
 class FusionTests(unittest.TestCase):
+    def test_anchor_resets_on_cut_fast_motion_and_age(self):
+        sharp = np.random.default_rng(11).integers(0,255,(97,161),np.uint8)
+        soft = np.full_like(sharp,110)
+        field = np.zeros((96,128,2),np.float32)
+        for back,radius in ((None,1),(field,1),(field,4)):
+            anchor = fusion.DetailAnchor()
+            self.assertIsNone(anchor.track(sharp,None,1))
+            for age in range(1,19):
+                result = anchor.track(soft,field,4)
+                if age<=4:
+                    self.assertIsNone(result)
+                else:
+                    self.assertIs(result[0],sharp)
+                    self.assertEqual(result[2],age)
+            self.assertIsNone(anchor.track(soft,back,radius))
+            self.assertIs(anchor.source,soft)
+
+    def test_anchor_never_crosses_a_cut(self):
+        z = np.zeros((96,128,2),np.float32)
+        sharp = np.random.default_rng(9).integers(0,255,(96,160),np.uint8)
+        soft = np.full_like(sharp,110)
+        for back,radius in ((None,1),(z,1)):
+            anchor = fusion.DetailAnchor()
+            anchor.track(sharp,None,1)
+            for _ in range(6):
+                anchor.track(soft,z,4)
+            self.assertIsNone(anchor.track(soft,back,radius))
+            self.assertIs(anchor.source,soft)
+
     def test_motion(self):
         a = np.ones((6,8,2),np.float32)
         self.assertIsNone(fusion.compose_motion(a,None,160,96))
@@ -122,6 +151,14 @@ class NaturalDetailTests(unittest.TestCase):
                 nearby = [(ref,identity,offsets,i) for i in (1,1,2,2,3,3)]
                 return device.apply(src.copy(),(None,nearby),.65)
             try:
+                # Check recovery after all eight adjacent frames have gone soft.
+                nearby = [(soft,identity,offsets,i) for i in (1,1,2,2,3,3,4,4)]
+                def older(img,flow):
+                    return device.apply(soft.copy(),(None,nearby+[(img,identity,flow,8)]),.65)
+                tracked = older(texture,offsets)
+                self.assertLess(cv.absdiff(tracked,texture).mean(),cv.absdiff(soft,texture).mean())
+                np.testing.assert_array_equal(older(255-texture,offsets),soft)
+                np.testing.assert_array_equal(older(texture,np.full_like(offsets,1000)),soft)
                 result = recover(soft,texture)
                 results.append(result)
                 self.assertLess(cv.absdiff(result,texture).mean(),cv.absdiff(soft,texture).mean())

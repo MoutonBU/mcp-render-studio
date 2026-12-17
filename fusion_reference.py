@@ -167,6 +167,38 @@ def compose_motion(first,second,w,h,first_steps=1,second_steps=1):
     return combined
 
 
+class DetailAnchor:
+    """Keep one sharp, unprocessed frame and track back to it through short soft spells."""
+    def __init__(self):
+        self.source = None
+        self.age = 0
+        self.field = None
+        self.score = 0.
+
+    @staticmethod
+    def detail(y):
+        # Sample native pixels. Limit extreme responses from noise and hard edges.
+        step = max(2,max(y.shape)//192)
+        core = y[1:-1:step,1:-1:step].astype(np.int16)
+        lap = 4*core-y[:-2:step,1:-1:step]-y[2::step,1:-1:step]
+        lap -= y[1:-1:step,:-2:step].astype(np.int16)+y[1:-1:step,2::step]
+        return float(np.minimum(np.abs(lap),24).mean())
+
+    def track(self,y,back,radius):
+        score = self.detail(y)
+        if (self.source is None or back is None or radius<2 or self.age>=18
+                or score>=self.score*1.03 or (self.age>=5 and score>=self.score*.985)):
+            self.source,self.score,self.age,self.field = y,score,0,None
+            return None
+        h,w = y.shape
+        self.field = back if not self.age else compose_motion(back,self.field,w,h,second_steps=self.age)
+        self.age += 1
+        # Do not supply a duplicate vote inside the normal window.
+        if self.age>4 and score<self.score*.96:
+            return self.source,self.field,self.age
+        return None
+
+
 class Window:
     """Four-frame lookahead with immutable luma planes shared by both CUDA lanes."""
     def __init__(self,w,h,flow):
@@ -174,6 +206,7 @@ class Window:
         self.frames = []
         self.identity = np.eye(3,dtype=np.float32)
         self.links = []
+        self.anchor = DetailAnchor()
 
     def add(self,frame,matrix):
         w,h = self.w,self.h
@@ -184,6 +217,7 @@ class Window:
         frame.flags.writeable = False
         y.flags.writeable = False
         neighbors = []
+        back_to_prev,radius = None,1
         if self.frames:
             ahead,behind = motion_pair(self.flow,self.frames[-1][2],thumb,w,h)
             radius = 1
@@ -194,6 +228,7 @@ class Window:
                     radius = 4 if np.mean(speed<3)>.88 else 3
                 elif np.mean(speed<16)>.7:
                     radius = 2
+            back_to_prev = behind
             self.links.append((ahead,behind,radius))
             for distance,older in enumerate(reversed(self.frames),1):
                 if distance>1:
@@ -208,6 +243,10 @@ class Window:
                     break
                 older[3].append((y,self.identity,ahead,distance))
                 neighbors.append((older[0][:w*h],self.identity,behind,distance))
+        anchor = self.anchor.track(y,back_to_prev,radius)
+        if anchor is not None:
+            source,field,age = anchor
+            neighbors.append((source,self.identity,field,age))
         self.frames.append((frame,matrix,thumb,neighbors))
         if len(self.frames)==5:
             return self.pop()
@@ -235,7 +274,7 @@ def render(exe,clip,args,dest,opts,progress,stopped):
     base = [exe,"-v","error","-nostdin"]
     flags = getattr(subprocess,"CREATE_NO_WINDOW",0)
     dual = engine.want_both_gpus()
-    progress("Fusion V5 · matching original image…")
+    progress("Fusion V6 · matching original image…")
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp, ExitStack() as stack:
         out = str(Path(tmp)/"result.mp4")
         def launch(cmd,**kwargs):
@@ -333,7 +372,7 @@ def render(exe,clip,args,dest,opts,progress,stopped):
                 fps_now = total/max(.01,time.monotonic()-start)
                 if "_meter" in opts:
                     opts["_meter"]["speed"] = f"Fusion {fps_now:.1f} fps"
-                progress(f"Fusion V5 · {len(devices)} GPU · {matched}/{total} image matches · {fps_now:.1f} fps")
+                progress(f"Fusion V6 · {len(devices)} GPU · {matched}/{total} image matches · {fps_now:.1f} fps")
         while window.frames:
             pending.append(window.pop())
             if len(pending)==len(devices):
@@ -346,6 +385,6 @@ def render(exe,clip,args,dest,opts,progress,stopped):
         if writer.wait() or not Path(out).stat().st_size:
             raise OSError("Video encoding failed")
         if stopped(): raise RuntimeError("Stopped.")
-        progress(f"Fusion V5 · {matched}/{total} frames matched on {len(devices)} GPU · {total/(time.monotonic()-start):.1f} fps")
+        progress(f"Fusion V6 · {matched}/{total} frames matched on {len(devices)} GPU · {total/(time.monotonic()-start):.1f} fps")
         Path(out).rename(dest)
         return True

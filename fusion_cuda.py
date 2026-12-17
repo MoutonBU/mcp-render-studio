@@ -19,6 +19,8 @@ extern "C" __global__ void warp(const unsigned char *r, float *out,
     for(int b=0;b<2;b++) for(int a=0;a<2;a++){
         float weight=(a?fx:1-fx)*(b?fy:1-fy);
         float2 d=flow[(iy+b)*128+ix+a];
+        // Invalid motion cells must not interpolate into a plausible shift.
+        if(temporal && weight>0.f && d.x>=999.f){out[y*w+x]=-1;return;}
         X+=weight*d.x;Y+=weight*d.y;
     }
     float travel=fabsf(X-x)+fabsf(Y-y);
@@ -33,7 +35,7 @@ extern "C" __global__ void warp(const unsigned char *r, float *out,
                           +dy*((1-dx)*r[j+rw]+dx*r[j+rw+1]));
 }
 // Limit changes to real local contrast. Suppress ringing beside hard edges.
-__device__ float natural(const unsigned char *src,int k,int w,float delta){
+__device__ float natural(const unsigned char *src,int k,int w,float delta,float baseline=0.f){
     float center=src[k],lo=center,hi=center;
     for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){
         float p=src[k+j*w+i];
@@ -42,7 +44,7 @@ __device__ float natural(const unsigned char *src,int k,int w,float delta){
     float span=hi-lo;
     float protect=__saturatef((104.f-span)/64.f);
     float margin=fminf(4.f,span*.18f)*protect;
-    return fminf(hi-center+margin,fmaxf(lo-center-margin,delta*protect));
+    return fminf(hi-center+margin,fmaxf(lo-center-margin,baseline+(delta-baseline)*protect));
 }
 extern "C" __global__ void restore(const unsigned char *src,const float *ref,
     unsigned char *dst,int w,int h,float amount,float *acc,int temporal) {
@@ -73,6 +75,9 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
     // When the two exposures match, do not pass the observed sample.
     float limit=fabsf(ref[k]-src[k])+.22f*fabsf(r-s);
     texture=fminf(limit,fmaxf(-limit,texture));
+    float sourceFine=src[k]-.25f*(src[k-1]+src[k+1]+src[k-w]+src[k+w]);
+    float refFine=ref[k]-.25f*(ref[k-1]+ref[k+1]+ref[k-w]+ref[k+w]);
+    float phase=sourceFine*refFine;
     if(temporal){
         // Match structure, not just brightness. Reject occlusions and large
         // contrast changes such as a sharp object passing across a blurred one.
@@ -84,10 +89,19 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
         // over stronger edges, especially for the more distant neighbours.
         float weight=agree*(temporal>=4?.18f:temporal==3?.30f:(temporal==2?.60f:1.f));
         float crisp=__saturatef(1.f-va/1500.f);
+        // The anchor is older. Require stronger local structure agreement,
+        // positive detail gain, and matching edge direction at this pixel.
+        if(temporal>4){
+            if(phase<0.f || corr<.82f || gain<.12f || err>32.f) return;
+            weight=agree*gain*crisp*__saturatef((corr-.82f)*9.f)
+                   *__saturatef(1.f-err/32.f)*(1.65f-.05f*temporal);
+        } else if(phase<-4.f) weight*=.2f;
         float detail=texture;
         // Prefer aligned finer texture to soft copies. Keep weak changes
         // from washing out detail that only the current frame contains.
-        weight*=.55f+.45f*gain;
+        // Near-identical soft copies carry little evidence for or against
+        // a sharper observation. Retain some weight to damp flicker.
+        weight*=.14f+.86f*__saturatef(1.25f*gain);
         float delta=weight*(.10f+.90f*gain*crisp)*fminf(9.f,fmaxf(-9.f,detail));
         acc[k]+=delta;
         acc[k+w*h]+=weight;
@@ -97,12 +111,16 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
     }
     gate*=__saturatef((vb-va)/(vb+1.f)*2.f);
     // Low correlation and phase reversals indicate a displaced texture.
-    float sourceFine=src[k]-.25f*(src[k-1]+src[k+1]+src[k-w]+src[k+w]);
-    float refFine=ref[k]-.25f*(ref[k-1]+ref[k+1]+ref[k-w]+ref[k+w]);
-    if(sourceFine*refFine<-4.f) gate*=.35f;
+    if(phase<-4.f) gate*=.12f;
+    // Selectively recover soft texture only where the reference actually
+    // resolves finer detail. Leave flat areas and strong contours alone.
+    float missing=__saturatef((fabsf(refFine)-fabsf(sourceFine))*.4f);
+    float safe=aligned*missing*__saturatef(1.f-fabsf(sourceFine)/9.f);
+    gate*=1.f+.22f*safe;
 
     float delta=texture;
     float change=amount*gate*(1.f+.32f*__saturatef(1.f-va/500.f))*fminf(10.f,fmaxf(-10.f,delta));
+    change=fminf(limit,fmaxf(-limit,change));
     change=natural(src,k,w,fminf(8.f,fmaxf(-8.f,change)));
     dst[k]=(unsigned char)__float2int_rn(fminf(255.f,fmaxf(0.f,src[k]+change)));
 }
@@ -112,20 +130,23 @@ extern "C" __global__ void finish(unsigned char *dst,const unsigned char *src,co
     int k=y*w+x;
     if(x<2||y<2||x>=w-2||y>=h-2||acc[k]==0.f) return;
     float agreement=fabsf(acc[k])/fmaxf(.01f,acc[k+2*w*h]);
-    float change=agreement*acc[k]/fmaxf(1.35f,acc[k+w*h]);
+    float change=agreement*acc[k]/fmaxf(1.12f,acc[k+w*h]);
     // Never stack a large still correction and a temporal correction.
     float still=dst[k]-src[k];
     float video=fminf(5.f,fmaxf(-5.f,change));
     // Allow agreement to recover a weak signal, but never add two
     // corrections past the observed texture envelope.
     float observed=acc[k+3*w*h]/fmaxf(.01f,acc[k+w*h]);
+    // Disagreement between aligned frames is a warning for ghosting.
+    if(still*video<0.f) still*=1.f-.45f*agreement*__saturatef(fabsf(video)*.5f);
     float net=still+video;
     if(still*video>0.f){
         float shared=fminf(fabsf(still),fabsf(video));
         net-=copysignf(.22f*shared,net);
         net=copysignf(fminf(fabsf(net),fmaxf(fabsf(still),observed)),net);
     }
-    net=natural(src,k,w,net);
+    // The still has already passed the local edge limiter. Limit only the added correction.
+    net=natural(src,k,w,net,still);
     dst[k]=(unsigned char)__float2int_rn(fminf(255.f,fmaxf(0.f,src[k]+fminf(8.f,fmaxf(-8.f,net)))));
 }
 """
@@ -190,7 +211,7 @@ class Device:
                 self.warp,self.restore,self.finish = P(),P(),P()
                 for func,name in ((self.warp,b"warp"),(self.restore,b"restore"),(self.finish,b"finish")):
                     check(d.cuModuleGetFunction(C.byref(func),self.mod,name))
-                for size in (reference.nbytes,w*h*4,w*h,w*h,36,128*96*8,w*h,w*h*16,*([w*h]*8)):
+                for size in (reference.nbytes,w*h*4,w*h,w*h,36,128*96*8,w*h,w*h*16,*([w*h]*9)):
                     ptr = P()
                     check(d.cuMemAlloc_v2(C.byref(ptr),C.c_size_t(size)))
                     self.buffers.append(ptr)
