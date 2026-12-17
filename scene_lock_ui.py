@@ -70,6 +70,19 @@ def edit(c,g):
     enable = QCheckBox("Lock scene across camera angles")
     enable.setChecked(state.get("enabled",True))
     layout.addWidget(enable)
+    from howto_dialog import scene_help
+    layout.addWidget(scene_help(d,getattr(g,"outdoor",False)))
+    memory = QCheckBox("MOT Scene Memory · identify objects on first generation (cloud vision credits)")
+    memory.setChecked(state.get("memory",g.kind=="roomangle"))
+    memory.setEnabled(enable.isChecked())
+    enable.toggled.connect(memory.setEnabled)
+    if g.kind in ("gen","roomangle"):
+        layout.addWidget(memory)
+    if state.get("objects"):
+        from scene_memory import review
+        inspect = QPushButton("Review %d remembered objects" % len(state["objects"]))
+        inspect.clicked.connect(lambda:review(d,state))
+        layout.addWidget(inspect)
     note = QLabel("Use the new camera view first, then finished references and the matching depth map. "
                   "Only the camera moves. Pins guide the generator and cannot guarantee exact placement.")
     note.setWordWrap(True)
@@ -222,6 +235,7 @@ def edit(c,g):
         row.addWidget(b)
     if d.exec():
         state["enabled"] = enable.isChecked()
+        state["memory"] = memory.isChecked()
         g.scene_lock = state
         update_button(g)
         c.touch()
@@ -252,15 +266,19 @@ def focus(c,g):
 def angle(c,source,exterior):
     g = c.add_tool("roomangle",source.pos()+QPointF(source.w+110,0))
     g.mode_cb.setCurrentIndex(int(exterior))
-    g.ref_path = source.path
-    g.ref_btn.setText("Reference: "+Path(source.path).name[:18])
+    previous = getattr(source,"scene_lock",{})
+    master = previous.get("master","") if previous.get("enabled") else ""
+    g.ref_path = master if master and Path(master).is_file() else source.path
+    g.ref_btn.setText("Reference: "+Path(g.ref_path).name[:18])
     g.scene_lock = copy.deepcopy(getattr(source,"scene_lock",{}))
     g.scene_lock.pop("detail",None)
     g.scene_lock.pop("detail_paths",None)
     g.scene_lock["enabled"] = True
+    g.scene_lock["memory"] = previous.get("memory",True)
+    g.scene_lock.pop("objects",None)
     update_button(g)
     g.update_roles()
-    g.status.setText("Reference saved. Connect the new camera view and depth or use the viewer.")
+    g.status.setText("Connect the new camera and depth. Scene Memory uses cloud vision credits on first scan.")
     focus(c,g)
     return g
 
@@ -356,6 +374,12 @@ def detail(c,source):
     help_text.setWordWrap(True)
     help_text.setMaximumWidth(310)
     form.addRow(help_text)
+    memory = QCheckBox("Scene Memory · cloud scan on Generate")
+    memory.setToolTip("Identifies objects once per original using cloud vision credits. Reuses the saved list on later shots.")
+    memory.setChecked(True)
+    form.addRow(memory)
+    from howto_dialog import scene_help
+    form.addRow(scene_help(d,detail=True))
     make = QPushButton("Create camera guide")
     form.addRow(make)
     make.clicked.connect(lambda: d.accept() if preview.region() else help_text.setText("Draw a box first."))
@@ -363,6 +387,7 @@ def detail(c,source):
         return
     args = (path,folder,preview.region(),side.value(),rise.value(),closer.value(),centre.isChecked(),
             lens.value() if lens else 65,subject.text().strip(),notes.text().strip())
+    use_memory = memory.isChecked()
     progress = QProgressDialog("Preparing full scene…","Hide",0,0,c)
     progress.setWindowTitle("Detail shot")
     progress.show()
@@ -378,7 +403,7 @@ def detail(c,source):
         if error or not result:
             QMessageBox.warning(c,"Detail shot",error or "No guide produced.")
             return
-        place_detail(c,source,result)
+        place_detail(c,source,result,use_memory)
 
     worker.progress.connect(progress.setLabelText)
     worker.done.connect(done)
@@ -387,7 +412,7 @@ def detail(c,source):
     worker.start()
 
 
-def place_detail(c,source,result):
+def place_detail(c,source,result,use_memory=True):
     guide,depth,text,share,measured = result
     pos = source.pos()+QPointF(source.w+100,0)
     inputs = []
@@ -409,7 +434,7 @@ def place_detail(c,source,result):
     g.auto_cb.setChecked(False)
     g.cont_cb.setChecked(False)
     g.prompt.setPlainText(text)
-    g.scene_lock = dict(enabled=True,detail=True,detail_paths=[card.path for card in inputs])
+    g.scene_lock = dict(enabled=True,detail=True,memory=use_memory,detail_paths=[card.path for card in inputs])
     previous = getattr(source,"scene_lock",{})
     if previous.get("pins") and sl.view_for(previous,guide):
         g.scene_lock.update(scene=previous["scene"],pins=copy.deepcopy(previous["pins"]))

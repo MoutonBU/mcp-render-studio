@@ -121,6 +121,8 @@ def build(path, folder, box, side, above, closer, centre, fov, subject, notes, p
     guide,dp = root/"view.png",root/"depth.png"
     Image.fromarray(image).save(guide)
     Image.fromarray(depth).save(dp)
+    if not measured:
+        sl.save_view(guide,view.scene,view.z,view.eye,view.axes,fov,".source.npz")
     sl.save_view(guide,view.scene,z,eye,axes,math.degrees(2*math.atan(.5/view.f)))
     x,y,bw,bh = box
     text = (f"Photograph the same scene from the new camera in picture 1. The subject is {subject or 'the selected detail'} "

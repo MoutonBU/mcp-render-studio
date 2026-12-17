@@ -101,7 +101,7 @@ def label_names(node):
     return out
 
 
-def object_sheet(c, key, ref_path, names, prog, out=False):
+def object_sheet(c, key, ref_path, names, prog, out=False, inventory=None):
     """Crops of the objects of the finished reference (the labelled ones first, then every other significant piece: any kind of room), laid out on one captioned sheet. Returns (file path or '', the names on it)."""
     import hashlib
     import json
@@ -110,7 +110,11 @@ def object_sheet(c, key, ref_path, names, prog, out=False):
     from PySide6.QtGui import QColor, QFont, QImage, QPainter
     only = bool(names)                                                    # you labelled objects: the sheet holds just those (and the bed), as before. No labels at all: every significant object
     ck = ("objs4:" if only else "objs3:") + ("ext:" if out else "") + A.memory_key([ref_path]) + hashlib.sha1("|".join(names).encode()).hexdigest()[:8]
-    raw = A.load_memory(ck)
+    if inventory:
+        ck = "object_memory:" + ck
+        raw = json.dumps([{"name":o["name"],"box":[round(v*1000) for v in o["box"]]} for o in inventory])
+    else:
+        raw = A.load_memory(ck)
     if not raw:
         prog("Finding the furniture, fittings and objects in the reference...")
         def _go(lo):
@@ -169,7 +173,8 @@ def object_sheet(c, key, ref_path, names, prog, out=False):
     crops = crops[:10]
     if not crops:
         return "", []
-    A.save_memory(ck, raw)                                                   # only a reading that gave usable boxes is remembered
+    if not inventory:
+        A.save_memory(ck, raw)
     cell = 700
     cols = 1 if len(crops) == 1 else (2 if len(crops) <= 4 else 3)
     rows = (len(crops) + cols - 1) // cols
@@ -980,10 +985,17 @@ def run_roomangle(c, g):
     nview = len(views)
     shot_png = c._png_of(new.path)[0]
     dep_png = c._png_of(dep.path)[0] if dep else None
+    import scene_memory as SM
+    state = getattr(g,"scene_lock",{})
+    use_memory = state.get("enabled") and state.get("memory")
+    sheet_on = not hasattr(g,"sheet_cb") or g.sheet_cb.isChecked()
+    master = refs[0].path
     g.set_busy(True, "Reading the reference..." if (read_first and not memory) else "Preparing...")
     g.used = None
 
     def work(prog):
+        objects = SM.prepare(c,key,master,newp,out,prog,state) if use_memory else []
+        layout = SM.guidance(objects)
         mem = memory
         if read_first and not mem:
             prog("Writing down every piece of furniture and its details...")
@@ -996,28 +1008,30 @@ def run_roomangle(c, g):
         plan = ""
         if read_first:
             pk = "roomplan:" + A.memory_key([new.path, mkey]) + str(len(shot_png))
+            if objects:
+                import hashlib
+                pk += ":"+hashlib.sha256(layout.encode()).hexdigest()[:16]
             plan = A.load_memory(pk)
             if not plan:
                 prog("Planning what the new view shows and what stays out of it...")
                 try:
                     pics = [A.small(shot_png, 1200)] + ([A.small(dep_png, 800)] if dep_png else []) + [A.small(c._png_of(r.path)[0], 1200) for r in refs[:3]]
-                    plan = A.ask(key, EXT_PLAN_SYSTEM if out else PLAN_SYSTEM, "Pictures in order: the new shot" + (", its depth map" if dep_png else "") + ", then the reference render(s).\n" + ("SITE" if out else "ROOM") + " INVENTORY:\n" + (mem or "(none)"), 2000, pics, low=False).strip()
+                    plan = A.ask(key, EXT_PLAN_SYSTEM if out else PLAN_SYSTEM, "Pictures in order: the new shot" + (", its depth map" if dep_png else "") + ", then the reference render(s).\n" + ("SITE" if out else "ROOM") + " INVENTORY:\n" + (mem or "(none)") + ("\n"+layout if layout else ""), 2000, pics, low=False).strip()
                 except RuntimeError:
                     plan = ""
                 if plan:
                     A.save_memory(pk, plan)
         sheet, sheet_names = "", []
         try:
-            sb = getattr(g, "sheet_cb", None)
-            if sb is not None and not sb.isChecked():
+            if not sheet_on:
                 raise RuntimeError("sheet off")
             nm_ = [] if (proj or out) else label_names(new) + [x for x in ("bed",) if x not in label_names(new)]      # with a projection every object of the reference counts (vanity, chair, plant), not only the labelled ones
-            sheet, sheet_names = object_sheet(c, key, refs[0].path, nm_, prog, out)
+            sheet, sheet_names = object_sheet(c, key, master, [] if objects else nm_, prog, out, objects)
         except Exception:
             sheet, sheet_names = "", []
         g._sheet_names = sheet_names
         prog(("Object sheet: " + ", ".join(sheet_names[:8])) if sheet_names else ("Going on without an object sheet." if (getattr(g, "sheet_cb", None) is not None and not g.sheet_cb.isChecked()) else "No object sheet could be made from the reference; going on without it."))
-        return (mem, plan, sheet)
+        return (mem, plan, sheet, objects)
 
     th = _Work(work, c)
     th.progress.connect(g.status.setText)
@@ -1028,7 +1042,11 @@ def run_roomangle(c, g):
         if c._stopped:
             c._finish(g, False, "Stopped.")
             return
-        mem, plan, sheet = res if (res and not err) else ("", "", "")
+        if use_memory and (err or not res or new.path!=newp or refs[0].path!=master):
+            c._finish(g,False,"Scene Memory · "+(err or "Inputs changed. Run again."))
+            return
+        mem, plan, sheet, objects = res if (res and not err) else ("", "", "", [])
+        SM.remember(c,g,objects,master,newp)
         from types import SimpleNamespace
         lk = getattr(g, "lock_cb", None)
         lock = bool((lk.isChecked() if lk is not None else False) and (sheet or mem))        # no look to describe = the reference must go along
@@ -1082,7 +1100,7 @@ def run_roomangle(c, g):
         prompt += ref_notes(getattr(g, "ref_marks", ()))
         prompt += view_notes(getattr(g, "view_marks", ()))
         if plan:
-            prompt += "\nSHOT PLAN FOR THIS VIEW (authoritative; follow it exactly):\n" + plan
+            prompt += ("\nSHOT PLAN FOR THIS VIEW (defer to projected points):\n" if objects else "\nSHOT PLAN FOR THIS VIEW (authoritative; follow it exactly):\n") + plan
         if nview_:
             prompt += "\nThe last %d reference picture(s) are earlier approved views of OTHER parts of this same room. Where the new view overlaps them, copy their finishes and details so the whole room stays one consistent place." % nview_
         if extra:

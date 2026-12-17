@@ -17,6 +17,18 @@ CARDS = [
 ]
 
 
+import scene_cards
+FIRST_SCENE = len(CARDS)
+CARDS.extend(("",card[0]) for card in scene_cards.CARDS)
+
+
+def scene_help(parent,exterior=False,detail=False):
+    b = QPushButton("How to use Scene Memory…")
+    b.setAutoDefault(False)
+    b.clicked.connect(lambda:open_howto(parent,FIRST_SCENE+(4 if detail else int(exterior))))
+    return b
+
+
 def card_dir():
     for base in (getattr(sys, "_MEIPASS", ""), os.path.dirname(os.path.abspath(__file__))):
         d = os.path.join(base, "howto") if base else ""
@@ -29,13 +41,15 @@ class HowToDialog(QDialog):
     def __init__(self, parent=None, start=0):
         super().__init__(parent)
         self.setWindowTitle("How to")
-        self.resize(1320, 820)
+        size = self.screen().availableGeometry()
+        self.resize(min(1390,size.width()-60),min(900,size.height()-80))
         self.dir = card_dir()
         self.pix = None
         lay = QHBoxLayout(self)
         left = QVBoxLayout()
         self.lst = QListWidget()
-        self.lst.setFixedWidth(250)
+        self.lst.setFixedWidth(286)
+        self.lst.setWordWrap(True)
         for f, t in CARDS:
             self.lst.addItem("%d.  %s" % (CARDS.index((f, t)) + 1, t))
         self.lst.currentRowChanged.connect(self.show_card)
@@ -60,6 +74,11 @@ class HowToDialog(QDialog):
 
     def show_card(self, i):
         if i < 0:
+            return
+        self.sa.verticalScrollBar().setValue(0)
+        if i>=FIRST_SCENE:
+            self.pix = scene_cards.draw(i-FIRST_SCENE)
+            self.fit()
             return
         p = os.path.join(self.dir, CARDS[i][0]) if self.dir else ""
         self.pix = QPixmap(p) if p and os.path.exists(p) else None

@@ -2418,6 +2418,8 @@ class NodeCanvas(QGraphicsView):
                     import scene_lock_ui
                     m.addAction("Detail shot…", lambda checked=False,n=it: scene_lock_ui.detail(self,n))
                     angles = m.addMenu("New angle")
+                    import howto_dialog
+                    m.addAction("How to use Scene Memory…",lambda checked=False:howto_dialog.open_howto(self,howto_dialog.FIRST_SCENE))
                     for exterior,label in enumerate(("Interior","Exterior")):
                         angles.addAction(label,lambda checked=False,n=it,out=exterior: scene_lock_ui.angle(self,n,out))
                     action = m.addAction("Create depth map", lambda checked=False, n=it: self.create_depth_map(n))
@@ -3568,6 +3570,9 @@ class NodeCanvas(QGraphicsView):
             g.status.setText("Connect a picture into this generator first.")
             return False
         items = [it for it in (lists[0] if lists else [""]) for _ in range(g.count.value())]   # a List node: one picture per line; x2... repeats each
+        if locked and g.scene_lock.get("memory"):
+            import scene_memory
+            return scene_memory.start(self,g,w,ordered,base,items)
         if base and not lists and hasattr(g, "auto_cb") and g.auto_cb.isVisible() and g.auto_cb.isChecked():
             return self._write_then_start(g, w, ordered, base, items)
         return self._start_batch(g, w, ordered, base, items)
@@ -3703,6 +3708,9 @@ class NodeCanvas(QGraphicsView):
                     import scene_lock_ui
                     sent[0] = scene_lock_ui.target_for(self,g) or sent[0]
                 guidance = scene_lock.prompt(lock,sent,offset)
+                import scene_memory
+                if sent:
+                    guidance += "\n"+scene_memory.for_shot(lock,sent[0].path)
             except (ValueError,OSError,KeyError) as ex:
                 self._finish(g,False,str(ex))
                 return False

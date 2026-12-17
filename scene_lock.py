@@ -17,9 +17,9 @@ def capture(path, camera, z, scene):
     save_view(path,scene,z,eye,[right,-np.asarray(up),forward],camera.fov)
 
 
-def save_view(path,scene,z,eye,axes,fov):
+def save_view(path,scene,z,eye,axes,fov,suffix=".scene.npz"):
     import tempfile
-    dest = Path(str(path)+".scene.npz")
+    dest = Path(str(path)+suffix)
     tmp = tempfile.NamedTemporaryFile(dir=dest.parent, delete=False)
     try:
         with tmp:
@@ -31,9 +31,9 @@ def save_view(path,scene,z,eye,axes,fov):
         Path(tmp.name).unlink(missing_ok=True)
 
 
-def native(path):
+def native(path,suffix=".scene.npz"):
     try:
-        with np.load(str(path)+".scene.npz", allow_pickle=False) as a:
+        with np.load(str(path)+suffix, allow_pickle=False) as a:
             if str(a["stamp"]) != identity(path):
                 return None
             return View(str(a["scene"]), a["z"], a["eye"], a["axes"], float(a["fov"]))
