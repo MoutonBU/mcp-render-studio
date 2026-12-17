@@ -58,10 +58,8 @@ def has_audio(path):
 
 
 def video_size(path):
-    exe = ffmpeg_exe()
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
-    r = subprocess.run([exe, "-hide_banner", "-i", path], capture_output=True, text=True, creationflags=flags)
-    m = re.search(r"Video:.*?(\d{2,5})x(\d{2,5})", r.stderr or "")
+    from studio_media_cache import probe, stamp
+    m = re.search(r"Video:.*?(\d{2,5})x(\d{2,5})", probe(stamp(path)))
     return (int(m.group(1)), int(m.group(2))) if m else (1280, 720)
 
 
@@ -265,6 +263,10 @@ def video_show(self, v):
     self.poster = os.path.splitext(v)[0] + ".png"
     self.pix = None
     if os.path.exists(self.poster):
+        if getattr(self.canvas, "_loading", False):
+            from studio_media_cache import picture
+            if picture(self, self.poster, True):
+                return
         img = QImage(self.poster)
         if not img.isNull():
             self.pix = QPixmap.fromImage(img.scaled(1280, 1280, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))

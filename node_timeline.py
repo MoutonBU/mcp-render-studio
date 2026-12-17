@@ -748,6 +748,8 @@ def run_timeline(c, g):
     dual = g.draft.currentIndex() in (2, 3)                  # whatever is made for real (every action, Remake, Add to timeline) goes through dual stage
     fixed_seed = g.fixed_seed
     enhance_options = mot_enhance.with_references(g,g.enhance_options)
+    if enhance_options.get("mode") in (2,3) and enhance_options.get("fusion_image")!="off":
+        enhance_options["references"] = list(dict.fromkeys(original_images+enhance_options["references"]))
     n_takes = g.takes.currentIndex() + 1
     n_chain = (g.steps.currentIndex() + 1) if act == 0 else 1
     if n_chain > 1:
@@ -1040,7 +1042,7 @@ def run_timeline(c, g):
             hd = head
             base_p0 = base_p
             import h3_prompt
-            rater = h3_ranking.Rater(original_images) if nt>1 and "MiniMaxH3" in wf_text else None
+            rater = h3_ranking.Rater(original_images if nt>1 else []) if "MiniMaxH3" in wf_text else None
             for step in range(nc):
                 outs = []
                 for tk in range(nt):
@@ -1051,6 +1053,8 @@ def run_timeline(c, g):
                         prog(f"Checking detail and motion on take {tk+1} of {nt}…")
                         metrics[gp_] = rater.measure(gp_)
                         soft[gp_] = metrics[gp_].get("soft",False)
+                        if metrics[gp_].get("sky_grid"):
+                            prog("Possible grid in the sky. Inspect the upper frame before export.")
                     else:
                         soft[gp_] = hq.soft_take(gp_) if "MiniMaxH3" in wf_text else False
                     outs.append((gp_, gn_, sd, hd, base_p))
@@ -1136,6 +1140,8 @@ def run_timeline(c, g):
         join_pieces(pieces, out, drop_end=(new_items[-1].get("ctx", CTX) if loop else 0))
         make_poster(out)
         out, notice = mot_enhance.finish(c, g, out, prog, enhance_options)           # flicker calming and the 1080p / 4K enlargement (smooth or RTX)
+        if any(metrics.get(i["path"],{}).get("sky_grid") for i in new_items):
+            notice = ("Possible grid in the sky. Inspect the upper frame before export. " + notice).strip()
         if any(soft.get(i["path"]) for i in new_items):
             notice = ("Possible soft focus in generated footage. Inspect before export. " + notice).strip()
         return dict(items=new_items + refs, final=out, notice=notice)

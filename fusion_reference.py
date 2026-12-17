@@ -202,7 +202,7 @@ class DetailAnchor:
 class SurfaceTracker:
     """Follow patches to a clean source keyframe, independent of the image warp."""
     def __init__(self,w,h,fps):
-        self.life = max(10,min(20,round(fps*.58)))
+        self.life = max(9,min(18,round(fps*.46)))
         self.w,self.h = w,h
         scale = min(1.,960/max(w,h))
         self.size = round(w*scale),round(h*scale)
@@ -254,6 +254,55 @@ class SurfaceTracker:
         fade = min(1.,(self.life-self.age)/4.)
         return self.plane,self.identity,field,-2,fade
 
+
+
+class OriginalLock:
+    """Track directly into the original on a sparse grid, accepting only rigid patches."""
+    def __init__(self,w,h):
+        self.size = w,h
+        self.previous = None
+
+    def track(self,tracker,still):
+        if still is None:
+            self.previous = None
+            return None
+        original,thumb = tracker.ref[:2]
+        f = tracker.prev
+        h,w = f.shape
+        full,offsets = still
+        if self.previous is None:
+            self.grid = np.stack(np.meshgrid((np.arange(48)+.5)*w/48-.5,
+                                (np.arange(32)+.5)*h/32-.5),axis=-1).astype(np.float32)
+        ratio = np.float32(self.size)/[w,h]
+        points = self.grid
+        projection = scale(f.shape,original.shape)
+        local = np.linalg.inv(projection) @ full @ scale(f.shape,self.size[::-1])
+        guess = cv.perspectiveTransform(points+cv.resize(offsets,(48,32))/ratio.astype(np.float32),local)
+        if self.previous is not None:
+            valid,prior = self.previous
+            guess[valid] = prior[valid]
+        # Match limited-range video against the full-range still.
+        live = cv.convertScaleAbs(f,alpha=255/219,beta=-16*255/219)
+        def follow(a,b,p,q):
+            return cv.calcOpticalFlowPyrLK(a,b,p.reshape(-1,1,2),q.reshape(-1,1,2),winSize=(19,19),maxLevel=2,
+                flags=cv.OPTFLOW_USE_INITIAL_FLOW,criteria=(cv.TERM_CRITERIA_COUNT|cv.TERM_CRITERIA_EPS,10,.03))
+        target,ok,error = follow(live,thumb,points,guess.copy())
+        back,rev,_ = follow(thumb,live,target,points.copy())
+        target,back = target.reshape(points.shape),back.reshape(points.shape)
+        ok,rev,error = [v.reshape(32,48,1) for v in (ok,rev,error)]
+        delta = target-points
+        stable = cv.medianBlur(delta,3)
+        valid = ((ok*rev)[...,0]!=0)&(error[...,0]<14)&(np.linalg.norm(back-points,axis=2)<.8)
+        # Independent motion and depth boundaries fall back to the short tracks.
+        valid &= np.linalg.norm(stable-delta,axis=2)<.85
+        self.previous = valid,points+stable
+        if valid.mean()<.05:
+            self.previous = None
+            return None
+        displacement = (.80*stable+.20*delta)*ratio.astype(np.float32)
+        field = cv.resize(displacement,(128,96))
+        field[cv.resize(valid.astype(np.float32),(128,96))<.99] = 1000
+        return np.ascontiguousarray(scale(self.size[::-1],original.shape),np.float32),field
 
 
 class SurfaceBlend:
@@ -425,6 +474,7 @@ def render(exe,clip,args,dest,opts,progress,stopped):
         used = total = matched = 0
         window = Window(w,h,flow)
         stabilize = temporal and opts.get("drift",opts["style"]==1)
+        lock = OriginalLock(w,h) if stabilize and paths else None
         surfaces = SurfaceBlend(w,h,fps) if stabilize else None
         amount = (.65,.82,.42)[opts["style"]]
         if opts.get("fusion_detail")=="sharp":
@@ -484,6 +534,10 @@ def render(exe,clip,args,dest,opts,progress,stopped):
             if n!=size: raise OSError("Incomplete frame")
             y = frame[:w*h].reshape(h,w)
             matrix = tracker.matrix(y) if paths else None
+            if lock is not None:
+                patch = lock.track(tracker,matrix)
+                if patch is not None:
+                    matrix = (*matrix,patch)
             matched += int(matrix is not None)
             if writer is None:
                 if matrix is None and not temporal:

@@ -4,6 +4,24 @@ import numpy as np
 from h3_quality import edge_score
 
 
+def sky_grid(image):
+    """Flag a high-frequency pink grid surrounded by smooth blue sky."""
+    top = image[:image.shape[0]//4]
+    if min(top.shape[:2])<64:
+        return False
+    coarse = cv.resize(top,(96,16),interpolation=cv.INTER_AREA).astype(np.int16)
+    b,g,r = cv.split(coarse)
+    sky = (b>g+8)&(g>r+5)&(g>80)
+    if sky.mean()<.40:
+        return False
+    pink = (r>g+7)&(r>105)&(b>g-15)
+    area = cv.blur(sky.astype(np.float32),(23,13))
+    detail = cv.Laplacian(cv.cvtColor(top,cv.COLOR_BGR2GRAY),cv.CV_32F)
+    energy = cv.resize(np.abs(detail),(96,16),interpolation=cv.INTER_AREA)
+    match = pink & (area>.30) & (energy>8)
+    return bool((cv.boxFilter(match.astype(np.float32),-1,(4,3),normalize=False)>=5).any())
+
+
 def thumbnail(gray):
     h,w = gray.shape
     f = min(1,480/max(w,h))
@@ -60,6 +78,7 @@ class Rater:
     def measure(self,path):
         cap = None
         edges,motion,refs = [],[],[]
+        grid_hits = 0
         try:
             cap = cv.VideoCapture(str(path))
             count = int(cap.get(cv.CAP_PROP_FRAME_COUNT))
@@ -75,6 +94,7 @@ class Rater:
                     gray = cv.cvtColor(image,cv.COLOR_BGR2GRAY)
                     frames.append(thumbnail(gray))
                     if i==1:
+                        grid_hits += sky_grid(image)
                         value = edge_score(gray)
                         if value is not None:
                             edges.append(value)
@@ -94,6 +114,8 @@ class Rater:
                 cap.release()
         # No benefit for extreme edge contrast. Discount brittle, noisy edges.
         result = {"soft":sum(x<.095 for x in edges)>=3}
+        if grid_hits>=2:
+            result["sky_grid"] = True
         if len(edges)>=2:
             edge = float(np.median(edges))
             result["detail"] = round(float(np.clip(100*(edge-.04)/.16,0,100))*max(.5,1-max(0,edge-.32)))
@@ -120,6 +142,8 @@ def rank(takes):
     for t in valid:
         q = t["quality"]
         t["score"] = round(sum(q[k]*weights[k] for k in fields)/sum(weights[k] for k in fields),1)
+        if q.get("sky_grid"):
+            t["score"] = max(0,t["score"]-35)
     for place,t in enumerate(sorted(valid,key=lambda t:-t["score"]),1):
         t["rank"] = place
 
@@ -129,4 +153,6 @@ def explanation(take):
         return "Insufficient matching detail for a comparison."
     q = take["quality"]
     scores = [f"{key.title()} {q[key]}" for key in ("detail","motion","reference") if key in q]
+    if q.get("sky_grid"):
+        scores.append("Possible sky grid · inspect upper frame")
     return f"Rank {take['rank']}  ·  {take['score']:.1f}/100\n"+"   ".join(scores)+"\nEstimated from samples. Only shared measures count toward the rank."

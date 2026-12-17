@@ -284,7 +284,10 @@ def _or_check(k):
         return str(ex)
 
 
-class _Bg(QThread):
+from worker_lifetime import StudioThread
+
+
+class _Bg(StudioThread):
     """Runs a slow call (network, nvidia-smi) off the window thread so clicks never wait."""
     got = Signal(object)
 
@@ -299,7 +302,7 @@ class _Bg(QThread):
             self.got.emit(None)
 
 
-class RenderThread(QThread):
+class RenderThread(StudioThread):
     progress = Signal(str)
     done = Signal(object, str)          # list of PNG bytes, error text
 
@@ -995,21 +998,25 @@ class MainWindow(QMainWindow):
         v = av
         g = QGridLayout()
         g.setSpacing(12)
+        import studio_assets
         tiles = (("Workspace", "Connect images, generators and edits on a node canvas.", "plan", "#c9b36e", lambda: self.show_page(self.nodes_page)),
                  ("Render", "Mark up an Archicad view and generate a finished render.", "image", "#b39a55", lambda: self.show_page(self.render_page)),
                  ("Models", "Manage local models, GPU settings and ComfyUI workflows.", "layers", "#cdb675", lambda: self.show_page(self.models_page)),
                  ("Cloud account", "Manage providers, API keys and credit balances.", "globe", "#e0cf94", lambda: self.show_page(self.account_page)),
                  ("Gallery", "Browse saved renders and reuse your favourite images.", "folder", "#9a8446", lambda: self.show_page(self.gallery_page)),
+                 ("3D Model", "Create a model from a reference image or text.", "layers", "#a7cc8d", lambda: studio_assets.show(self,True)),
+                 ("Audio", "Generate voice, music and sound effects.", "sound", "#a7cc8d", lambda: studio_assets.show(self)),
                  ("Director's Cut", "Generate shots, review takes and edit your timeline.", "film", "#d8c27a", lambda: self.show_page(self.director_page)))
         for i, (t, s, ic, col, tgt) in enumerate(tiles):
             b = self._tile(t, s, ic, col, None)
             b.clicked.disconnect()
             b.clicked.connect(lambda _=False, f=tgt: f())
-            g.addWidget(b, i // 3, i % 3)
+            g.addWidget(b, i // 4, i % 4)
         for k in (0, 1):
             g.setRowStretch(k, 1)
             g.setColumnStretch(k, 1)
         g.setColumnStretch(2, 1)
+        g.setColumnStretch(3, 1)
         v.addLayout(g, 1)
         rh = QHBoxLayout()
         rh.addWidget(QLabel("<span style='font-size:15px; font-weight:700;'>Jump back in</span>"))
@@ -1360,6 +1367,12 @@ class MainWindow(QMainWindow):
                 b.customContextMenuRequested.connect(lambda pos, i=p["id"], bb=b, h=here: self._ws_menu(i, bb.mapToGlobal(pos), h))
                 lay.addWidget(b)
             extra = (("+", "A new empty folder", (lambda: self._dws_new()) if here else (lambda: self._ws_new())),) + ((("Save a copy", "Saves the workspace you are in as a new workspace, so you can go on from here and come back to this one later", self._ws_copy),) if here is None else ())
+            if not here:
+                import studio_assets
+                import studio_capture
+                extra += (("Capture","Record a screen region or save a screenshot",lambda: studio_capture.show(self,canvas=self.nodes)),
+                          ("Audio","Generate audio",lambda: studio_assets.show(self,canvas=self.nodes)),
+                          ("3D Model","Create a 3D asset",lambda: studio_assets.show(self,True)))
             for txt, tip, fn in extra:
                 nb = QPushButton(txt)
                 nb.setToolTip(tip)
@@ -2895,6 +2908,10 @@ def main():
     if not account.gate(app):
         sys.exit(0)
     if spl0 is not None:
+        # Also refresh the early splash on installations using a code update.
+        import studio_splash
+        spl0.paintEvent = lambda event: studio_splash.paint(spl0)
+        spl0.t.restart()
         spl0.show()
     win = MainWindow()
     if PROFILE:
@@ -2909,6 +2926,8 @@ def main():
     spl = getattr(app, "_splash", None)
 
     def reveal():
+        if win.isVisible():
+            return
         win.show()
         if spl is not None:
             an = QVariantAnimation(spl)
@@ -2920,7 +2939,9 @@ def main():
             an.start()
             spl._fade = an
     if spl is not None and hasattr(spl, "t"):
-        QTimer.singleShot(max(0, 850 - spl.t.elapsed()), reveal)      # the splash stays long enough to enjoy the animation
+        spl.mousePressEvent = lambda event: reveal()
+        spl.keyPressEvent = lambda event: reveal()
+        QTimer.singleShot(max(0, 2300 - spl.t.elapsed()), reveal)      # the splash stays long enough to enjoy the animation
     else:
         reveal()
     if FROZEN:

@@ -58,6 +58,19 @@ def logo_dir():
 
 
 def own_logo(name, size):
+    import time
+    # Recheck user-installed logos periodically instead of five disk reads per row.
+    now = time.monotonic()
+    key = ("custom",name,size)
+    old = _CACHE.get(key)
+    if old and now-old[0]<5:
+        return old[1]
+    logo = _load_logo(name,size)
+    _CACHE[key] = now,logo
+    return logo
+
+
+def _load_logo(name, size):
     import os
     base = os.path.join(logo_dir(), name)
     for ext in (".png", ".webp", ".jpg", ".jpeg", ".svg"):

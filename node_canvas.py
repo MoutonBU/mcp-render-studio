@@ -45,7 +45,10 @@ def _png(img):
     return bytes(ba.data())
 
 
-class _Work(QThread):
+from worker_lifetime import StudioThread
+
+
+class _Work(StudioThread):
     """Runs one cloud call (upscale, assistant) off the window thread."""
     done = Signal(object, str)
     progress = Signal(str)
@@ -372,6 +375,10 @@ class Node(QGraphicsItem):
 
     def set_picture(self, path):
         """Show a picture file. Only a small copy is kept for painting, so big screenshots stay fast."""
+        if getattr(self.canvas, "_loading", False):
+            from studio_media_cache import picture
+            if picture(self, path):
+                return True
         img, full = _thumb_load(path, getattr(self.canvas, "store", ""))
         if img is None or img.isNull():
             return False
@@ -2067,7 +2074,7 @@ def _thumb_load_(path, store):
             img = QImage(tp)
             if not img.isNull():
                 return img, QImage(sz.width(), sz.height(), QImage.Format.Format_Mono) if False else _Dim(sz.width(), sz.height())
-        sz2 = sz
+        sz2 = type(sz)(sz)
         sz2.scale(1280, 1280, Qt.AspectRatioMode.KeepAspectRatio)
         rd = QImageReader(path)
         rd.setAutoTransform(True)

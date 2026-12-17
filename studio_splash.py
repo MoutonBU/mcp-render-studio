@@ -1,0 +1,47 @@
+"""Shared artwork for startup and signed-in application load."""
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QPainter, QPen
+
+
+def paint(self):
+    p = QPainter(self)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    p.setPen(QPen(QColor("#363a40"), 1))
+    p.setBrush(QColor("#141619"))
+    p.drawRoundedRect(QRectF(.5, .5, 479, 255), 16, 16)
+    # Reveal the mark in three staggered slices.
+    elapsed = self.t.elapsed()
+    for i in range(3):
+        t = min(1.,max(0.,(elapsed-i*110)/540))
+        p.save()
+        p.setOpacity(t)
+        p.setClipRect(46+i*31,30,31,130)
+        p.drawPixmap(46,58+round(24*(1-t)**3),92,69,self.logo)
+        p.restore()
+    p.setPen(QColor("#edeef1"))
+    font = QFont("Arial Black")
+    font.setPixelSize(54)
+    font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -2)
+    p.setFont(font)
+    p.drawText(151, 113, "MOT")
+    p.setPen(QPen(QColor("#42464c"), 1))
+    p.drawLine(310, 67, 310, 119)
+    font = QFont("Segoe UI")
+    font.setPixelSize(21)
+    font.setWeight(QFont.Weight.DemiBold)
+    p.setFont(font)
+    p.setPen(QColor("#edeef1"))
+    p.drawText(332, 89, "Studio")
+    p.drawText(332, 114, "Render")
+    font.setPixelSize(13)
+    font.setWeight(QFont.Weight.Normal)
+    p.setFont(font)
+    p.setPen(QColor("#aab1bc"))
+    p.drawText(48, 187, "Opening workspace…")
+    p.drawText(QRectF(305, 169, 127, 24), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, "Click to skip")
+    p.fillRect(48, 204, 384, 3, QColor("#303339"))
+    p.setClipRect(48, 204, 384, 3)
+    x = min(1.,elapsed/2300)
+    p.fillRect(48, 204, round(384*(1-(1-x)**2)), 3, QColor("#a7cc8d"))
+    p.end()

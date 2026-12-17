@@ -634,8 +634,8 @@ def _clip_info(path):
     import subprocess
     import sys
     import node_media
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
-    info = subprocess.run([node_media.ffmpeg_exe(), "-hide_banner", "-i", path], capture_output=True, text=True, creationflags=flags).stderr or ""
+    from studio_media_cache import probe, stamp
+    info = probe(stamp(path))
     m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", info)
     secs = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0.0
     wd, ht = node_media.video_size(path)

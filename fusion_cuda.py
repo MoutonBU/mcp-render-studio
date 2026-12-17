@@ -77,17 +77,19 @@ extern "C" __global__ void warp(const unsigned char *r, float *out,
     float z=m[6]*X+m[7]*Y+m[8];
     float u=(m[0]*X+m[1]*Y+m[2])/z, v=(m[3]*X+m[4]*Y+m[5])/z;
     int i=y*w+x;
-    if((temporal && temporal!=-2 && travel>40)||!(u>=0&&v>=0&&u<rw-1&&v<rh-1)){out[i]=-1;return;}
+    if((temporal && temporal>-2 && travel>40)||!(u>=0&&v>=0&&u<rw-1&&v<rh-1)){out[i]=-1;return;}
     int a=(int)u,b=(int)v;
     float dx=u-a,dy=v-b;
     int j=b*rw+a;
     // A raw adjacent pixel falls at this fractional position in the
     // current frame. Keep its position instead of rounding it away.
     if(sample) sample[i]=make_float4(1-dx,1-dy,r[j+rw+1],0);
-    if(temporal==-2 && a>0 && b>0 && a<rw-2 && b<rh-2){
-        out[i]=interpolate(r,j,rw,dx,dy);
+    if(temporal<=-2 && a>0 && b>0 && a<rw-2 && b<rh-2){
+        float value=interpolate(r,j,rw,dx,dy);
+        out[i]=temporal==-3?16.f+.85882353f*value:value;
         return;
     }
+    if(temporal==-3){out[i]=-1;return;}
     out[i]=(temporal?0.f:16.f)+(temporal?1.f:0.85882353f)*((1-dy)*((1-dx)*r[j]+dx*r[j+1])
                           +dy*((1-dx)*r[j+rw]+dx*r[j+rw+1]));
 }
@@ -111,7 +113,7 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
     if(!temporal) dst[k]=src[k];
     if(x<2||y<2||x>=w-2||y>=h-2||ref[k]<0) return;
     float s=0,r=0,ss=0,rr=0,sr=0,inner=0;
-    int radius=temporal==-2?3:2;
+    int radius=temporal<=-2?3:2;
     if(x<radius||y<radius||x>=w-radius||y>=h-radius) return;
     for(int j=-radius;j<=radius;j++) for(int i=-radius;i<=radius;i++){
         int n=k+j*w+i;
@@ -120,7 +122,7 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
         if(i>=-1 && i<=1 && j>=-1 && j<=1) inner+=b-a;
         s+=a;r+=b;ss+=a*a;rr+=b*b;sr+=a*b;
     }
-    if(temporal==-2){
+    if(temporal<=-2){
         float scale=25.f/49.f;
         s*=scale;r*=scale;ss*=scale;rr*=scale;sr*=scale;
     }
@@ -141,7 +143,7 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
     float sourceFine=src[k]-.25f*(src[k-1]+src[k+1]+src[k-w]+src[k+w]);
     float refFine=ref[k]-.25f*(ref[k-1]+ref[k+1]+ref[k-w]+ref[k+w]);
     float phase=sourceFine*refFine;
-    if(temporal==-2){
+    if(temporal<=-2){
         // Only stabilize the texture band. Preserve current-frame lighting,
         // colour, strong silhouettes and independent movement.
         float norm=fminf(1.20f,fmaxf(.80f,sqrtf((va+9.f)/(vb+9.f))));
@@ -152,6 +154,11 @@ extern "C" __global__ void restore(const unsigned char *src,const float *ref,
         // A weighted average loses texture energy when samples differ.
         // Compensate only for that loss, within both local contrast limits.
         float alpha=trust*amount;
+        if(temporal==-3){
+            // Blend once toward matched reference texture, never add two full corrections.
+            alpha*=__saturatef((corr-.18f)*2.5f);
+            base*=1.f-alpha;
+        }
         float mix=(src[k]-s)+alpha*band;
         float energy=fminf(1.25f,rsqrtf(fmaxf(.5f,1.f-2.f*alpha*(1.f-alpha)*(1.f-corr))));
         float changeBand=alpha*fminf(20.f,fmaxf(-20.f,band))+(energy-1.f)*mix;
@@ -344,7 +351,7 @@ class Device:
         samples = self.buffers[17:19]
         count = 0
         still,neighbors = matrix
-        matrix,field = still if still is not None else (None,None)
+        matrix,field = still[:2] if still is not None else (None,None)
         if frame.nbytes<(w*h*3//2 if self.target else w*h) or not frame.flags.c_contiguous or not frame.flags.writeable:
             raise ValueError("Invalid Fusion frame layout")
         def launch(fn,*args,grid=(w,h)):
@@ -399,6 +406,8 @@ class Device:
                         self.resident[key] = image,buf
                     transfer(buf,w,h,identity,offsets,distance)
                 launch(self.finish,out,src,acc,I(w),I(h))
+                if still is not None and len(still)>2:
+                    transfer(ref,self.rw,self.rh,*still[2],-3,.54)
                 for image,identity,offsets,_,fade in surfaces:
                     check(d.cuMemcpyHtoD_v2(other,P(image.ctypes.data),C.c_size_t(w*h)))
                     transfer(other,w,h,identity,offsets,-2,.98*fade)

@@ -463,7 +463,13 @@ def _call(key, url, method="GET", body=None):
                                  headers={"X-API-Key": key, "Content-Type": "application/json", "Idempotency-Key": uuid.uuid4().hex, "User-Agent": "MOT-Studio-Render"})
     try:
         with urllib.request.urlopen(req, timeout=120) as r:
-            raw = r.read().decode("utf-8") or "{}"
+            payload = r.read()
+            if (r.status==200 and "/requests/" in url and
+                    (payload.startswith((b"RIFF", b"ID3", b"fLaC", b"OggS", b"glTF")) or
+                     (len(payload)>1 and payload[0]==255 and payload[1]&224==224))):
+                _add_credits(r.headers)
+                return r.status,payload,r.headers
+            raw = payload.decode("utf-8") or "{}"
             if r.status == 200:
                 _add_credits(r.headers)
             return r.status, json.loads(raw), r.headers

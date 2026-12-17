@@ -90,6 +90,10 @@ class Desk(W.QWidget):
         self.library.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.library.itemClicked.connect(self.pick)
         media.addWidget(self.library,1)
+        import studio_assets
+        import studio_capture
+        button(media,"Record reference",lambda: studio_capture.show(self.win,node=self.node,desk=self))
+        button(media,"Generate audio",lambda: studio_assets.show(self.win,desk=self))
         button(media,"Add reference images",self.images)
         self.locks = button(media,"Architectural reference",lambda:arch_reference.show(self.node))
         self.enhance = button(media,"MOT Enhance",lambda:mot_enhance.show(self.node))

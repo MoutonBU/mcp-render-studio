@@ -724,17 +724,23 @@ def _tl_play(self):
 
 def _tl_frame(self):
     import timeline_editor as TE
-    out = os.path.join(tempfile.gettempdir(), "rs_tl_inline.png")
-    try:
-        if os.path.exists(out):
-            os.remove(out)
-    except OSError:
-        pass
-    if TE.frame_at(_model(self), self.tl_view.t, out, self.tl_prev.proxy.playback_width()):
-        self.tl_prev.setPixmap(QPixmap(out))
-    else:
-        self.tl_prev.setPixmap(QPixmap())
-        self.tl_prev.setText("nothing here")
+    import copy
+    from studio_media_cache import request, QImage
+    model, t = copy.deepcopy(_model(self)), self.tl_view.t
+    width = self.tl_prev.proxy.playback_width()
+    token = self._frame_request = object()
+    def work():
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder,"frame.png")
+            if TE.frame_at(model,t,path,width):
+                return QImage(path)
+    def done(img):
+        if (self._frame_request is token and self.tl_view.t==t and
+                not self.tl_prev.previewing and not _tl_playing(self) and self.scene() is not None):
+            self.tl_prev.setPixmap(QPixmap.fromImage(img) if img else QPixmap())
+            if not img:
+                self.tl_prev.setText("nothing here")
+    request(("frame",token),work,done)
 
 
 def _tl_add(self, paths=None):
@@ -748,7 +754,7 @@ def _tl_add(self, paths=None):
             self.status.setText("Could not read %s." % os.path.basename(pth))
             continue
         self.tl_view.snapshot()
-        kind = "audio" if pth.lower().endswith((".mp3", ".wav", ".m4a", ".aac", ".flac")) else "video"
+        kind = "audio" if pth.lower().endswith((".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg")) else "video"
         tid = next((t["id"] for t in m["tracks"] if t["kind"] == kind and not t.get("ref") and not t.get("mask")), None) or TE.add_track(m, kind)
         TE.add_clip(m, tid, pth, secs, start=max([TE.clip_end(c) for c in TE.clips_on(m, tid)] + [0.0]))
     self.tl_view.changed()
@@ -774,7 +780,7 @@ def _tl_insert(self):
             self.status.setText("Could not read %s." % os.path.basename(pth))
             continue
         self.tl_view.snapshot()
-        kind = "audio" if pth.lower().endswith((".mp3", ".wav", ".m4a", ".aac", ".flac")) else "video"
+        kind = "audio" if pth.lower().endswith((".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg")) else "video"
         tid = next((t["id"] for t in m["tracks"] if t["kind"] == kind and not t.get("ref") and not t.get("mask")), None) or TE.add_track(m, kind)
         for c in TE.clips_on(m, tid):
             if c["start"] < t0 < TE.clip_end(c):
@@ -794,6 +800,8 @@ def _tl_release(self):
     """After a change the card's reference and mask clips follow the Ref and Mask tracks."""
     import timeline_editor as TE
     m = _model(self)
+    active_refs = {c["path"] for t in m["tracks"] if t.get("ref") for c in TE.clips_on(m,t["id"])}
+    self.items[:] = [it for it in self.items if not it.get("recorded_ref") or it["path"] in active_refs]
     have = {it["path"]: it for it in self.items}
     for p in [c["path"] for t in m["tracks"] if t.get("ref") for c in TE.clips_on(m, t["id"])][:3]:
         if p in have:
@@ -890,13 +898,17 @@ def _insert_new(self):
     self.tl_view.changed()
 
 
-def _take_icon(path, sec):
-    out = os.path.join(tempfile.gettempdir(), "rs_take_%d.png" % (abs(hash(path)) % 10 ** 8))
-    try:
-        node_media.run_ffmpeg(["-ss", "%.2f" % sec, "-i", path, "-frames:v", "1", "-vf", "scale=128:-2", out], 60)
-        return QPixmap(out)
-    except Exception:
-        return QPixmap()
+def _take_icon(button, path, sec):
+    from studio_media_cache import request, stamp, QImage
+    def work():
+        with tempfile.TemporaryDirectory() as folder:
+            out = os.path.join(folder,"take.png")
+            node_media.run_ffmpeg(["-ss","%.2f" % sec,"-i",path,"-frames:v","1","-vf","scale=128:-2",out],15)
+            return QImage(out)
+    def done(img):
+        if img and not img.isNull():
+            button.setIcon(QIcon(QPixmap.fromImage(img)))
+    request(("take",stamp(path),sec),work,done)
 
 
 def _pend(self):
@@ -970,7 +982,7 @@ def _takes_rebuild(self):
             b.setToolTip(h3_ranking.explanation(t))
         b.setCheckable(True)
         b.setChecked(k == self.tk_sel)
-        b.setIcon(QIcon(_take_icon(t.get("preview") or t["path"], 1.0)))
+        _take_icon(b, t.get("preview") or t["path"], 1.0)
         b.setIconSize(QSize(128, 72))
         b.setStyleSheet(_palette.theme_qss("QPushButton{text-align:bottom;padding:3px;} QPushButton:checked{border:1px solid #b39a55;}"))
         b.clicked.connect(lambda _=False, k=k: (setattr(self, "tk_sel", k), _takes_rebuild(self), _take_show(self), _take_play(self, True)))
@@ -992,6 +1004,9 @@ def _final_join(c, g):
 
     import mot_enhance
     enhance_options = mot_enhance.with_references(g,g.enhance_options)
+    if enhance_options.get("mode") in (2,3) and enhance_options.get("fusion_image")!="off":
+        originals = [path for it in items for path in (it.get("recipe") or {}).get("original_images",[])]
+        enhance_options["references"] = list(dict.fromkeys(originals+enhance_options["references"]))
 
     def work(prog):
         prog("Joining the clips...")
@@ -1474,7 +1489,9 @@ def _embed(self):
     bar = QHBoxLayout()
     bar.setSpacing(4)
     self.tl_view = TE.TimelineView(_model(self), lambda: (self.canvas.touch(), _tl_selected(self, self.tl_view.get(self.tl_view.sel) if self.tl_view.sel is not None else None)))
-    for text, tip, fn in (("+ Video", "Add a video track (higher tracks lie over lower ones)", lambda: (TE.add_track(_model(self), "video"), self.tl_view.changed())),
+    import studio_capture
+    for text, tip, fn in (("Record", "Capture a motion reference", lambda: studio_capture.show(self.canvas.win,node=self)),
+                          ("+ Video", "Add a video track (higher tracks lie over lower ones)", lambda: (TE.add_track(_model(self), "video"), self.tl_view.changed())),
                           ("+ Audio", "Add an audio track", lambda: (TE.add_track(_model(self), "audio"), self.tl_view.changed())),
                           ("Add clip", "Add video or audio files to the timeline", lambda: _tl_add(self)),
                           ("Split", "Cut the picked clip at the playhead (key S)", lambda: (self.tl_view.split_selected(), _tl_release(self))),

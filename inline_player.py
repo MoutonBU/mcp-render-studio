@@ -171,6 +171,10 @@ class _FfPlayer(QObject):
         self.pos_ms, self.dur_ms = 0, 1
         self.frame_ready.connect(self._show)
         self.ended.connect(self._complete)
+        from PySide6.QtCore import QCoreApplication
+        app = QCoreApplication.instance()
+        if app:
+            app.aboutToQuit.connect(self.stop)
 
     def _complete(self,g):
         if g==self.gen:
@@ -266,26 +270,38 @@ class _FfPlayer(QObject):
         audio = None
         if self.gen==g and len(first)==size and re.search(r"Audio:", info):
             try:
-                import sounddevice as sd
-                stream = sd.RawOutputStream(samplerate=48000, channels=2, dtype="float32")
-                stream.start()
                 ap = decoder(["-vn","-f","f32le","-ac","2","-ar","48000"])
-                audio = (ap, stream)
+                finished = threading.Event()
 
                 def pump():
-                    while self.gen == g:
-                        if self.paused:
-                            time.sleep(0.05)
-                            continue
-                        b = ap.stdout.read(4800 * 8)
-                        if not b:
-                            break
-                        if self.gain < 0.999:
-                            import numpy as np
-                            b = (np.frombuffer(b, dtype=np.float32) * np.float32(self.gain)).astype(np.float32).tobytes()
-                        stream.write(b)
-                import threading
-                threading.Thread(target=pump, daemon=True).start()
+                    # A seek may stop the decoder during a blocking write.
+                    # Only this thread owns the stream, including teardown.
+                    try:
+                        import sounddevice as sd
+                        if finished.is_set() or self.gen != g:
+                            return
+                        with sd.RawOutputStream(samplerate=48000, channels=2, dtype="float32") as stream:
+                            while self.gen == g and not finished.is_set():
+                                if self.paused:
+                                    finished.wait(.05)
+                                    continue
+                                b = ap.stdout.read(4800 * 8)
+                                if not b or self.gen != g or finished.is_set():
+                                    break
+                                if self.gain < .999:
+                                    import numpy as np
+                                    b = (np.frombuffer(b, dtype=np.float32) * np.float32(self.gain)).tobytes()
+                                stream.write(b)
+                    except Exception:
+                        pass  # Video can continue without an output device.
+                    finally:
+                        if ap.poll() is None:
+                            ap.kill()
+                        ap.wait()
+                        ap.stdout.close()
+
+                threading.Thread(target=pump, daemon=False).start()
+                audio = (ap, finished)
             except Exception:
                 audio = None
         t0, shown = time.time(), 0
@@ -309,17 +325,16 @@ class _FfPlayer(QObject):
                 continue                                  # running late: skip this frame
             img = QImage(buf, w, h, w * 3, QImage.Format.Format_RGB888).copy()
             self.frame_ready.emit(node, img, start_ms + int(shown * 1000 / fps), self.dur_ms, g)
+        if audio:
+            audio[1].set()
         for pr in (vp, audio[0] if audio else None):
             try:
-                pr and pr.kill()
-            except Exception:
+                if pr:
+                    pr.kill()
+            except OSError:
                 pass
-        if audio:
-            try:
-                audio[1].stop()
-                audio[1].close()
-            except Exception:
-                pass
+        vp.wait()
+        vp.stdout.close()
         if self.gen == g:                                  # reached the end
             self.ended.emit(g)
 

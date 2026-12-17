@@ -389,9 +389,9 @@ def show(node):
     allow_ai = W.QCheckBox("Use slower Pro AI for soft clips up to 720p",d)
     allow_ai.setToolTip("Uses the local Real-ESRGAN model with source protection. Missing weights download on first use. Skipped for noise cleanup.")
     allow_ai.setChecked(opts.get("fusion_ai",False))
-    drift = W.QCheckBox("Stabilise surface texture",d)
+    drift = W.QCheckBox("MOT Surface Lock",d)
     drift.setChecked(opts.get("drift",opts["style"]==1))
-    drift.setToolTip("Reduce crawling stone, fabric and foliage. Follow local motion and ignore unreliable matches. Turn off if fine textures look too soft.")
+    drift.setToolTip("Track stable texture against the original image. Moving leaves use short video tracks. Without a reliable image match, only video tracking is used.")
     def sync_drift():
         drift.setVisible(fields["mode"].currentIndex() in (2,3))
         drift.setEnabled(fields["mode"].currentIndex()==2 or protect.isChecked())
