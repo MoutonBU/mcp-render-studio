@@ -1,3 +1,9 @@
+## 1.1.015
+
+- Right-click a finished image and choose Detail shot. Draw a box around the subject, adjust the camera and review the projected guide before generating. The complete original and the new depth map stay connected.
+- Choose New angle for interior or exterior views. Open Scene Lock on the generator or Match Angle card to pin objects to surfaces and reuse their positions across cameras.
+- Imported images use estimated depth when camera data is unavailable. Start with small moves and inspect uncovered areas. AI placement can vary.
+
 ## 1.1.014
 
 - Right-click an image in Workspace and choose Create depth map. Studio adds a separate grayscale image beside the original. White represents nearer surfaces and black represents farther surfaces.
