@@ -1,3 +1,9 @@
+## 1.1.014
+
+- Right-click an image in Workspace and choose Create depth map. Studio adds a separate grayscale image beside the original. White represents nearer surfaces and black represents farther surfaces.
+- Connect the map and the original to an image generator that accepts multiple references. Studio identifies the depth map in the prompt.
+- Processing runs locally after the model downloads. Depth from a CAD screenshot is an estimate and cannot provide precise measurements.
+
 ## 1.1.013
 
 - H3 Generation V2 adjusts the second stage using motion measured in the first pass and detail and motion scores from selected drafts when available.
