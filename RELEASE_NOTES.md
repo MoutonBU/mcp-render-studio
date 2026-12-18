@@ -1,3 +1,9 @@
+## 1.1.020
+
+- MOT 360 Studio V2 adds IFC Geometry Lock for Room and Site cameras. Scan six directions, review reference coverage and compare AI takes against depth edges before stitching.
+- Generate and approve one direction at a time. Previous approvals stay active until replaced. Cloud checks and image generation use credits.
+- Faster Archicad IFC imports, cached geometry diagnostics and dual GPU depth capture on supported NVIDIA systems.
+
 ## 1.1.019
 
 - Open MOT 360 Studio from Home or right-click a Workspace image to create a 360° experience. Use a photo or a Room or Site viewer camera with CAD depth maps and Scene Memory V2.
