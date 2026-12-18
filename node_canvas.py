@@ -2417,6 +2417,8 @@ class NodeCanvas(QGraphicsView):
                 if it.out_type == "image" and not it.is_video and not getattr(it, "depth", False):
                     import scene_lock_ui
                     m.addAction("Detail shot…", lambda checked=False,n=it: scene_lock_ui.detail(self,n))
+                    import pano_ui
+                    m.addAction("Create 360° experience…",lambda checked=False,n=it:pano_ui.show(self,n))
                     angles = m.addMenu("New angle")
                     import howto_dialog
                     m.addAction("How to use Scene Memory…",lambda checked=False:howto_dialog.open_howto(self,howto_dialog.FIRST_SCENE))

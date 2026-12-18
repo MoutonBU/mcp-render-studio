@@ -1002,6 +1002,7 @@ class MainWindow(QMainWindow):
         g = QGridLayout()
         g.setSpacing(12)
         import studio_assets
+        import pano_ui
         tiles = (("Workspace", "Connect images, generators and edits on a node canvas.", "plan", "#c9b36e", lambda: self.show_page(self.nodes_page)),
                  ("Render", "Mark up an Archicad view and generate a finished render.", "image", "#b39a55", lambda: self.show_page(self.render_page)),
                  ("Models", "Manage local models, GPU settings and ComfyUI workflows.", "layers", "#cdb675", lambda: self.show_page(self.models_page)),
@@ -1024,7 +1025,7 @@ class MainWindow(QMainWindow):
         rh = QHBoxLayout()
         rh.addWidget(QLabel("<span style='font-size:15px; font-weight:700;'>Jump back in</span>"))
         rh.addStretch(1)
-        for txt, fn in (("New render", self.new_render), ("Open an image...", self.open_image)):
+        for txt, fn in (("MOT 360 Studio",lambda:pano_ui.show(self.nodes)),("New render", self.new_render), ("Open an image...", self.open_image)):
             rb = QPushButton(txt)
             rb.setCursor(Qt.CursorShape.PointingHandCursor)
             rb.clicked.connect(lambda _=False, f=fn: f())

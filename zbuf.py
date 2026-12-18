@@ -137,6 +137,8 @@ def render(soup, cam, W, H, mode="color", ss=1, chunk=3000000, lit=True, glass=F
     zbuf = np.full(w * h, np.inf, dtype=np.float32)
     tid = np.full(w * h, -1, dtype=np.int64)
     TC = draw(F, C, zbuf, tid)
+    if depth_out is not None and depth_out.get("private"):
+        depth_out["z"] = zbuf.reshape(h,w).copy()
     zg = tg = TCg = None
     if GF is not None and (mode == "depth" or glass or True):
         zg = zbuf.copy()                                                 # glass only counts where it is nearer than the solid surface in that pixel
