@@ -1,3 +1,9 @@
+## 1.1.018
+
+- Open Scene Memory V2 on Interior or Exterior New Angle cards to add approved views, preview positions and drag markers before generation.
+- Reuse visible surface depth, object crops, materials and lighting across camera changes. CAD alignment tries structural edges and different lenses, with dual NVIDIA GPU matching when available. Estimated positions may need adjustment.
+- Optional accuracy reports flag differences. Enable Check and fix for a correcting pass. New reference scans, reports and redraws use cloud credits.
+
 ## 1.1.017
 
 - Draw a camera direction on your approved render for Interior, Exterior and Detail Shot. Move, slide, turn or orbit before generating.
