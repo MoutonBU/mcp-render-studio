@@ -64,7 +64,7 @@ class Studio(QDialog):
     def __init__(self,canvas):
         super().__init__(canvas.win)
         self.c = canvas
-        self.setWindowTitle("MOT 360 Studio · V1")
+        self.setWindowTitle("MOT 360 Studio · V2")
         self.resize(1160,670)
         self.busy = False
         self.source = self.output = ""
@@ -72,7 +72,7 @@ class Studio(QDialog):
         main = QVBoxLayout(self)
         top = QHBoxLayout()
         main.addLayout(top)
-        top.addWidget(QLabel("<b>MOT 360 STUDIO</b>　 /　 Single viewpoint"))
+        top.addWidget(QLabel("<b>MOT 360 STUDIO V2</b>　 /　 Single viewpoint"))
         top.addStretch()
         def button(layout,text,fn):
             b = QPushButton(text)
@@ -113,6 +113,9 @@ class Studio(QDialog):
         self.cad = button(side,"Open Room viewer",self.open_model)
         self.mode.currentIndexChanged.connect(self.changed)
         self.scene.currentIndexChanged.connect(self.changed)
+        import pano_review
+        self.lock_btn = button(side,"IFC Geometry Lock · Scan coverage",lambda:pano_review.start(self))
+        self.lock_btn.setToolTip("Freeze six views from the open Room or Site camera. Review missing directions before paying for images.")
         self.changed()
         self.model = QComboBox()
         import cloud_client
@@ -135,6 +138,7 @@ class Studio(QDialog):
         side.addWidget(info)
         side.addStretch()
         generate = button(side,"Estimate and generate 360°",self.generate)
+        generate.setToolTip("Automatic generation of all six views. For individual approvals use IFC Geometry Lock.")
         generate.setStyleSheet("background:#c6eb83;color:#17210c;font-weight:bold;padding:10px")
         self.viewer = Viewer()
         body.addWidget(self.viewer,1)
@@ -150,6 +154,7 @@ class Studio(QDialog):
         self.stop.setEnabled(False)
 
     def changed(self):
+        self.lock_btn.setEnabled(bool(self.mode.currentIndex()))
         self.lens.setEnabled(not self.mode.currentIndex())
         self.cad.setText("Open Site viewer" if self.scene.currentIndex() else "Open Room viewer")
 

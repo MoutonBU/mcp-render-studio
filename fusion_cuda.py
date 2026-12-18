@@ -267,7 +267,7 @@ def check(code):
         raise RuntimeError(f"Fusion CUDA error {code}")
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=3)
 def program(source=_SOURCE):
     import engine
     folder = Path(engine.folder())/"python_embeded/Lib/site-packages/torch/lib"

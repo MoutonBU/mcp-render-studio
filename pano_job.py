@@ -83,16 +83,16 @@ def capture(cad,face,n):
     return color,depth,sl.View(scene,z,eye,cam.axes,p.FOV)
 
 
-def quote(key,model,tier,cad,memory):
+def quote(key,model,tier,cad,memory,count=6,extra=0):
     import cloud_client as cloud
     import render_pricing
     opts = dict(tier=tier,ratio="1:1")
-    refs = [p.png(np.zeros((64,64,3),np.uint8))]*(2+int(cad)+int(memory))
+    refs = [p.png(np.zeros((64,64,3),np.uint8))]*(2+int(cad)+int(memory)+extra)
     body = cloud.image_body(model,"Panorama perspective view",refs,1,"1024x1024",opts)
-    return render_pricing.describe(cloud.estimate(key,model,body,tier=tier,opts=opts),6)
+    return render_pricing.describe(cloud.estimate(key,model,body,tier=tier,opts=opts),count)
 
 
-def render(canvas,source,root,outdoor,model,tier,width,fov,cad,state,key,stop,progress):
+def render(canvas,source,root,outdoor,model,tier,width,fov,cad,state,key,stop,progress,locked=None):
     import cloud_client as cloud
     import scene_memory as sm
     import scene_v2
@@ -106,10 +106,10 @@ def render(canvas,source,root,outdoor,model,tier,width,fov,cad,state,key,stop,pr
     ref = p.png(original)
     n = 1024 if tier=="1K" else 2048
     native = sl.native(source)
-    if native and not cad:
+    if native and not cad and not locked:
         fov = math.degrees(2*math.atan(.5/native.f))
     source_view = native
-    if not cad and not native and state.get("memory"):
+    if not locked and not cad and not native and state.get("memory"):
         source_view = scene_v2.reconstruction(source,Path(M.DATA_DIR)/"object_memory",progress,fov)
     sheet = None
     def check():
@@ -118,6 +118,8 @@ def render(canvas,source,root,outdoor,model,tier,width,fov,cad,state,key,stop,pr
         if sl.identity(source)!=stamp:
             raise ValueError("The approved render changed during generation.")
     for index,name in enumerate(p.NAMES):
+        if locked and index!=locked[0]:
+            continue
         check()
         progress(f"{index+1}/6 · Preparing {name}")
         folder = root/name
@@ -126,22 +128,48 @@ def render(canvas,source,root,outdoor,model,tier,width,fov,cad,state,key,stop,pr
         depth = None
         color = None
         view = None
-        if cad:
-            color,depth,view = capture(cad,index,n)
-        elif source_view:
-            view = sl.View(source_view.scene,np.full((n,n),np.inf,np.float32),source_view.eye,
-                           p.AXES[index]@source_view.axes,p.FOV)
-        guide,mask = p.guide(index,n,frames,None if cad else original,fov,color)
-        guide_png = p.png(guide)
-        Path(path).write_bytes(guide_png)
-        if view:
-            sl.save_view(path,view.scene,view.z,view.eye,view.axes,p.FOV)
-            if not cad and not native:
-                sl.save_view(path,source_view.scene,source_view.z,source_view.eye,source_view.axes,fov,".source.npz")
-        refs = [guide_png,ref]
-        if cad:
-            refs.append(p.png(depth))
-            (folder/"depth.png").write_bytes(refs[-1])
+        if locked:
+            import cv2
+            import pano_lock
+            _,accepted,selected = locked
+            cad = True
+            color = p.read(path)
+            depth = np.asarray(Image.open(folder/"depth.png").convert("L"))
+            if sl.native(path) is None:
+                raise ValueError("Camera data changed. Scan again.")
+            guide = color.copy()
+            mask = np.zeros((n,n),np.float32)
+            rays = p.square_rays(n,index)
+            for j,other in accepted.items():
+                if abs(index-j)==0 or np.dot(p.AXES[index,2],p.AXES[j,2])!=0:
+                    continue
+                pixels,alpha = p.project(rays,p.read(other),p.AXES[j],p.TAN)
+                use = alpha>mask
+                guide[use] = pixels[use]
+                mask[use] = alpha[use]
+            # The exact CAD image remains intact. Overlap and edge constraints
+            # are carried by a separate guide, even after a rejected generation.
+            refs = [Path(path).read_bytes(),ref,(folder/"depth.png").read_bytes(),
+                    p.png(pano_lock.compare(guide,depth))]
+            if selected!=source:
+                refs.append(p.png(p.read(selected)))
+        else:
+            if cad:
+                color,depth,view = capture(cad,index,n)
+            elif source_view:
+                view = sl.View(source_view.scene,np.full((n,n),np.inf,np.float32),source_view.eye,
+                               p.AXES[index]@source_view.axes,p.FOV)
+            guide,mask = p.guide(index,n,frames,None if cad else original,fov,color)
+            guide_png = p.png(guide)
+            Path(path).write_bytes(guide_png)
+            if view:
+                sl.save_view(path,view.scene,view.z,view.eye,view.axes,p.FOV)
+                if not cad and not native:
+                    sl.save_view(path,source_view.scene,source_view.z,source_view.eye,source_view.axes,fov,".source.npz")
+            refs = [guide_png,ref]
+            if cad:
+                refs.append(p.png(depth))
+                (folder/"depth.png").write_bytes(refs[-1])
         memory = ""
         if state.get("memory"):
             check()
@@ -182,6 +210,12 @@ def render(canvas,source,root,outdoor,model,tier,width,fov,cad,state,key,stop,pr
                      if cad else "Fill blank grey regions with plausible unseen surroundings of this same place. Keep existing pixels aligned. ")
                   +memory)
         check()
+        if locked:
+            prompt += ("\nGeometry lock. Picture 1 fixes perspective and silhouettes. Picture 4 shows lime depth edges and any approved overlap strips. "
+                       "Keep every wall, opening, stair, column, roof and ground boundary on those edges. Continue adjacent finishes across seams. "
+                       "Never render guide lines. Do not change the camera or invent openings.")
+            if selected!=source:
+                prompt += " Use picture 5 for the appearance of this direction."
         result = cloud.generate(key,model,prompt,refs,secrets.randbelow(2**31),"1024x1024",
                                 lambda msg:progress(f"{index+1}/6 · {name} · {msg}"),dict(tier=tier,ratio="1:1"))
         if not result:
@@ -194,6 +228,11 @@ def render(canvas,source,root,outdoor,model,tier,width,fov,cad,state,key,stop,pr
         if index==0 and not cad:
             alpha = mask[:,:,None]
             image = np.rint(image*(1-alpha)+guide*alpha).astype(np.uint8)
+        if locked:
+            from uuid import uuid4
+            dest = folder/("take-"+uuid4().hex+".png")
+            dest.write_bytes(p.png(image))
+            return str(dest)
         (folder/"face.png").write_bytes(p.png(image))
         frames.append(image)
     check()

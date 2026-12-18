@@ -45,6 +45,11 @@ def run(index,faces,axes,image,code,tangent):
     w = image.shape[1]
     start = index*(w//4)
     out = image[start:start+w//4]
+    launch(index,code,b"panorama",(faces,axes),out,w*(w//4),
+           [C.c_int(faces.shape[1]),C.c_int(w),C.c_int(start),C.c_float(tangent)])
+
+
+def launch(index,code,name,inputs,out,threads,params,clear=False):
     from fusion_cuda import check
     d = C.WinDLL("nvcuda.dll")
     ptr = C.c_void_p
@@ -57,16 +62,18 @@ def run(index,faces,axes,image,code,tangent):
         check(d.cuCtxPushCurrent_v2(ctx))
         try:
             check(d.cuModuleLoadData(C.byref(mod),code))
-            check(d.cuModuleGetFunction(C.byref(fn),mod,b"panorama"))
-            for data in (faces,axes,out):
+            check(d.cuModuleGetFunction(C.byref(fn),mod,name))
+            for data in (*inputs,out):
                 p = ptr()
                 check(d.cuMemAlloc_v2(C.byref(p),C.c_size_t(data.nbytes)))
                 buffers.append(p)
                 if data is not out:
                     check(d.cuMemcpyHtoD_v2(p,ptr(data.ctypes.data),C.c_size_t(data.nbytes)))
-            values = buffers+[C.c_int(faces.shape[1]),C.c_int(w),C.c_int(start),C.c_float(tangent)]
-            args = (ptr*7)(*(C.addressof(v) for v in values))
-            check(d.cuLaunchKernel(fn,(w*(w//4)+255)//256,1,1,256,1,1,0,ptr(),args,ptr()))
+            if clear:
+                check(d.cuMemsetD8_v2(buffers[-1],255,C.c_size_t(out.nbytes)))
+            values = buffers+params
+            args = (ptr*len(values))(*(C.addressof(v) for v in values))
+            check(d.cuLaunchKernel(fn,(threads+255)//256,1,1,256,1,1,0,ptr(),args,ptr()))
             check(d.cuMemcpyDtoH_v2(ptr(out.ctypes.data),buffers[-1],C.c_size_t(out.nbytes)))
         finally:
             for p in buffers:
