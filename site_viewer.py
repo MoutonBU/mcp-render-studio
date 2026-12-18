@@ -744,7 +744,8 @@ class SiteViewer(QDialog):
         for b_ in (self.open_btn, self.open_t_btn):
             b_.setEnabled(False)
         yup = self.up_box.currentIndex() == 1
-        th = _Work(lambda prog: V.load_mesh(fp, yup), self.c)
+        th = _Work(lambda prog: V.load_mesh(fp, yup, prog), self.c)
+        th.progress.connect(self.status.setText)
 
         def fin(res, err):
             self.c._threads = [t for t in self.c._threads if t.isRunning()]

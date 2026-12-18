@@ -572,8 +572,11 @@ def _ifc_arrays(path, progress=None):
     cf = _ifc_cache_file(path)
     try:
         if cf and os.path.isfile(cf):
-            z = np.load(cf)
-            return z["v"], z["f"], z["c"]
+            if progress:
+                progress("Opening cached IFC geometry…")
+            with np.load(cf,allow_pickle=False) as z:
+                LAST_IFC_NOTE[0] = str(z["note"]) if "note" in z else ""
+                return z["v"], z["f"], z["c"]
     except Exception:
         pass
     try:
@@ -587,9 +590,17 @@ def _ifc_arrays(path, progress=None):
     st = geom.settings()
     st.set("use-world-coords", True)
     skip = ("IfcSpace", "IfcOpeningElement", "IfcAnnotation", "IfcGrid", "IfcVirtualElement")
+    # Archicad exports composite parents with just a plan axis. Their children
+    # carry the 3D solids and must be included independently.
+    expected = [el for el in f.by_type("IfcProduct") if el.is_a() not in skip
+                and el.Representation and any(r.RepresentationType!="Curve2D"
+                for r in el.Representation.Representations)]
+    if not expected:
+        raise RuntimeError("This IFC contains no supported 3D representations.")
+    if progress:
+        progress(f"Converting {len(expected)} IFC elements to 3D…")
     V, F, C = [], [], []
     base = [0]
-    palette = {}
 
     def add(g):
         vs = np.asarray(g.verts, dtype=np.float32).reshape(-1, 3)
@@ -606,67 +617,71 @@ def _ifc_arrays(path, progress=None):
         F.append(fs + base[0])
         C.append(cc.astype(np.uint8))
         base[0] += len(vs)
-    done = False
+        return True
     done_ids = set()
     errs = []
     try:
         nthreads = max(1, min(16, (os.cpu_count() or 2)))
-        try:
-            ex = [e for t in skip for e in f.by_type(t)]
-        except Exception:
-            ex = []
-        it = geom.iterator(st, f, nthreads, exclude=ex) if ex else geom.iterator(st, f, nthreads)
-        n = 0
+        options = {}
+        available = getattr(geom,"has_geometry_library",lambda name:False)
+        if available("manifold"):
+            # Prefer mesh operations for complex cuts, retaining the CAD kernel
+            # for shapes that the mesh kernels cannot convert.
+            options["geometry_library"] = ("hybrid-cgal-simple-manifold-opencascade"
+                                           if available("cgal-simple") else "hybrid-manifold-opencascade")
+        it = geom.iterator(st,f,nthreads,include=expected,**options)
         if it.initialize():
             while True:
+                sh = it.get()
                 try:
-                    sh = it.get()
-                    add(sh.geometry)
-                    try:
+                    if add(sh.geometry):
                         done_ids.add(int(sh.id))
-                    except Exception:
-                        pass
-                except Exception:
-                    pass
-                n += 1
-                if progress and n % 200 == 0:
-                    progress("Reading the IFC file... %d elements" % n)
+                except Exception as exc:
+                    if len(errs)<6:
+                        errs.append(str(exc)[:90])
+                n = len(done_ids)
+                if progress and (n%100==0 or n==len(expected)):
+                    progress(f"IFC geometry · {n} of {len(expected)} elements")
                 if not it.next():
                     break
-        done = bool(V)
-    except Exception:
-        done = False
-    # every building element the fast reader did not deliver is read one by one; one that fails (often a window or door cut out of a wall) is tried again without cutting the openings
-    try:
-        expected = [el for el in f.by_type("IfcProduct") if el.is_a() not in skip and getattr(el, "Representation", None)]
-    except Exception:
-        expected = []
-    missing = [el for el in expected if el.id() not in done_ids] if (done_ids or not V) else []          # (no ids to compare but pieces were read: nothing is read twice)
+    except Exception as exc:
+        errs.append(str(exc)[:90])
+    missing = [el for el in expected if el.id() not in done_ids]
     st2 = geom.settings()
     st2.set("use-world-coords", True)
     try:
         st2.set("disable-opening-subtractions", True)
     except Exception:
         pass
-    n_ok = len(done_ids) if done_ids else (len(expected) if V else 0)
+    n_ok = len(done_ids)
+    empty = []
     k = 0
     for el in missing:
         k += 1
-        if progress and k % 100 == 0:
+        if progress and (k==1 or k % 10 == 0):
             progress("Reading the IFC file... %d of %d remaining elements" % (k, len(missing)))
         got = False
+        no_faces = True
         for cfg in (st, st2):
             try:
-                add(geom.create_shape(cfg, el).geometry)
-                got = True
-                break
+                shape = geom.create_shape(cfg, el)
+                if not shape or len(shape.geometry.faces):
+                    no_faces = False
+                if shape and add(shape.geometry):
+                    got = True
+                    break
             except Exception as ex:
+                no_faces = False
                 if len(errs) < 6:
                     errs.append("%s: %s" % (el.is_a(), str(ex)[:90]))
+        if not got and no_faces:
+            empty.append(el.id())
         n_ok += 1 if got else 0
     n_all = max(len(expected), 1)
     note = ""
-    if expected and n_ok < 0.9 * n_all:
+    if empty and n_ok+len(empty)==n_all:
+        note = " %d IFC elements returned empty geometry (%s)." % (len(empty),", ".join("#"+str(i) for i in empty[:5]))
+    elif n_ok < n_all:
         note = " Only %d of %d elements could be read%s." % (n_ok, len(expected), (" (" + errs[0] + ")") if errs else "")
         try:
             print("--- IFC read %d of %d elements; first problems: %s" % (n_ok, len(expected), " | ".join(errs)), flush=True)
@@ -677,9 +692,19 @@ def _ifc_arrays(path, progress=None):
         raise RuntimeError("That IFC file has no 3D elements in it.")
     v, fa, col = np.concatenate(V), np.concatenate(F), np.concatenate(C)
     try:
-        if cf and not note:                                   # a model that could only be read in part is not kept, so reading it again (after an update) tries again
+        if cf and n_ok+len(empty)==n_all:                                   # a model that could only be read in part is not kept, so reading it again (after an update) tries again
             os.makedirs(os.path.dirname(cf), exist_ok=True)
-            np.savez(cf, v=v, f=fa.astype(np.int32), c=col)
+            import tempfile
+            with tempfile.NamedTemporaryFile(dir=os.path.dirname(cf),delete=False) as tmp:
+                temp_path = tmp.name
+            try:
+                with open(temp_path,"wb") as stream:
+                    np.savez(stream,v=v,f=fa.astype(np.int32),c=col,note=note)
+                if cf==_ifc_cache_file(path):
+                    os.replace(temp_path,cf)
+            finally:
+                if os.path.isfile(temp_path):
+                    os.unlink(temp_path)
     except Exception:
         pass
     return v, fa, col
@@ -713,7 +738,7 @@ def load_mesh(path, y_up=False, progress=None):
         size = [s_ * scale for s_ in size]
     m = Mesh(v, f, c, extra[0], extra[1], extra[2]) if extra else Mesh(v, f, c)
     info = "%d triangles%s, %.1f x %.1f m on the ground, %.1f m tall%s" % (len(f), (", %d texture(s)" % len(m.tex)) if m.tex else "", size[0], size[1], size[2], note)
-    return m, info
+    return m, info + (LAST_IFC_NOTE[0] if ext==".ifc" else "")
 
 
 def load_model(path, y_up=False):
