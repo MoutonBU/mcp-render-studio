@@ -275,10 +275,11 @@ def angle(c,source,exterior):
     g.scene_lock.pop("detail_paths",None)
     g.scene_lock["enabled"] = True
     g.scene_lock["memory"] = previous.get("memory",True)
-    g.scene_lock.pop("objects",None)
+    for field in ("objects","object_target","arrow_view","arrow_notes"):
+        g.scene_lock.pop(field,None)
     update_button(g)
     g.update_roles()
-    g.status.setText("Connect the new camera and depth. Scene Memory uses cloud vision credits on first scan.")
+    g.status.setText("Draw direction, import a CAD view or open the viewer. Scene Memory uses cloud credits on first scan.")
     focus(c,g)
     return g
 
@@ -355,16 +356,18 @@ class Selection(Preview):
         return min(x,a),min(y,b),abs(x-a),abs(y-b)
 
 
-def detail(c,source):
+def detail(c,source,for_angle=False):
     from PySide6.QtWidgets import QLineEdit,QFormLayout,QProgressDialog,QComboBox
     from node_canvas import _Work
     import scene_detail
     if getattr(source,"_detail_busy",False):
         return
-    store,path = c.store,source.path
+    store,path = c.store,reference(source) if for_angle else source.path
+    rev = getattr(source,"_camera_revision",0)
+    title = ("Exterior" if source.outdoor else "Interior")+" · Draw direction" if for_angle else "Detail shot"
     folder = Path(store).parent/"node_images"/"detail"
     d = QDialog(c)
-    d.setWindowTitle("MOT Scene Lock · Detail shot")
+    d.setWindowTitle("MOT Scene Lock · "+title)
     d.resize(1120,640)
     layout = QVBoxLayout(d)
     hint = QLabel()
@@ -443,7 +446,10 @@ def detail(c,source):
     form.addRow(help_text)
     memory = QCheckBox("Scene Memory · cloud scan on Generate")
     memory.setToolTip("Identifies objects once per original using cloud vision credits. Reuses the saved list on later shots.")
-    memory.setChecked(True)
+    memory.setChecked(getattr(source,"scene_lock",{}).get("memory",True) if for_angle else True)
+    if for_angle:
+        memory.setText("Scene Memory · cloud scan on New angle")
+        help_text.setText("The guide and depth will replace this card’s camera inputs. Your original stays connected. Review the new view before pressing New angle.")
     form.addRow(memory)
     from howto_dialog import scene_help
     form.addRow(scene_help(d,detail=True))
@@ -467,7 +473,7 @@ def detail(c,source):
             lens.value() if lens else 65,subject.text().strip(),notes.text().strip())
     use_memory = memory.isChecked()
     progress = QProgressDialog("Preparing full scene…","Hide",0,0,c)
-    progress.setWindowTitle("Detail shot")
+    progress.setWindowTitle(title)
     progress.show()
     movement = preview.mode
     arrow = (preview.origin,preview.end) if preview.end else None
@@ -478,12 +484,29 @@ def detail(c,source):
         source._detail_busy = False
         progress.close()
         progress.deleteLater()
-        if c.store!=store or source not in c.nodes or source.path!=path:
+        if c.store!=store or source not in c.nodes:
+            return
+        if for_angle and (source.busy or rev!=getattr(source,"_camera_revision",0)):
+            return
+        if (reference(source) if for_angle else source.path)!=path:
             return
         if error or not result:
             QMessageBox.warning(c,"Detail shot",error or "No guide produced.")
             return
-        place_detail(c,source,result,use_memory)
+        if for_angle:
+            guide,dp,_,coverage,_ = result
+            if not hasattr(source,"scene_lock"):
+                source.scene_lock = {}
+            try:
+                attach_camera(c,source,guide,dp,"Arrow view · %.0f%% coverage"%(coverage*100),args[-1])
+            except ValueError as ex:
+                source.status.setText(str(ex))
+                return
+            source.scene_lock.update(enabled=True,memory=use_memory)
+            update_button(source)
+            c.touch()
+        else:
+            place_detail(c,source,result,use_memory)
 
     worker.progress.connect(progress.setLabelText)
     worker.done.connect(done)
@@ -524,3 +547,132 @@ def place_detail(c,source,result,use_memory=True):
     g.status.setText(("Saved" if measured else "Estimated")+" depth · %.0f%% projected coverage. Review before generating."%(share*100))
     focus(c,g)
     return g
+
+
+def reference(g):
+    path,_ = g._ref_source()
+    return path or ""
+
+
+def draw_angle(g):
+    if g.busy or getattr(g,"_detail_busy",False):
+        return
+    if not reference(g):
+        g._pick_ref()
+    if reference(g):
+        detail(g.canvas,g,for_angle=True)
+
+
+def clear_camera(c,g):
+    """Disconnect the previous shot and its companion layers, preserving source cards."""
+    from node_roomangle import room_roles
+    refs,old = room_roles(c,g)
+    if not g.ref_path and refs:
+        g.ref_path = refs[0].path
+        g.ref_btn.setText("Reference: "+Path(g.ref_path).name[:18])
+    g.swapped = False
+    for wire in list(c.wires):
+        n = wire.src
+        if wire.dst is g and (n is old or any(getattr(n,k,False) for k in
+                                              ("room_live","room_shot","depth","room_proj"))):
+            c._drop_wire(wire)
+    g.view_marks = ()
+    g._live_fresh = False
+    state = getattr(g,"scene_lock",{})
+    for k in ("objects","object_target","arrow_view","arrow_notes"):
+        state.pop(k,None)
+    g._camera_revision = getattr(g,"_camera_revision",0)+1
+
+
+def attach_camera(c,g,path,depth,title,notes=None,node=None):
+    """Only switch once the requested camera and depth are both ready."""
+    pos = g.pos()-QPointF(450,0)
+    shot = node or c.add_image(str(path),pos,title=title)
+    if shot is None:
+        raise ValueError("Could not open the camera image.")
+    def arrange(item, point):
+        bounds = [x.sceneBoundingRect() for x in c.nodes if x is not item]
+        while True:
+            box = item.boundingRect().translated(point).adjusted(-20,-30,20,20)
+            hits = [b.bottom() for b in bounds if b.intersects(box)]
+            if not hits:
+                break
+            point += QPointF(0,max(hits)-box.top()+10)
+        item.setPos(point)
+    arrange(shot,pos)
+    layer = c.add_image(str(depth),shot.pos()+QPointF(0,shot.h+45),title=title+" · depth")
+    if layer is None:
+        raise ValueError("Could not open the matching depth map.")
+    arrange(layer,layer.pos())
+    clear_camera(c,g)
+    layer.site = layer.depth = True
+    c.connect_nodes(shot,g)
+    c.connect_nodes(layer,g)
+    if notes is not None:
+        g.scene_lock.update(arrow_view=sl.identity(path),arrow_notes=notes)
+    g.update_roles()
+    focus(c,g)
+    g.status.setText(title+" and depth connected. Review the guide, then press New angle.")
+
+
+def import_cad(g):
+    from PySide6.QtWidgets import QFileDialog
+    from node_canvas import _Work
+    import uuid
+    c = g.canvas
+    if g.busy or getattr(g,"_detail_busy",False):
+        return
+    path,_ = QFileDialog.getOpenFileName(c,"Choose a CAD camera image","","Images (*.png *.jpg *.jpeg *.webp)")
+    if not path:
+        return
+    store = c.store
+    rev = getattr(g,"_camera_revision",0)
+    def build(progress):
+        import node_dof
+        out = Path(store).parent/"node_images"/(uuid.uuid4().hex+"_zdepth.png")
+        out.parent.mkdir(parents=True,exist_ok=True)
+        return node_dof.make_depth_pass(path,str(out),progress=progress,detail=2)
+
+    def done(result,error):
+        g._detail_busy = False
+        if c.store!=store or g not in c.nodes or g.busy or rev!=getattr(g,"_camera_revision",0):
+            return
+        if error or not result:
+            g.status.setText(error or "Could not estimate depth.")
+            return
+        try:
+            attach_camera(c,g,path,result,"CAD view")
+        except ValueError as ex:
+            g.status.setText(str(ex))
+    g._detail_busy = True
+    th = _Work(build,c)
+    th.progress.connect(g.status.setText)
+    th.done.connect(done)
+    th.finished.connect(th.deleteLater)
+    c._threads.append(th)
+    th.start()
+
+
+def viewer(g):
+    import node_angle as A
+    c = g.canvas
+    if g.busy or getattr(g,"_detail_busy",False):
+        return
+    if g.outdoor:
+        d = A.open_site_viewer(c)
+        if d:
+            d._angle_target = g
+            d.status.setText("The next capture and depth map will connect to "+g.title)
+    else:
+        c.scene().clearSelection()
+        g.setSelected(True)
+        d = A.open_room_viewer(c)
+        if d:
+            d.refresh_targets()
+            for i in range(d.to_box.count()):
+                if d.to_box.itemData(i) is g:
+                    d.to_box.setCurrentIndex(i)
+                    break
+            if g.ref_path:
+                d.ref_box.setCurrentIndex(0)
+            d.depth_cb.setChecked(True)

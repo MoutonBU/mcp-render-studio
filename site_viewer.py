@@ -1263,7 +1263,7 @@ class SiteViewer(QDialog):
         self._send_targets = (asst, gen)
         self.capture(True)
 
-    def _make_depth(self, n, W, H):
+    def _make_depth(self, n, W, H, angle=None):
         """A depth map of this exact camera (near white, far black), so the AI knows what is in front of what; added to the canvas and connected to the Match angle card."""
         parts = list(self._parts())
         transforms = [tuple(o.get(k) for k in ("name","scale","rot","ox","oy","oz")) for o in self.objs]
@@ -1297,6 +1297,22 @@ class SiteViewer(QDialog):
 
         def fin(res, err):
             self.c._threads = [t for t in self.c._threads if t.isRunning()]
+            if angle:
+                card,shot,rev = angle
+                if card not in self.c.nodes or getattr(card,"_site_pending",None) is not shot:
+                    return
+                card._site_pending = None
+                if shot not in self.c.nodes or card.busy or rev!=getattr(card,"_camera_revision",0):
+                    return
+                if not err and res:
+                    import scene_lock_ui
+                    try:
+                        scene_lock_ui.attach_camera(self.c,card,shot.path,res,"Site view %d"%n,node=shot)
+                    except ValueError as ex:
+                        tail.setText(str(ex))
+                    else:
+                        tail.setText("Site view and depth connected to "+card.title)
+                    return
             if err or not res:
                 tail.setText("The depth map could not be made: %s" % str(err or "no result")[:200])
                 return
@@ -1335,8 +1351,15 @@ class SiteViewer(QDialog):
             for t in tg:
                 self.c.connect_nodes(node, t)
         self.c.touch()
-        self._make_depth(n, W, H)
+        card = getattr(self,"_angle_target",None)
+        angle = None
+        if not tg and node and card in self.c.nodes and card.outdoor and not card.busy:
+            card._site_pending = node
+            angle = (card,node,getattr(card,"_camera_revision",0))
+        self._make_depth(n, W, H,angle)
         msg = "Captured to the canvas as 'Site view %d'. Wire it into Match angle as the new angle (its depth map is made too and connected)." % n
+        if angle:
+            msg = "Preparing the site view and depth for "+card.title
         if not with_guide:
             self.status.setText(msg)
             return
@@ -1389,6 +1412,7 @@ def open_viewer(c):
     if d is None or not d.isVisible():
         d = SiteViewer(c)
         c._site_viewer = d
+    d._angle_target = None
     d.show()
     d.raise_()
     return d

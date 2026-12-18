@@ -5,15 +5,15 @@ from PySide6.QtGui import QPainter,QPixmap,QColor,QFont,QPen,QPolygonF
 CARDS = [
     ("Interior · new view","Keep the same room", "Start with the finished picture you like best.",[
         ("Choose your original","In Workspace, right-click the finished render. Choose New angle → Interior. Studio saves it as the reference."),
-        ("Drop in the new CAD view","Export the new camera view as a PNG or JPG. Drag it onto the canvas. Drag from its output circle to an image input on the new Match Angle card."),
-        ("Add depth","Right-click the CAD image → Create depth map. Connect that new grey image to the same card. If Room viewer already connected a depth map, skip this step."),
-        ("Make the picture","Open Scene Lock or Lock on. Tick Lock scene and MOT Scene Memory. Save, choose a multi-image model and press New angle. No manual points are needed to start.")],
+        ("Draw a direction","Click Draw direction. Drag an arrow toward the kitchen island, choose the camera move and click Create camera guide. Studio connects the view and depth."),
+        ("Or use CAD or 3D","Import CAD view estimates depth from a PNG or JPG. For model depth, open Room viewer and capture a shot instead. Each choice replaces the last camera."),
+        ("Make the picture","Check Scene Lock → MOT Scene Memory, then choose a multi-image model and press New angle. Check the result against the original.")],
         "The first scan uses cloud vision credits. Open Lock on → Review remembered objects after the scan."),
     ("Exterior · new view","Keep the same garden", "Use the approved exterior as the reference for every angle.",[
         ("Start from the approved view","Right-click the finished exterior → New angle → Exterior. Studio remembers the original. Keep the new card."),
-        ("Show the new camera","Drop a PNG or JPG of the new CAD angle into Workspace. Connect its output circle to an image input on the Match Angle card."),
-        ("Connect the matching depth","Right-click that new image → Create depth map. Connect the grey result too. A Site viewer capture can supply both the view and depth."),
-        ("Generate and check","Open Scene Lock or Lock on. Enable both switches and Save. Select a multi-image model and press New angle. Check the tree bases, lights, paving and gate.")],
+        ("Draw a direction","Click Draw direction. Drag an arrow toward the garden gate, choose the camera move and click Create camera guide. Studio connects the view and depth."),
+        ("Or use CAD or 3D","Import CAD view estimates depth from a PNG or JPG. For model depth, open Site viewer and capture a shot instead. Each choice replaces the last camera."),
+        ("Make the picture","Check Scene Lock → MOT Scene Memory, then choose a multi-image model and press New angle. Check the result against the original.")],
         "Use the same site and model coordinates for reliable placement. A screenshot alone only gives an estimate."),
     ("Where to put a point","Pin the part that stays put", "A point tells Studio where an object touches a surface.",[
         ("Try automatic placement first","If something keeps moving, open Scene Lock or Lock on. The preview shows the target camera. Check the depth map matches it."),

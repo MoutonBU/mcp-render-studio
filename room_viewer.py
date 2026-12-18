@@ -1891,7 +1891,9 @@ class RoomViewer(QDialog):
         if not (p and os.path.exists(p)):                      # nothing picked in this list: the reference set on the Match Angle card itself (its own reference box) is used
             import node_roomangle as RA
             sc = getattr(self, "_card_now", None)
-            cands = [sc] if sc is not None else [x for x in self.c.nodes if isinstance(x, RA.RoomAngleNode)]
+            if sc is None:
+                sc = self.to_box.currentData()
+            cands = [sc] if sc in self.c.nodes else []
             for x in cands:
                 q = getattr(x, "ref_path", "")
                 if q and os.path.exists(q):
@@ -2617,12 +2619,15 @@ class RoomViewer(QDialog):
             self.status.setText("The canvas could not make the Match Angle card.")
             return
         base = to.pos()
-        if ref is not None and ref in c.nodes:
-            c.connect_nodes(ref, to)                          # the reference first: the card reads the first picture as the finished one, the last as the new angle
         node = c.add_image(fp, QPointF(base.x() - 380, base.y()), None, "Room shot %d" % n)
         if node is None:
             self.status.setText("The canvas could not take the picture.")
             return
+        if getattr(to,"kind","")=="roomangle":
+            import scene_lock_ui
+            scene_lock_ui.clear_camera(c,to)
+        if ref is not None and ref in c.nodes:
+            c.connect_nodes(ref, to)                          # the reference first: the card reads the first picture as the finished one, the last as the new angle
         node.room_shot = True
         node.room_live = True                                  # this card follows the viewer's camera live; Run takes a fresh full size shot from it
         c.connect_nodes(node, to)

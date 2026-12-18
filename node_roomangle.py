@@ -656,7 +656,16 @@ class RoomAngleNode(GenNode):
         self.row.insertWidget(2, self.swap_btn)
         self.view_btn = QPushButton("Room viewer...")
         self.view_btn.setToolTip("Open the Room viewer: walk round the 3D model, take the new shot and its depth map; they arrive on this card ready to run.")
-        self.view_btn.clicked.connect(lambda: (A.open_site_viewer(self.canvas) if self.outdoor else A.open_room_viewer(self.canvas)))
+        import scene_lock_ui as cameras
+        self.arrow_btn = QPushButton("↗ Draw direction")
+        self.arrow_btn.setToolTip("Drag on the approved render to create a new camera and matching depth map.")
+        self.arrow_btn.clicked.connect(lambda: cameras.draw_angle(self))
+        self.cad_btn = QPushButton("Import CAD view…")
+        self.cad_btn.setToolTip("Choose a CAD screenshot and estimate its depth locally.")
+        self.cad_btn.clicked.connect(lambda: cameras.import_cad(self))
+        self.grow_row.insertWidget(1,self.arrow_btn)
+        self.grow_row.insertWidget(2,self.cad_btn)
+        self.view_btn.clicked.connect(lambda: cameras.viewer(self))
         self.row.insertWidget(3, self.view_btn)
         self.markref_btn = QPushButton("Mark reference")
         self.markref_btn.setToolTip("Mark up the reference photo: click an object (SAM 3), a box or a pin and say what it is or what must stay (for example: this is the glass wine room, keep the racks). New angle reads every mark. Hover to see the reference with its marks.")
@@ -923,6 +932,9 @@ def live_sync(c, g):
 
 
 def run_roomangle(c, g):
+    if getattr(g,"_detail_busy",False) or getattr(g,"_site_pending",None):
+        g.status.setText("Preparing the new camera and depth map…")
+        return False
     if not live_sync(c, g):
         return False
     w = c.win.workflow_by_name(g.model.currentText())
@@ -988,6 +1000,14 @@ def run_roomangle(c, g):
     import scene_memory as SM
     state = getattr(g,"scene_lock",{})
     use_memory = state.get("enabled") and state.get("memory")
+    import scene_lock
+    if state.get("arrow_view") and state["arrow_view"]==scene_lock.identity(newp):
+        expected = os.path.join(os.path.dirname(newp),"depth.png")
+        if not dep or os.path.abspath(dep.path)!=os.path.abspath(expected):
+            c._finish(g,False,"Reconnect the matching arrow depth or draw the direction again.")
+            return False
+        note = state.get("arrow_notes","")
+        extra += "\nPicture 1 is the new camera projection. Keep its framing. Rebuild grey gaps and torn edges using the original scene and matching depth. "+note
     sheet_on = not hasattr(g,"sheet_cb") or g.sheet_cb.isChecked()
     master = refs[0].path
     g.set_busy(True, "Reading the reference..." if (read_first and not memory) else "Preparing...")
