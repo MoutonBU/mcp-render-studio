@@ -1,3 +1,9 @@
+## 1.1.017
+
+- Draw a camera direction on your approved render for Interior, Exterior and Detail Shot. Move, slide, turn or orbit before generating.
+- New Angle connects the camera guide and matching depth to Scene Memory. Import a CAD screenshot for estimated depth or capture a model view from Room or Site viewer.
+- Updated the illustrated guides and fixed camera switches that could leave a previous view or depth connected.
+
 ## 1.1.016
 
 - MOT Scene Memory reuses an inventory of visible objects from your approved render across interior, exterior and detail shots. The first scan uses cloud vision credits.
