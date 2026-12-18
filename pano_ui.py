@@ -79,6 +79,8 @@ class Studio(QDialog):
             b.clicked.connect(fn)
             layout.addWidget(b)
             return b
+        import pano_help
+        button(top,'How to · Tutorial',lambda:pano_help.tutorial(self))
         self.open_btn = button(top,"Open panorama…",self.open_pano)
         button(top,"Reset view",lambda:self.viewer.reset())
         self.html = button(top,"Export HTML…",self.export)

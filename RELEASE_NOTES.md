@@ -1,3 +1,9 @@
+## 1.1.019
+
+- Open MOT 360 Studio from Home or right-click a Workspace image to create a 360° experience. Use a photo or a Room or Site viewer camera with CAD depth maps and Scene Memory V2.
+- Stitch six overlapping cloud images locally with dual GPU support. Inspect the panorama and export a single interactive HTML file.
+- Open How to · Tutorial for seven guided cards and a free interactive practice room with sample HTML export. Real generations and new memory scans use cloud credits.
+
 ## 1.1.018
 
 - Open Scene Memory V2 on Interior or Exterior New Angle cards to add approved views, preview positions and drag markers before generation.
