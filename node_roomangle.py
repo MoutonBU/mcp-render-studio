@@ -112,6 +112,7 @@ def object_sheet(c, key, ref_path, names, prog, out=False, inventory=None):
     ck = ("objs4:" if only else "objs3:") + ("ext:" if out else "") + A.memory_key([ref_path]) + hashlib.sha1("|".join(names).encode()).hexdigest()[:8]
     if inventory:
         ck = "object_memory:" + ck
+        inventory = sorted(inventory,key=lambda o:(not o.get("manual"),o["status"]!="projected",o["status"]=="hidden"))
         raw = json.dumps([{"name":o["name"],"box":[round(v*1000) for v in o["box"]]} for o in inventory])
     else:
         raw = A.load_memory(ck)
@@ -153,7 +154,16 @@ def object_sheet(c, key, ref_path, names, prog, out=False, inventory=None):
         return "", []
     W, H = ref.width(), ref.height()
     crops, seen = [], set()
-    for nm, bx in items:
+    active = ref_path
+    for index,(nm,bx) in enumerate(items):
+        if inventory:
+            origin = inventory[index].get("origin",ref_path)
+            if origin!=active:
+                active = origin
+                ref = QImage(active)
+                W,H = ref.width(),ref.height()
+            if len(crops)>=10:
+                break
         try:
             x0, y0, x1, y1 = [float(v) for v in bx[:4]]
         except Exception:
@@ -253,7 +263,14 @@ def verify_and_fix(c, g, value):
     """After a picture is made: compare it with the reference; if objects are wrong, one correcting pass redraws just those. Runs once per picture, in the background."""
     ctx = getattr(g, "_fix_ctx", None)
     fb = getattr(g, "fix_cb", None)
-    if not ctx or getattr(g, "_fixing", False) or (fb is None or not fb.isChecked()):      # the check costs extra credits, so it only runs when ticked on a Match Angle (Room) card
+    state = getattr(g,"scene_lock",{})
+    audit = state.get("enabled") and state.get("memory") and state.get("audit")
+    correct = fb is not None and fb.isChecked()
+    layout_hint = ""
+    if ctx and state.get("memory") and state.get("enabled") and state.get("objects"):
+        import scene_memory
+        layout_hint = scene_memory.guidance(state["objects"])
+    if not ctx or getattr(g, "_fixing", False) or not (audit or correct):      # the check costs extra credits, so it only runs when ticked on a Match Angle (Room) card
         g._fixing = False
         return
     if not (isinstance(value, str) and os.path.exists(value)) or value.endswith("_dof.png"):
@@ -266,7 +283,7 @@ def verify_and_fix(c, g, value):
             tries["n"] += 1
             QTimer.singleShot(700, go)
             return
-        if c._stopped or getattr(g, "_fixing", False):
+        if c._stopped or g.busy or getattr(g,"_fix_ctx",None) is not ctx or getattr(g, "_fixing", False):
             return
         g.set_busy(True, "Checking the picture against the reference...")
         key = ctx["key"]
@@ -276,21 +293,33 @@ def verify_and_fix(c, g, value):
             pics.append(A.small(c._png_of(ctx["sheet"])[0], 1400) if ctx.get("sheet") and os.path.exists(ctx["sheet"]) else A.small(c._png_of(ctx["ref"])[0], 400))
             if ctx.get("shot") and os.path.exists(ctx["shot"]):
                 pics.append(A.small(c._png_of(ctx["shot"])[0], 1400))
-            return A.ask(key, ext(VERIFY_SYSTEM) if ctx.get("out") else VERIFY_SYSTEM, "Objects to check include: " + (", ".join(ctx.get("names") or []) or ("all main plants, structures and fittings" if ctx.get("out") else "all main furniture and fittings")) + ".", 1200, pics, low=False)
+            return A.ask(key, ext(VERIFY_SYSTEM) if ctx.get("out") else VERIFY_SYSTEM, "Objects to check include: " + (", ".join(ctx.get("names") or []) or ("all main plants, structures and fittings" if ctx.get("out") else "all main furniture and fittings")) + ". Check duplicates, missing objects, shifted positions, altered materials, light, window sizes and perspective. Respect occlusions and treat estimated positions as approximate.\n"+layout_hint, 1200, pics, low=False)
         th = _Work(work, c)
 
         def done(res, err):
             c._threads = [t for t in c._threads if t.isRunning()]
             import json
+            c.add_used(g,getattr(th,"credits",None))
             issues, layout = [], []
             try:
                 raw = res or ""
                 d = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
-                if not d.get("ok", True):
+                if not isinstance(d.get("ok"),bool):
+                    raise ValueError()
+                if not d["ok"]:
                     issues = [str(x) for x in (d.get("issues") or []) if str(x).strip()][:6]
                     layout = [str(x) for x in (d.get("layout") or []) if str(x).strip()][:6]
+                    if not (issues or layout):
+                        raise ValueError()
             except Exception:
-                issues, layout = [], []
+                err = err or "Incomplete accuracy report"
+            if audit and not c._stopped:
+                report = str(err) if err else " · ".join(layout+issues) or "No major issues detected."
+                state["audit_report"] = report
+                c.touch()
+                if not correct:
+                    g.set_busy(False,"Scene check · "+report[:180])
+                    return
             if err or not (issues or layout) or c._stopped:
                 g.set_busy(False, "Checked against the reference: nothing important to fix." if not err else "Check skipped.")
                 return
@@ -303,6 +332,8 @@ def verify_and_fix(c, g, value):
             else:
                 order = [_Pic(value), _Pic(ctx["ref"])] + ([_Pic(ctx["sheet"])] if ctx.get("sheet") and os.path.exists(ctx["sheet"]) else [])
                 prompt = (ext(FIX_RULE) if ctx.get("out") else FIX_RULE) % "\n".join("- " + x for x in issues)
+            if layout_hint:
+                prompt += "\n"+layout_hint
             if not c._start_batch(g, ctx["w"], order, prompt, [""]):
                 g._fixing = False
         th.done.connect(done)
@@ -665,6 +696,11 @@ class RoomAngleNode(GenNode):
         self.cad_btn.clicked.connect(lambda: cameras.import_cad(self))
         self.grow_row.insertWidget(1,self.arrow_btn)
         self.grow_row.insertWidget(2,self.cad_btn)
+        import scene_v2_ui
+        self.memory_btn = QPushButton("Scene Memory V2")
+        self.memory_btn.setToolTip("Add approved views, preview and adjust positions, or check results.")
+        self.memory_btn.clicked.connect(lambda:scene_v2_ui.editor(self))
+        self.grow_row.insertWidget(3,self.memory_btn)
         self.view_btn.clicked.connect(lambda: cameras.viewer(self))
         self.row.insertWidget(3, self.view_btn)
         self.markref_btn = QPushButton("Mark reference")

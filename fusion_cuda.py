@@ -267,8 +267,8 @@ def check(code):
         raise RuntimeError(f"Fusion CUDA error {code}")
 
 
-@lru_cache(maxsize=1)
-def program():
+@lru_cache(maxsize=2)
+def program(source=_SOURCE):
     import engine
     folder = Path(engine.folder())/"python_embeded/Lib/site-packages/torch/lib"
     dll = next(iter(folder.glob("nvrtc64_*_0.dll")),None)
@@ -278,7 +278,7 @@ def program():
         builtins = C.WinDLL(str(next(folder.glob('nvrtc-builtins64_*.dll'))))
         lib = C.WinDLL(str(dll))
         prog = P()
-        check(lib.nvrtcCreateProgram(C.byref(prog),_SOURCE.encode(),b"fusion.cu",0,None,None))
+        check(lib.nvrtcCreateProgram(C.byref(prog),source.encode(),b"fusion.cu",0,None,None))
         try:
             if lib.nvrtcCompileProgram(prog,0,None):
                 n = C.c_size_t()

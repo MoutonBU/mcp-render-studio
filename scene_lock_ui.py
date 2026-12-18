@@ -539,6 +539,8 @@ def place_detail(c,source,result,use_memory=True):
     g.prompt.setPlainText(text)
     g.scene_lock = dict(enabled=True,detail=True,memory=use_memory,detail_paths=[card.path for card in inputs])
     previous = getattr(source,"scene_lock",{})
+    if previous.get("approved"):
+        g.scene_lock["approved"] = list(previous["approved"])
     if previous.get("pins") and sl.view_for(previous,guide):
         g.scene_lock.update(scene=previous["scene"],pins=copy.deepcopy(previous["pins"]))
     update_button(g)

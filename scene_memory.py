@@ -107,46 +107,51 @@ def mapping(source,target):
         return None
 
 
-def register(src,source,target):
-    """Accept a screenshot pose only with strong mutual matches spread across the image."""
+def register(src,source,target,progress=None):
+    from scene_match import features,match
+    # A line drawing can share corners and junctions even when finishes differ.
+    for edges in (False,True):
+        a,fa,_ = features(str(source),sl.identity(source),edges)
+        b,fb,aspect = features(str(target),sl.identity(target),edges)
+        if fa is None or fb is None or min(len(fa),len(fb))<18:
+            continue
+        view = fit(src,a,b,aspect,match(fa,fb,progress))
+        if view:
+            return view
+
+
+def fit(src,a,b,aspect,matches):
     import cv2 as cv
-    from PIL import Image
-    detector = cv.SIFT_create(nfeatures=1800)
-    def features(path):
-        with Image.open(path) as im:
-            im.thumbnail((1280,1280))
-            points,desc = detector.detectAndCompute(np.asarray(im.convert("L")),None)
-            return np.array([p.pt for p in points])/np.array(im.size) if points else None,desc,im.width/im.height
-    a,fa,_ = features(source)
-    b,fb,aspect = features(target)
-    if fa is None or fb is None or min(len(fa),len(fb))<18:
-        return None
-    matcher = cv.BFMatcher()
-    def pairs(x,y):
-        return {m.queryIdx:m.trainIdx for m,n in matcher.knnMatch(x,y,k=2) if m.distance<.68*n.distance}
-    rev = pairs(fb,fa)
     points,pixels = [],[]
-    for i,j in pairs(fa,fb).items():
-        if rev.get(j)==i:
-            try:
-                xyz = src.lift(*a[i])
-            except ValueError:
-                continue
-            points.append(xyz)
-            pixels.append(b[j])
+    for i,j in matches.items():
+        try:
+            xyz = src.lift(*a[i])
+        except ValueError:
+            continue
+        points.append(xyz)
+        pixels.append(b[j])
     if len(points)<18 or min(np.ptp(pixels,axis=0))<.35:
         return None
-    try:
-        pose = sl.align(points,pixels,aspect,np.degrees(2*np.arctan(.5/src.f)))
-    except (ValueError,cv.error):
-        return None
-    if pose["error"]>.65:
+    # The CAD export may have a different lens from the approved render.
+    pose = None
+    for lens in dict.fromkeys([float(np.degrees(2*np.arctan(.5/src.f))),45,55,65,75,90]):
+        try:
+            candidate = sl.align(points,pixels,aspect,lens)
+        except (ValueError,cv.error):
+            continue
+        if candidate["error"]>.65:
+            continue
+        if pose is None or candidate["error"]<pose["error"]:
+            pose = candidate
+        if pose["error"]<.08:
+            break
+    if pose is None:
         return None
     return sl.View(src.scene,np.full((max(1,round(1000/aspect)),1000),np.inf),
                    pose["eye"],pose["axes"],pose["fov"])
 
 
-def locate(items,source,target,source_view=None,state=None):
+def locate(items,source,target,source_view=None,state=None,progress=None):
     """Compute the new location from the master every time, avoiding cumulative drift."""
     src = source_view or sl.native(source)
     dst = sl.native(target)
@@ -157,8 +162,8 @@ def locate(items,source,target,source_view=None,state=None):
     aligned = src and dst and src.scene==dst.scene
     warp = None if aligned else mapping(source,target)
     fitted = False
-    if src and dst is None and warp is None:
-        dst = register(src,source,target)
+    if src and not aligned and warp is None:
+        dst = register(src,source,target,progress)
         aligned = fitted = dst is not None
     result = []
     for obj in items:
@@ -169,6 +174,12 @@ def locate(items,source,target,source_view=None,state=None):
             try:
                 item["xyz"] = src.lift(u,v)
                 point = dst.project(item["xyz"])
+                if point and obj.get("axis") and obj["extent"][0]>2*obj["extent"][1]:
+                    axis = np.asarray(obj["axis"])*obj["extent"][0]*.5
+                    ends = [dst.project(np.array(item["xyz"])+sign*axis) for sign in (-1,1)]
+                    if all(ends):
+                        delta = np.subtract(*ends)
+                        item["span"] = [round(abs(float(t))*100,1) for t in delta]
                 item["status"] = "hidden"
             except ValueError:
                 pass
@@ -184,7 +195,7 @@ def locate(items,source,target,source_view=None,state=None):
                 if 0<=tx<1 and 0<=ty<1 and (not dst or tz<=dst.depth(tx,ty)*1.06+.08):
                     point = tx,ty
         if point is not None:
-            item.update(status="projected",target=list(point),estimated=bool(fitted))
+            item.update(status="projected",target=list(point),estimated=bool(fitted or (src and str(src.scene).startswith(("relative:","estimate:"))) or (state and state.get("pose"))))
         result.append(item)
     return result
 
@@ -196,11 +207,19 @@ def guidance(objects):
              "supports and orientation. Target attachment points are percentages from top left in the NEW view. "
              "Respect CAD geometry, manual pins, crop and occlusion. Never relocate hidden objects to show them. "
              "Where no coordinates are given infer visibility from fixed landmarks. Never print this list."]
+    if objects[0].get("style"):
+        lines.append(objects[0]["style"])
+        lines.append("Match each named crop exactly. Sample colours include local shading. Manual placements take priority over estimates.")
     for i,obj in enumerate(objects,1):
         desc = ", ".join(t for t in (obj["name"],obj["finish"],obj["support"]) if t)
+        if obj.get("swatch"):
+            desc += " | sample "+obj["swatch"]
         if obj["status"]=="projected":
             x,y = obj["target"]
+            desc += " | manual" if obj.get("manual") else " | estimated" if obj.get("estimated") else ""
             desc += f" | target x {100*x:.1f}% y {100*y:.1f}%"
+            if obj.get("span") and not obj.get("manual"):
+                desc += " | approximate long axis span x %.1f%% y %.1f%%"%tuple(obj["span"])
         elif obj["status"]=="hidden":
             desc += " | attachment hidden or outside frame"
         lines.append(f"{i}. {desc}")
@@ -208,25 +227,8 @@ def guidance(objects):
 
 
 def prepare(canvas,key,source,target,exterior,progress,state=None):
-    import mot_studio_render as M
-    import node_angle as A
-    def ask():
-        pic = A.small(canvas._png_of(source)[0],1600)
-        scope = EXTERIOR if exterior else INTERIOR if exterior is not None else INTERIOR+" "+EXTERIOR
-        return A.ask(key,SYSTEM,scope,6500,[pic],low=False)
-    stamp = sl.identity(source),sl.identity(target)
-    items = scan(source,Path(M.DATA_DIR)/"object_memory",ask,progress)
-    source_view = None
-    # Detail shots have an estimated source camera saved next to their guide.
-    if Path(target).name=="view.png":
-        source_view = sl.native(target,".source.npz")
-        if source_view and source_view.scene!="estimate:"+stamp[0]:
-            source_view = None
-    placed = locate(items,source,target,source_view,state)
-    if stamp!=(sl.identity(source),sl.identity(target)):
-        raise ValueError("The reference or camera changed. Run Scene Memory again.")
-    progress(f"Scene Memory · {len(placed)} objects, {sum(p['status']=='projected' for p in placed)} projected")
-    return placed
+    import scene_v2
+    return scene_v2.prepare(canvas,key,source,target,exterior,progress,state or {})
 
 
 def remember(canvas,g,objects,source,target):
