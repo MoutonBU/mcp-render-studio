@@ -69,3 +69,14 @@ class TestTwin(unittest.TestCase):
         self.assertIn("Approved view: side.png", results[0])
         self.assertLess(results[0].index("front.png"), results[0].index("side.png"))
         self.assertIn("No recorded approvals", results[1])
+
+    def test_project_finishes(self):
+        from mot_twin import finish_prompt
+        self.assertEqual(finish_prompt(self.path), "")
+        for text in ("Charcoal", "Zinc", ""):
+            self.twin.approve("material", "Project finishes", {"text": text})
+            prompt = finish_prompt(self.path)
+            self.assertEqual(bool(prompt), bool(text))
+            if text:
+                self.assertIn(text, prompt)
+        self.assertEqual(finish_prompt(self.path.with_name("other.json")), "")
