@@ -2230,6 +2230,78 @@ class NodeCanvas(QGraphicsView):
             sc.setContext(Qt.ShortcutContext.ApplicationShortcut)
             sc.activated.connect(self.run_shortcut)
 
+        self._build_actions()
+
+    def _build_actions(self):
+        from PySide6.QtWidgets import QToolBar
+        strip = self.action_strip = QToolBar("Workspace actions", self)
+        strip.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        strip.setMovable(False)
+        strip.setAccessibleName("Workspace actions")
+        self._quick = {}
+
+        def add(label, fn):
+            action = strip.addAction(label)
+            action.triggered.connect(lambda checked=False: fn())
+            self._quick[label] = action
+
+        add("+ Add", self.spotlight)
+        add("Import", self.add_images_dialog)
+        strip.addSeparator()
+        add("Run workflow", self.run_workflow)
+        add("Run", lambda: self._on_card(self.run_or_stop))
+        add("Preview", lambda: self._on_card(lambda n: self.open_video_full(n) if n.is_video else self.preview(n.path)))
+        add("Edit", lambda: self._on_card(lambda n: n.edit_further()))
+        add("Save as…", self.save_selected)
+        add("Duplicate", self.duplicate_selected)
+        add("Compare", self.compare_selected)
+        add("More ▾", self._card_options)
+        strip.addSeparator()
+        from mot_twin import inspect_shot, edit_continuity
+        add("Compare shots", lambda: inspect_shot(self))
+        add("Continuity", lambda: edit_continuity(self, self.store))
+        add("Fit", self.fit_all)
+        add("Help", self.show_howto)
+        self.scene().selectionChanged.connect(self._refresh_actions)
+        self._refresh_actions()
+        self._style_actions()
+        self.setViewportMargins(0, 44, 0, 0)
+        strip.setGeometry(0, 0, self.width(), 44)
+
+    def _style_actions(self):
+        c = pal()
+        self.action_strip.setStyleSheet(
+            "QToolBar{background:%s;border:0;border-bottom:1px solid %s;spacing:2px;padding:3px;}"
+            "QToolButton{color:%s;padding:6px 9px;border-radius:5px;}"
+            "QToolButton:hover{background:%s;}" % (c["card"], c["edge"], c["sub"], c["edge"]))
+
+    def _on_card(self, fn):
+        cards = self.scene().selectedItems()
+        if len(cards) == 1 and isinstance(cards[0], Node):
+            fn(cards[0])
+
+    def _refresh_actions(self):
+        selected = self.scene().selectedItems()
+        nodes = [n for n in selected if isinstance(n, Node)]
+        one = nodes[0] if len(nodes) == len(selected) == 1 else None
+        media = bool(one and one.path)
+        gen = isinstance(one, GenNode)
+        visible = {"Run workflow": not selected, "Run": gen, "Preview": media,
+                   "Edit": media and one.out_type in ("image", "video"),
+                   "Save as…": any(n.path for n in nodes), "Duplicate": bool(nodes),
+                   "Compare": len(nodes) == 2 and all(n.path and not n.is_video for n in nodes),
+                   "More ▾": one is not None}
+        for key, show in visible.items():
+            self._quick[key].setVisible(show)
+        label = "Stop" if gen and one.busy else "Run"
+        if self._quick["Run"].text() != label:
+            self._quick["Run"].setText(label)
+
+    def _card_options(self):
+        button = self.action_strip.widgetForAction(self._quick["More ▾"])
+        where = button.mapToGlobal(button.rect().bottomLeft()) if button and button.isVisible() else self.mapToGlobal(self.rect().center())
+        self._on_card(lambda card: self._card_menu(card, where))
+
     # ---------- floating toolbar (left, like the reference)
     def _build_bar(self):
         self.bar = QFrame(self)
@@ -2308,6 +2380,8 @@ class NodeCanvas(QGraphicsView):
         super().scrollContentsBy(dx, dy)
 
     def _flow_tick(self):
+        if hasattr(self, "_quick"):
+            self._refresh_actions()
         if any(getattr(w.dst, "busy", False) for w in self.wires):
             if self._flow.interval() != 60:
                 self._flow.setInterval(60)
@@ -2330,6 +2404,8 @@ class NodeCanvas(QGraphicsView):
         self.setBackgroundBrush(QBrush(QColor(c["bg"])))
         self.bar.setStyleSheet("QFrame#nodeBar{background:%s;border:1px solid %s;border-radius:14px;} QToolButton{background:transparent;border:none;border-radius:10px;}"
                                "QToolButton:hover{background:%s;} QToolButton:checked{background:%s;}" % (c["card"], c["edge"], c["edge"], accent()))
+        if hasattr(self, "action_strip"):
+            self._style_actions()
         for b, ic in self._bar_btns:
             b.setIcon(QIcon(look.icon_pixmap(ic, "#c7cbd1" if not look.light() else "#211f1a", 20, 2)))
         for n in self.nodes:
@@ -2339,8 +2415,11 @@ class NodeCanvas(QGraphicsView):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
+        if hasattr(self, "action_strip"):
+            self.action_strip.setGeometry(0, 0, self.width(), 44)
+            self.action_strip.raise_()
         self.bar.adjustSize()
-        self.bar.move(16, max(12, (self.height() - self.bar.height()) // 2))
+        self.bar.move(16, max(48, (self.height() - self.bar.height()) // 2))
         self.hint.setGeometry(0, 0, self.width(), max(40, self.height() - 24))
         if getattr(self, "start", None) is not None:
             self.start.setVisible(not self.nodes)
@@ -2350,7 +2429,7 @@ class NodeCanvas(QGraphicsView):
             self.minimap.setVisible(len(self.nodes) >= 3)
             self.minimap.raise_()
         self.credit_lab.adjustSize()
-        self.credit_lab.move(self.width() - self.credit_lab.width() - 16, 12)
+        self.credit_lab.move(self.width() - self.credit_lab.width() - 16, 50)
         self._update_total()
 
     def _add_menu(self):
@@ -2375,13 +2454,14 @@ class NodeCanvas(QGraphicsView):
             self.knife_on(False)
             return
         pos = self.mapToScene(e.pos())
-        m = QMenu(self)
         it = self.itemAt(e.pos())
         if isinstance(it, Wire):
             self.scene().clearSelection()
             it.setSelected(True)
+            m = QMenu(self)
             m.addAction("Delete connection", self.delete_selected)
             m.exec(e.globalPos())
+            m.deleteLater()
             return
         while it is not None and not isinstance(it, Node):
             it = it.parentItem()
@@ -2389,72 +2469,75 @@ class NodeCanvas(QGraphicsView):
             if not it.isSelected():
                 self.scene().clearSelection()
                 it.setSelected(True)
-            if isinstance(it, GenNode):
-                if hasattr(it,"scene_btn") and not it.busy:
-                    import scene_lock_ui
-                    m.addAction("MOT Scene Lock…", lambda checked=False,n=it: scene_lock_ui.open_editor(self,n))
-                from mot_twin import edit_continuity
-                m.addAction("Project continuity…", lambda checked=False: edit_continuity(self, self.store))
-                from mot_twin import inspect_shot
-                m.addAction("Compare shots…", lambda checked=False: inspect_shot(self))
-                m.addAction("Run this node", lambda n=it: self.run_or_stop(n))
-                m.addAction("Run from this node (and everything after it)", lambda n=it: self.run_from(n))
-                if it.kind == "gen" and not it.busy:
-                    def _broll(n=it):
-                        import broll
-                        broll.open_dialog(self, n)
-                    m.addAction("B-roll shots from the connected picture...", _broll)
-                if len(getattr(it, "history", []) or []) > 1 and getattr(it, "hi", 0) > 0 and not it.is_video:
-                    m.addAction("Show what the last edit changed (pink)", lambda n=it: self.show_changes(n))
-            if it.path and getattr(it, "out_type", "") in ("image", "video"):
-                m.addAction("Edit this picture further (markup)..." if not getattr(it, "is_video", False) else "Edit the last frame further (markup)...", lambda n=it: n.edit_further())
-            if it.path:
-                if it.is_video:
-                    import inline_player
-                    m.addAction("Play here", lambda n=it: inline_player.toggle(n, n.path))
-                    m.addAction("Open full size", lambda n=it: self.open_video_full(n))
-                    if self.input_media(it, "video"):
-                        m.addAction("Compare with the connected video (divider)", lambda n=it: self.open_video_full(n, True))
-                    m.addAction("Open in my video player", lambda n=it: QDesktopServices.openUrl(QUrl.fromLocalFile(n.path)))
-                else:
-                    m.addAction("Open preview", lambda n=it: self.preview(n.path))
-                if it.out_type == "image" and not it.is_video and not getattr(it, "depth", False):
-                    import scene_lock_ui
-                    m.addAction("Detail shot…", lambda checked=False,n=it: scene_lock_ui.detail(self,n))
-                    import pano_ui
-                    m.addAction("Create 360° experience…",lambda checked=False,n=it:pano_ui.show(self,n))
-                    angles = m.addMenu("New angle")
-                    import howto_dialog
-                    m.addAction("How to use Scene Memory…",lambda checked=False:howto_dialog.open_howto(self,howto_dialog.FIRST_SCENE))
-                    for exterior,label in enumerate(("Interior","Exterior")):
-                        angles.addAction(label,lambda checked=False,n=it,out=exterior: scene_lock_ui.angle(self,n,out))
-                    action = m.addAction("Create depth map", lambda checked=False, n=it: self.create_depth_map(n))
-                    action.setEnabled(not getattr(it, "_making_depth", False))
-                    action.setToolTip("Estimate depth locally from a picture or CAD view. White is near, black is far.")
-                m.addAction("Download...", self.save_selected)
-                if it.is_video:
-                    if getattr(it, "poster", ""):
-                        m.addAction("Use the last frame as a picture node", lambda n=it: self._frame_node(n))
-                else:
-                    m.addAction("Mark up in the Render page", lambda n=it: self._markup(n))
-                    if isinstance(it, ImageNode):
-                        m.addAction("Mark up this picture (select objects, say what to change)...", lambda n=it: self.draw_on(n))
-                        m.addAction("Draw on this picture (pens, text, stamps)...", lambda n=it: self.draw_pens(n))
-                        if getattr(it, "orig_path", ""):
-                            m.addAction("Remove my drawing (back to the original)", lambda n=it: self.undraw(n))
-            if isinstance(it, GenNode) and it.kind in ("gen", "video", "upscale", "camera"):
-                m.addAction("Reset this card to its start settings", lambda n=it: n.reset_card())
-            m.addAction("Duplicate\tCtrl+D", self.duplicate_selected)
-            tm = m.addMenu("Colour tag")
-            for k_, (nm_, col_) in (("", ("None", "#6b7179")),) + tuple(TAGS.items()):
-                a_ = tm.addAction(("\u25cf  " if k_ else "\u25cb  ") + nm_)
-                a_.triggered.connect(lambda _=False, k=k_: self.set_tag(k))
-            m.addAction("Delete", self.delete_selected)
-            if isinstance(it, GenNode) and it.history:
-                m.addAction("Reset (clear its results)", lambda n=it: self.reset_node(n))
+            self._card_menu(it, e.globalPos())
         else:
-            self.spotlight(pos)                               # right-click on empty canvas: the node list, like Magnific
-            return
+            self.spotlight(pos)
+
+    def _card_menu(self, it, where):
+        m = QMenu(self)
+        edit, create, review = (QMenu(title, m) for title in ("Edit", "Create", "Review"))
+        if isinstance(it, GenNode):
+            if hasattr(it,"scene_btn") and not it.busy:
+                import scene_lock_ui
+                review.addAction("MOT Scene Lock…", lambda checked=False,n=it: scene_lock_ui.open_editor(self,n))
+            m.addAction("Stop" if it.busy else "Run", lambda checked=False, n=it: self.run_or_stop(n))
+            create.addAction("Run from this node (and everything after it)", lambda checked=False, n=it: self.run_from(n))
+            if it.kind == "gen" and not it.busy:
+                def _broll(checked=False, n=it):
+                    import broll
+                    broll.open_dialog(self, n)
+                create.addAction("B-roll shots from the connected picture...", _broll)
+            if len(getattr(it, "history", []) or []) > 1 and getattr(it, "hi", 0) > 0 and not it.is_video:
+                review.addAction("Show what the last edit changed (pink)", lambda checked=False, n=it: self.show_changes(n))
+        if it.path and getattr(it, "out_type", "") in ("image", "video"):
+            edit.addAction("Edit this picture further (markup)..." if not getattr(it, "is_video", False) else "Edit the last frame further (markup)...", lambda checked=False, n=it: n.edit_further())
+        if it.path:
+            if it.is_video:
+                import inline_player
+                m.addAction("Play here", lambda checked=False, n=it: inline_player.toggle(n, n.path))
+                m.addAction("Open full size", lambda checked=False, n=it: self.open_video_full(n))
+                if self.input_media(it, "video"):
+                    review.addAction("Compare with the connected video (divider)", lambda checked=False, n=it: self.open_video_full(n, True))
+                review.addAction("Open in my video player", lambda checked=False, n=it: QDesktopServices.openUrl(QUrl.fromLocalFile(n.path)))
+            else:
+                m.addAction("Open preview", lambda checked=False, n=it: self.preview(n.path))
+            if it.out_type == "image" and not it.is_video and not getattr(it, "depth", False):
+                import scene_lock_ui
+                create.addAction("Detail shot…", lambda checked=False,n=it: scene_lock_ui.detail(self,n))
+                import pano_ui
+                create.addAction("Create 360° experience…",lambda checked=False,n=it:pano_ui.show(self,n))
+                angles = create.addMenu("New angle")
+                import howto_dialog
+                review.addAction("How to use Scene Memory…",lambda checked=False:howto_dialog.open_howto(self,howto_dialog.FIRST_SCENE))
+                for exterior,label in enumerate(("Interior","Exterior")):
+                    angles.addAction(label,lambda checked=False,n=it,out=exterior: scene_lock_ui.angle(self,n,out))
+                action = create.addAction("Create depth map", lambda checked=False, n=it: self.create_depth_map(n))
+                action.setEnabled(not getattr(it, "_making_depth", False))
+                action.setToolTip("Estimate depth locally from a picture or CAD view. White is near, black is far.")
+            m.addAction("Download...", self.save_selected)
+            if it.is_video:
+                if getattr(it, "poster", ""):
+                    create.addAction("Use the last frame as a picture node", lambda checked=False, n=it: self._frame_node(n))
+            else:
+                edit.addAction("Mark up in the Render page", lambda checked=False, n=it: self._markup(n))
+                if isinstance(it, ImageNode):
+                    edit.addAction("Mark up this picture (select objects, say what to change)...", lambda checked=False, n=it: self.draw_on(n))
+                    edit.addAction("Draw on this picture (pens, text, stamps)...", lambda checked=False, n=it: self.draw_pens(n))
+                    if getattr(it, "orig_path", ""):
+                        edit.addAction("Remove my drawing (back to the original)", lambda checked=False, n=it: self.undraw(n))
+        if isinstance(it, GenNode) and it.kind in ("gen", "video", "upscale", "camera"):
+            edit.addAction("Reset this card to its start settings", lambda checked=False, n=it: n.reset_card())
+        m.addAction("Duplicate\tCtrl+D", self.duplicate_selected)
+        tm = edit.addMenu("Colour tag")
+        for k_, (nm_, col_) in (("", ("None", "#6b7179")),) + tuple(TAGS.items()):
+            a_ = tm.addAction(("\u25cf  " if k_ else "\u25cb  ") + nm_)
+            a_.triggered.connect(lambda _=False, k=k_: self.set_tag(k))
+        m.addAction("Delete", self.delete_selected)
+        if isinstance(it, GenNode) and it.history:
+            edit.addAction("Reset (clear its results)", lambda checked=False, n=it: self.reset_node(n))
+        for group in (edit, create, review):
+            if not group.isEmpty():
+                m.addMenu(group)
         m.addSeparator()
         import card_icons
         card_icons.menu_action(m, self)
@@ -2463,7 +2546,8 @@ class NodeCanvas(QGraphicsView):
                 h(self, m, it)
             except Exception:
                 pass
-        m.exec(e.globalPos())
+        m.exec(where)
+        m.deleteLater()
 
     def reset_node(self, n):
         n.history, n.hi, n.pix, n.path = [], -1, None, ""
@@ -4014,7 +4098,7 @@ class NodeCanvas(QGraphicsView):
         except Exception:
             pass
         self.total_lab.adjustSize()
-        self.total_lab.move(self.width() - self.total_lab.width() - 16, 32)
+        self.total_lab.move(self.width() - self.total_lab.width() - 16, 70)
 
     def _show_cost(self, n):
         used = getattr(n, "used", None)
@@ -4078,7 +4162,7 @@ class NodeCanvas(QGraphicsView):
         self._used_total += credits
         self.credit_lab.setText("Credits used this session: %s" % self.money(self._used_total))
         self.credit_lab.adjustSize()
-        self.credit_lab.move(self.width() - self.credit_lab.width() - 16, 12)
+        self.credit_lab.move(self.width() - self.credit_lab.width() - 16, 50)
         self._show_cost(n)
 
     # ---------- saving the workspace
