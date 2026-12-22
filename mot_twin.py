@@ -112,3 +112,53 @@ def show_history(parent, workspace):
                       or "No recorded approvals in this workspace.")
     W.QVBoxLayout(dialog).addWidget(text)
     dialog.exec()
+
+def finishes(workspace):
+    if not workspace:
+        return "", 0
+    db = Twin(workspace)
+    if not db.path.exists():
+        return "", 0
+    try:
+        with closing(db._open()) as conn:
+            row = conn.execute(
+                "SELECT payload, revision FROM approvals WHERE kind='material' "
+                "AND name='Project finishes' ORDER BY revision DESC LIMIT 1"
+            ).fetchone()
+        return (json.loads(row[0])["text"], row[1]) if row else ("", 0)
+    except (sqlite3.Error, KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"Cannot read project finishes. {exc}") from exc
+
+
+def finish_prompt(workspace):
+    text, _ = finishes(workspace)
+    if not text:
+        return ""
+    return ("\nApproved project finishes for visible surfaces only. "
+            "Preserve geometry, framing and lighting. Do not add objects.\n" + text + "\n")
+
+
+def edit_finishes(parent, workspace):
+    from PySide6 import QtWidgets as W
+    try:
+        if not workspace:
+            raise ValueError("Open a project first.")
+        original, revision = finishes(workspace)
+        draft = original
+        while True:
+            value, ok = W.QInputDialog.getMultiLineText(
+                parent, "Project finishes",
+                "Shared by Scene Lock and 360 renders in this project.\n"
+                "Included in render prompts, including cloud requests.\n"
+                "Example: Roof — charcoal standing seam. Clear to disable.\n"
+                "Saving applies immediately, even if you cancel Scene Memory.", draft)
+            if not ok or value.strip() == original:
+                return
+            if len(value.strip()) <= 800:
+                Twin(workspace).approve("material", "Project finishes",
+                                        {"text": value.strip()}, expected=revision)
+                return
+            W.QMessageBox.warning(parent, "Project finishes", "Use 800 characters or fewer.")
+            draft = value
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        W.QMessageBox.warning(parent, "Project finishes", str(exc))
