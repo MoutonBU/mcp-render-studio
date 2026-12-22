@@ -1362,7 +1362,7 @@ class MainWindow(QMainWindow):
         return w
 
     def _refresh_ws_strip(self):
-        """The project folders along the top of the Workspace page and, separately, of the Director's Cut page: one chip each, click to go in, + for a new one, Save a copy (Workspace only), and right-click a chip to rename or remove it."""
+        """Use a bounded picker so folder count never pushes actions off screen."""
         for lay, store, here in ((getattr(self, "ws_lay", None), self.projects, None), (getattr(self, "dir_lay", None), getattr(self, "dprojects", None), "director")):
             if lay is None or store is None:
                 continue
@@ -1372,16 +1372,23 @@ class MainWindow(QMainWindow):
                     it.widget().hide()
                     it.widget().deleteLater()
             cur = store.get()["id"]
-            for p in store.all():
-                b = QPushButton("\U0001F4C1  " + p["name"])
-                on = p["id"] == cur
-                b.setCursor(Qt.CursorShape.PointingHandCursor)
-                b.setToolTip("%s '%s'. Click to open it; right-click to rename or remove." % ("Director's Cut folder" if here else "Workspace", p["name"]))
-                b.setStyleSheet(lq("QPushButton{background:%s;border:1px solid %s;border-radius:6px;color:%s;font-weight:600;padding:5px 14px;}QPushButton:hover{border-color:#cdb675;}" % (("#b39a55", "#b39a55", "#1a1608") if on else ("transparent", "#2a2721", "#cdb675"))))
-                b.clicked.connect(lambda _=False, i=p["id"], h=here: self.switch_director(i) if h else self.switch_project(i))
-                b.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-                b.customContextMenuRequested.connect(lambda pos, i=p["id"], bb=b, h=here: self._ws_menu(i, bb.mapToGlobal(pos), h))
-                lay.addWidget(b)
+            label = QLabel("Director’s Cut  /" if here else "Workspace  /")
+            lay.addWidget(label)
+            picker = QComboBox()
+            picker.setAccessibleName("Switch folders")
+            picker.setMinimumWidth(100)
+            picker.setMaximumWidth(260)
+            for project in store.all():
+                picker.addItem(project["name"],project["id"])
+            picker.setCurrentIndex(picker.findData(cur))
+            picker.activated.connect(lambda i, box=picker, h=here:
+                                     self.switch_director(box.itemData(i)) if h else self.switch_project(box.itemData(i)))
+            lay.addWidget(picker,1)
+            manage = QPushButton("Manage…")
+            manage.setToolTip("Rename or remove the current folder")
+            manage.clicked.connect(lambda checked=False, b=manage, pid=cur, h=here:
+                                   self._ws_menu(pid,b.mapToGlobal(b.rect().bottomLeft()),h))
+            lay.addWidget(manage)
             extra = (("+", "A new empty folder", (lambda: self._dws_new()) if here else (lambda: self._ws_new())),) + ((("Save a copy", "Saves the workspace you are in as a new workspace, so you can go on from here and come back to this one later", self._ws_copy),) if here is None else ())
             if not here:
                 import studio_assets
@@ -1397,6 +1404,16 @@ class MainWindow(QMainWindow):
                 nb.clicked.connect(lambda _=False, f=fn: f())
                 lay.addWidget(nb)
             lay.addStretch(1)
+            if not here:
+                modes = QComboBox()
+                modes.setAccessibleName("Workspace mode")
+                modes.addItems(["Simple","Studio","Advanced","Custom"])
+                modes.setToolTip("Simple hides side panels. Studio shows the Inspector. Advanced also opens tools.")
+                modes.model().item(3).setEnabled(False)
+                modes.activated.connect(lambda i:self.nodes._layout_preset((2,0,1)[i]) if i<3 else None)
+                self.nodes.mode_picker = modes
+                self.nodes._sync_mode()
+                lay.addWidget(modes)
 
     def _ws_new(self):
         from PySide6.QtWidgets import QInputDialog
@@ -1489,6 +1506,8 @@ class MainWindow(QMainWindow):
         self.dir_lay.setSpacing(6)
         v.addWidget(self.dir_strip)
         self.director = NodeCanvas(self, self._director_store())
+        self.director.chrome.disabled = True
+        self.director._place_properties()
         for x in (self.director.bar, self.director.minimap, self.director.hint, self.director.start, self.director.credit_lab, self.director.total_lab):
             x.hide()
             x.setVisible = lambda *_a, **_k: None                  # these workspace helpers stay hidden here
