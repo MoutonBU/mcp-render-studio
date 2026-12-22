@@ -83,6 +83,19 @@ def record(workspace, source, key, details):
         return f"Saved, but approval history was unavailable. {exc}"
 
 
+def describe_revision(row):
+    data = row["payload"]
+    heading = f"#{row['revision']}  {row['approved_utc']}  {row['name']}"
+    if "master" in data:
+        lines = ["Reference: " + str(data["master"])]
+        lines.extend("Approved view: " + str(p) for p in data.get("approved", []))
+    elif "image" in data:
+        lines = ["Approved image: " + str(data["image"])]
+    else:
+        lines = [f"{k}: {v}" for k, v in data.items()]
+    return "\n".join([heading] + lines)
+
+
 def show_history(parent, workspace):
     from PySide6 import QtWidgets as W
     try:
@@ -95,9 +108,7 @@ def show_history(parent, workspace):
     dialog.resize(760, 440)
     text = W.QPlainTextEdit(dialog)
     text.setReadOnly(True)
-    text.setPlainText("\n\n".join(
-        f"#{r['revision']}  {r['approved_utc']}  {r['name']}\n"
-        + json.dumps(r['payload'], ensure_ascii=False, indent=2)
-        for r in reversed(rows)) or "No recorded approvals in this workspace.")
+    text.setPlainText("\n\n".join(map(describe_revision, rows))
+                      or "No recorded approvals in this workspace.")
     W.QVBoxLayout(dialog).addWidget(text)
     dialog.exec()
