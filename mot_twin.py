@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-KINDS = ("view", "material", "camera", "environment")
+KINDS = ("view", "material", "camera", "environment", "continuity")
 
 
 class Twin:
@@ -288,3 +288,75 @@ def compare_finishes(parent, master, rows=()):
         layout.insertWidget(0, W.QLabel("No matching reference markers available. Select samples manually."))
     dialog.resize(960, 550)
     dialog.exec()
+
+
+CUES = ("Character and wardrobe", "Props and products", "VFX and motion",
+        "Lighting and environment", "Style and camera")
+
+
+def continuity(workspace):
+    if not workspace:
+        return {}, 0
+    db = Twin(workspace)
+    if not db.path.exists():
+        return {}, 0
+    try:
+        with closing(db._open()) as conn:
+            row = conn.execute(
+                "SELECT payload, revision FROM approvals WHERE kind='continuity' "
+                "AND name='Project continuity' ORDER BY revision DESC LIMIT 1"
+            ).fetchone()
+        if not row:
+            return {}, 0
+        data = json.loads(row[0])
+        if not isinstance(data, dict) or not isinstance(data.get("enabled"), bool):
+            raise ValueError("Invalid continuity record")
+        return data, row[1]
+    except (sqlite3.Error, ValueError) as exc:
+        raise ValueError(f"Cannot read project continuity. {exc}") from exc
+
+
+def continuity_prompt(workspace):
+    data, _ = continuity(workspace)
+    if not data.get("enabled"):
+        return ""
+    cues = [f"{key}: {data[key]}" for key in CUES if data.get(key)]
+    if not cues:
+        return ""
+    return "Maintain continuity where relevant. Do not introduce new subjects.\n" + "\n".join(cues)
+
+
+def edit_continuity(parent, workspace):
+    from PySide6 import QtWidgets as W
+    try:
+        if not workspace:
+            raise ValueError("Open a project first.")
+        data, revision = continuity(workspace)
+        dialog = W.QDialog(parent)
+        dialog.setWindowTitle("Project continuity")
+        layout = W.QFormLayout(dialog)
+        enabled = W.QCheckBox("Include in this project's image batch prompts")
+        enabled.setChecked(data.get("enabled", False))
+        layout.addRow(enabled)
+        layout.addRow(W.QLabel("Enabled notes also go to cloud models. Untick to pause without losing notes."))
+        fields = {}
+        for key, example in zip(CUES, ("Pilot in a worn orange flight suit", "White helmet with blue stripe",
+                                       "Smoke drifts left, sparks fade quickly", "Cold rim light from behind",
+                                       "35 mm lens, fine film grain")):
+            field = W.QLineEdit()
+            field.setMaxLength(180)
+            field.setPlaceholderText(example)
+            field.setText(data.get(key, ""))
+            fields[key] = field
+            layout.addRow(key, field)
+        buttons = W.QDialogButtonBox(W.QDialogButtonBox.Save | W.QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addRow(buttons)
+        if dialog.exec():
+            values = {k: f.text().strip() for k, f in fields.items() if f.text().strip()}
+            values["enabled"] = enabled.isChecked()
+            if values != data:
+                Twin(workspace).approve("continuity", "Project continuity", values, expected=revision)
+    except (ValueError, OSError, sqlite3.Error) as exc:
+        W.QMessageBox.warning(parent, "Project continuity", str(exc))
