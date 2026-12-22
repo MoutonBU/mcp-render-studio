@@ -2472,7 +2472,88 @@ class NodeCanvas(QGraphicsView):
 
         self._build_actions()
 
+    _SHORTCUTS = (
+        ("upscale", "Enhance", "image"), ("video", "Animate", "image"),
+        ("removebg", "Remove background", "image"), ("variations", "Variations", "image"),
+        ("expand", "Expand", "image"), ("crop", "Crop", "image"),
+        ("adjust", "Adjust", "image"), ("vupscale", "Upscale video", "video"),
+        ("combine", "Combine clips", "video"),
+    )
+
+    def _build_shortcuts(self):
+        from PySide6.QtWidgets import QToolBar
+        self.shortcuts_bar = QToolBar("Quick actions", self.viewport())
+        self.shortcuts_bar.setAccessibleName("Quick actions")
+        self.shortcuts_bar.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.shortcuts_bar.hide()
+        self.shortcut_actions = {}
+        for kind, label, media in self._SHORTCUTS:
+            action = self.shortcuts_bar.addAction(label)
+            action.setToolTip(f"{label} · Add a connected card without running it")
+            action.triggered.connect(lambda checked=False, k=kind: self._on_card(
+                lambda source: self._add_connected(source, k)))
+            self.shortcut_actions[kind] = action
+
+    def _compatible_actions(self, source):
+        if not source or not source.path or not source.has_out or getattr(source, "busy", False):
+            return set()
+        media = source.out_type
+        registered = {kind for kind, _, _, inputs in EXTRA_ENTRIES if media in inputs}
+        return {kind for kind, _, expected in self._SHORTCUTS
+                if expected == media and kind in self.TOOLS and (kind == "upscale" or kind in registered)}
+
+    def _show_shortcuts(self, source):
+        bar = self.shortcuts_bar
+        available = self._compatible_actions(source)
+        if not available:
+            bar.hide()
+            return
+        for key, action in self.shortcut_actions.items():
+            action.setVisible(key in available)
+        view = self.viewport()
+        rect = self.mapFromScene(source.sceneBoundingRect()).boundingRect()
+        if not view.rect().intersects(rect) or view.height() < 100:
+            bar.hide()
+            return
+        width = min(bar.sizeHint().width(), view.width() - 90)
+        if width < 125:
+            bar.hide()
+            return
+        height = max(38, bar.sizeHint().height())
+        x = max(72, min(rect.center().x()-width//2, view.width()-width-8))
+        y = rect.bottom()+8
+        if y + height > view.height()-8:
+            y = rect.top()-height-8
+        if y < 8:
+            y = view.height()-height-8
+        bar.setGeometry(x, y, width, height)
+        bar.show()
+        bar.raise_()
+
+    def _add_connected(self, source, kind):
+        if kind not in self._compatible_actions(source):
+            return
+        pos = source.sceneBoundingRect().topRight() + QPointF(76, 0)
+        card = self.add_tool(kind, pos)
+        if card is None:
+            return
+        occupied = [n.sceneBoundingRect() for n in self.nodes if n is not card]
+        for rect in sorted(occupied, key=lambda r: r.top()):
+            if card.sceneBoundingRect().adjusted(-16, -16, 16, 16).intersects(rect):
+                card.moveBy(0, rect.bottom() + 56 - card.sceneBoundingRect().top())
+        if self.connect_nodes(source, card) is None:
+            self.nodes.remove(card)
+            self.scene().removeItem(card)
+            self.touch()
+            from PySide6.QtWidgets import QToolTip
+            QToolTip.showText(self.mapToGlobal(self.rect().center()), "This model cannot accept the selected input.")
+            return
+        self.scene().clearSelection()
+        card.setSelected(True)
+        self.ensureVisible(card, 30, 40)
+
     def _build_actions(self):
+        self._build_shortcuts()
         from PySide6.QtWidgets import QToolBar
         strip = self.action_strip = QToolBar("Workspace actions", self)
         strip.setToolButtonStyle(Qt.ToolButtonTextOnly)
@@ -2563,6 +2644,8 @@ class NodeCanvas(QGraphicsView):
             "QToolButton{color:%s;padding:6px 9px;border-radius:5px;}"
             "QToolButton:hover{background:%s;}" % (c["card"], c["edge"], c["sub"], c["edge"]))
 
+        self.shortcuts_bar.setStyleSheet(self.action_strip.styleSheet())
+
     def _on_card(self, fn):
         cards = self.scene().selectedItems()
         if len(cards) == 1 and isinstance(cards[0], Node):
@@ -2573,6 +2656,7 @@ class NodeCanvas(QGraphicsView):
         nodes = [n for n in selected if isinstance(n, Node)]
         one = nodes[0] if len(nodes) == len(selected) == 1 else None
         self.inspector.refresh(one, len(selected))
+        self._show_shortcuts(one)
         media = bool(one and one.path)
         gen = isinstance(one, GenNode)
         visible = {"Run workflow": not selected, "Run": gen, "Preview": media,
