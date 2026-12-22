@@ -99,8 +99,11 @@ class TestTwin(unittest.TestCase):
             self.assertTrue(image.save(paths[-1]))
         labels = []
 
+        row = dict(origin=paths[0], name="Roof", uv=[0.5, 0.5], target=[0.5, 0.5])
+
         def check():
             dialog = app.activeModalWidget()
+            labels.extend(combo.currentText() for combo in dialog.findChildren(W.QComboBox))
             try:
                 for panel in dialog.findChildren(W.QWidget):
                     if hasattr(panel, "point"):
@@ -111,5 +114,22 @@ class TestTwin(unittest.TestCase):
 
         with patch.object(W.QFileDialog, "getOpenFileName", return_value=(paths[1], "")):
             C.QTimer.singleShot(0, check)
-            compare_finishes(None, paths[0])
+            compare_finishes(None, paths[0], [row])
+        self.assertIn("Roof · original difference 50/255", labels)
         self.assertIn("50/255", " ".join(labels))
+
+    @unittest.skipUnless(__import__("os").environ.get("QT_QPA_PLATFORM") == "offscreen",
+                         "Run with QT_QPA_PLATFORM=offscreen")
+    def test_marker_filter_and_order(self):
+        from mot_twin import finish_matches
+        from PySide6.QtGui import QImage, QColor
+        ref = QImage(40, 40, QImage.Format.Format_RGB32)
+        ref.fill(QColor("black"))
+        render = ref.copy()
+        for x in range(20):
+            for y in range(40):
+                render.setPixelColor(x, y, QColor("red"))
+        row = dict(origin="a", uv=[.5, .5], target=[.75, .5])
+        rows = [row, dict(row, target=[.25,.5]), dict(row, origin="b"),
+                dict(row, status="hidden"), dict(row, target=[2,0]), {}]
+        self.assertEqual([m[0] for m in finish_matches("a", rows, [ref, render])], [255, 0])
