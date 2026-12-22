@@ -193,9 +193,21 @@ def save_result(result, model, folder):
     raise ValueError("No supported output in the provider response. Check cloud history before retrying.")
 
 
-def show(win, model=False, desk=None, canvas=None):
+def visual_audio_models(media):
+    return {name: mid for name, mid in AUDIO.items()
+            if mid in AUDIO_VISION and (media == "image" or
+                (media == "video" and AUDIO_VISION[mid] == "seed"))}
+
+
+def show(win, model=False, desk=None, canvas=None, reference=None):
     from node_canvas import _Work
     choices = MODELS if model else AUDIO
+    if reference:
+        media, filename = reference
+        choices = visual_audio_models(media)
+        if not choices or not Path(filename).is_file():
+            win.toast("Reference unavailable. Choose another file.")
+            return
     dialog = W.QDialog(win)
     dialog.setWindowTitle("MOT Studio  /  "+("3D Model" if model else "Audio"))
     dialog.setMinimumWidth(480)
@@ -252,7 +264,7 @@ def show(win, model=False, desk=None, canvas=None):
         title = selector.currentText()
         mid = choices[title]
         use_image = model and not title.endswith("Text")
-        supported = AUDIO_VISION.get(mid) == "seed"
+        supported = AUDIO_VISION.get(mid) == "seed" and (not reference or media == "video")
         mode.setVisible(supported)
         if not supported:
             mode.blockSignals(True)
@@ -261,7 +273,9 @@ def show(win, model=False, desk=None, canvas=None):
         video = mode.currentIndex()
         language.setVisible(video == 2)
         prompt.setVisible(not use_image and video != 2)
-        if not model:
+        if not model and not reference:
+            remove_reference()
+        elif not model and not selected:
             remove_reference()
         image.setVisible(use_image or mid in AUDIO_VISION)
         duration.setVisible(mid.endswith("sfx_v3"))
@@ -355,7 +369,15 @@ def show(win, model=False, desk=None, canvas=None):
     clear.clicked.connect(remove_reference)
     run.clicked.connect(start)
     reveal.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))))
+    if reference and media == "video":
+        mode.setCurrentIndex(1)
+        mode.model().item(0).setEnabled(False)
     change()
+    if reference:
+        selected = str(filename)
+        image.setText(Path(selected).name)
+        clear.show()
     dialog.exec()
     if run.isEnabled():
         dialog.deleteLater()
+
