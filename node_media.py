@@ -538,6 +538,7 @@ class VideoNode(SoundMixin, GenNode):
         self.final_btn.setToolTip("Convert the selected 480p draft to 1080p within 14 days on the same Comfy account."
                                   if sp.get("id") == cloud_client.KLING_PREVIEW else
                                   "Run the prompt and pictures again at the best resolution up to 1080p.")
+        self.use.setVisible(not sp.get("text_only"))
         self.use.setEnabled(not sp.get("text_only"))
         self.sound.setVisible(not sp.get("local") and bool(sp.get("audio") or sp.get("sound") or sp.get("fam") in ("kling", "veo", "ltx", "pixverse")))
         self.qual.setVisible(bool(sp.get("local")))
@@ -547,6 +548,8 @@ class VideoNode(SoundMixin, GenNode):
             tip = "Kling 4.5 Preview accepts a start frame or a start and end frame."
         for index, flag in ((1, "frames"), (2, "refs")):
             enabled = sp.get("fam") != "kling_contents" or sp[flag]
+            if index == 2 and not any(self.caps):
+                enabled = False
             self.use.model().item(index).setEnabled(enabled)
             if not enabled and self.use.currentIndex() == index:
                 self.use.setCurrentIndex(0)
@@ -785,7 +788,8 @@ def run_local_video(c, g, w):
     neg_txt = prompt_tools.neg_of(g)                         # read here, on the window thread
     texts, lists, pics = c._gather(g)
     own = g.prompt.toPlainText().strip()
-    base = "\n".join(texts + ([own] if own else []))
+    import studio_review
+    base = studio_review.guided(c,g,"\n".join(texts + ([own] if own else [])))
     wf_text = json.dumps(w["wf"])
     qual = g.qual.currentText() if hasattr(g, "qual") else "Low"
     is_ref = "MiniMaxH3ReferenceToVideo" in wf_text
@@ -1118,7 +1122,8 @@ def run_video(c, g):
     ordered = c._mentioned_first(pics, own)
     for i, n in enumerate(ordered):
         own = re.sub(r"@" + re.escape(n.title.replace(" ", "_")) + r"\.?", "picture %d" % (i + 1), own, flags=re.I)
-    base = "\n".join(texts + ([own] if own else []))
+    import studio_review
+    base = studio_review.guided(c,g,"\n".join(texts + ([own] if own else [])))
     if not base and not lists and not ordered:
         g.status.setText("Write a prompt first (or connect a start picture or a Text node).")
         return False

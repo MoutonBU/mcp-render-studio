@@ -1459,6 +1459,7 @@ class GenNode(Node):
         try:
             self.prompt.setPlainText("")
             self.load_extra({})
+            self.canvas.directions.pop(str(self.nid),None)
             self.status.setText("Card reset.")
         except Exception as ex:
             self.status.setText("Could not reset every option (%s)." % ex)
@@ -2158,7 +2159,7 @@ def browse_versions(canvas, card):
     d.setWindowTitle("Versions · " + str(card.title))
     d.resize(780, 520)
     layout = QVBoxLayout(d)
-    layout.addWidget(QLabel("Select one version to restore or Ctrl-click two to compare. Newest first."))
+    layout.addWidget(QLabel("Select one version to restore or Ctrl-click two to four to compare. Newest first."))
     grid = QListWidget()
     grid.setViewMode(QListWidget.IconMode)
     grid.setMovement(QListWidget.Static)
@@ -2179,7 +2180,8 @@ def browse_versions(canvas, card):
     def update():
         ids = selected()
         restore.setEnabled(len(ids) == 1)
-        compare.setEnabled(len(ids) == 2)
+        compare.setEnabled(2 <= len(ids) <= 4)
+        compare.setText("Compare grid" if len(ids)>2 else "Compare two")
         current.setEnabled(len(ids) == 1 and 0 <= card.hi < len(history) and ids[0] != card.hi)
     def use():
         ids = selected()
@@ -2192,7 +2194,10 @@ def browse_versions(canvas, card):
         canvas.win.toast("Version unavailable or history changed. Reopen Versions.")
     def show_pair():
         ids = selected()
-        if len(ids) == 2:
+        if 3 <= len(ids) <= 4:
+            import studio_review
+            studio_review.show(canvas,[history[i] for i in ids])
+        elif len(ids) == 2:
             a, b = ids
             compare_window(CompareDialog, d, history[a], history[b], f"Version {a+1}", f"Version {b+1}")
     grid.itemSelectionChanged.connect(update)
@@ -2300,6 +2305,9 @@ def pick_model(canvas, card):
                 inputs = [n.out_type for n in canvas.inputs_of(card)]
                 incompatible = any(k != "text" and not limits.get(k) for k in inputs)
                 incompatible |= any(inputs.count(k) > limits.get(k, 0) for k in ("audio","video"))
+                frames = bool(spec and not spec.get("text_only") and spec.get("frames"))
+                if not spec or spec.get("frames") is not None:
+                    incompatible |= inputs.count("image") > max(limits.get("image",0),2 if frames else 0)
                 if incompatible:
                     details.append("Incompatible with connected media")
         if card.kind == "gen":
@@ -2318,6 +2326,8 @@ def pick_model(canvas, card):
         tip = src.itemData(i, Qt.ToolTipRole)
         if tip and str(tip) != name:
             details.append(str(tip))
+        if card.kind == "video" and not incompatible and limits is not None and any(k in ("image","video","audio") for k in inputs):
+            details.insert(0,"Recommended for connected inputs")
         item = QListWidgetItem(src.itemIcon(i), name + ("\n"+" · ".join(details) if details else ""), items)
         item.setData(Qt.UserRole, (i, name))
         if incompatible or not src.model().flags(src.model().index(i, src.modelColumn())) & Qt.ItemIsEnabled:
@@ -3079,6 +3089,8 @@ class NodeCanvas(QGraphicsView):
 
     def _build_actions(self):
         self.pending_cards = []
+        self.shots, self.directions = {}, {}
+        self.queue_paused, self.queue_active = False, None
         self._lost_slots = []
         self._bookmarks = {}
         self._build_shortcuts()
@@ -3129,7 +3141,10 @@ class NodeCanvas(QGraphicsView):
         self._quick["Filmstrip"] = film
         film.toggled.connect(self._toggle_film)
         import production_core
+        import studio_review
         add("Production", lambda: production_core.show(self))
+        add("Shots", lambda: studio_review.show(self))
+        add("Direction", lambda: studio_review.direction(self))
         add("Search", self._commands)
         add("+ Add", self.spotlight)
         add("Import", self.add_images_dialog)
@@ -3151,6 +3166,8 @@ class NodeCanvas(QGraphicsView):
         add("Compare shots", lambda: inspect_shot(self))
         add("Continuity", lambda: edit_continuity(self, self.store))
         add("Fit", self.fit_all)
+        add("Compact", lambda: self._density())
+        add("Float tools", lambda: self._float_tools())
         add("Help", self.show_howto)
         self.scene().selectionChanged.connect(self._refresh_actions)
         self._refresh_actions()
@@ -3251,6 +3268,7 @@ class NodeCanvas(QGraphicsView):
         win = QMainWindow(self.window(), Qt.Window)
         win.setAttribute(Qt.WA_DeleteOnClose)
         win.setWindowTitle(str(card.title))
+        win.setWindowFlag(Qt.FramelessWindowHint, True)
         scene = QGraphicsScene(win)
         scene.addPixmap(pix)
         view = QGraphicsView(scene)
@@ -3270,6 +3288,14 @@ class NodeCanvas(QGraphicsView):
             bar.addAction(label).triggered.connect(action)
         QShortcut(QKeySequence("F11"), win).activated.connect(full)
         QShortcut(QKeySequence("Esc"), win).activated.connect(win.close)
+        def next_screen():
+            screens = QApplication.screens()
+            screen = screens[(screens.index(win.screen())+1)%len(screens)]
+            win.showNormal()
+            win.setGeometry(screen.availableGeometry())
+            fit()
+        bar.addAction("Next screen").triggered.connect(next_screen)
+        bar.addAction("Close · Esc").triggered.connect(win.close)
         win.showMaximized()
         fit()
 
@@ -3398,6 +3424,26 @@ class NodeCanvas(QGraphicsView):
             self.setViewportMargins(left, 44, width, bottom)
         self._refresh_actions()
 
+    def _density(self):
+        prefs = self.browser_panel.prefs
+        prefs.setValue("compact",not prefs.value("compact",False,type=bool))
+        self._style_actions()
+
+    def _float_tools(self):
+        if getattr(self,"_palette",None) is None:
+            d = QDialog(self,Qt.Tool)
+            d.setWindowTitle("MOT Studio · Tools")
+            layout = QVBoxLayout(d)
+            tools = ToolBrowser(self)
+            tools.setParent(d)
+            layout.addWidget(tools)
+            tools.findChild(QToolButton).clicked.disconnect()
+            tools.findChild(QToolButton).clicked.connect(d.hide)
+            d.resize(300,600)
+            self._palette = d
+        self._palette.show()
+        self._palette.raise_()
+
     def _style_actions(self):
         c = pal()
         self.action_strip.setStyleSheet(
@@ -3405,6 +3451,11 @@ class NodeCanvas(QGraphicsView):
             "QToolButton{color:%s;padding:6px 9px;border-radius:5px;}"
             "QToolButton:hover{background:%s;}" % (c["card"], c["edge"], c["sub"], c["edge"]))
 
+        compact = self.browser_panel.prefs.value("compact",False,type=bool)
+        self._quick["Compact"].setText("Comfortable" if compact else "Compact")
+        self.browser_panel.items.setSpacing(1 if compact else 3)
+        if compact:
+            self.action_strip.setStyleSheet(self.action_strip.styleSheet().replace("6px 9px","3px 5px"))
         self.shortcuts_bar.setStyleSheet(self.action_strip.styleSheet())
         theme = ("QLabel,QToolButton{color:%s;} QToolButton{border:0;padding:5px;text-align:left;}"
                  "QToolButton:hover,QTabBar::tab:selected{background:%s;}"
@@ -3412,7 +3463,7 @@ class NodeCanvas(QGraphicsView):
                  "QPushButton#generateAction{background:#e5bd70;color:#161719;font-weight:600;border-radius:5px;}"
                  "QListWidget::item:selected{border:1px solid #C9A962;}" % (c["sub"],c["edge"]))
         for part in (self.inspector, self.browser_panel, self.film):
-            part.setStyleSheet(theme)
+            part.setStyleSheet(theme.replace("padding:5px","padding:2px") if compact else theme)
             part.setAutoFillBackground(True)
 
     def _on_card(self, fn):
@@ -3442,6 +3493,7 @@ class NodeCanvas(QGraphicsView):
                               or bool(media and one.out_type == "image" and
                                       any(w.dst is one and w.src.path and w.src.out_type == "image" for w in one.wires)),
                    "More ▾": one is not None}
+        visible["Direction"] = bool(gen and getattr(one,"kind","") in ("gen","video") and not one.busy)
         visible["Viewer"] = media and one.out_type in ("image", "video")
         visible["Versions"] = bool(gen and not one.busy and one.history and one.out_type == "image" and not one.is_video)
         model = getattr(one, "model", None)
@@ -4321,7 +4373,7 @@ class NodeCanvas(QGraphicsView):
         if not dy:
             return
         s0 = self.transform().m11()
-        k = 1.15 if dy > 0 else 1 / 1.15
+        k = 1.15 ** max(-3.0, min(3.0, dy / 120.0))
         s1 = max(0.05, min(3.0, s0 * k))                 # always allowed to move back toward the middle range, never stuck at a limit
         self.boost()
         if abs(s1 - s0) > 1e-6:
@@ -4743,7 +4795,13 @@ class NodeCanvas(QGraphicsView):
             return
         added = None
         if md.hasUrls():
+            plates = [u.toLocalFile() for u in md.urls() if u.isLocalFile() and u.toLocalFile().lower().endswith((".exr",".hdr"))]
+            if plates:
+                import studio_review
+                studio_review.show(self,plates)
             for i, u in enumerate(md.urls()):
+                if u.toLocalFile() in plates:
+                    continue
                 if u.isLocalFile():
                     f = u.toLocalFile()
                     ext = os.path.splitext(f)[1].lower()
@@ -4868,7 +4926,14 @@ class NodeCanvas(QGraphicsView):
         self._chain = []
 
     def _finish(self, n, ok, text=""):
-        n.set_busy(False, text)
+        import studio_review
+        if getattr(self,"queue_active",None) is not None and self.queue_active==n.nid:
+            self.queue_active = None
+            if ok and not self._stopped and n.nid in self.pending_cards:
+                self.pending_cards.remove(n.nid)
+            else:
+                self.queue_paused = True
+        n.set_busy(False, text if ok else studio_review.friendly(text))
         self.touch()
         if not self._chain or not ok:
             try:
@@ -4894,6 +4959,14 @@ class NodeCanvas(QGraphicsView):
         fn = {"gen": self._run_gen, "camera": self._run_camera, "upscale": self._run_upscale, "assistant": self._run_assistant}.get(n.kind)
         if fn is None and n.kind in RUNNERS:
             fn = lambda x: RUNNERS[x.kind](self, x)
+        import studio_review
+        signature = studio_review.fingerprint(self,n)
+        if signature and any(other is not n and getattr(other,"busy",False) and
+                             getattr(other,"_submission",None)==signature for other in self.nodes):
+            self.win.toast("An identical card is already running. Wait for its result.")
+            self._chain = []
+            return False
+        n._submission = signature
         ok = fn(n) if fn else False
         if not ok:
             self._chain = []
@@ -5005,6 +5078,9 @@ class NodeCanvas(QGraphicsView):
             base = node_looklock.apply(self, g, base)           # the project's locked look, while the lock is on
         except Exception:
             pass
+        import studio_review
+        if g.kind == "gen":
+            w = studio_review.adjusted(w,g,getattr(self,"directions",{}))
         job = {"width": 1024, "height": 1024}
         import prompt_tools
         if prompt_tools.neg_of(g):
@@ -5109,6 +5185,9 @@ class NodeCanvas(QGraphicsView):
             g.prompt.setToolTip(base)
         if lo and "{{width}}" in json.dumps(w.get("wf") or {}):
             job["width"], job["height"] = local_size(lo["ratio"], lo["tier"], (job["width"], job["height"]) if ordered else None)
+        # Count intentional edit steps before adding any shot metadata.
+        if g.kind == "gen":
+            base = studio_review.guided(self,g,base)
         final = bool(chain and job.get("tier_final"))
         if final:                                             # the steps ran at 2K: one last pass enlarges the finished picture to the size you chose
             items = items + ["Upscale this picture without changing anything."]
@@ -5557,6 +5636,8 @@ class NodeCanvas(QGraphicsView):
             os.makedirs(os.path.dirname(self.store), exist_ok=True)
             data = {"next": self._next, "nodes": [dict(n.to_json(), kind=n.kind, group_name=getattr(n,"group_name",""), folded=getattr(n,"folded",False), **({"sz": [n.w, n.h]} if n.user_size else {})) for n in self.nodes] + list(getattr(self, "_unloaded", [])), "wires": [[w.src.nid, w.dst.nid] for w in self.wires] + list(getattr(self, "_lost_wires", [])), "slots": [getattr(w, "slot", 0) for w in self.wires] + list(getattr(self, "_lost_slots", [])),
                     "pending_cards": list(getattr(self,"pending_cards",[])),
+                    "shots": getattr(self,"shots",{}), "directions": getattr(self,"directions",{}),
+                    "queue_paused": getattr(self,"queue_paused",False), "queue_active": getattr(self,"queue_active",None),
                     "camera": self._view_state(), "bookmarks": self._bookmarks, "panels": self._panel_state(),
                     "view": [self.horizontalScrollBar().value(), self.verticalScrollBar().value(), self.transform().m11()]}
             from production_core import save_workspace
@@ -5591,6 +5672,8 @@ class NodeCanvas(QGraphicsView):
         self._loading = False
         self.store = path
         self._unloaded, self._lost_wires, self._lost_slots, self.pending_cards = [], [], [], []
+        self.shots, self.directions = {}, {}
+        self.queue_paused, self.queue_active = False, None
         self._bookmarks = {}
         self._before_cinema = {}
         self._restore_panels({})
@@ -5606,6 +5689,12 @@ class NodeCanvas(QGraphicsView):
         data = load_workspace(self)
         if data is None:
             return
+        self.shots = {k:v for k,v in (data.get("shots") or {}).items() if isinstance(v,list) and all(isinstance(x,str) for x in v)} if isinstance(data.get("shots"),dict) else {}
+        self.directions = {k:v for k,v in data["directions"].items() if isinstance(v,dict)} if isinstance(data.get("directions"),dict) else {}
+        self.queue_active = None
+        self.queue_paused = bool(data.get("queue_paused") or data.get("queue_active") is not None)
+        if data.get("queue_active") is not None:
+            self.win.toast("Interrupted queue. Check provider history before resuming in Production.")
         self.pending_cards = list(dict.fromkeys(i for i in data.get("pending_cards", []) if isinstance(i,(str,int))))
         self._loading = True
         self._unloaded = []
