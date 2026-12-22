@@ -133,3 +133,14 @@ class TestTwin(unittest.TestCase):
         rows = [row, dict(row, target=[.25,.5]), dict(row, origin="b"),
                 dict(row, status="hidden"), dict(row, target=[2,0]), {}]
         self.assertEqual([m[0] for m in finish_matches("a", rows, [ref, render])], [255, 0])
+
+    def test_continuity(self):
+        from mot_twin import CUES, continuity_prompt
+        self.assertEqual(continuity_prompt(self.path), "")
+        data = {CUES[2]: "Blue sparks", CUES[1]: "Hero bottle", "enabled": True}
+        self.twin.approve("continuity", "Project continuity", data)
+        self.assertIn("Blue sparks", continuity_prompt(self.path))
+        self.assertIn("Hero bottle", continuity_prompt(self.path))
+        self.assertEqual(continuity_prompt(self.path.with_name("B.json")), "")
+        self.twin.approve("continuity", "Project continuity", dict(data, enabled=False))
+        self.assertEqual(continuity_prompt(self.path), "")
