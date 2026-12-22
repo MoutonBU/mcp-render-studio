@@ -3709,7 +3709,8 @@ class NodeCanvas(QGraphicsView):
                 if sent and g.kind in ("angle","roomangle"):
                     import scene_lock_ui
                     sent[0] = scene_lock_ui.target_for(self,g) or sent[0]
-                guidance = scene_lock.prompt(lock,sent,offset)
+                from mot_twin import finish_prompt
+                guidance = scene_lock.prompt(lock,sent,offset) + finish_prompt(self.store)
                 import scene_memory
                 if sent:
                     guidance += "\n"+scene_memory.for_shot(lock,sent[0].path)
