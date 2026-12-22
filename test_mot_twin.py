@@ -44,3 +44,28 @@ class TestTwin(unittest.TestCase):
         self.assertEqual(len(self.twin.records()), 3)
         self.assertEqual(len(self.twin.records(True)), 4)
         self.assertTrue(record(None, "IFC", "room", {"face": 1}))
+
+    @unittest.skipUnless(__import__("os").environ.get("QT_QPA_PLATFORM") == "offscreen",
+                         "Run with QT_QPA_PLATFORM=offscreen for Qt smoke test")
+    def test_history_dialog(self):
+        from PySide6 import QtCore, QtWidgets as W
+        from mot_twin import record, show_history
+        app = W.QApplication.instance() or W.QApplication([])
+        record(self.path, "Scene Memory", "house", {"master":"house.png", "approved":["side.png"]})
+        record(self.path, "IFC", "room", {"face":0, "image":"front.png"})
+        results = []
+
+        def inspect_dialog():
+            dialog = app.activeModalWidget()
+            try:
+                results.append(dialog.findChild(W.QPlainTextEdit).toPlainText())
+            finally:
+                dialog.close()
+
+        for path in (self.path, self.path.with_name("other.json")):
+            QtCore.QTimer.singleShot(0, inspect_dialog)
+            show_history(None, path)
+        self.assertIn("Approved image: front.png", results[0])
+        self.assertIn("Approved view: side.png", results[0])
+        self.assertLess(results[0].index("front.png"), results[0].index("side.png"))
+        self.assertIn("No recorded approvals", results[1])
