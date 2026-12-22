@@ -360,3 +360,87 @@ def edit_continuity(parent, workspace):
                 Twin(workspace).approve("continuity", "Project continuity", values, expected=revision)
     except (ValueError, OSError, sqlite3.Error) as exc:
         W.QMessageBox.warning(parent, "Project continuity", str(exc))
+
+
+def shot_delta(reference, render):
+    """Maximum visible channel change including alpha, in 8-bit display space."""
+    import numpy as np
+    if reference.shape != render.shape or reference.ndim != 3 or reference.shape[-1] != 4:
+        raise ValueError("Use two matching RGBA frames.")
+    def visible(frame):
+        data = frame.astype(np.uint16)
+        data[:, :, :3] = (data[:, :, :3] * data[:, :, 3:] + 127) // 255
+        return data.astype(np.int16)
+    return np.abs(visible(reference) - visible(render)).max(axis=2).astype(np.uint8)
+
+
+def inspect_shot(parent):
+    import numpy as np
+    from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
+    dialog = W.QDialog(parent)
+    dialog.setWindowTitle("Shot comparison · local")
+    layout = W.QVBoxLayout(dialog)
+    images, names = [], []
+    for role in ("reference", "render"):
+        path, _ = W.QFileDialog.getOpenFileName(
+            parent, "Choose " + role, "", "Stills (*.png *.jpg *.jpeg *.webp *.bmp)")
+        if not path:
+            return
+        reader = G.QImageReader(path)
+        reader.setAutoTransform(True)
+        image = reader.read()
+        if image.isNull():
+            W.QMessageBox.warning(parent, "Shot comparison", reader.errorString())
+            return
+        size = image.size()
+        if images:
+            if abs((size.width()/size.height()) / aspect - 1) > .005:
+                W.QMessageBox.warning(parent, "Shot comparison", "Match the camera crop and aspect ratio first.")
+                return
+        else:
+            aspect = size.width()/size.height()
+            target = size.scaled(1280, 1280, C.Qt.KeepAspectRatio) if max(size.width(),size.height()) > 1280 else size
+        image = image.scaled(target, C.Qt.IgnoreAspectRatio, C.Qt.SmoothTransformation)
+        image = image.convertToFormat(G.QImage.Format_RGBA8888)
+        images.append(np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.width(), 4).copy())
+        names.append(Path(path).name)
+    delta = shot_delta(*images)
+    h, w = delta.shape
+    caption = W.QLabel()
+    caption.setTextFormat(C.Qt.PlainText)
+    caption.setText("Reference  " + names[0] + "    /    Render  " + names[1])
+    caption.setWordWrap(True)
+    layout.addWidget(caption)
+    mode = W.QComboBox()
+    mode.addItems(["Difference overlay", "Reference", "Render"])
+    layout.addWidget(mode)
+    preview = W.QLabel()
+    preview.setAlignment(C.Qt.AlignCenter)
+    layout.addWidget(preview)
+    slider = W.QSlider(C.Qt.Horizontal)
+    slider.setRange(0, 255)
+    slider.setValue(24)
+    layout.addWidget(slider)
+    summary = W.QLabel()
+    layout.addWidget(summary)
+    layout.addWidget(W.QLabel("Yellow to red indicates increasing change. Motion, exposure and crop shifts count too."))
+
+    def refresh():
+        limit = slider.value()
+        mask = delta > limit
+        index = mode.currentIndex()
+        if index:
+            frame = images[index-1]
+        else:
+            frame = images[1].copy()
+            frame[:, :, :3] //= 2
+            frame[mask] = [255, 0, 0, 255]
+            frame[:, :, 1][mask] = 255 - delta[mask]
+        view = G.QImage(frame.data, w, h, w*4, G.QImage.Format_RGBA8888)
+        preview.setPixmap(G.QPixmap.fromImage(view).scaled(800, 420, C.Qt.KeepAspectRatio, C.Qt.SmoothTransformation))
+        summary.setText(f"{w} × {h} preview · {mask.mean():.2%} of pixels exceed {limit}/255 in any channel")
+
+    slider.valueChanged.connect(refresh)
+    mode.currentIndexChanged.connect(refresh)
+    refresh()
+    dialog.exec()
