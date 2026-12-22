@@ -83,6 +83,7 @@ def editor(g):
     if g.busy or getattr(g,"_detail_busy",False) or getattr(g,"_site_pending",None):
         return
     c = g.canvas
+    workspace = getattr(c, "store", None)
     master = reference(g)
     target = target_for(c,g)
     if not master or not Path(master).is_file():
@@ -108,6 +109,8 @@ def editor(g):
 
     layout.addWidget(QLabel("Approved reference  ·  "+Path(master).name))
     top = line(layout)
+    from mot_twin import edit_finishes
+    button(top, "Project finishes…", lambda: edit_finishes(d, workspace))
     views = QListWidget()
     views.setMaximumHeight(70)
     top.addWidget(views,1)
@@ -199,6 +202,8 @@ def editor(g):
 
     button(actions,"Preview positions",scan).setEnabled(bool(path))
     button(actions,"Reset positions",reset)
+    from mot_twin import compare_finishes
+    button(actions,"Compare finishes…",lambda: compare_finishes(d, master, pane.rows))
     actions.addStretch()
     button(actions,"Cancel",d.reject)
     button(actions,"Save and enable",d.accept)
@@ -216,3 +221,8 @@ def editor(g):
         from scene_lock_ui import update_button
         update_button(g)
         c.touch()
+        from mot_twin import record
+        warning = record(workspace, "Scene Memory", str(master), {"master": str(master), "approved": list(map(str, extras))})
+        if warning:
+            QMessageBox.warning(c, "Approval history", warning)
+

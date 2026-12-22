@@ -429,7 +429,7 @@ class MainWindow(QMainWindow):
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
         self.side = self._build_sidebar()
-        body.addWidget(self.side)
+        root.addWidget(self.side)
         self.stack = QStackedWidget()
         body.addWidget(self.stack, 1)
         root.addLayout(body, 1)
@@ -553,9 +553,9 @@ class MainWindow(QMainWindow):
     def _build_sidebar(self):
         f = QFrame()
         f.setObjectName("rsSide")
-        f.setFixedWidth(86)
-        v = QVBoxLayout(f)
-        v.setContentsMargins(8, 12, 8, 12)
+        f.setFixedHeight(42)
+        v = QHBoxLayout(f)
+        v.setContentsMargins(10, 1, 10, 1)
         v.setSpacing(6)
         self._nav = []
         grp = QButtonGroup(f)
@@ -564,20 +564,32 @@ class MainWindow(QMainWindow):
             b = QToolButton()
             b.setText(label)
             b.setCheckable(True)
-            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setToolTip(label)
-            b.setFixedSize(70, 62)
+            b.setFixedHeight(38)
             b.clicked.connect(lambda _=False, a=attr: self.show_page(getattr(self, a)))
             grp.addButton(b)
             v.addWidget(b)
             self._nav.append((b, icon, attr))
+        for title, fn in (("Forge", self.open_forge), ("360°", self._nav_panorama)):
+            tool = QToolButton()
+            tool.setText(title)
+            tool.setFixedHeight(38)
+            tool.setCursor(Qt.CursorShape.PointingHandCursor)
+            tool.clicked.connect(lambda checked=False, action=fn: action())
+            v.addWidget(tool)
         v.addStretch(1)
-        self.sheet(f, "QFrame#rsSide{background:#0a0a09;border-right:1px solid #2a2721;}"
-                      "QToolButton{background:transparent;border:1px solid transparent;border-radius:12px;color:#b8bec6;font-size:11px;font-weight:600;padding:6px 2px;}"
-                      "QToolButton:hover{background:#1e1c18;color:#eceef0;}"
-                      "QToolButton:checked{background:#2a2721;border:1px solid #b39a55;color:#e0cf94;}")
+        self.sheet(f, "QFrame#rsSide{background:#141517;border-bottom:1px solid #34363c;}"
+                      "QToolButton{background:transparent;border:0;border-bottom:2px solid transparent;color:#c7cbd1;font-size:12px;font-weight:600;padding:4px 8px;}"
+                      "QToolButton:hover{background:#292b30;color:#eceef0;}"
+                      "QToolButton:checked{border-bottom:2px solid #e5bd70;color:#e5bd70;}")
         return f
+
+    def _nav_panorama(self):
+        import pano_ui
+        self.show_page(self.nodes_page)
+        pano_ui.show(self.nodes)
 
     def _style_sidebar(self):
         cur = self.stack.currentWidget()
@@ -585,7 +597,7 @@ class MainWindow(QMainWindow):
         for b, icon, attr in self._nav:
             if getattr(b, "_icon_light", None) != light:             # the icons are drawn once per look, not on every page change
                 b.setIcon(look.make_icon(icon, "#b8bec6" if not light else "#4a525c", 24))
-                b.setIconSize(QSize(24, 24))
+                b.setIconSize(QSize(16, 16))
                 b._icon_light = light
             on = cur is getattr(self, attr, None)
             if b.isChecked() != on:

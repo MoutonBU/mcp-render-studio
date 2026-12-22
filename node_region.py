@@ -323,37 +323,68 @@ class RegionNode(SourceOverlay, GenNode):
         super().mouseDoubleClickEvent(e)
 
     def post_process(self, imgs):
-        """Pastes only the redone part of each result onto the original (the box, or the outline from SAM 3 or the brush). A cropped run is pasted back at the place it was cut from."""
-        sp = self.source_path()
+        """Copy only selected pixels from the feathered result, even for cropped jobs."""
+        import math
+        import re
+
+        orig = QImage(self.source_path() or "").convertToFormat(QImage.Format.Format_ARGB32)
         mf = self.mask_file()
-        if not sp or not (self.region or mf):
-            return imgs
-        orig = QImage(sp)
+        if orig.isNull() or not (mf or self.region):
+            raise ValueError("Restore the original image and selection.")
         W, H = orig.width(), orig.height()
-        mask = QImage(mf) if mf else None
         cr = self.crop
+        if cr is None or cr.isNull():
+            cr = orig.rect()
+        if not cr.isValid() or not orig.rect().contains(cr):
+            raise ValueError("Select the edit area again.")
+        cp = orig.copy(cr)
+        mask = None
+        if mf:
+            # Nearest sampling keeps black pixels and holes locked at the source resolution.
+            mask = QImage(mf).convertToFormat(QImage.Format.Format_Grayscale8).scaled(W, H).copy(cr)
+            if mask.isNull():
+                raise ValueError("Restore the edit mask.")
+            rows = mask.constBits()
+            stride = mask.bytesPerLine()
+            selected = re.compile(rb"[\x01-\xff]+")
+        else:
+            x, y, right, bottom = self.region
+            box = QRect(math.ceil(x * W), math.ceil(y * H),
+                        math.floor(right * W) - math.ceil(x * W),
+                        math.floor(bottom * H) - math.ceil(y * H))
+            if not box.isValid() or not box.intersects(cr):
+                raise ValueError("Draw a larger selection.")
+            box = box.intersected(cr).translated(-cr.x(), -cr.y())
         out = []
         for b in imgs:
-            try:
-                new = QImage.fromData(b if isinstance(b, (bytes, bytearray)) else bytes(b))
-                if new.isNull():
-                    out.append(b)
-                    continue
-                if cr is not None and not cr.isNull() and cr.right() <= W and cr.bottom() <= H:
-                    cp = orig.copy(cr)
-                    if mask is not None:
-                        comp = paste_mask(cp, new, mask.scaled(W, H, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).copy(cr))
-                    else:
-                        comp = paste_region(cp, new, region_in_crop(self.region, W, H, cr))
-                    full = orig.convertToFormat(QImage.Format.Format_ARGB32)
-                    q = QPainter(full)
-                    q.drawImage(cr.topLeft(), comp.convertToFormat(QImage.Format.Format_ARGB32))
-                    q.end()
-                    out.append(_png(full))
+            new = QImage.fromData(bytes(b))
+            if new.isNull():
+                raise ValueError("Could not read the generated image.")
+            comp = (paste_mask(cp, new, mask) if mask is not None else
+                    paste_region(cp, new, region_in_crop(self.region, W, H, cr)))
+            # Straight ARGB copies avoid blending the source alpha twice.
+            full = orig.copy()
+            dst, src = full.bits(), comp.constBits()
+            copied = False
+            for row in range(cr.height()):
+                if mask is not None:
+                    start = row * stride
+                    spans = (m.span() for m in selected.finditer(rows[start:start + cr.width()]))
+                elif box.top() <= row <= box.bottom():
+                    spans = [(box.left(), box.right() + 1)]
                 else:
-                    out.append(_png(paste_mask(orig, new, mask) if mask is not None else paste_region(orig, new, self.region)))
-            except Exception:
-                out.append(b)
+                    continue
+                a = (row + cr.y()) * full.bytesPerLine() + cr.x() * 4
+                s = row * comp.bytesPerLine()
+                for left, right in spans:
+                    dst[a + left*4:a + right*4] = src[s + left*4:s + right*4]
+                    copied = True
+            if not copied:
+                raise ValueError("Paint an area to edit.")
+            data = _png(full)
+            if not data:
+                raise ValueError("Could not encode the edited image.")
+            out.append(data)
         return out
 
     def extra_json(self):
@@ -512,6 +543,7 @@ def redo_from(c, src):
 COSTERS["redo"] = lambda c, g: _img_cost(c, g, runs=1)
 NodeCanvas.TOOLS["redo"] = (RegionNode, "Redo Region")
 RUNNERS["redo"] = run_redo
-EXTRA_ENTRIES.append(("redo", "Redo region", "Re-draw only a boxed part of a picture; the rest stays identical", ("image", "text")))
+EXTRA_ENTRIES.append(("redo", "Redo region", "Precision edit with a box, brush or subject mask. Protect pixels outside the selection.", ("image", "text")))
 import node_canvas as _NC  # noqa: E402
 _NC.MENU_HOOKS.append(menu_hook)
+

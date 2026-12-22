@@ -211,6 +211,12 @@ class Review(W.QDialog):
             lock.accept(self.session,self.i)
             self.refresh(self.i)
             self.mode.setCurrentIndex(5)
+            from mot_twin import record
+            warning = record(getattr(self, "workspace", None), "IFC", str(self.session["root"]),
+                             {"face": int(self.i), "image": str(self.session["faces"][self.i]["accepted"])})
+            if warning:
+                self.message.setText(warning)
+                return
             self.message.setText("Approved and saved. Neighbouring cameras will use this view in their overlap.")
         except Exception as exc:
             self.message.setText(str(exc))
@@ -237,6 +243,7 @@ def start(s):
     except Exception as exc:
         s.status.setText(str(exc))
         return
+    workspace = getattr(s.c, "store", None)
     s.cancel = threading.Event()
     refs = list(dict.fromkeys([s.source]+s.state.get("approved",[])))
     output = s.c.win.outputs_dir()
@@ -246,5 +253,8 @@ def start(s):
         s.root = Path(session["root"])
         s.folder.setEnabled(True)
         s.status.setText("Review saved. Scan the same camera with the same references and resolution to reopen.")
-        Review(s,session).exec()
+        review = Review(s,session)
+        review.workspace = workspace
+        review.exec()
     s.run(lambda progress:lock.scan(cad,refs,n,output,s.cancel,progress),done,True)
+

@@ -132,6 +132,8 @@ class Studio(QDialog):
         self.memory = QCheckBox("Use Scene Memory V2")
         self.memory.setChecked(True)
         side.addWidget(self.memory)
+        from mot_twin import show_history
+        button(side, "Project approval history…", lambda: show_history(self, getattr(self.c, "store", None)))
         button(side,"Choose extra approved views…",self.extras)
         info = QLabel("Six 108° views · one fixed camera. AI fills unseen areas. Align the CAD camera with your reference. Larger exports can include upscaling. New memory scans cost extra.")
         info.setWordWrap(True)
@@ -292,3 +294,4 @@ def show(canvas,node=None):
     d.show()
     d.raise_()
     return d
+
