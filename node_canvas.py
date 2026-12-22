@@ -2395,6 +2395,8 @@ class NodeCanvas(QGraphicsView):
                     m.addAction("MOT Scene Lock…", lambda checked=False,n=it: scene_lock_ui.open_editor(self,n))
                 from mot_twin import edit_continuity
                 m.addAction("Project continuity…", lambda checked=False: edit_continuity(self, self.store))
+                from mot_twin import inspect_shot
+                m.addAction("Compare shots…", lambda checked=False: inspect_shot(self))
                 m.addAction("Run this node", lambda n=it: self.run_or_stop(n))
                 m.addAction("Run from this node (and everything after it)", lambda n=it: self.run_from(n))
                 if it.kind == "gen" and not it.busy:
