@@ -5076,7 +5076,14 @@ class NodeCanvas(QGraphicsView):
             processed = g.post_process(imgs)
         except Exception as exc:
             if getattr(g, "kind", "") == "redo":
-                self._finish(g, False, "Precision edit failed. " + str(exc))
+                note = ""
+                try:                                        # the picture was made (and may be paid for): keep it as a file, but never as the edited result
+                    kept = self.win.save_results(imgs, bt["w"]["name"] + " not applied")
+                    if kept:
+                        note = " The returned picture was kept, not applied: " + os.path.basename(str(kept[0]))
+                except Exception:
+                    note = " The returned picture could not be kept."
+                self._finish(g, False, "Precision edit failed. " + str(exc) + note)
                 return
             self.win.save_results(imgs, bt["w"]["name"])
             raise

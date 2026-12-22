@@ -1,3 +1,9 @@
+## 1.1.022
+
+- Precision Edit: brush and subject selections blend with a soft edge again. The blend stays inside the selection, so nothing outside it changes.
+- Precision Edit: if a returned picture cannot be applied, it is now kept as a separate "not applied" file, and the card says where.
+- Projects: if a workspace and its backup are both damaged, they are set aside and saving works again.
+
 ## 1.1.020
 
 - MOT 360 Studio V2 adds IFC Geometry Lock for Room and Site cameras. Scan six directions, review reference coverage and compare AI takes against depth edges before stitching.

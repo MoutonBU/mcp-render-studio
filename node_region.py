@@ -54,6 +54,27 @@ def paste_mask(orig, new, mask):
     return base
 
 
+def paste_inside(orig, new, mask):
+    """The new picture blended in along a soft edge that stays INSIDE the painted area: nothing outside it can change."""
+    import cv2
+    import numpy as np
+    base = orig.convertToFormat(QImage.Format.Format_ARGB32)
+    w, h = base.width(), base.height()
+    if new.width() != w or new.height() != h:
+        new = new.scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    top = new.convertToFormat(QImage.Format.Format_ARGB32)
+    m = mask.convertToFormat(QImage.Format.Format_Grayscale8)
+    grey = np.frombuffer(m.constBits(), np.uint8).reshape(h, m.bytesPerLine())[:, :w]
+    dist = cv2.distanceTransform((grey > 0).astype(np.uint8), cv2.DIST_L2, 5)
+    feather = max(1.0, min(min(w, h) * 0.012, float(min(dist.max(), min(w, h))) * 0.5))      # thin strokes get a narrower edge
+    alpha = np.rint(np.clip(dist / feather, 0, 1) * grey).astype(np.uint8)
+    top.setAlphaChannel(QImage(alpha.data, w, h, w, QImage.Format.Format_Grayscale8).copy())
+    p = QPainter(base)
+    p.drawImage(0, 0, top)
+    p.end()
+    return base
+
+
 def boxed_image(img, region):
     """A copy of the picture with the red box drawn on it (what the model is shown as picture 2)."""
     out = img.convertToFormat(QImage.Format.Format_RGB32)
@@ -360,7 +381,7 @@ class RegionNode(SourceOverlay, GenNode):
             new = QImage.fromData(bytes(b))
             if new.isNull():
                 raise ValueError("Could not read the generated image.")
-            comp = (paste_mask(cp, new, mask) if mask is not None else
+            comp = (paste_inside(cp, new, mask) if mask is not None else
                     paste_region(cp, new, region_in_crop(self.region, W, H, cr)))
             # Straight ARGB copies avoid blending the source alpha twice.
             full = orig.copy()

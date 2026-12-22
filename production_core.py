@@ -56,6 +56,23 @@ def save_workspace(path, payload):
     write_file(path, payload)
 
 
+def set_aside(path):
+    """Rename a file whose CONTENT is damaged, so it is kept and no longer blocks saving. An unreadable (locked) file is left alone."""
+    try:
+        read_workspace(path.read_bytes())
+    except (ValueError, TypeError):
+        import uuid
+        dest = Path(str(path)+".damaged-"+uuid.uuid4().hex[:8])
+        try:
+            path.rename(dest)
+            return [dest.name]
+        except OSError:
+            pass
+    except OSError:
+        pass
+    return []
+
+
 def load_workspace(canvas):
     path = Path(canvas.store)
     try:
@@ -72,7 +89,10 @@ def load_workspace(canvas):
                 write_file(str(path)+".damaged-"+uuid.uuid4().hex, path.read_bytes())
             write_file(path, raw)
         except (ValueError, TypeError, OSError):
-            canvas.win.toast("Workspace could not be read. Check the saved backups.")
+            kept = set_aside(path) + set_aside(backup)
+            canvas.win.toast("Workspace could not be read. " + (
+                "The damaged files were kept as " + ", ".join(kept) + " and you can save again."
+                if kept else "Check the saved backups."))
             return None
         canvas.win.toast("Recovered the previous workspace. Review the cards before rendering.")
         return data

@@ -28,6 +28,15 @@ class ProductionTests(TestCase):
                 core.save_workspace(path,b'{"nodes":[]}')
             self.assertEqual(path.read_bytes(),b'broken')
 
+    def test_both_damaged_still_saves(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/"x.json"
+            path.write_bytes(b'broken')
+            Path(str(path)+".previous").write_bytes(b'also broken')
+            self.assertIsNone(core.load_workspace(NS(store=path, win=NS(toast=Mock()))))
+            core.save_workspace(path,b'{"nodes":[]}')
+            self.assertEqual(sorted(p.read_bytes() for p in Path(tmp).glob("*.damaged-*")),[b'also broken',b'broken'])
+
     def test_preflight(self):
         c=NS(_lost_wires=[[10,3]],inputs_of=lambda n:[NS(out_type="audio",title="Voice",path="missing.wav")])
         self.assertEqual(len(core.issues(c,NS(nid=3,port_enabled=lambda t:False))),3)
