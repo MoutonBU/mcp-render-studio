@@ -2145,6 +2145,114 @@ def _shadow_pm(w, h, R, sel):
     return pm
 
 
+class ToolList(QListWidget):
+    MIME = "application/x-mot-workspace-tool"
+
+    def startDrag(self, actions):
+        from PySide6.QtCore import QMimeData
+        from PySide6.QtGui import QDrag
+        item = self.currentItem()
+        if not item:
+            return
+        drag = QDrag(self)
+        data = QMimeData()
+        data.setData(self.MIME, item.text().encode("utf-8"))
+        drag.setMimeData(data)
+        drag.setPixmap(item.icon().pixmap(32, 32))
+        drag.exec(Qt.CopyAction)
+
+
+class ToolBrowser(QWidget):
+    def __init__(self, canvas):
+        from PySide6.QtCore import QSize
+        super().__init__(canvas)
+        self.canvas = canvas
+        box = QVBoxLayout(self)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("<b>TOOLS</b>"))
+        row.addStretch()
+        close = QToolButton()
+        close.setText("×")
+        close.setAccessibleName("Close tools")
+        close.clicked.connect(lambda: canvas._quick["Tools"].setChecked(False))
+        row.addWidget(close)
+        box.addLayout(row)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search tools…")
+        self.search.setClearButtonEnabled(True)
+        box.addWidget(self.search)
+        self.category = QComboBox()
+        self.category.setAccessibleName("Tool category")
+        box.addWidget(self.category)
+        self.items = ToolList()
+        self.items.setAccessibleName("Workspace tools")
+        self.items.setIconSize(QSize(28, 28))
+        self.items.setSpacing(3)
+        self.items.setDragEnabled(True)
+        self.items.setDragDropMode(QListWidget.DragOnly)
+        self.items.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        box.addWidget(self.items)
+        self.note = QLabel()
+        self.note.setWordWrap(True)
+        self.note.setTextFormat(Qt.PlainText)
+        box.addWidget(self.note)
+        self.add = QPushButton("Add to canvas")
+        box.addWidget(self.add)
+        self.items.currentItemChanged.connect(self.describe)
+        self.items.itemActivated.connect(self.place)
+        self.add.clicked.connect(lambda: self.place(self.items.currentItem()))
+        self.search.returnPressed.connect(lambda: self.place(self.items.currentItem()))
+        self.search.textChanged.connect(self.filter)
+        self.category.currentIndexChanged.connect(self.filter)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        entries = self.canvas._entries(QPointF())
+        self.items.clear()
+        categories = set()
+        for title, detail, _, _ in entries:
+            category = entry_style(title)[1]
+            categories.add(category)
+            item = QListWidgetItem(QIcon(entry_tile(title, 28)), title)
+            item.setData(Qt.UserRole, (category, detail))
+            item.setToolTip(title + "\n" + detail)
+            self.items.addItem(item)
+        previous = self.category.currentText()
+        self.category.blockSignals(True)
+        self.category.clear()
+        self.category.addItems(["All tools"] + sorted(categories))
+        self.category.setCurrentIndex(max(0, self.category.findText(previous)))
+        self.category.blockSignals(False)
+        self.filter()
+
+    def filter(self):
+        words = self.search.text().casefold().split()
+        first = None
+        for i in range(self.items.count()):
+            item = self.items.item(i)
+            category, detail = item.data(Qt.UserRole)
+            text = " ".join((category, item.text(), detail)).casefold()
+            match = (self.category.currentIndex() <= 0 or category == self.category.currentText())
+            visible = match and all(word in text for word in words)
+            item.setHidden(not visible)
+            if visible and first is None:
+                first = item
+        self.items.setCurrentItem(first)
+        self.describe(first)
+
+    def describe(self, item):
+        self.add.setEnabled(item is not None)
+        self.note.setText(item.data(Qt.UserRole)[1] + "\n\nDrag onto the canvas or press Enter." if item else "No matches. Try another category or a shorter search.")
+
+    def place(self, item, pos=None):
+        if item is None or item.isHidden():
+            return
+        for title, _, _, action in self.canvas._entries(self.canvas._view_center() if pos is None else pos):
+            if title == item.text():
+                action()
+                return
+
+
 class CardProperties(QWidget):
     """Edit the existing card controls, keeping their validation and change handlers."""
     def __init__(self, canvas):
@@ -2377,13 +2485,22 @@ class NodeCanvas(QGraphicsView):
             action.triggered.connect(lambda checked=False: fn())
             self._quick[label] = action
 
+        tools = strip.addAction("Tools")
+        tools.setCheckable(True)
+        tools.setChecked(True)
+        self._quick["Tools"] = tools
+        self.browser_panel = ToolBrowser(self)
+        self.browser_panel.hide()
+        self._preferred_side = "Properties"
+        self._panel_wanted = {"Properties": True, "Tools": True}
+        tools.toggled.connect(lambda on: self._choose_panel("Tools", on))
         toggle = strip.addAction("Properties")
         toggle.setCheckable(True)
         toggle.setChecked(True)
         self._quick["Properties"] = toggle
         self.inspector = CardProperties(self)
         self.inspector.hide()
-        toggle.toggled.connect(self._place_properties)
+        toggle.toggled.connect(lambda on: self._choose_panel("Properties", on))
         add("+ Add", self.spotlight)
         add("Import", self.add_images_dialog)
         strip.addSeparator()
@@ -2407,15 +2524,36 @@ class NodeCanvas(QGraphicsView):
         self._place_properties()
         strip.setGeometry(0, 0, self.width(), 44)
 
+    def _choose_panel(self, key, on):
+        self._panel_wanted[key] = on
+        if on:
+            self._preferred_side = key
+        self._place_properties()
+
     def _place_properties(self):
-        width = min(302, max(0, self.width() - 360))
-        if not self._quick["Properties"].isChecked() or width < 225:
-            width = 0
+        room = self.width() - 360
+        left = 244 if self._panel_wanted["Tools"] and room >= 244 else 0
+        width = min(302, room) if self._panel_wanted["Properties"] and room >= 225 else 0
+        if left + width > room and left and width:
+            hidden = "Tools" if self._preferred_side == "Properties" else "Properties"
+            if hidden == "Tools":
+                left = 0
+            else:
+                width = 0
+        for key, size in (("Tools", left), ("Properties", width)):
+            action = self._quick[key]
+            action.blockSignals(True)
+            action.setChecked(bool(size))
+            action.blockSignals(False)
+        self.browser_panel.setGeometry(0, 44, left, max(0, self.height()-44))
+        self.browser_panel.setVisible(bool(left))
+        self.browser_panel.raise_()
+        self.bar.move(left + 16, self.bar.y())
         self.inspector.setGeometry(self.width() - width, 44, width, max(0, self.height()-44))
         self.inspector.setVisible(bool(width))
         self.inspector.raise_()
-        if self.viewportMargins().right() != width or self.viewportMargins().top() != 44:
-            self.setViewportMargins(0, 44, width, 0)
+        if self.viewportMargins().left() != left or self.viewportMargins().right() != width or self.viewportMargins().top() != 44:
+            self.setViewportMargins(left, 44, width, 0)
         self._refresh_actions()
 
     def _style_actions(self):
@@ -2571,7 +2709,7 @@ class NodeCanvas(QGraphicsView):
             self.action_strip.setGeometry(0, 0, self.width(), 44)
             self.action_strip.raise_()
         self.bar.adjustSize()
-        self.bar.move(16, max(48, (self.height() - self.bar.height()) // 2))
+        self.bar.move(self.viewportMargins().left() + 16, max(48, (self.height() - self.bar.height()) // 2))
         self.hint.setGeometry(0, 0, self.width(), max(40, self.height() - 24))
         if getattr(self, "start", None) is not None:
             self.start.setVisible(not self.nodes)
@@ -3615,7 +3753,7 @@ class NodeCanvas(QGraphicsView):
         super().keyReleaseEvent(e)
 
     def dragEnterEvent(self, e):
-        if e.mimeData().hasUrls() or e.mimeData().hasImage():
+        if e.source() is self.browser_panel.items or e.mimeData().hasUrls() or e.mimeData().hasImage():
             e.acceptProposedAction()
 
     def dragMoveEvent(self, e):
@@ -3624,6 +3762,12 @@ class NodeCanvas(QGraphicsView):
     def dropEvent(self, e):
         pos = self.mapToScene(e.position().toPoint())
         md = e.mimeData()
+        if e.source() is self.browser_panel.items and md.hasFormat(ToolList.MIME):
+            item = self.browser_panel.items.currentItem()
+            if item and bytes(md.data(ToolList.MIME)) == item.text().encode("utf-8"):
+                self.browser_panel.place(item, pos)
+                e.acceptProposedAction()
+            return
         if md.hasUrls():
             for i, u in enumerate(md.urls()):
                 if u.isLocalFile():
