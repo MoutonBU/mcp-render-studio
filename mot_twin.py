@@ -162,3 +162,86 @@ def edit_finishes(parent, workspace):
             draft = value
     except (OSError, sqlite3.Error, ValueError) as exc:
         W.QMessageBox.warning(parent, "Project finishes", str(exc))
+
+
+def surface_colour(image, x, y):
+    """Median RGB in a clipped 9x9 patch of the original image."""
+    from statistics import median
+    pixels = [image.pixelColor(i, j)
+              for j in range(max(0, y-4), min(image.height(), y+5))
+              for i in range(max(0, x-4), min(image.width(), x+5))]
+    samples = [p.getRgb()[:3] for p in pixels if p.alpha() >= 128]
+    return tuple(round(median(c)) for c in zip(*samples)) if samples else None
+
+
+def compare_finishes(parent, master):
+    from PySide6 import QtWidgets as W, QtGui as G, QtCore as C
+    path, _ = W.QFileDialog.getOpenFileName(
+        parent, "Choose a render to compare", "", "Images (*.png *.jpg *.jpeg *.webp)")
+    if not path:
+        return
+    dialog = W.QDialog(parent)
+    dialog.setWindowTitle("Compare finishes · local")
+    layout = W.QVBoxLayout(dialog)
+    layout.addWidget(W.QLabel("Click the same surface in both images. Match lighting and avoid edges or reflections."))
+    pair = W.QHBoxLayout()
+    layout.addLayout(pair)
+    result = W.QLabel("Samples use the median colour of a 9 × 9 pixel area.")
+    layout.addWidget(result)
+    samples = [None, None]
+
+    class Panel(W.QWidget):
+        def __init__(self, image, index):
+            super().__init__()
+            self.image, self.index = image, index
+            self.point = None
+            self.setMinimumSize(220, 180)
+            self.setCursor(C.Qt.CursorShape.CrossCursor)
+
+        def frame(self):
+            size = self.image.size().scaled(self.size(), C.Qt.AspectRatioMode.KeepAspectRatio)
+            rect = C.QRect(C.QPoint(), size)
+            rect.moveCenter(self.rect().center())
+            return rect
+
+        def paintEvent(self, event):
+            painter = G.QPainter(self)
+            frame = self.frame()
+            painter.drawImage(frame, self.image)
+            if self.point is not None:
+                u, v = self.point
+                center = C.QPointF(frame.x()+u*frame.width(), frame.y()+v*frame.height())
+                for colour, width in (("black", 4), ("white", 2)):
+                    painter.setPen(G.QPen(G.QColor(colour), width))
+                    painter.drawEllipse(center, 7, 7)
+            painter.end()
+
+        def mousePressEvent(self, event):
+            r, pos = self.frame(), event.position()
+            if not C.QRectF(r).contains(pos) or r.isEmpty():
+                return
+            u, v = (pos.x()-r.x())/r.width(), (pos.y()-r.y())/r.height()
+            self.point = u, v
+            samples[self.index] = surface_colour(self.image, int(u*self.image.width()), int(v*self.image.height()))
+            self.update()
+            if None in samples:
+                result.setText("Choose an opaque surface in each image.")
+                return
+            a, b = samples
+            delta = max(abs(i-j) for i, j in zip(a, b))
+            result.setText(f"Reference {G.QColor(*a).name()}    Render {G.QColor(*b).name()}    "
+                           f"Largest RGB channel difference {delta}/255 · Lighting can affect this value.")
+
+    for index, filename in enumerate((master, path)):
+        reader = G.QImageReader(str(filename))
+        reader.setAutoTransform(True)
+        image = reader.read()
+        if image.isNull():
+            W.QMessageBox.warning(parent, "Compare finishes", reader.errorString())
+            return
+        column = W.QVBoxLayout()
+        pair.addLayout(column, 1)
+        column.addWidget(W.QLabel(("Approved reference", "Render")[index]))
+        column.addWidget(Panel(image, index), 1)
+    dialog.resize(960, 550)
+    dialog.exec()
