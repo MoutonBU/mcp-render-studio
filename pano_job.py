@@ -1,6 +1,7 @@
 """Six fixed-eye cameras, local CAD rendering and sequential overlap-guided generation."""
 import hashlib
 import io
+import json
 import math
 from pathlib import Path
 import secrets
@@ -92,6 +93,58 @@ def quote(key,model,tier,cad,memory,count=6,extra=0):
     return render_pricing.describe(cloud.estimate(key,model,body,tier=tier,opts=opts),count)
 
 
+def signature(source,outdoor,model,tier,fov,cad,state,finishes=""):
+    """Everything that decides how the six views look. A run is only continued when all of it is the same
+    (panorama size is left out: it only changes the blending)."""
+    parts = [sl.identity(source),bool(outdoor),str(model),str(tier),bool(state.get("memory")),str(finishes),
+             [sl.identity(v) for v in state.get("approved",[]) if Path(v).is_file()]]
+    digest = hashlib.sha256()
+    if cad:
+        mesh,scene,eye,axes = cad
+        parts += ["cad",scene,np.round(np.asarray(eye,float),3).tolist(),np.round(np.asarray(axes,float),4).tolist()]
+        for data in mesh:
+            digest.update(np.ascontiguousarray(data).tobytes())
+    else:
+        parts += ["photo",fov]
+    digest.update(json.dumps(parts).encode())
+    return digest.hexdigest()
+
+
+def finished_view(folder,n=None):
+    """The finished picture of one direction, or None when it is missing or unreadable."""
+    try:
+        with Image.open(Path(folder)/"face.png") as im:
+            image = np.asarray(im.convert("RGB"))
+    except (OSError,ValueError,SyntaxError):
+        return None
+    return image if n is None or image.shape[:2]==(n,n) else None
+
+
+def unfinished(outputs,sig):
+    """The newest run of exactly this job that has finished views but no panorama: (folder, views done)."""
+    found = []
+    for job in Path(outputs).glob("MOT 360 */job.json"):
+        root = job.parent
+        try:
+            if json.loads(job.read_text(encoding="utf-8")).get("signature")!=sig or (root/"MOT 360.jpg").exists():
+                continue
+            done = 0
+            while done<6 and finished_view(root/p.NAMES[done]) is not None:
+                done += 1
+            if done:
+                found.append((job.stat().st_mtime,str(root),done))
+        except (OSError,ValueError,AttributeError):
+            continue
+    if not found:
+        return None,0
+    _,root,done = max(found)
+    return Path(root),done
+
+
+def remember(root,sig):
+    (Path(root)/"job.json").write_text(json.dumps(dict(signature=sig)),encoding="utf-8")
+
+
 def render(canvas,source,root,outdoor,model,tier,width,fov,cad,state,key,stop,progress,locked=None):
     import cloud_client as cloud
     import scene_memory as sm
@@ -123,6 +176,11 @@ def render(canvas,source,root,outdoor,model,tier,width,fov,cad,state,key,stop,pr
         if locked and index!=locked[0]:
             continue
         check()
+        done = None if locked else finished_view(root/name,n)
+        if done is not None:                                  # already paid for in an earlier try of this same job
+            progress(f"{index+1}/6 · {name} already done")
+            frames.append(done)
+            continue
         progress(f"{index+1}/6 · Preparing {name}")
         folder = root/name
         folder.mkdir(exist_ok=True)
@@ -235,7 +293,9 @@ def render(canvas,source,root,outdoor,model,tier,width,fov,cad,state,key,stop,pr
             dest = folder/("take-"+uuid4().hex+".png")
             dest.write_bytes(p.png(image))
             return str(dest)
-        (folder/"face.png").write_bytes(p.png(image))
+        part = folder/"face.part"
+        part.write_bytes(p.png(image))
+        part.replace(folder/"face.png")                       # never leave half a picture to be reused
         frames.append(image)
     check()
     progress("Blending six overlapping views…")

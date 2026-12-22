@@ -50,6 +50,16 @@ jobs:
           echo "BASE=$BASE" >> "$GITHUB_ENV"
       - if: env.KIND == 'full'
         run: pip install -r requirements.txt
+      - name: Run the tests (a failing test stops the release)
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          pip install -r requirements.txt pytest
+          # some tests call "ffmpeg" by name: put the bundled one on the path
+          mkdir -p "$RUNNER_TEMP/testbin"
+          cp "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" "$RUNNER_TEMP/testbin/ffmpeg.exe"
+          PATH="$(cygpath -u "$RUNNER_TEMP")/testbin:$PATH" python -m pytest -q -p no:cacheprovider test_*.py
       - name: Version files
         shell: bash
         run: |

@@ -293,7 +293,17 @@ def show(c):
         btn = W.QPushButton(label)
         btn.clicked.connect(lambda checked=False,key=label:change(key))
         bar.addWidget(btn)
-    for label,layout,fn in (("Check inputs",bar,check),("Run next",bar,run),("Locate file…",files,locate)):
+    def forget():
+        if not getattr(c, "_lost_wires", []):
+            report.setPlainText("There are no broken connections.")
+            return
+        if W.QMessageBox.question(d,"Broken connections",f"Remove {len(c._lost_wires)} saved connection(s) that could not be restored?\nCards and files are not touched.",
+                                  W.QMessageBox.Yes|W.QMessageBox.No,W.QMessageBox.No) == W.QMessageBox.Yes:
+            c._forget_lost(lambda a,b: True)
+            c._save_t.start(700)
+            check()
+
+    for label,layout,fn in (("Check inputs",bar,check),("Run next",bar,run),("Locate file…",files,locate),("Remove broken connections",files,forget)):
         btn = W.QPushButton(label)
         btn.clicked.connect(fn)
         layout.addWidget(btn)

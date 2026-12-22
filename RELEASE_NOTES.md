@@ -1,8 +1,24 @@
+## 1.1.023
+
+- MOT 360 Studio: if a run stops or fails, press generate again to continue it. Finished views are not paid for again. You can still start a fresh run.
+- MOT 360 Studio: cleaner seams. Fine detail now changes over within a few degrees between views, so far fewer lines show twice, while light and colour still blend smoothly.
+- Precision Edit: an empty or too small selection is now refused before anything is paid.
+- Workspace: a saved connection that could not be restored no longer blocks a card after you connect it again. Production has a new "Remove broken connections" button.
+
 ## 1.1.022
 
 - Precision Edit: brush and subject selections blend with a soft edge again. The blend stays inside the selection, so nothing outside it changes.
 - Precision Edit: if a returned picture cannot be applied, it is now kept as a separate "not applied" file, and the card says where.
 - Projects: if a workspace and its backup are both damaged, they are set aside and saving works again.
+
+## 1.1.021
+
+- Workspace: new layouts, a Tools sidebar, a Properties panel, command search, saved views and a detachable viewer.
+- Quick actions under a selected card, a version gallery, full-screen compare, model search and collapsible groups.
+- Precision Edit: change only a painted or selected area of a picture.
+- Production: project recovery, input checks, a queue and diagnostics.
+- Shot comparison, project continuity notes, finish samples and approval history.
+- Audio: optional picture references, and video dubbing and translation with Seed Audio 1.5.
 
 ## 1.1.020
 

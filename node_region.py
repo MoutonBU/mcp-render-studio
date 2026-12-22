@@ -460,6 +460,29 @@ def _plan_crop(g, sp, mask):
 CROP_NOTE = "\nPicture 1 is a close-up crop of a larger picture: keep its exact framing and edges, and redo only the area as asked."
 
 
+def selection_problem(picture, region, mask_path=""):
+    """Why this selection cannot be edited, or None. Checked BEFORE the run, so a bad selection never costs credits."""
+    import math
+    img = QImage(picture or "")
+    if img.isNull():
+        return "The connected picture cannot be read. Connect it again."
+    W, H = img.width(), img.height()
+    if mask_path:
+        import numpy as np
+        mask = QImage(mask_path).convertToFormat(QImage.Format.Format_Grayscale8)
+        if mask.isNull():
+            return "The painted selection cannot be read. Select the area again."
+        mask = mask.scaled(W, H)
+        grey = np.frombuffer(mask.constBits(), np.uint8).reshape(H, mask.bytesPerLine())[:, :W]
+        if not grey.any():
+            return "The selection is empty. Paint the area to edit."
+    elif region:
+        x, y, right, bottom = region
+        if min(math.floor(right * W) - math.ceil(x * W), math.floor(bottom * H) - math.ceil(y * H)) < 4:
+            return "The box is too small. Draw a larger selection."
+    return None
+
+
 def run_redo(c, g):
     w = c.win.workflow_by_name(g.model.currentText())
     pics = pics_in(c, g)
@@ -472,6 +495,11 @@ def run_redo(c, g):
     subject = g.subject.text().strip()
     if not g.region and not subject and not g.mask_file():
         g.status.setText("Press Select region... and draw a box, or type what to redo, or paint the area.")
+        return False
+    painted = g.paint_path if g.paint_path and os.path.exists(g.paint_path) else ""
+    problem = selection_problem(pics[0].path, None if painted or subject else g.region, painted)
+    if problem:
+        g.status.setText(problem)
         return False
     texts, _l, _p = c._gather(g)
     own = "\n".join(texts + ([g.prompt.toPlainText().strip()] if g.prompt.toPlainText().strip() else []))
@@ -530,6 +558,10 @@ def run_redo(c, g):
 def _go_sam(c, g, w, pics, own, folder):
     from types import SimpleNamespace
     mf = g.mask_file()
+    problem = selection_problem(pics[0].path, None, mf) if mf else "The painted selection cannot be read. Select the area again."
+    if problem:                                                  # an outline SAM 3 just made can be empty too
+        c._finish(g, False, problem)
+        return False
     mask = QImage(mf)
     img = QImage(pics[0].path)
     mp = os.path.join(folder, "region_%s.png" % time.strftime("%Y%m%d_%H%M%S"))

@@ -4008,6 +4008,9 @@ class NodeCanvas(QGraphicsView):
             for w in [w for w in self.wires if w.dst is dst]:
                 self._drop_wire(w)
         w = Wire(src, dst, slot)
+        if not getattr(self, "_loading", False):              # wired again by hand: the old connection that could not be restored is settled
+            here = {n.nid: n for n in self.nodes}
+            self._forget_lost(lambda a, b: b == dst.nid and (a not in here or here[a].out_type == src.out_type))
         if getattr(src, "folded", False) or getattr(dst, "folded", False):
             w.hide()
         self.scene().addItem(w)
@@ -4025,6 +4028,15 @@ class NodeCanvas(QGraphicsView):
                 self._downstream(w.dst, seen)
         return seen
 
+    def _forget_lost(self, gone):
+        """Drops saved connections that could not be restored, where gone(source id, target id) says so (they otherwise block the card for ever)."""
+        pairs = list(getattr(self, "_lost_wires", []))
+        slots = list(getattr(self, "_lost_slots", []))
+        slots += [None] * (len(pairs) - len(slots))
+        keep = [(p, s) for p, s in zip(pairs, slots) if not gone(p[0], p[1])]
+        if len(keep) != len(pairs):
+            self._lost_wires, self._lost_slots = [p for p, _ in keep], [s for _, s in keep]
+
     def delete_selected(self):
         for it in list(self.scene().selectedItems()):
             if isinstance(it, Wire):
@@ -4035,6 +4047,7 @@ class NodeCanvas(QGraphicsView):
                     self._drop_wire(w)
                 self.nodes.remove(it)
                 self.scene().removeItem(it)
+                self._forget_lost(lambda a, b, nid=it.nid: nid in (a, b))
         self.hint.setVisible(not self.nodes)
         if getattr(self, "start", None) is not None:
             self.start.setVisible(not self.nodes)

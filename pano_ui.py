@@ -252,30 +252,79 @@ class Studio(QDialog):
         state = dict(memory=self.memory.isChecked(),approved=list(self.state.get("approved",[])))
         fov = self.lens.value()
         self.cancel = threading.Event()
+        source = self.source
+        try:
+            cad = pano_job.snapshot(self.c,outdoor) if use_cad else None
+        except Exception as ex:
+            self.status.setText(str(ex))
+            return
         def price(progress):
-            progress("Checking the price for six images…")
+            nonlocal cad
+            progress("Checking for finished views and the price…")
+            if cad and isinstance(cad[0],list):
+                cad = (pano_job.site_mesh(cad[0]),*cad[1:])
+            from mot_twin import finish_prompt
+            sig = pano_job.signature(source,outdoor,model,tier,fov,cad,state,
+                                     finish_prompt(getattr(self.c,"store",None)))
+            old,done = pano_job.unfinished(self.c.win.outputs_dir(),sig)
+            def estimate(count):
+                if not count:
+                    return "No new images to pay for"
+                try:
+                    return pano_job.quote(key,model,tier,use_cad,state["memory"],count)
+                except Exception:
+                    return "Estimate unavailable"
+            return sig,old,done,estimate(6-done),estimate(6) if done else ""
+        def confirm(value):
+            sig,old,done,cost,full = value
             try:
-                return pano_job.quote(key,model,tier,use_cad,state["memory"])
-            except Exception:
-                return "Estimate unavailable"
-        def confirm(estimate):
-            try:
-                cad = pano_job.snapshot(self.c,outdoor) if use_cad else None
                 note = ""
                 if state["memory"]:
                     note = "Scene Memory scans are extra. Approved views for scanning: "+str(1+len(state["approved"]))
-                self.status.setText(estimate)
-                if QMessageBox.question(self,"Generate panorama?",
-                    f"Six cloud images · {self.model.currentText()} · {tier} each\n{estimate}\n{note}\nSend the reference and guides and start generation?",
-                    QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:
+                self.status.setText(cost)
+                root = self.ask(old,done,cost,full,tier,note)
+                if root is False:
                     return
-                self.root = Path(tempfile.mkdtemp(prefix="MOT 360 ",dir=self.c.win.outputs_dir()))
+                if root is None:
+                    root = Path(tempfile.mkdtemp(prefix="MOT 360 ",dir=self.c.win.outputs_dir()))
+                pano_job.remember(root,sig)
+                self.root = root
                 self.folder.setEnabled(True)
-                self.run(lambda progress:pano_job.render(self.c,self.source,self.root,outdoor,model,tier,width,
-                         fov,cad,state,key,self.cancel,progress),self.load,True)
+                def task(progress):
+                    try:
+                        return pano_job.render(self.c,source,root,outdoor,model,tier,width,
+                                               fov,cad,state,key,self.cancel,progress)
+                    except Exception as ex:
+                        raise RuntimeError(str(ex)+"\nFinished views are kept. Press generate again to continue without paying for them twice.") from ex
+                self.run(task,self.load,True)
             except Exception as ex:
                 self.status.setText(str(ex))
         self.run(price,confirm)
+
+    def ask(self,old,done,cost,full,tier,note):
+        """False = cancel, None = a new run, a folder = continue that run."""
+        box = QMessageBox(self)
+        box.setWindowTitle("Generate panorama?")
+        resume = None
+        if old:
+            resume = box.addButton(f"Continue ({6-done} to make)",QMessageBox.ButtonRole.AcceptRole)
+            fresh = box.addButton("Start again (6 new)",QMessageBox.ButtonRole.ActionRole)
+            text = (f"{done} of 6 views are already finished from an earlier try with the same settings.\n\n"
+                    f"Continue: {cost}\nStart again: {full}\n\n{self.model.currentText()} · {tier} per view\n{note}")
+        else:
+            fresh = box.addButton("Generate",QMessageBox.ButtonRole.AcceptRole)
+            text = (f"Six cloud images · {self.model.currentText()} · {tier} each\n{cost}\n{note}\n"
+                    "Send the reference and guides and start generation?")
+        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(cancel)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(text)
+        box.exec()
+        clicked = box.clickedButton()
+        box.deleteLater()
+        if resume is not None and clicked is resume:
+            return old
+        return None if clicked is fresh else False
 
     def reject(self):
         if self.busy:

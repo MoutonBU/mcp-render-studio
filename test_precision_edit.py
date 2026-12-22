@@ -59,3 +59,14 @@ class PrecisionEditTests(TestCase):
         node_canvas.NodeCanvas._accept_images(canvas, card, [b"img"], None, None)
         canvas.win.save_results.assert_called_once_with([b"img"], "edit not applied")
         self.assertIn("kept.png", canvas._finish.call_args[0][2])
+
+    def test_bad_selection_is_refused_before_the_run(self):
+        with TemporaryDirectory() as tmp:
+            pic, empty = str(Path(tmp)/"p.png"), str(Path(tmp)/"m.png")
+            image = QImage(200, 100, QImage.Format.Format_Grayscale8)
+            image.fill(0)
+            image.save(pic)
+            image.save(empty)
+            self.assertIn("empty", node_region.selection_problem(pic, None, empty))
+            self.assertIn("too small", node_region.selection_problem(pic, (.5, .5, .505, .9)))
+            self.assertIsNone(node_region.selection_problem(pic, (.2, .2, .6, .6)))

@@ -2,24 +2,33 @@
 import ctypes as C
 
 KERNEL = r"""
-extern "C" __global__ void panorama(unsigned char* faces,float* axes,unsigned char* out,
-                                   int n,int w,int start,float tangent){
+extern "C" __global__ void panorama(unsigned char* faces,unsigned char* lows,float* axes,unsigned char* out,
+                                   int n,int w,int start,float tangent,float seam){
     int i=blockDim.x*blockIdx.x+threadIdx.x;
     if(i>=w*(w/4))return;
     float a=((i%w+.5f)/w-.5f)*6.28318530718f;
     float b=((start+i/w+.5f)*2/w-.5f)*3.14159265359f;
     float x=cosf(b)*sinf(a),y=sinf(b),z=cosf(b)*cosf(a);
-    float sum[3]={0,0,0},weight=0;
+    float edge[6],nearest=9.f;
     for(int j=0;j<6;j++){
         float* m=axes+j*9;
         float d=(m[6]*x+m[7]*y+m[8]*z)*tangent;
-        if(d<=0)continue;
+        edge[j]=9.f;
+        if(d>0)edge[j]=fmaxf(fabsf(m[0]*x+m[1]*y+m[2]*z),fabsf(m[3]*x+m[4]*y+m[5]*z))/d;
+        nearest=fminf(nearest,edge[j]);
+    }
+    float base[3]={0,0,0},detail[3]={0,0,0},weight=0,sharp=0;
+    for(int j=0;j<6;j++){
+        float e=edge[j];
+        if(e>=1)continue;
+        float* m=axes+j*9;
+        float d=(m[6]*x+m[7]*y+m[8]*z)*tangent;
         float u=(m[0]*x+m[1]*y+m[2]*z)/d;
         float v=(m[3]*x+m[4]*y+m[5]*z)/d;
-        float e=fmaxf(fabsf(u),fabsf(v));
-        if(e>=1)continue;
         float t=fminf(1.f,(1-e)*12.f);
+        float s=t*fmaxf(0.f,1-(e-nearest)/seam);
         weight+=t;
+        sharp+=s;
         u=fmaxf(0.f,(u+1)*.5f*n-.5f);
         v=fmaxf(0.f,(v+1)*.5f*n-.5f);
         int l=(int)u,h=(int)v;
@@ -28,10 +37,17 @@ extern "C" __global__ void panorama(unsigned char* faces,float* axes,unsigned ch
         int dx=l+1<n?3:0,dy=h+1<n?n*3:0;
         for(int c=0;c<3;c++){
             unsigned char* f=faces+p+c;
-            sum[c]+=t*((1-fy)*((1-fx)*f[0]+fx*f[dx])+fy*((1-fx)*f[dy]+fx*f[dy+dx]));
+            unsigned char* g=lows+p+c;
+            float full=(1-fy)*((1-fx)*f[0]+fx*f[dx])+fy*((1-fx)*f[dy]+fx*f[dy+dx]);
+            float low=(1-fy)*((1-fx)*g[0]+fx*g[dx])+fy*((1-fx)*g[dy]+fx*g[dy+dx]);
+            base[c]+=t*low;
+            detail[c]+=s*(full-low);
         }
     }
-    for(int c=0;c<3;c++)out[3*i+c]=(unsigned char)(sum[c]/weight+.5f);
+    for(int c=0;c<3;c++){
+        float value=base[c]/weight+detail[c]/sharp;
+        out[3*i+c]=(unsigned char)(fminf(255.f,fmaxf(0.f,value))+.5f);
+    }
 }
 """
 
@@ -41,12 +57,12 @@ def compile_kernel():
     return program(KERNEL)
 
 
-def run(index,faces,axes,image,code,tangent):
+def run(index,faces,lows,axes,image,code,tangent,seam):
     w = image.shape[1]
     start = index*(w//4)
     out = image[start:start+w//4]
-    launch(index,code,b"panorama",(faces,axes),out,w*(w//4),
-           [C.c_int(faces.shape[1]),C.c_int(w),C.c_int(start),C.c_float(tangent)])
+    launch(index,code,b"panorama",(faces,lows,axes),out,w*(w//4),
+           [C.c_int(faces.shape[1]),C.c_int(w),C.c_int(start),C.c_float(tangent),C.c_float(seam)])
 
 
 def launch(index,code,name,inputs,out,threads,params,clear=False):

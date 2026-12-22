@@ -63,3 +63,54 @@ class PanoramaTests(unittest.TestCase):
             Image.new("RGB",(128,90)).save(image)
             with self.assertRaises(ValueError):
                 pano_web.export(image,dest)
+
+
+class ResumeTests(unittest.TestCase):
+    def test_failed_run_continues_without_paying_twice(self):
+        import io
+        import threading
+        from types import SimpleNamespace as NS
+        with tempfile.TemporaryDirectory() as folder:
+            outputs = Path(folder)
+            source = outputs/"render.png"
+            Image.new("RGB",(160,90),(90,120,150)).save(source)
+            data = io.BytesIO()
+            Image.new("RGB",(64,64),(120,130,140)).save(data,"PNG")
+            calls = []
+
+            def generate(*args,**kwargs):
+                if len(calls)==3:
+                    raise RuntimeError("network down")
+                calls.append(args)
+                return [data.getvalue()]
+
+            def run(root):
+                return pano_job.render(NS(store=None),str(source),root,False,"m","1K",512,70,None,
+                                       {"memory":False},"key",threading.Event(),lambda s:None)
+
+            sig = pano_job.signature(str(source),False,"m","1K",70,None,{"memory":False})
+            root = outputs/"MOT 360 a"
+            root.mkdir()
+            pano_job.remember(root,sig)
+            with patch("cloud_client.generate",side_effect=generate), patch("pano_cuda.compile_kernel",side_effect=OSError()):
+                with self.assertRaises(RuntimeError):
+                    run(root)
+                self.assertEqual(pano_job.unfinished(outputs,sig),(root,3))
+                calls.append(None)                      # the network is back
+                run(root)
+            self.assertEqual(len(calls)-1,6)            # six paid views in total, none twice
+            self.assertEqual(pano_job.unfinished(outputs,sig),(None,0))
+
+    def test_other_settings_start_a_new_run(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder)/"render.png"
+            Image.new("RGB",(16,16)).save(source)
+            args = dict(source=str(source),outdoor=False,model="m",tier="1K",fov=70,cad=None,state={"memory":False})
+            base = pano_job.signature(**args)
+            for change in (dict(model="other"),dict(tier="2K"),dict(fov=60),dict(outdoor=True)):
+                self.assertNotEqual(pano_job.signature(**dict(args,**change)),base)
+            mesh = (np.zeros((3,3),np.float32),np.array([[0,1,2]]),np.zeros((1,3),np.uint8))
+            cad = (mesh,"room:a",[0,0,0],np.eye(3))
+            painted = ((mesh[0],mesh[1],np.full((1,3),9,np.uint8)),"room:a",[0,0,0],np.eye(3))
+            self.assertNotEqual(pano_job.signature(**dict(args,cad=cad)),pano_job.signature(**dict(args,cad=painted)))
+            self.assertIsNone(pano_job.finished_view(folder))

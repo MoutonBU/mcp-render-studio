@@ -66,3 +66,10 @@ class ProductionTests(TestCase):
         result=core.diagnostics("http://localhost:8188",{"Loaded","Missing"})
         for word in ("GPU A","GPU B","Missing node types · Missing"):
             self.assertIn(word,result)
+
+class LostWireTests(TestCase):
+    def test_deleted_or_rewired_cards_stop_blocking(self):
+        import node_canvas
+        canvas = NS(_lost_wires=[[1,3],[2,3],[4,5]], _lost_slots=[0,1,None])
+        node_canvas.NodeCanvas._forget_lost(canvas, lambda a,b: b==3 and a==1)
+        self.assertEqual((canvas._lost_wires,canvas._lost_slots),([[2,3],[4,5]],[1,None]))
