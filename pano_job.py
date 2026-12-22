@@ -98,6 +98,8 @@ def render(canvas,source,root,outdoor,model,tier,width,fov,cad,state,key,stop,pr
     import scene_v2
     import mot_studio_render as M
     root = Path(root)
+    from mot_twin import finish_prompt
+    finishes = finish_prompt(getattr(canvas, "store", None))
     stamp = sl.identity(source)
     if cad and isinstance(cad[0],list):
         cad = (site_mesh(cad[0]),*cad[1:])
@@ -208,7 +210,7 @@ def render(canvas,source,root,outdoor,model,tier,width,fov,cad,state,key,stop,pr
                   "Picture 2 is the approved appearance reference. Do not copy its composition or duplicate objects. "
                   + ("Match the CAD geometry in picture 1. Picture 3 gives its depth, near white. Replace clay surfaces with matching finishes. "
                      if cad else "Fill blank grey regions with plausible unseen surroundings of this same place. Keep existing pixels aligned. ")
-                  +memory)
+                  +memory+finishes)
         check()
         if locked:
             prompt += ("\nGeometry lock. Picture 1 fixes perspective and silhouettes. Picture 4 shows lime depth edges and any approved overlap strips. "
