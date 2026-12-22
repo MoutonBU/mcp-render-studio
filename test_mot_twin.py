@@ -144,3 +144,44 @@ class TestTwin(unittest.TestCase):
         self.assertEqual(continuity_prompt(self.path.with_name("B.json")), "")
         self.twin.approve("continuity", "Project continuity", dict(data, enabled=False))
         self.assertEqual(continuity_prompt(self.path), "")
+
+    def test_shot_delta(self):
+        import numpy as np
+        from mot_twin import shot_delta
+        a = np.zeros((100,100,4), np.uint8)
+        a[:,:,3] = 255
+        b = a.copy()
+        b[10:20,30:40,0] = 255
+        self.assertEqual((shot_delta(a,b)>24).sum(), 100)
+        self.assertEqual(shot_delta(b,a)[12,32], 255)
+        a[:,:,3] = b[:,:,3] = 0
+        self.assertFalse(shot_delta(a,b).any())
+        with self.assertRaises(ValueError):
+            shot_delta(a,b[:50])
+
+    @unittest.skipUnless(__import__("os").environ.get("QT_QPA_PLATFORM") == "offscreen", "Qt smoke test")
+    def test_shot_dialog(self):
+        from unittest.mock import patch
+        from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
+        from mot_twin import inspect_shot
+        app = W.QApplication.instance() or W.QApplication([])
+        paths, results = [], []
+        for level in (0, 50):
+            im = G.QImage(32, 32, G.QImage.Format_RGBA8888)
+            im.fill(G.QColor(level, 0, 0))
+            path = str(self.path.with_name(f"frame-{level}.png"))
+            self.assertTrue(im.save(path))
+            paths.append((path,""))
+        def check():
+            d = app.activeModalWidget()
+            try:
+                for value in (24, 51):
+                    d.findChild(W.QSlider).setValue(value)
+                    results.append(" ".join(x.text() for x in d.findChildren(W.QLabel)))
+            finally:
+                d.close()
+        with patch.object(W.QFileDialog, "getOpenFileName", side_effect=paths):
+            C.QTimer.singleShot(0,check)
+            inspect_shot(None)
+        self.assertIn("100.00%",results[0])
+        self.assertIn("· 0.00%",results[1])
