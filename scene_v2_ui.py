@@ -83,6 +83,7 @@ def editor(g):
     if g.busy or getattr(g,"_detail_busy",False) or getattr(g,"_site_pending",None):
         return
     c = g.canvas
+    workspace = getattr(c, "store", None)
     master = reference(g)
     target = target_for(c,g)
     if not master or not Path(master).is_file():
@@ -216,3 +217,8 @@ def editor(g):
         from scene_lock_ui import update_button
         update_button(g)
         c.touch()
+        from mot_twin import record
+        warning = record(workspace, "Scene Memory", str(master), {"master": str(master), "approved": list(map(str, extras))})
+        if warning:
+            QMessageBox.warning(c, "Approval history", warning)
+
