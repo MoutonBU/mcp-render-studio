@@ -109,6 +109,8 @@ def editor(g):
 
     layout.addWidget(QLabel("Approved reference  ·  "+Path(master).name))
     top = line(layout)
+    from mot_twin import edit_finishes
+    button(top, "Project finishes…", lambda: edit_finishes(d, workspace))
     views = QListWidget()
     views.setMaximumHeight(70)
     top.addWidget(views,1)
