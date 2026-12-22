@@ -203,7 +203,7 @@ def editor(g):
     button(actions,"Preview positions",scan).setEnabled(bool(path))
     button(actions,"Reset positions",reset)
     from mot_twin import compare_finishes
-    button(actions,"Compare finishes…",lambda: compare_finishes(d, master))
+    button(actions,"Compare finishes…",lambda: compare_finishes(d, master, pane.rows))
     actions.addStretch()
     button(actions,"Cancel",d.reject)
     button(actions,"Save and enable",d.accept)
