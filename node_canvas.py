@@ -2595,9 +2595,10 @@ class ProjectStrip(QWidget):
         idx = self.tabs.currentIndex()
         nodes = c.nodes
         active = [str(n.title) for n in nodes if getattr(n, "busy", False)]
-        self.info.setText(f"{len(active)} active" if active else "Idle")
+        pending = [str(n.title) for i in getattr(c,"pending_cards",[]) for n in nodes if n.nid == i]
+        self.info.setText(f"{len(active)} active · {len(pending)} queued" if pending else (f"{len(active)} active" if active else "Idle"))
         self.star.setVisible(idx != 3)
-        signature = (key, idx, tuple(active) if idx == 3 else tuple(
+        signature = (key, idx, (tuple(active),tuple(pending)) if idx == 3 else tuple(
             (n.nid, n.path, len(getattr(n, "history", []) or [])) for n in nodes))
         if self.signature == signature:
             return
@@ -2605,7 +2606,7 @@ class ProjectStrip(QWidget):
         self.items.clear()
         self.describe(None)
         if idx == 3:
-            for title in active or ["No active jobs"]:
+            for title in active + ["Queued · "+t for t in pending] or ["No active jobs"]:
                 self.items.addItem(title)
             return
         images = [n for n in nodes if n.out_type == "image" and not n.is_video]
@@ -3038,6 +3039,8 @@ class NodeCanvas(QGraphicsView):
         self.ensureVisible(card, 30, 40)
 
     def _build_actions(self):
+        self.pending_cards = []
+        self._lost_slots = []
         self._bookmarks = {}
         self._build_shortcuts()
         from PySide6.QtWidgets import QToolBar
@@ -3085,6 +3088,8 @@ class NodeCanvas(QGraphicsView):
         film.setChecked(True)
         self._quick["Filmstrip"] = film
         film.toggled.connect(self._toggle_film)
+        import production_core
+        add("Production", lambda: production_core.show(self))
         add("Search", self._commands)
         add("+ Add", self.spotlight)
         add("Import", self.add_images_dialog)
@@ -4738,6 +4743,13 @@ class NodeCanvas(QGraphicsView):
         return sorted(nodes, key=lambda n: len(self._upstream(n)))
 
     def run_workflow(self):
+        from production_core import issues
+        for n in self.nodes:
+            if isinstance(n, GenNode):
+                errors = issues(self, n)
+                if errors:
+                    self.win.toast(f"{n.title} · {errors[0]}")
+                    return
         tot, unk = self.workflow_cost(validate=True)
         if tot > 0 or unk or self._router_total:
             from PySide6.QtWidgets import QMessageBox
@@ -4778,6 +4790,13 @@ class NodeCanvas(QGraphicsView):
     def run_node(self, n, chained=False):
         """Starts one node. Returns True when it started, False when something is missing (the reason shows on the node)."""
         if n.busy:
+            return False
+        from production_core import issues
+        errors = issues(self, n)
+        if errors:
+            n.status.setText(errors[0])
+            self.win.toast(errors[0])
+            self._chain = []
             return False
         fn = {"gen": self._run_gen, "camera": self._run_camera, "upscale": self._run_upscale, "assistant": self._run_assistant}.get(n.kind)
         if fn is None and n.kind in RUNNERS:
@@ -5346,7 +5365,7 @@ class NodeCanvas(QGraphicsView):
     # ---------- saving the workspace
     # ---------- undo / redo (snapshots of the whole board, taken a moment after each change)
     def _snap(self):
-        return {"next": self._next, "nodes": [dict(n.to_json(), kind=n.kind, group_name=getattr(n,"group_name",""), folded=getattr(n,"folded",False), **({"sz": [n.w, n.h]} if n.user_size else {})) for n in self.nodes], "wires": [[w.src.nid, w.dst.nid] for w in self.wires], "slots": [getattr(w, "slot", 0) for w in self.wires]}
+        return {"next": self._next, "nodes": [dict(n.to_json(), kind=n.kind, group_name=getattr(n,"group_name",""), folded=getattr(n,"folded",False), **({"sz": [n.w, n.h]} if n.user_size else {})) for n in self.nodes] + list(getattr(self,"_unloaded",[])), "wires": [[w.src.nid, w.dst.nid] for w in self.wires] + list(getattr(self,"_lost_wires",[])), "slots": [getattr(w, "slot", 0) for w in self.wires] + list(getattr(self,"_lost_slots",[]))}
 
     @staticmethod
     def _snap_key(d):
@@ -5373,7 +5392,7 @@ class NodeCanvas(QGraphicsView):
     def _restore(self, data):
         keep = {n.nid: (list(getattr(n, "history", []) or []), getattr(n, "hi", -1)) for n in self.nodes}
         self._loading = True
-        self._unloaded, self._lost_wires = [], []
+        self._unloaded, self._lost_wires, self._lost_slots = [], [], []
         for w in list(self.wires):
             w.detach()
             self.wires.remove(w)
@@ -5392,8 +5411,15 @@ class NodeCanvas(QGraphicsView):
                 by[d["id"]] = n
         sl = data.get("slots") or []
         for k, (a, b) in enumerate(data.get("wires", [])):
+            slot = sl[k] if k < len(sl) else None
             if a in by and b in by:
-                self.connect_nodes(by[a], by[b], sl[k] if k < len(sl) else None)
+                try:
+                    if self.connect_nodes(by[a], by[b], slot) is not None:
+                        continue
+                except Exception:
+                    pass
+            self._lost_wires.append([a,b])
+            self._lost_slots.append(slot)
         self._loading = False
         self.hint.setVisible(not self.nodes)
         if getattr(self, "start", None) is not None:
@@ -5426,14 +5452,12 @@ class NodeCanvas(QGraphicsView):
     def save(self):
         try:
             os.makedirs(os.path.dirname(self.store), exist_ok=True)
-            data = {"next": self._next, "nodes": [dict(n.to_json(), kind=n.kind, group_name=getattr(n,"group_name",""), folded=getattr(n,"folded",False), **({"sz": [n.w, n.h]} if n.user_size else {})) for n in self.nodes] + list(getattr(self, "_unloaded", [])), "wires": [[w.src.nid, w.dst.nid] for w in self.wires] + list(getattr(self, "_lost_wires", [])), "slots": [getattr(w, "slot", 0) for w in self.wires] + [0] * len(getattr(self, "_lost_wires", [])),
+            data = {"next": self._next, "nodes": [dict(n.to_json(), kind=n.kind, group_name=getattr(n,"group_name",""), folded=getattr(n,"folded",False), **({"sz": [n.w, n.h]} if n.user_size else {})) for n in self.nodes] + list(getattr(self, "_unloaded", [])), "wires": [[w.src.nid, w.dst.nid] for w in self.wires] + list(getattr(self, "_lost_wires", [])), "slots": [getattr(w, "slot", 0) for w in self.wires] + list(getattr(self, "_lost_slots", [])),
+                    "pending_cards": list(getattr(self,"pending_cards",[])),
                     "camera": self._view_state(), "bookmarks": self._bookmarks, "panels": self._panel_state(),
                     "view": [self.horizontalScrollBar().value(), self.verticalScrollBar().value(), self.transform().m11()]}
-            from PySide6.QtCore import QSaveFile
-            payload = json.dumps(data).encode("utf-8")
-            output = QSaveFile(str(self.store))
-            if not output.open(QIODevice.WriteOnly) or output.write(payload) != len(payload) or not output.commit():
-                raise OSError(output.errorString())
+            from production_core import save_workspace
+            save_workspace(self.store, json.dumps(data).encode("utf-8"))
             return True
         except Exception as exc:
             self.win.toast(f"Workspace save failed: {exc}")
@@ -5463,6 +5487,7 @@ class NodeCanvas(QGraphicsView):
         self._undo, self._redo = [], []
         self._loading = False
         self.store = path
+        self._unloaded, self._lost_wires, self._lost_slots, self.pending_cards = [], [], [], []
         self._bookmarks = {}
         self._before_cinema = {}
         self._restore_panels({})
@@ -5474,11 +5499,11 @@ class NodeCanvas(QGraphicsView):
             self.start.place()
 
     def load(self):
-        try:
-            with open(self.store, encoding="utf-8") as f:
-                data = json.load(f)
-        except Exception:
+        from production_core import load_workspace
+        data = load_workspace(self)
+        if data is None:
             return
+        self.pending_cards = list(dict.fromkeys(i for i in data.get("pending_cards", []) if isinstance(i,(str,int))))
         self._loading = True
         self._unloaded = []
         by = {}
@@ -5488,15 +5513,17 @@ class NodeCanvas(QGraphicsView):
             if n:
                 by[d["id"]] = n
         sl = data.get("slots") or []
-        self._lost_wires = []
+        self._lost_wires, self._lost_slots = [], []
         for k, (a, b) in enumerate(data.get("wires", [])):
+            slot = sl[k] if k < len(sl) else None
             if a in by and b in by:
                 try:
-                    self.connect_nodes(by[a], by[b], sl[k] if k < len(sl) else None)
+                    if self.connect_nodes(by[a], by[b], slot) is not None:
+                        continue
                 except Exception:
-                    self._lost_wires.append([a, b])
-            else:
-                self._lost_wires.append([a, b])
+                    pass
+            self._lost_wires.append([a,b])
+            self._lost_slots.append(slot)
         self._loading = False
         self._cost_t.start(1500)
         self.hint.setVisible(not self.nodes)
@@ -5531,6 +5558,8 @@ class NodeCanvas(QGraphicsView):
                 self._unloaded = []
             self._unloaded.append(dict(d))                      # kept exactly as saved, written back with the workspace, so nothing is lost
             return None
+        if n is None and self._loading and d.get("path"):
+            self._unloaded.append(dict(d))
         if n is not None:
             n.group_name = d.get("group_name", "")
             n.folded = bool(n.group_name and d.get("folded"))
