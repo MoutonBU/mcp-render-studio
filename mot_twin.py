@@ -174,7 +174,29 @@ def surface_colour(image, x, y):
     return tuple(round(median(c)) for c in zip(*samples)) if samples else None
 
 
-def compare_finishes(parent, master):
+def finish_matches(master, rows, images):
+    """Rank possible sample pairs. Coordinates refer to the original camera crop."""
+    matches = []
+    for row in rows:
+        if row.get("status") == "hidden" or row.get("origin") != str(master):
+            continue
+        try:
+            points = [tuple(map(float, row[key])) for key in ("uv", "target")]
+            if not all(len(pt) == 2 and all(0 <= v < 1 for v in pt) for pt in points):
+                continue
+        except (TypeError, KeyError, ValueError):
+            continue
+        colours = [surface_colour(img, int(u*img.width()), int(v*img.height()))
+                   for img, (u, v) in zip(images, points)]
+        if None in colours:
+            continue
+        delta = max(abs(a-b) for a, b in zip(*colours))
+        suffix = " (estimated)" if row.get("estimated") else ""
+        matches.append((delta, str(row.get("name") or "Surface") + suffix, points))
+    return sorted(matches, key=lambda match: match[0], reverse=True)
+
+
+def compare_finishes(parent, master, rows=()):
     from PySide6 import QtWidgets as W, QtGui as G, QtCore as C
     path, _ = W.QFileDialog.getOpenFileName(
         parent, "Choose a render to compare", "", "Images (*.png *.jpg *.jpeg *.webp)")
@@ -189,6 +211,7 @@ def compare_finishes(parent, master):
     result = W.QLabel("Samples use the median colour of a 9 × 9 pixel area.")
     layout.addWidget(result)
     samples = [None, None]
+    panels = []
 
     class Panel(W.QWidget):
         def __init__(self, image, index):
@@ -221,6 +244,9 @@ def compare_finishes(parent, master):
             if not C.QRectF(r).contains(pos) or r.isEmpty():
                 return
             u, v = (pos.x()-r.x())/r.width(), (pos.y()-r.y())/r.height()
+            self.sample(u, v)
+
+        def sample(self, u, v):
             self.point = u, v
             samples[self.index] = surface_colour(self.image, int(u*self.image.width()), int(v*self.image.height()))
             self.update()
@@ -242,6 +268,23 @@ def compare_finishes(parent, master):
         column = W.QVBoxLayout()
         pair.addLayout(column, 1)
         column.addWidget(W.QLabel(("Approved reference", "Render")[index]))
-        column.addWidget(Panel(image, index), 1)
+        panels.append(Panel(image, index))
+        column.addWidget(panels[-1], 1)
+    matches = finish_matches(master, rows, [panel.image for panel in panels])
+    if matches:
+        choices = W.QComboBox()
+        for delta, name, _ in matches:
+            choices.addItem(f"{name} · original difference {delta}/255")
+
+        def select(index):
+            for panel, point in zip(panels, matches[index][2]):
+                panel.sample(*point)
+
+        choices.activated.connect(select)
+        layout.insertWidget(0, choices)
+        layout.insertWidget(1, W.QLabel("Suggested markers assume the render matches the target camera and crop. Click either image to refine."))
+        select(0)
+    else:
+        layout.insertWidget(0, W.QLabel("No matching reference markers available. Select samples manually."))
     dialog.resize(960, 550)
     dialog.exec()
