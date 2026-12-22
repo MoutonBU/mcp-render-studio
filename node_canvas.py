@@ -2245,6 +2245,24 @@ def compare_window(cls, parent, a, b, left, right):
     viewer.deleteLater()
 
 
+def video_inputs(canvas, name):
+    """Read the same registered limits used by VideoNode.sync_opts."""
+    sp = cloud_client.VIDEO_MODELS.get(name)
+    if sp:
+        if sp.get("text_only"):
+            return {}
+        mi, mv, ma = cloud_client.ref_caps(sp)
+        # A first frame is independent of the multi-reference limit.
+        mi = max(1, mi)
+    elif name in getattr(canvas.win, "local_video_names", lambda: [])():
+        import video_workflows
+        workflow = canvas.win.workflow_by_name(name) or {}
+        mi, mv, ma = video_workflows.local_caps(workflow.get("wf") or {})
+    else:
+        return None
+    return {"image": mi, "video": mv, "audio": ma}
+
+
 def pick_model(canvas, card):
     src = card.model
     d = QDialog(canvas)
@@ -2261,6 +2279,21 @@ def pick_model(canvas, card):
     for i in range(src.count()):
         name = src.itemText(i)
         details = []
+        incompatible = False
+        if card.kind == "video":
+            limits = video_inputs(canvas, name)
+            spec = cloud_client.VIDEO_MODELS.get(name) or {}
+            if limits is not None:
+                details.append("Cloud" if spec else "Local")
+                details.append(" · ".join(f"{key} input" for key, count in limits.items() if count) or "Text only")
+                for key in ("ress", "ratios", "durs"):
+                    if spec.get(key):
+                        details.append(", ".join(str(v)+(" s" if key == "durs" else "") for v in spec[key]))
+                inputs = [n.out_type for n in canvas.inputs_of(card)]
+                incompatible = any(k != "text" and not limits.get(k) for k in inputs)
+                incompatible |= any(inputs.count(k) > limits.get(k, 0) for k in ("audio","video"))
+                if incompatible:
+                    details.append("Incompatible with connected media")
         if card.kind == "gen":
             w = canvas.win.workflow_by_name(name) or {}
             rid = w.get("router")
@@ -2279,7 +2312,7 @@ def pick_model(canvas, card):
             details.append(str(tip))
         item = QListWidgetItem(src.itemIcon(i), name + ("\n"+" · ".join(details) if details else ""), items)
         item.setData(Qt.UserRole, (i, name))
-        if not src.model().flags(src.model().index(i, src.modelColumn())) & Qt.ItemIsEnabled:
+        if incompatible or not src.model().flags(src.model().index(i, src.modelColumn())) & Qt.ItemIsEnabled:
             item.setFlags(Qt.NoItemFlags)
     items.setWordWrap(True)
     items.setSpacing(4)
@@ -2881,6 +2914,10 @@ class NodeCanvas(QGraphicsView):
         ("expand", "Expand", "image"), ("crop", "Crop", "image"),
         ("adjust", "Adjust", "image"), ("vupscale", "Upscale video", "video"),
         ("combine", "Combine clips", "video"),
+        ("clip_ref", "Video reference", "video"),
+        ("sound_ref", "Audio to video", "audio"),
+        ("image_audio", "Create audio", "image"),
+        ("dub_clip", "Dub / translate", "video"),
     )
 
     def _build_shortcuts(self):
@@ -2902,8 +2939,28 @@ class NodeCanvas(QGraphicsView):
             return set()
         media = source.out_type
         registered = {kind for kind, _, _, inputs in EXTRA_ENTRIES if media in inputs}
-        return {kind for kind, _, expected in self._SHORTCUTS
+        actions = {kind for kind, _, expected in self._SHORTCUTS
                 if expected == media and kind in self.TOOLS and (kind == "upscale" or kind in registered)}
+
+        ext = os.path.splitext(str(source.path))[1].lower()
+        if media in ("image", "video"):
+            from studio_assets import visual_audio_models
+            if visual_audio_models(media):
+                if media == "image" and ext in (".jpg", ".jpeg", ".png", ".webp"):
+                    actions.add("image_audio")
+                if media == "video" and ext in (".mp4", ".mov"):
+                    actions.add("dub_clip")
+        if media in ("image", "video", "audio") and "video" in self.TOOLS:
+            # Read local workflow metadata only when the selected source or catalogue changes.
+            names = tuple(cloud_client.VIDEO_MODELS) + tuple(getattr(self.win,"local_video_names",lambda:[])())
+            key = (media, names, id(source), self.store)
+            if getattr(self, "_media_key", None) != key:
+                self._media_choices = [name for name in names if (video_inputs(self,name) or {}).get(media)]
+                self._media_key = key
+            actions.discard("video")
+            if self._media_choices:
+                actions.add({"video":"clip_ref", "audio":"sound_ref", "image":"video"}[media])
+        return actions
 
     def _show_shortcuts(self, source):
         bar = self.shortcuts_bar
@@ -2936,10 +2993,35 @@ class NodeCanvas(QGraphicsView):
     def _add_connected(self, source, kind):
         if kind not in self._compatible_actions(source):
             return
+        if kind in ("image_audio", "dub_clip"):
+            import studio_assets
+            studio_assets.show(self.win, canvas=self, reference=(source.out_type, source.path))
+            return
+        chosen = None
+        if kind in ("clip_ref", "sound_ref", "video"):
+            from PySide6.QtWidgets import QInputDialog
+            kind = "video"
+            choices = self._media_choices
+            if len(choices) == 1:
+                chosen = choices[0]
+            else:
+                chosen, ok = QInputDialog.getItem(self, "Video generator", "Compatible model", choices, 0, False)
+                if not ok or source not in self.nodes:
+                    return
         pos = source.sceneBoundingRect().topRight() + QPointF(76, 0)
         card = self.add_tool(kind, pos)
         if card is None:
             return
+        if chosen:
+            index = card.model.findText(chosen)
+            if index < 0 or not (video_inputs(self, chosen) or {}).get(source.out_type):
+                self.nodes.remove(card)
+                self.scene().removeItem(card)
+                self.touch()
+                self.win.toast("Model unavailable. Refresh the model list.")
+                return
+            card.model.setCurrentIndex(index)
+            card.sync_opts()
         occupied = [n.sceneBoundingRect() for n in self.nodes if n is not card]
         for rect in sorted(occupied, key=lambda r: r.top()):
             if card.sceneBoundingRect().adjusted(-16, -16, 16, 16).intersects(rect):
@@ -4564,19 +4646,23 @@ class NodeCanvas(QGraphicsView):
                 self.browser_panel.place(item, pos)
                 e.acceptProposedAction()
             return
+        added = None
         if md.hasUrls():
             for i, u in enumerate(md.urls()):
                 if u.isLocalFile():
                     f = u.toLocalFile()
                     ext = os.path.splitext(f)[1].lower()
                     if ext in (".mp4", ".mov", ".webm", ".m4v"):
-                        self.add_media("vfile", f, pos + QPointF(40 * i, 40 * i))
+                        added = self.add_media("vfile", f, pos + QPointF(40 * i, 40 * i))
                     elif ext in (".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"):
-                        self.add_media("afile", f, pos + QPointF(40 * i, 40 * i))
+                        added = self.add_media("afile", f, pos + QPointF(40 * i, 40 * i))
                     else:
-                        self.add_image(f, pos + QPointF(40 * i, 40 * i))
+                        added = self.add_image(f, pos + QPointF(40 * i, 40 * i))
         elif md.hasImage():
-            self.add_image(self._store_image(QImage(md.imageData())), pos)
+            added = self.add_image(self._store_image(QImage(md.imageData())), pos)
+        if added is not None and (not md.hasUrls() or len(md.urls()) == 1):
+            self.scene().clearSelection()
+            added.setSelected(True)
         e.acceptProposedAction()
 
     # ---------- running a generator
@@ -5515,6 +5601,7 @@ class NodeCanvas(QGraphicsView):
             self._copy_card(n, n.pos() + QPointF(40, 40))
 
     def refresh_models(self):
+        self._media_key = None
         names = self.win.model_names()
         for n in self.nodes:
             if isinstance(n, GenNode):
