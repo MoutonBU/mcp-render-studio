@@ -3101,8 +3101,9 @@ class NodeCanvas(QGraphicsView):
         strip.setAccessibleName("Workspace actions")
         self._quick = {}
 
+        from PySide6.QtGui import QAction
         def add(label, fn):
-            action = strip.addAction(label)
+            action = QAction(label, strip)
             action.triggered.connect(lambda checked=False: fn())
             self._quick[label] = action
 
@@ -3116,10 +3117,11 @@ class NodeCanvas(QGraphicsView):
         self.layout_choice = QComboBox()
         self.layout_choice.setAccessibleName("Workspace layout")
         self.layout_choice.addItems(["Professional", "Creator", "Cinema", "VFX", "ArchViz", "Film", "Product", "Audio", "Custom", "Save as custom…"])
-        strip.addWidget(self.layout_choice)
+        self.layout_choice.setParent(strip)
+        self.layout_choice.hide()
         self.layout_choice.activated.connect(self._layout_preset)
         self._active_layout = 0
-        tools = strip.addAction("Tools")
+        tools = QAction("Tools",strip)
         tools.setCheckable(True)
         tools.setChecked(True)
         self._quick["Tools"] = tools
@@ -3128,14 +3130,14 @@ class NodeCanvas(QGraphicsView):
         self._preferred_side = "Properties"
         self._panel_wanted = {"Properties": True, "Tools": False}
         tools.toggled.connect(lambda on: self._choose_panel("Tools", on))
-        toggle = strip.addAction("Properties")
+        toggle = QAction("Properties",strip)
         toggle.setCheckable(True)
         toggle.setChecked(True)
         self._quick["Properties"] = toggle
         self.inspector = CardProperties(self)
         self.inspector.hide()
         toggle.toggled.connect(lambda on: self._choose_panel("Properties", on))
-        film = strip.addAction("Filmstrip")
+        film = QAction("Filmstrip",strip)
         film.setCheckable(True)
         film.setChecked(True)
         self._quick["Filmstrip"] = film
@@ -3148,7 +3150,6 @@ class NodeCanvas(QGraphicsView):
         add("Search", self._commands)
         add("+ Add", self.spotlight)
         add("Import", self.add_images_dialog)
-        strip.addSeparator()
         add("Run workflow", self.run_workflow)
         add("Run", lambda: self._on_card(self.run_or_stop))
         add("Versions", lambda: self._on_card(lambda n: browse_versions(self, n)))
@@ -3161,7 +3162,6 @@ class NodeCanvas(QGraphicsView):
         add("Duplicate", self.duplicate_selected)
         add("Compare", self.compare_selected)
         add("More ▾", self._card_options)
-        strip.addSeparator()
         from mot_twin import inspect_shot, edit_continuity
         add("Compare shots", lambda: inspect_shot(self))
         add("Continuity", lambda: edit_continuity(self, self.store))
@@ -3169,6 +3169,68 @@ class NodeCanvas(QGraphicsView):
         add("Compact", lambda: self._density())
         add("Float tools", lambda: self._float_tools())
         add("Help", self.show_howto)
+        # Share actions between the menus, command search and contextual inspector.
+        q = self._quick
+        def menu(title, keys):
+            popup = QMenu(title,strip)
+            for key in keys:
+                if key:
+                    popup.addAction(q[key])
+                else:
+                    popup.addSeparator()
+            action = popup.menuAction()
+            strip.addAction(action)
+            strip.widgetForAction(action).setPopupMode(QToolButton.InstantPopup)
+            return popup
+
+        strip.addAction(q["+ Add"])
+        strip.addAction(q["Search"])
+        self.small_menu = menu("Menu", ["Import","Run","Run workflow","Production"])
+        strip.addAction(q["Import"])
+        strip.addSeparator()
+        strip.addAction(q["Run"])
+        strip.addAction(q["Run workflow"])
+        view = menu("View", ["Fit","Viewer",None,"Tools","Properties","Filmstrip","Float tools","Compact"])
+        layouts = view.addMenu("Workspace layout")
+        for i in range(self.layout_choice.count()):
+            item = layouts.addAction(self.layout_choice.itemText(i))
+            if i < self.layout_choice.count()-1:
+                item.setCheckable(True)
+            item.triggered.connect(lambda checked=False,k=i:self._layout_preset(k))
+        def mark_layout():
+            for index,action in enumerate(layouts.actions()):
+                if action.isCheckable():
+                    action.setChecked(index==self.layout_choice.currentIndex())
+        layouts.aboutToShow.connect(mark_layout)
+        view.addSeparator()
+        view.addAction("Frame selection    F", lambda:self._focus_cards())
+        view.addAction("Toggle cinema    Tab", lambda:self._toggle_cinema())
+        view.addAction(q["Help"])
+        self.card_actions = menu("Selection", ["Models","Direction","Edit","Preview","Save as…",
+                                                "Duplicate","Groups","More ▾"])
+        self.review_actions = menu("Review", ["Shots","Compare","Versions","Compare shots","Continuity"])
+        self.small_menu.menuAction().setVisible(False)
+        self.small_menu.addSeparator()
+        for group in (view,self.card_actions,self.review_actions):
+            self.small_menu.addMenu(group)
+        strip.addAction(q["Production"])
+        strip.addSeparator()
+        strip.addAction(q["Fit"])
+        strip.addAction(q["Tools"])
+        strip.addAction(q["Properties"])
+        strip.addAction(q["Versions"])
+        strip.addAction(q["Compare"])
+        for key, label in (("Production","Queue & diagnostics"), ("Properties","Inspector"),
+                           ("More ▾","All card options…"), ("Viewer","Focus preview"),
+                           ("Fit","Frame all"), ("Shots","Shot library"), ("Groups","Manage groups…")):
+            q[key].setText(label.replace("&","&&"))
+        for key,tip in (("+ Add","Add a tool or card"), ("Import","Import images · Drag video or audio onto the canvas"),
+                        ("Search","Find tools, commands and saved views"), ("Fit","Frame all cards · Home"),
+                        ("Properties","Show settings for the selected card"), ("Run workflow","Run all eligible cards after confirmation"),
+                        ("Production","Render queue, missing files and GPU status")):
+            q[key].setToolTip(tip)
+        for key in ("+ Add","Run","Run workflow"):
+            strip.widgetForAction(q[key]).setObjectName("primaryAction")
         self.scene().selectionChanged.connect(self._refresh_actions)
         self._refresh_actions()
         self._style_actions()
@@ -3311,7 +3373,9 @@ class NodeCanvas(QGraphicsView):
         box.addWidget(results)
         commands = [("Focus selected · F", self._focus_cards), ("Frame all · Home", self.fit_all),
                     ("Toggle cinema · Tab", self._toggle_cinema), ("Open viewer · Shift+Space", self._viewer)]
-        commands.extend((a.text(), a.trigger) for a in self._quick.values()
+        aliases = {"Properties":"Inspector · Properties", "Production":"Queue & diagnostics · Production",
+                   "Viewer":"Focus preview · Viewer", "Fit":"Frame all · Fit"}
+        commands.extend((aliases.get(key,a.text().replace("&&","&")), a.trigger) for key,a in self._quick.items()
                         if a.isVisible() and a.isEnabled() and a.text() not in ("Search", "Run", "Run workflow", "Stop"))
         for num in range(1, 10):
             commands.append((f"Save view {num} · Ctrl+{num}", lambda k=num: self._bookmark(k, True)))
@@ -3334,8 +3398,17 @@ class NodeCanvas(QGraphicsView):
                 if all(w in title.casefold() for w in words):
                     QListWidgetItem(title, results).setData(Qt.UserRole, i)
             results.setCurrentRow(0)
+        from PySide6.QtGui import QShortcut
+        def move_result(step):
+            if results.count():
+                results.setCurrentRow((results.currentRow()+step)%results.count())
+        for key,step in (("Down",1),("Up",-1)):
+            shortcut = QShortcut(QKeySequence(key),search)
+            shortcut.setContext(Qt.WidgetShortcut)
+            shortcut.activated.connect(lambda delta=step:move_result(delta))
+        search.setClearButtonEnabled(True)
         search.textChanged.connect(refill)
-        search.returnPressed.connect(dialog.accept)
+        search.returnPressed.connect(lambda:dialog.accept() if results.currentItem() else None)
         results.itemActivated.connect(lambda item: dialog.accept())
         refill()
         search.setFocus()
@@ -3449,7 +3522,14 @@ class NodeCanvas(QGraphicsView):
         self.action_strip.setStyleSheet(
             "QToolBar{background:%s;border:0;border-bottom:1px solid %s;spacing:2px;padding:3px;}"
             "QToolButton{color:%s;padding:6px 9px;border-radius:5px;}"
-            "QToolButton:hover{background:%s;}" % (c["card"], c["edge"], c["sub"], c["edge"]))
+            "QToolBar::separator{background:%s;width:1px;margin:8px 5px;}"
+            "QToolButton:hover{background:%s;} QToolButton:checked{background:%s;border-bottom:2px solid #C9A962;}"
+            "QToolButton#primaryAction{background:#e5bd70;color:#161719;font-weight:600;}"
+            "QToolButton#primaryAction:hover{background:#f3d292;}"
+            "QToolButton::menu-indicator{width:8px;} QToolButton:menu-button{padding-right:14px;}"
+            "QMenu{background:%s;color:%s;border:1px solid %s;padding:4px;}"
+            "QMenu::item{padding:7px 24px;} QMenu::item:selected{background:%s;}"
+            % (c["card"],c["edge"],c["sub"],c["edge"],c["edge"],c["edge"],c["card"],c["sub"],c["edge"],c["edge"]))
 
         compact = self.browser_panel.prefs.value("compact",False,type=bool)
         self._quick["Compact"].setText("Comfortable" if compact else "Compact")
@@ -3500,6 +3580,10 @@ class NodeCanvas(QGraphicsView):
         visible["Models"] = bool(gen and not one.busy and isinstance(model, QComboBox) and not model.isHidden() and model.isEnabled() and model.count())
         for key, show in visible.items():
             self._quick[key].setVisible(show)
+        self.card_actions.setTitle("Selection" if nodes else "Organise")
+        narrow = self.width() < 790
+        if self.small_menu.menuAction().isVisible()!=narrow:
+            self.small_menu.menuAction().setVisible(narrow)
         self.inspector.refresh(one, len(selected))
         label = "Stop" if gen and one.busy else "Run"
         if self._quick["Run"].text() != label:
@@ -3535,7 +3619,7 @@ class NodeCanvas(QGraphicsView):
             sub = menu.addMenu(f"{name.replace('&','&&')} ({len(members)})")
             choices[sub.addAction("Expand" if folded else "Collapse")] = (members, name, not folded)
             choices[sub.addAction("Ungroup")] = (members, "", False)
-        button = self.action_strip.widgetForAction(self._quick["Groups"])
+        button = self.action_strip.widgetForAction(self.card_actions.menuAction())
         pos = button.mapToGlobal(button.rect().bottomLeft()) if button and button.isVisible() else self.mapToGlobal(self.rect().center())
         result = menu.exec(pos)
         if result is create:
@@ -3550,7 +3634,7 @@ class NodeCanvas(QGraphicsView):
         menu.deleteLater()
 
     def _card_options(self):
-        button = self.action_strip.widgetForAction(self._quick["More ▾"])
+        button = self.action_strip.widgetForAction(self.card_actions.menuAction())
         where = button.mapToGlobal(button.rect().bottomLeft()) if button and button.isVisible() else self.mapToGlobal(self.rect().center())
         self._on_card(lambda card: self._card_menu(card, where))
 
