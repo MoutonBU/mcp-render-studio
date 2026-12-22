@@ -2911,6 +2911,7 @@ class NodeCanvas(QGraphicsView):
 
     _SHORTCUTS = (
         ("upscale", "Enhance", "image"), ("video", "Animate", "image"),
+        ("redo", "Precision edit", "image"),
         ("removebg", "Remove background", "image"), ("variations", "Variations", "image"),
         ("expand", "Expand", "image"), ("crop", "Crop", "image"),
         ("adjust", "Adjust", "image"), ("vupscale", "Upscale video", "video"),
@@ -5073,7 +5074,10 @@ class NodeCanvas(QGraphicsView):
             return
         try:
             processed = g.post_process(imgs)
-        except Exception:
+        except Exception as exc:
+            if getattr(g, "kind", "") == "redo":
+                self._finish(g, False, "Precision edit failed. " + str(exc))
+                return
             self.win.save_results(imgs, bt["w"]["name"])
             raise
         saved = self.win.save_results(processed, bt["w"]["name"])
