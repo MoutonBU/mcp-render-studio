@@ -16,6 +16,35 @@ AUDIO = {
     "ElevenLabs · Voice V3": "elevenlabs/eleven_v3",
     "Lyria 3.5 · Music": "gemini-interactions/lyria-3.5",
 }
+AUDIO_VISION = {
+    "byteplus/seed-audio-1-5-261128": "seed",
+    "gemini-interactions/lyria-3.5": "lyria",
+}
+
+
+def audio_reference(mid, path):
+    from PySide6.QtGui import QImageReader
+    provider = AUDIO_VISION[mid]
+    reader = QImageReader(str(path))
+    fmt = bytes(reader.format()).decode("ascii").lower()
+    if fmt not in ("jpeg", "png", "webp"):
+        raise ValueError("Choose a PNG, JPEG or WebP image.")
+    size = reader.size()
+    w, h = size.width(), size.height()
+    if provider == "seed" and not (300 <= min(w,h) and max(w,h) <= 6000 and .4 <= w/h <= 2.5):
+        raise ValueError("Seed Audio needs 300–6000 pixels per side and a width/height ratio of 0.4–2.5.")
+    if provider == "seed" and Path(path).stat().st_size >= 10_000_000:
+        raise ValueError("Choose a reference image under 10 MB.")
+    if reader.read().isNull():
+        raise ValueError("Could not decode the reference image.")
+    data = base64.b64encode(Path(path).read_bytes()).decode("ascii")
+    mime = "image/" + fmt
+    if provider == "seed":
+        return dict(type="image_url", role="reference_image",
+                    image_url=dict(url=f"data:{mime};base64,{data}"))
+    return dict(type="image", mime_type=mime, data=data)
+
+
 MODELS = {
     "Local · TRELLIS.2 / saved workflow": "",
     "Seed3D 3.0 · Image": "byteplus/seed3d-3.0",
@@ -30,6 +59,13 @@ MODELS = {
 
 
 def body(mid, text, image, seconds):
+    if mid in AUDIO.values() and image:
+        if mid not in AUDIO_VISION or not text.strip():
+            raise ValueError("Choose a vision-capable audio model and enter a text prompt.")
+        parts = [dict(type="text", text=text), audio_reference(mid, image)]
+        if AUDIO_VISION[mid] == "seed":
+            return dict(content=parts, output_format="mp3")
+        return dict(input=parts, stream=False)
     if mid.startswith("byteplus/seed-audio-1-5"):
         return dict(content=[dict(type="text", text=text)], output_format="mp3")
     if mid.startswith("byteplus/seed-audio"):
@@ -67,6 +103,8 @@ def candidates(value, key=""):
         for item in value:
             yield from candidates(item, key)
     elif isinstance(value, dict):
+        if value.get("type") in ("image", "image_url", "model_input", "user_input"):
+            return
         for name, item in value.items():
             if name.lower() not in ("input","thumbnail","preview","thumbnail_url","preview_url","texture_urls"):
                 yield from candidates(item, name.lower())
@@ -126,6 +164,8 @@ def show(win, model=False, desk=None, canvas=None):
     prompt.setPlaceholderText("Describe the object" if model else "Enter your script or describe the sound or music")
     prompt.setMaximumHeight(118)
     image = W.QPushButton("Choose a reference image…")
+    clear = W.QPushButton("Remove reference")
+    clear.hide()
     duration = W.QSpinBox()
     duration.setRange(1,22)
     duration.setValue(5)
@@ -137,7 +177,7 @@ def show(win, model=False, desk=None, canvas=None):
     run.setObjectName("primary")
     reveal = W.QPushButton("Show output folder")
     reveal.hide()
-    for widget in (selector,prompt,image,duration,status,run,reveal):
+    for widget in (selector,prompt,image,clear,duration,status,run,reveal):
         layout.addWidget(widget)
     store = canvas.store if canvas else None
     selected = ""
@@ -145,22 +185,33 @@ def show(win, model=False, desk=None, canvas=None):
     node = desk.node if desk else None
     def choose():
         nonlocal selected
-        path = W.QFileDialog.getOpenFileName(dialog,"Reference image","","Images (*.png *.jpg *.jpeg)")[0]
+        formats = "Images (*.png *.jpg *.jpeg)" if model else "Images (*.png *.jpg *.jpeg *.webp)"
+        path = W.QFileDialog.getOpenFileName(dialog,"Reference image","",formats)[0]
         if path:
             selected = path
             image.setText(Path(path).name)
+            clear.setVisible(not model)
+    def remove_reference():
+        nonlocal selected
+        selected = ""
+        clear.hide()
+        image.setText("Optional reference image…")
     def change():
         title = selector.currentText()
         mid = choices[title]
         use_image = model and not title.endswith("Text")
         prompt.setVisible(not use_image)
-        image.setVisible(use_image)
+        if not model:
+            remove_reference()
+        image.setVisible(use_image or mid in AUDIO_VISION)
         duration.setVisible(mid.endswith("sfx_v3"))
         status.setText("Cloud generation uses Comfy credits. Review the estimate before submitting."
                        if mid else "Runs through your local ComfyUI installation. A saved 3D workflow takes priority.")
+        if mid in AUDIO_VISION:
+            status.setText("Optional visual reference. The cost check sends the prompt and selected image to Comfy. Generation uses credits.")
         run.setText("Check cloud cost" if mid else "Generate locally")
     def busy(on):
-        for widget in (selector,prompt,image,duration,run):
+        for widget in (selector,prompt,image,clear,duration,run):
             widget.setEnabled(not on)
     def work(fn,done):
         busy(True)
@@ -188,6 +239,9 @@ def show(win, model=False, desk=None, canvas=None):
         mid = choices[selector.currentText()]
         source = selected if not image.isHidden() else ""
         text = prompt.toPlainText().strip() if not prompt.isHidden() else ""
+        if not model and not text:
+            status.setText("Enter a script or describe the audio before checking the cost.")
+            return
         if not (text or source):
             status.setText("Choose an image or enter your prompt first.")
             return
@@ -228,6 +282,7 @@ def show(win, model=False, desk=None, canvas=None):
         work(quote,confirm)
     selector.currentIndexChanged.connect(change)
     image.clicked.connect(choose)
+    clear.clicked.connect(remove_reference)
     run.clicked.connect(start)
     reveal.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))))
     change()
