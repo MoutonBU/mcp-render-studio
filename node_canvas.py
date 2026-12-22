@@ -2393,6 +2393,8 @@ class NodeCanvas(QGraphicsView):
                 if hasattr(it,"scene_btn") and not it.busy:
                     import scene_lock_ui
                     m.addAction("MOT Scene Lock…", lambda checked=False,n=it: scene_lock_ui.open_editor(self,n))
+                from mot_twin import edit_continuity
+                m.addAction("Project continuity…", lambda checked=False: edit_continuity(self, self.store))
                 m.addAction("Run this node", lambda n=it: self.run_or_stop(n))
                 m.addAction("Run from this node (and everything after it)", lambda n=it: self.run_from(n))
                 if it.kind == "gen" and not it.busy:
@@ -3718,6 +3720,15 @@ class NodeCanvas(QGraphicsView):
                 self._finish(g,False,str(ex))
                 return False
             base = guidance + "\n" + base
+        from mot_twin import continuity_prompt
+        try:
+            cues = continuity_prompt(self.store)
+        except (ValueError, OSError) as exc:
+            self._finish(g, False, str(exc))
+            return False
+        if cues:
+            base = (base + "\n" + cues).strip()
+        if cues or (lock and lock.get("enabled")):
             g.last_prompt = base
             g.prompt.setToolTip(base)
         if lo and "{{width}}" in json.dumps(w.get("wf") or {}):
