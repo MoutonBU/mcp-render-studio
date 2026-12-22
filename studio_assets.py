@@ -58,6 +58,50 @@ MODELS = {
 }
 
 
+LANGUAGES = "zh en ja ko de fr pt-BR th id vi ms fil it ru nl pl tr sv es-ES es-MX ar pt-PT fi da no cs hu el ro hi".split()
+
+
+def video_request(mid, path, text, target):
+    if AUDIO_VISION.get(mid) != "seed":
+        raise ValueError("This model has no video input.")
+    clip = Path(path)
+    mime = {".mp4": "video/mp4", ".mov": "video/quicktime"}.get(clip.suffix.lower())
+    if not mime or not clip.is_file() or not 0 < clip.stat().st_size <= 47_000_000:
+        raise ValueError("Choose an MP4 or MOV up to 47 MB for inline upload.")
+    if target and target not in LANGUAGES:
+        raise ValueError("Choose a supported translation language.")
+    if not target and not text.strip():
+        raise ValueError("Enter the dubbing script.")
+    encoded = base64.b64encode(clip.read_bytes()).decode("ascii")
+    part = dict(type="video_url", role="dubbing_video" if target else "reference_video",
+                video_url=dict(url=f"data:{mime};base64,{encoded}"))
+    if target:
+        return dict(content=[part], dubbing_config=dict(target_language=target))
+    return dict(content=[dict(type="text", text=text), part])
+
+
+def save_dub(result, folder):
+    def links(node):
+        if isinstance(node, dict):
+            if isinstance(node.get("video_url"), str):
+                yield node["video_url"]
+            for k, v in node.items():
+                if k not in ("input", "request"):
+                    yield from links(v)
+        elif isinstance(node, list):
+            for v in node:
+                yield from links(v)
+    for url in links(result):
+        if url.startswith("https://"):
+            data = cloud._download(url)
+            if data[4:8] == b"ftyp":
+                suffix = ".mov" if data[8:12] == b"qt  " else ".mp4"
+                out = Path(folder)/("MOT Dub "+uuid.uuid4().hex[:10]+suffix)
+                out.write_bytes(data)
+                return str(out)
+    raise ValueError("No dubbed video found. Check cloud history before retrying.")
+
+
 def body(mid, text, image, seconds):
     if mid in AUDIO.values() and image:
         if mid not in AUDIO_VISION or not text.strip():
@@ -160,6 +204,12 @@ def show(win, model=False, desk=None, canvas=None):
     layout.setSpacing(14)
     selector = W.QComboBox()
     selector.addItems(list(choices))
+    mode = W.QComboBox()
+    mode.addItems(["Audio", "Dub video from script", "Translate video"])
+    language = W.QComboBox()
+    language.addItems(LANGUAGES)
+    language.setCurrentText("en")
+    language.setToolTip("Target language code")
     prompt = W.QPlainTextEdit()
     prompt.setPlaceholderText("Describe the object" if model else "Enter your script or describe the sound or music")
     prompt.setMaximumHeight(118)
@@ -177,7 +227,7 @@ def show(win, model=False, desk=None, canvas=None):
     run.setObjectName("primary")
     reveal = W.QPushButton("Show output folder")
     reveal.hide()
-    for widget in (selector,prompt,image,clear,duration,status,run,reveal):
+    for widget in (selector,mode,language,prompt,image,clear,duration,status,run,reveal):
         layout.addWidget(widget)
     store = canvas.store if canvas else None
     selected = ""
@@ -186,7 +236,9 @@ def show(win, model=False, desk=None, canvas=None):
     def choose():
         nonlocal selected
         formats = "Images (*.png *.jpg *.jpeg)" if model else "Images (*.png *.jpg *.jpeg *.webp)"
-        path = W.QFileDialog.getOpenFileName(dialog,"Reference image","",formats)[0]
+        video = mode.currentIndex() != 0
+        path = W.QFileDialog.getOpenFileName(dialog,"Choose video" if video else "Reference image","",
+                                            "Video (*.mp4 *.mov)" if video else formats)[0]
         if path:
             selected = path
             image.setText(Path(path).name)
@@ -195,12 +247,20 @@ def show(win, model=False, desk=None, canvas=None):
         nonlocal selected
         selected = ""
         clear.hide()
-        image.setText("Optional reference image…")
+        image.setText("Choose video…" if mode.currentIndex() else "Optional reference image…")
     def change():
         title = selector.currentText()
         mid = choices[title]
         use_image = model and not title.endswith("Text")
-        prompt.setVisible(not use_image)
+        supported = AUDIO_VISION.get(mid) == "seed"
+        mode.setVisible(supported)
+        if not supported:
+            mode.blockSignals(True)
+            mode.setCurrentIndex(0)
+            mode.blockSignals(False)
+        video = mode.currentIndex()
+        language.setVisible(video == 2)
+        prompt.setVisible(not use_image and video != 2)
         if not model:
             remove_reference()
         image.setVisible(use_image or mid in AUDIO_VISION)
@@ -209,9 +269,12 @@ def show(win, model=False, desk=None, canvas=None):
                        if mid else "Runs through your local ComfyUI installation. A saved 3D workflow takes priority.")
         if mid in AUDIO_VISION:
             status.setText("Optional visual reference. The cost check sends the prompt and selected image to Comfy. Generation uses credits.")
+        if video:
+            status.setText("MP4 or MOV with audio, 4–360 seconds, 480p–1080p, up to 47 MB. Checking cost sends the clip to Comfy. " +
+                           ("Choose the target language above." if video == 2 else "Enter the dubbing script above."))
         run.setText("Check cloud cost" if mid else "Generate locally")
     def busy(on):
-        for widget in (selector,prompt,image,clear,duration,run):
+        for widget in (selector,mode,language,prompt,image,clear,duration,run):
             widget.setEnabled(not on)
     def work(fn,done):
         busy(True)
@@ -229,7 +292,7 @@ def show(win, model=False, desk=None, canvas=None):
         reveal.show()
         status.setText("Saved "+path)
         if canvas is not None and not model and store==canvas.store:
-            canvas.add_media("afile",path,canvas._view_center())
+            canvas.add_media("vfile" if Path(path).suffix in (".mov",".mp4") else "afile",path,canvas._view_center())
         if node is not None and desk.node is node and node.scene() is not None:
             import node_timeline_edit as edit
             edit._tl_add(node,[path])
@@ -239,7 +302,12 @@ def show(win, model=False, desk=None, canvas=None):
         mid = choices[selector.currentText()]
         source = selected if not image.isHidden() else ""
         text = prompt.toPlainText().strip() if not prompt.isHidden() else ""
-        if not model and not text:
+        video = mode.currentIndex()
+        target = language.currentText() if video == 2 else ""
+        if video and not source:
+            status.setText("Choose a video first.")
+            return
+        if not model and not text and not target:
             status.setText("Enter a script or describe the audio before checking the cost.")
             return
         if not (text or source):
@@ -259,7 +327,7 @@ def show(win, model=False, desk=None, canvas=None):
             return
         def quote(progress):
             progress("Checking the Comfy estimate…")
-            payload = body(mid,text,source,seconds)
+            payload = video_request(mid,source,text,target) if video else body(mid,text,source,seconds)
             try:
                 price = cloud.estimate(key,mid,payload).get("credits")
             except cloud.CloudError:
@@ -277,9 +345,11 @@ def show(win, model=False, desk=None, canvas=None):
                 return
             def generate(progress):
                 progress("Generating…")
-                return save_result(cloud._queue(key,mid,payload,progress),model,folder)
+                result = cloud._queue(key,mid,payload,progress)
+                return save_dub(result, folder) if video else save_result(result,model,folder)
             work(generate,finished)
         work(quote,confirm)
+    mode.currentIndexChanged.connect(change)
     selector.currentIndexChanged.connect(change)
     image.clicked.connect(choose)
     clear.clicked.connect(remove_reference)
