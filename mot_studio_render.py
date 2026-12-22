@@ -745,7 +745,7 @@ class MainWindow(QMainWindow):
         self.mode_btn.setToolTip("Change the look of the whole program")
         self.sheet(self.mode_btn, "QPushButton{background:#151412;border:1px solid #3a352b;border-radius:6px;padding:5px 14px;}")
         lay.addWidget(self.mode_btn, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.goto_btn = QPushButton("  Go to...   Ctrl+K")
+        self.goto_btn = QPushButton("  Search…   Ctrl+K")
         self.goto_btn.setToolTip("Jump to a page or run a common action")
         self.goto_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.goto_btn.clicked.connect(self.quick_menu)
@@ -2526,7 +2526,7 @@ class MainWindow(QMainWindow):
         m = QMenu(self)
         m.addSection("Go to")
         for label, _icon, attr in self.NAV:
-            m.addAction(label, lambda a=attr: self.show_page(getattr(self, a)))
+            m.addAction(label, lambda checked=False, a=attr: self.show_page(getattr(self, a)))
         m.addSection("Do")
         m.addAction("Projects...", self.projects_dialog)
         m.addAction("Style lock: switch on or off", self._style_lock_toggle)
@@ -2536,7 +2536,14 @@ class MainWindow(QMainWindow):
         m.addAction("Open Photo match (3D model on a photo of the site)", self._open_photo_match)
         m.addAction("Check for new AI models", lambda: self.catalog_refresh(manual=True))
         m.addAction("Change the look...", self.pick_look)
-        m.exec(self.goto_btn.mapToGlobal(self.goto_btn.rect().bottomLeft()))
+        director = self.stack.currentWidget() is self.director_page and getattr(self, "_director_loaded", False)
+        canvas = self.director if director else self.nodes
+        page = self.director_page if director else self.nodes_page
+        navigation = [(a.text(), a.trigger) for a in m.actions() if not a.isSeparator()]
+        try:
+            canvas._commands(navigation, lambda: self.show_page(page))
+        finally:
+            m.deleteLater()
 
     def _style_lock_toggle(self):
         self.show_page(self.nodes_page)
