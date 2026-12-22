@@ -2145,6 +2145,138 @@ def _shadow_pm(w, h, R, sel):
     return pm
 
 
+class CardProperties(QWidget):
+    """Edit the existing card controls, keeping their validation and change handlers."""
+    def __init__(self, canvas):
+        from PySide6.QtWidgets import QScrollArea, QFormLayout, QSizePolicy
+        super().__init__(canvas)
+        self.canvas = canvas
+        self.card = None
+        self.syncing = False
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        outer.addWidget(area)
+        body = QWidget()
+        area.setWidget(body)
+        box = QVBoxLayout(body)
+        header = QHBoxLayout()
+        header.addWidget(QLabel("<b>PROPERTIES</b>"))
+        header.addStretch()
+        close = QToolButton()
+        close.setText("×")
+        close.setAccessibleName("Close properties")
+        close.clicked.connect(lambda: canvas._quick["Properties"].setChecked(False))
+        header.addWidget(close)
+        box.addLayout(header)
+
+        def label():
+            item = QLabel()
+            item.setTextFormat(Qt.PlainText)
+            item.setWordWrap(True)
+            item.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            box.addWidget(item)
+            return item
+
+        self.description = label()
+        self.form = QFormLayout()
+        self.form.setRowWrapPolicy(QFormLayout.WrapAllRows)
+        self.form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        box.addLayout(self.form)
+        self.fields = {}
+        for key, title in (("model","Model"), ("ratio_cb","Aspect ratio"), ("tier","Resolution"),
+                           ("scale","Upscale factor"), ("seed_ed","Seed"), ("prompt","Prompt")):
+            if key == "prompt":
+                field = QPlainTextEdit()
+                field.setFixedHeight(134)
+                field.textChanged.connect(lambda: self.write("prompt", field.toPlainText()))
+            elif key == "seed_ed":
+                field = QLineEdit()
+                field.setValidator(QRegularExpressionValidator(QRegularExpression(r"\d{0,10}"), field))
+                field.textEdited.connect(lambda value: self.write("seed_ed", value))
+            else:
+                field = QComboBox()
+                field.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+                field.activated.connect(lambda index, k=key: self.write(k, index))
+            field.setAccessibleName(title)
+            field.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            self.form.addRow(title, field)
+            self.fields[key] = field
+        self.details = label()
+        self.run = QPushButton()
+        self.run.clicked.connect(lambda: canvas._on_card(canvas.run_or_stop))
+        box.addWidget(self.run)
+        box.addStretch()
+
+    def write(self, key, value):
+        if self.syncing or not self.card or self.canvas.scene().selectedItems() != [self.card]:
+            return
+        src = getattr(self.card, key, None)
+        if getattr(self.card, "busy", False) or not src or src.isHidden() or not src.isEnabled():
+            return
+        if isinstance(src, QComboBox):
+            if src.itemText(value) != self.fields[key].itemText(value):
+                return
+            src.setCurrentIndex(value)
+        elif not src.isReadOnly():
+            if key == "prompt":
+                src.setPlainText(value)
+            else:
+                src.setText(value)
+
+    def refresh(self, card, count):
+        if self.isHidden() or self.syncing:
+            return
+        self.syncing = True
+        try:
+            self.card = card
+            if card is None:
+                title = f"{count} selected · Select one card to edit." if count else "Select a card to see its settings here."
+            else:
+                title = str(card.title)
+                if card.path:
+                    title += "\n" + os.path.basename(card.path)
+            self.description.setText(title)
+            gen = isinstance(card, GenNode)
+            for key, field in self.fields.items():
+                src = getattr(card, key, None)
+                show = isinstance(src, type(field)) and not src.isHidden()
+                if field.isHidden() == show:
+                    self.form.setRowVisible(field, show)
+                if not show:
+                    continue
+                field.setEnabled(src.isEnabled() and not getattr(card, "busy", False))
+                field.setToolTip(src.toolTip())
+                if isinstance(field, QComboBox):
+                    if field.view().isVisible():
+                        continue
+                    if field.model() != src.model():
+                        field.setModel(src.model())
+                    field.setCurrentIndex(src.currentIndex())
+                else:
+                    field.setReadOnly(src.isReadOnly())
+                    field.setPlaceholderText(src.placeholderText())
+                    if key == "prompt":
+                        if field.toPlainText() != src.toPlainText():
+                            field.setPlainText(src.toPlainText())
+                    elif field.text() != src.text():
+                        field.setText(src.text())
+            details = []
+            if card:
+                inputs = [str(w.src.title) for w in card.wires if w.dst is card]
+                if inputs:
+                    details.append("Inputs · " + ", ".join(inputs))
+                if getattr(card, "cost_text", ""):
+                    details.append(card.cost_text)
+            self.details.setText("\n".join(details))
+            self.run.setVisible(gen)
+            if gen:
+                self.run.setText("Stop" if card.busy else "Run this card")
+        finally:
+            self.syncing = False
+
+
 class NodeCanvas(QGraphicsView):
     @property
     def _threads(self):
@@ -2245,6 +2377,13 @@ class NodeCanvas(QGraphicsView):
             action.triggered.connect(lambda checked=False: fn())
             self._quick[label] = action
 
+        toggle = strip.addAction("Properties")
+        toggle.setCheckable(True)
+        toggle.setChecked(True)
+        self._quick["Properties"] = toggle
+        self.inspector = CardProperties(self)
+        self.inspector.hide()
+        toggle.toggled.connect(self._place_properties)
         add("+ Add", self.spotlight)
         add("Import", self.add_images_dialog)
         strip.addSeparator()
@@ -2265,8 +2404,19 @@ class NodeCanvas(QGraphicsView):
         self.scene().selectionChanged.connect(self._refresh_actions)
         self._refresh_actions()
         self._style_actions()
-        self.setViewportMargins(0, 44, 0, 0)
+        self._place_properties()
         strip.setGeometry(0, 0, self.width(), 44)
+
+    def _place_properties(self):
+        width = min(302, max(0, self.width() - 360))
+        if not self._quick["Properties"].isChecked() or width < 225:
+            width = 0
+        self.inspector.setGeometry(self.width() - width, 44, width, max(0, self.height()-44))
+        self.inspector.setVisible(bool(width))
+        self.inspector.raise_()
+        if self.viewportMargins().right() != width or self.viewportMargins().top() != 44:
+            self.setViewportMargins(0, 44, width, 0)
+        self._refresh_actions()
 
     def _style_actions(self):
         c = pal()
@@ -2284,6 +2434,7 @@ class NodeCanvas(QGraphicsView):
         selected = self.scene().selectedItems()
         nodes = [n for n in selected if isinstance(n, Node)]
         one = nodes[0] if len(nodes) == len(selected) == 1 else None
+        self.inspector.refresh(one, len(selected))
         media = bool(one and one.path)
         gen = isinstance(one, GenNode)
         visible = {"Run workflow": not selected, "Run": gen, "Preview": media,
@@ -2416,6 +2567,7 @@ class NodeCanvas(QGraphicsView):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         if hasattr(self, "action_strip"):
+            self._place_properties()
             self.action_strip.setGeometry(0, 0, self.width(), 44)
             self.action_strip.raise_()
         self.bar.adjustSize()
@@ -2425,11 +2577,11 @@ class NodeCanvas(QGraphicsView):
             self.start.setVisible(not self.nodes)
             self.start.place()
         if getattr(self, "minimap", None) is not None:
-            self.minimap.move(self.width() - self.minimap.width() - 16, self.height() - self.minimap.height() - 16)
+            self.minimap.move(self.width() - self.viewportMargins().right() - self.minimap.width() - 16, self.height() - self.minimap.height() - 16)
             self.minimap.setVisible(len(self.nodes) >= 3)
             self.minimap.raise_()
         self.credit_lab.adjustSize()
-        self.credit_lab.move(self.width() - self.credit_lab.width() - 16, 50)
+        self.credit_lab.move(self.width() - self.viewportMargins().right() - self.credit_lab.width() - 16, 50)
         self._update_total()
 
     def _add_menu(self):
@@ -4098,7 +4250,7 @@ class NodeCanvas(QGraphicsView):
         except Exception:
             pass
         self.total_lab.adjustSize()
-        self.total_lab.move(self.width() - self.total_lab.width() - 16, 70)
+        self.total_lab.move(self.width() - self.viewportMargins().right() - self.total_lab.width() - 16, 70)
 
     def _show_cost(self, n):
         used = getattr(n, "used", None)
@@ -4162,7 +4314,7 @@ class NodeCanvas(QGraphicsView):
         self._used_total += credits
         self.credit_lab.setText("Credits used this session: %s" % self.money(self._used_total))
         self.credit_lab.adjustSize()
-        self.credit_lab.move(self.width() - self.credit_lab.width() - 16, 50)
+        self.credit_lab.move(self.width() - self.viewportMargins().right() - self.credit_lab.width() - 16, 50)
         self._show_cost(n)
 
     # ---------- saving the workspace
