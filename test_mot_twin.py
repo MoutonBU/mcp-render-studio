@@ -80,3 +80,36 @@ class TestTwin(unittest.TestCase):
             if text:
                 self.assertIn(text, prompt)
         self.assertEqual(finish_prompt(self.path.with_name("other.json")), "")
+
+    @unittest.skipUnless(__import__("os").environ.get("QT_QPA_PLATFORM") == "offscreen",
+                         "Run with QT_QPA_PLATFORM=offscreen")
+    def test_compare_finishes(self):
+        from unittest.mock import patch
+        from PySide6 import QtCore as C, QtGui as G, QtWidgets as W, QtTest
+        from mot_twin import surface_colour, compare_finishes
+        app = W.QApplication.instance() or W.QApplication([])
+        image = G.QImage(40, 40, G.QImage.Format.Format_ARGB32)
+        image.fill(0)
+        self.assertIsNone(surface_colour(image, 0, 0))
+        paths = []
+        for value in (10, 60):
+            image.fill(G.QColor(value, 20, 30))
+            image.setPixelColor(20, 20, G.QColor("white"))
+            paths.append(str(self.path.with_name(f"{value}.png")))
+            self.assertTrue(image.save(paths[-1]))
+        labels = []
+
+        def check():
+            dialog = app.activeModalWidget()
+            try:
+                for panel in dialog.findChildren(W.QWidget):
+                    if hasattr(panel, "point"):
+                        QtTest.QTest.mouseClick(panel, C.Qt.MouseButton.LeftButton)
+                labels.extend(label.text() for label in dialog.findChildren(W.QLabel))
+            finally:
+                dialog.close()
+
+        with patch.object(W.QFileDialog, "getOpenFileName", return_value=(paths[1], "")):
+            C.QTimer.singleShot(0, check)
+            compare_finishes(None, paths[0])
+        self.assertIn("50/255", " ".join(labels))
