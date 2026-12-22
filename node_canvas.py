@@ -278,6 +278,7 @@ class Node(QGraphicsItem):
     def __init__(self, canvas, nid, title):
         super().__init__()
         self.canvas, self.nid, self.title = canvas, nid, title
+        self.setAcceptHoverEvents(True)
         self.setFlags(QGraphicsItem.GraphicsItemFlag.ItemIsMovable | QGraphicsItem.GraphicsItemFlag.ItemIsSelectable | QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges)
         self.setZValue(2)
         self.w, self.h = self.W, 200
@@ -399,7 +400,13 @@ class Node(QGraphicsItem):
             polish.fade_in(self)                                    # a new card fades in
         if change == QGraphicsItem.GraphicsItemChange.ItemPositionChange and self.canvas.snap and not self.canvas._loading \
                 and QApplication.mouseButtons() & Qt.MouseButton.LeftButton:
-            return QPointF(round(value.x() / GRID) * GRID, round(value.y() / GRID) * GRID)
+            x,y = round(value.x()/GRID)*GRID, round(value.y()/GRID)*GRID
+            if hasattr(self.canvas,"nav"):
+                from canvas_navigation import align
+                ax,ay=align(self.canvas,self,value)
+                x = x if ax is None else ax
+                y = y if ay is None else ay
+            return QPointF(x,y)
         if change == QGraphicsItem.GraphicsItemChange.ItemPositionHasChanged:
             for w in self.wires:
                 w.refresh()
@@ -492,7 +499,10 @@ class Node(QGraphicsItem):
         p.drawText(QRectF(4 + tgo, -24, self.w - 8 - cw - tgo, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, fm.elidedText(self.title, Qt.TextElideMode.ElideRight, int(self.w - 8 - cw - tgo)))
         if self.has_out:
             draw_port(p, QPointF(self.w + 30, 26), self.out_type, c, True, 0)
+        nav = getattr(self.canvas,"nav",None)
         for t, i in self.slot_list():
+            if nav and nav.compact_ports and not (sel or self.isUnderMouse() or self.canvas._from or self.slot_used(t,i)):
+                continue
             draw_port(p, self.port_point(t, i), t, c, self.port_enabled(t), 1 if self.slot_used(t, i) else 0, (i + 1) if t != "text" else None)
 
     def paint_body(self, p, ir, c):
@@ -1276,7 +1286,7 @@ class GenNode(Node):
             self.refine_cb.setChecked(bool((d.get("lopts") or {}).get("refine")))
 
     def img_rect(self):
-        return QRectF(0, 0, self.w, self.IMG_H)
+        return QRectF(0, 0, self.w, self.h if getattr(self,"_minimal",False) else self.IMG_H)
 
     def empty_text(self):
         return "Connect pictures in, write a prompt,\nthen press Generate"
@@ -1322,10 +1332,10 @@ class GenNode(Node):
         self.set_picture(v)
 
     def _review_buttons(self):
-        if self.kind!="gen" or self.busy or not self.path or not self.isSelected() or self.canvas.transform().m11()<.55:
+        if self.kind!="gen" or self.busy or not self.path or not (self.isSelected() or self.isUnderMouse()) or self.canvas.transform().m11()<.55:
             return []
         buttons = []
-        y = self.IMG_H-34
+        y = self.img_rect().height()-34
         if any(w.dst is self and w.src.out_type=="image" and w.src.path for w in self.wires):
             buttons.append(("Compare",QRectF(10,y,88,26)))
         if self.history:
@@ -1333,7 +1343,7 @@ class GenNode(Node):
         return buttons
 
     def _arrow_rects(self):
-        y = self.IMG_H - 34
+        y = self.img_rect().height() - 34
         return QRectF(self.w / 2 - 62, y, 34, 26), QRectF(self.w / 2 + 28, y, 34, 26)
 
     def paint(self, p, opt, widget=None):
@@ -1990,9 +2000,12 @@ class MiniMap(QWidget):
         if k <= 0:
             return
         self.c.centerOn(QPointF((pos.x() - ox) / k, (pos.y() - oy) / k))
+        self.c._save_t.start(700)
         self.update()
 
     def mousePressEvent(self, e):
+        if hasattr(self.c,"nav"):
+            self.c.nav.remember()
         self._go(e.position())
 
     def mouseMoveEvent(self, e):
@@ -2490,6 +2503,8 @@ class ToolBrowser(QWidget):
         else:
             self.starred.append(key)
         self.prefs.setValue("stars", self.starred)
+        if hasattr(self.canvas,"nav"):
+            self.canvas.nav.refresh_pins()
         if self.category.currentText() == "Favourites":
             self.filter()
         else:
@@ -3021,6 +3036,9 @@ class NodeCanvas(QGraphicsView):
         self.chrome = WorkspaceChrome(self)
         self.chrome.theme(pal(),look.icon_pixmap)
         self._build_actions()
+        from canvas_navigation import Navigation
+        self.nav = Navigation(self)
+        self._place_properties()
 
     _SHORTCUTS = (
         ("upscale", "Enhance", "image"), ("video", "Animate", "image"),
@@ -3028,6 +3046,10 @@ class NodeCanvas(QGraphicsView):
         ("removebg", "Remove background", "image"), ("variations", "Variations", "image"),
         ("expand", "Expand", "image"), ("crop", "Crop", "image"),
         ("adjust", "Adjust", "image"), ("vupscale", "Upscale video", "video"),
+        ("timeline", "Edit / extend", "video"),
+        ("frame_pick", "Extract frame", "video"),
+        ("track_point", "Track point", "video"),
+        ("video_export", "Export", "video"),
         ("combine", "Combine clips", "video"),
         ("clip_ref", "Video reference", "video"),
         ("sound_ref", "Audio to video", "audio"),
@@ -3044,8 +3066,9 @@ class NodeCanvas(QGraphicsView):
         self.shortcut_actions = {}
         for kind, label, media in self._SHORTCUTS:
             action = self.shortcuts_bar.addAction(label)
-            action.setToolTip(f"{label} · Add a connected card without running it")
-            action.triggered.connect(lambda checked=False, k=kind: self._on_card(
+            action.setToolTip({"frame_pick":"Choose a frame and add it to the canvas","track_point":"Track a point locally and save CSV","video_export":"Copy original clip",
+                               "dub_clip":"Open supported audio tools"}.get(kind,f"{label} · Add a connected card without running it"))
+            action.triggered.connect(lambda checked=False, k=kind: self.nav.connect_hover(k) if hasattr(self,"nav") else self._on_card(
                 lambda source: self._add_connected(source, k)))
             self.shortcut_actions[kind] = action
 
@@ -3058,6 +3081,10 @@ class NodeCanvas(QGraphicsView):
                 if expected == media and kind in self.TOOLS and (kind == "upscale" or kind in registered)}
 
         ext = os.path.splitext(str(source.path))[1].lower()
+        if media=="video" and os.path.isfile(source.path):
+            actions.add("video_export")
+            if ext in (".mp4",".mov",".m4v",".webm"):
+                actions.update(("track_point","frame_pick"))
         if media in ("image", "video"):
             from studio_assets import visual_audio_models
             if visual_audio_models(media):
@@ -3107,6 +3134,14 @@ class NodeCanvas(QGraphicsView):
 
     def _add_connected(self, source, kind):
         if kind not in self._compatible_actions(source):
+            return
+        if kind=="video_export":
+            import canvas_navigation
+            canvas_navigation.export_video(self,source.path)
+            return
+        if kind in ("track_point","frame_pick"):
+            import canvas_navigation
+            canvas_navigation.track(self,source.path,kind=="frame_pick")
             return
         if kind in ("image_audio", "dub_clip"):
             import studio_assets
@@ -3255,7 +3290,7 @@ class NodeCanvas(QGraphicsView):
         strip.addSeparator()
         strip.addAction(q["Run"])
         strip.addAction(q["Run workflow"])
-        view = menu("View", ["Fit","Viewer",None,"Tools","Properties","Filmstrip","Float tools","Compact"])
+        view = self.view_menu = menu("View", ["Fit","Viewer",None,"Tools","Properties","Filmstrip","Float tools","Compact"])
         layouts = view.addMenu("Workspace layout")
         for i in range(self.layout_choice.count()):
             item = layouts.addAction(self.layout_choice.itemText(i))
@@ -3306,7 +3341,7 @@ class NodeCanvas(QGraphicsView):
         strip.setGeometry(0, 0, self.width(), 44)
 
     def _view_state(self):
-        center = self.mapToScene(self.viewport().rect().center())
+        center = self.mapToScene(self.viewport().rect()).boundingRect().center()
         return [center.x(), center.y(), self.transform().m11()]
 
     def _restore_camera(self, state):
@@ -3326,6 +3361,10 @@ class NodeCanvas(QGraphicsView):
             self._bookmarks[key] = self._view_state()
             self._save_t.start(700)
             self.win.toast(f"View {key} saved")
+        elif key in self._bookmarks and hasattr(self,"nav"):
+            self.nav.remember()
+            if not self._restore_camera(self._bookmarks[key]):
+                self.win.toast("View unavailable")
         elif not self._restore_camera(self._bookmarks.get(key)):
             self.win.toast(f"Press Ctrl+{key} to save this view")
 
@@ -3338,6 +3377,12 @@ class NodeCanvas(QGraphicsView):
             if selected:
                 self.win.toast("Select a card to focus")
             return
+        if hasattr(self,"nav"):
+            self.nav.remember()
+            v=self.viewport()
+            scale=max(.005,min(1.,(v.width()-4)/(bounds.width()+96),(v.height()-4)/(bounds.height()+96)))
+            self.nav.move([bounds.center().x(),bounds.center().y(),scale])
+            return
         self.fitInView(bounds.adjusted(-48, -48, 48, 48), Qt.KeepAspectRatio)
         if self.transform().m11() > 1:
             self.resetTransform()
@@ -3346,7 +3391,7 @@ class NodeCanvas(QGraphicsView):
     def _panel_state(self):
         return dict(preset=self.layout_choice.currentIndex(), tools=self._panel_wanted["Tools"],
                     properties=self._panel_wanted["Properties"], film=self.film_wanted,
-                    preferred=self._preferred_side)
+                    preferred=self._preferred_side, widths=dict(self.nav.sizes) if hasattr(self,"nav") else {})
 
     def _restore_panels(self, state):
         if not isinstance(state, dict):
@@ -3356,6 +3401,10 @@ class NodeCanvas(QGraphicsView):
             index = 0
         if index == 9:
             index = 0
+        if hasattr(self,"nav") and isinstance(state.get("widths"),dict):
+            for key,value in state["widths"].items():
+                if key in self.nav.sizes and type(value)==int and 228<=value<=490:
+                    self.nav.sizes[key]=value
         self._active_layout = index
         self.layout_choice.setCurrentIndex(index)
         self.cinema = index == 2
@@ -3378,7 +3427,7 @@ class NodeCanvas(QGraphicsView):
             self._restore_panels({"preset": 2})
         self._save_t.start(700)
 
-    def _viewer(self):
+    def _viewer(self,present=False):
         from PySide6.QtWidgets import QMainWindow
         from PySide6.QtGui import QShortcut
         cards = [c for c in self.nodes if c.isSelected() and c.path]
@@ -3426,7 +3475,11 @@ class NodeCanvas(QGraphicsView):
             fit()
         bar.addAction("Next screen").triggered.connect(next_screen)
         bar.addAction("Close · Esc").triggered.connect(win.close)
-        win.showMaximized()
+        if present:
+            bar.hide()
+            win.showFullScreen()
+        else:
+            win.showMaximized()
         fit()
 
     def _commands(self, navigation=(), activate=None):
@@ -3454,6 +3507,9 @@ class NodeCanvas(QGraphicsView):
                         for i in range(self.layout_choice.count()-1))
         commands.extend(("Connect · " + a.text(), a.trigger) for a in self.shortcut_actions.values()
                         if a.isVisible() and self.shortcuts_bar.isVisible())
+        if hasattr(self,"nav"):
+            commands.extend((label,fn) for label,fn in self.nav.actions.items() if label!="Search")
+            commands.append(("Navigation settings",self.nav.settings))
         if activate:
             def workspace(fn):
                 activate()
@@ -3543,8 +3599,11 @@ class NodeCanvas(QGraphicsView):
             self._sync_mode()
         rail,foot = self.chrome.place() if hasattr(self,"chrome") else (0,0)
         room = self.width() - 360 - rail
-        left = 244 if self._panel_wanted["Tools"] and room >= 244 else 0
-        width = min(302, room) if self._panel_wanted["Properties"] and room >= 225 else 0
+        nav = getattr(self,"nav",None)
+        sizes = nav.sizes if nav else {"Tools":244,"Properties":302}
+        floating = nav.floating if nav else {}
+        left = min(room,sizes["Tools"]) if self._panel_wanted["Tools"] and "Tools" not in floating and room>=228 else 0
+        width = min(room,sizes["Properties"]) if self._panel_wanted["Properties"] and "Properties" not in floating and room>=225 else 0
         if left + width > room and left and width:
             hidden = "Tools" if self._preferred_side == "Properties" else "Properties"
             if hidden == "Tools":
@@ -3554,7 +3613,7 @@ class NodeCanvas(QGraphicsView):
         for key, size in (("Tools", left), ("Properties", width)):
             action = self._quick[key]
             action.blockSignals(True)
-            action.setChecked(bool(size))
+            action.setChecked(self._panel_wanted[key] if key in floating else bool(size))
             action.blockSignals(False)
         bottom = 132 if self.film_wanted and self.height() >= 610 else 0
         if bottom and self.height()>=760 and self.width()>=1000:
@@ -3567,18 +3626,28 @@ class NodeCanvas(QGraphicsView):
         self.film.refresh()
         self.film.schedule()
         bottom += foot
-        self.browser_panel.setGeometry(rail, 44, left, max(0, self.height()-44-bottom))
-        self.browser_panel.setVisible(bool(left))
-        self.browser_panel.raise_()
+        if "Tools" in floating:
+            floating["Tools"].setVisible(self._panel_wanted["Tools"] and self.isVisible())
+            self.browser_panel.show()
+        else:
+            self.browser_panel.setGeometry(rail, 44, left, max(0, self.height()-44-bottom))
+            self.browser_panel.setVisible(bool(left))
+            self.browser_panel.raise_()
         left += rail
         self.bar.setVisible(not self.cinema and self.height()-bottom >= self.bar.sizeHint().height()+48
                             and self.width()-left-width >= self.bar.sizeHint().width()+16)
         self.bar.move(left + 8, 48)
-        self.inspector.setGeometry(self.width() - width, 44, width, max(0, self.height()-44-bottom))
-        self.inspector.setVisible(bool(width))
-        self.inspector.raise_()
+        if "Properties" in floating:
+            floating["Properties"].setVisible(self._panel_wanted["Properties"] and self.isVisible())
+            self.inspector.show()
+        else:
+            self.inspector.setGeometry(self.width() - width, 44, width, max(0, self.height()-44-bottom))
+            self.inspector.setVisible(bool(width))
+            self.inspector.raise_()
         if self.viewportMargins().left() != left or self.viewportMargins().right() != width or self.viewportMargins().top() != 44 or self.viewportMargins().bottom() != bottom:
             self.setViewportMargins(left, 44, width, bottom)
+        if nav:
+            nav.place()
         if getattr(self,"start",None) is not None and not self.nodes:
             self.start.place()
         self._refresh_actions()
@@ -3589,19 +3658,7 @@ class NodeCanvas(QGraphicsView):
         self._style_actions()
 
     def _float_tools(self):
-        if getattr(self,"_palette",None) is None:
-            d = QDialog(self,Qt.Tool)
-            d.setWindowTitle("MOT Studio · Tools")
-            layout = QVBoxLayout(d)
-            tools = ToolBrowser(self)
-            tools.setParent(d)
-            layout.addWidget(tools)
-            tools.findChild(QToolButton).clicked.disconnect()
-            tools.findChild(QToolButton).clicked.connect(d.hide)
-            d.resize(300,600)
-            self._palette = d
-        self._palette.show()
-        self._palette.raise_()
+        self.nav.detach("Tools")
 
     def _style_actions(self):
         c = pal()
@@ -3649,7 +3706,12 @@ class NodeCanvas(QGraphicsView):
                     wire.update()
             self._linked = linked
 
-        self._show_shortcuts(None if self.cinema else one)
+        target=one
+        if hasattr(self,"nav"):
+            if not selected and self.nav.preview_card in self.nodes:
+                target=self.nav.preview_card
+            self.nav.candidate=target
+        self._show_shortcuts(None if self.cinema else target)
         media = bool(one and one.path)
         gen = isinstance(one, GenNode)
         visible = {"Run workflow": not selected, "Run": gen, "Preview": media,
@@ -3672,6 +3734,16 @@ class NodeCanvas(QGraphicsView):
         if self.small_menu.menuAction().isVisible()!=narrow:
             self.small_menu.menuAction().setVisible(narrow)
         self.inspector.refresh(one, len(selected))
+        if hasattr(self,"nav") and (self.nav.minimal or getattr(self,"_had_minimal",False)):
+            self._had_minimal=self.nav.minimal
+            for card in self.nodes:
+                if card.kind=="gen" and hasattr(card,"proxy"):
+                    compact=bool(self.nav.minimal and card.pix is not None and not card.busy and
+                                 not card.proxy.hasFocus() and not self.inspector.isHidden())
+                    if getattr(card,"_minimal",False)!=compact:
+                        card._minimal=compact
+                        card.proxy.setOpacity(0.0 if compact else 1.0)
+                        card.update()
         label = "Stop" if gen and one.busy else "Run"
         if self._quick["Run"].text() != label:
             self._quick["Run"].setText(label)
@@ -3826,6 +3898,8 @@ class NodeCanvas(QGraphicsView):
             self.chrome.theme(c,look.icon_pixmap)
         if hasattr(self, "action_strip"):
             self._style_actions()
+            if hasattr(self,"nav"):
+                self.nav.pin.setStyleSheet(self.shortcuts_bar.styleSheet())
         for b, ic in self._bar_btns:
             if ic in ("back","forward"):
                 b.setText("↶" if ic=="back" else "↷")
@@ -4545,6 +4619,13 @@ class NodeCanvas(QGraphicsView):
         dy = e.angleDelta().y() or e.pixelDelta().y()
         if not dy:
             return
+        if hasattr(self,"nav"):
+            now=time.monotonic()
+            if now-getattr(self,"_wheel_time",0)>.35:
+                self.nav.remember()
+            self.nav.anim.stop()
+            self._wheel_time=now
+            self._save_t.start(700)
         s0 = self.transform().m11()
         k = 1.15 ** max(-3.0, min(3.0, dy / 120.0))
         s1 = max(0.05, min(3.0, s0 * k))                 # always allowed to move back toward the middle range, never stuck at a limit
@@ -4628,6 +4709,20 @@ class NodeCanvas(QGraphicsView):
             p.drawPoints(major)
 
     # ---------- mouse: wires, panning
+    def drawForeground(self,p,rect):
+        super().drawForeground(p,rect)
+        if hasattr(self,"nav") and self.nav.guides:
+            p.save()
+            pen=QPen(QColor("#e5bd70"),1,Qt.DashLine)
+            pen.setCosmetic(True)
+            p.setPen(pen)
+            for axis,value in self.nav.guides:
+                if axis==0:
+                    p.drawLine(QPointF(value,rect.top()),QPointF(value,rect.bottom()))
+                else:
+                    p.drawLine(QPointF(rect.left(),value),QPointF(rect.right(),value))
+            p.restore()
+
     def _port_at(self, sp, out):
         self._hit_type = None
         self._hit_slot = None
@@ -4703,6 +4798,9 @@ class NodeCanvas(QGraphicsView):
         super().mouseMoveEvent(e)
 
     def mouseReleaseEvent(self, e):
+        if hasattr(self,"nav") and self.nav.guides:
+            self.nav.guides.clear()
+            self.viewport().update()
         if getattr(self, "_copy_drag", None):
             item, start, pixel = self._copy_drag
             self._copy_drag = None
@@ -4717,6 +4815,7 @@ class NodeCanvas(QGraphicsView):
             return
         if self._pan is not None:
             self._pan = None
+            self._save_t.start(700)
             self.setCursor(Qt.CursorShape.ArrowCursor)
             return
         if self._tmp is not None:
@@ -4894,6 +4993,13 @@ class NodeCanvas(QGraphicsView):
     def keyPressEvent(self, e):
         if self._typing():
             return super().keyPressEvent(e)                     # the keys belong to the prompt box
+        if not e.isAutoRepeat() and hasattr(self,"nav"):
+            if e.modifiers()==Qt.AltModifier and e.key() in (Qt.Key_Left,Qt.Key_Right):
+                return self.nav.travel(-1 if e.key()==Qt.Key_Left else 1)
+            if e.modifiers()==(Qt.AltModifier|Qt.ShiftModifier) and Qt.Key_A<=e.key()<=Qt.Key_Z:
+                fn=self.nav.keys.get("Alt+Shift+"+chr(e.key()))
+                if fn:
+                    return fn()
         if e.key() == Qt.Key_Escape and getattr(self, "_copy_drag", None):
             self._copy_drag = None
             self.unsetCursor()
@@ -5848,6 +5954,12 @@ class NodeCanvas(QGraphicsView):
         self._undo, self._redo = [], []
         self._loading = False
         self.store = path
+        if hasattr(self,"nav"):
+            self.nav.anim.stop()
+            self.nav.back.clear()
+            self.nav.forward.clear()
+            self.nav.hover=self.nav.preview_card=self.nav.candidate=None
+            self.nav.sizes.update(Tools=244,Properties=302)
         if hasattr(self,"chrome"):
             self.chrome.saved.setText("Workspace")
         self._unloaded, self._lost_wires, self._lost_slots, self.pending_cards = [], [], [], []
