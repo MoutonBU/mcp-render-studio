@@ -34,7 +34,7 @@ TAGS = {"gold": ("Gold", "#b39a55"), "blue": ("Blue", "#5b8def"), "green": ("Gre
 def pal():
     if look.light():
         return dict(bg="#e9ebee", dot="#c5c9d0", card="#ffffff", edge="#c9ccd2", sub="#4a4f57", wire="#5b6fb5", img="#dfe2e7")
-    return {k: look.tint_hex(v) for k, v in dict(bg="#171510", dot="#2d2a21", card="#151412", edge="#2a2721", sub="#c7cbd1", wire="#4a5a9a", img="#0a0a09").items()}
+    return {k: look.tint_hex(v) for k, v in dict(bg="#191a1d", dot="#292b30", card="#202125", edge="#34363c", sub="#c7cbd1", wire="#4a5a9a", img="#0a0a09").items()}
 
 
 def _png(img):
@@ -2453,6 +2453,145 @@ class ToolBrowser(QWidget):
                 return
 
 
+class ProjectStrip(QWidget):
+    """Project media browser. Decode only visible thumbnails, one per tick."""
+    def __init__(self, canvas):
+        from PySide6.QtWidgets import QTabBar
+        from PySide6.QtCore import QSize
+        super().__init__(canvas)
+        self.canvas = canvas
+        self.signature = None
+        self.tabs = QTabBar()
+        for title in ("Recent", "Assets", "Favourites", "Queue"):
+            self.tabs.addTab(title)
+        self.tabs.setExpanding(False)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(8, 2, 8, 2)
+        box.setSpacing(1)
+        head = QHBoxLayout()
+        head.addWidget(self.tabs)
+        head.addStretch()
+        self.info = QLabel()
+        head.addWidget(self.info)
+        self.star = QPushButton("☆ Favourite")
+        head.addWidget(self.star)
+        box.addLayout(head)
+        self.items = QListWidget()
+        self.items.setFlow(QListWidget.LeftToRight)
+        self.items.setViewMode(QListWidget.IconMode)
+        self.items.setMovement(QListWidget.Static)
+        self.items.setWrapping(False)
+        self.items.setIconSize(QSize(104, 58))
+        self.items.setGridSize(QSize(114, 80))
+        self.items.setHorizontalScrollMode(QListWidget.ScrollPerPixel)
+        self.items.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        box.addWidget(self.items)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.decode)
+        self.items.horizontalScrollBar().valueChanged.connect(self.schedule)
+        self.items.currentItemChanged.connect(self.describe)
+        self.items.itemActivated.connect(self.open_item)
+        self.tabs.currentChanged.connect(self.refresh)
+        self.star.clicked.connect(self.toggle)
+
+    def schedule(self):
+        if not self.isHidden():
+            self.timer.start(30)
+
+    def decode(self):
+        self.timer.stop()
+        if self.isHidden():
+            return
+        start = max(0, self.items.horizontalScrollBar().value() // 114 - 1)
+        for i in range(start, min(self.items.count(), start + self.width()//114 + 4)):
+            item = self.items.item(i)
+            path = item.data(Qt.UserRole)
+            if not path or item.data(Qt.UserRole+1):
+                continue
+            item.setData(Qt.UserRole+1, True)
+            reader = QImageReader(path)
+            size = reader.size()
+            if size.isValid():
+                reader.setScaledSize(size.scaled(self.items.iconSize(), Qt.KeepAspectRatio))
+                reader.setAutoTransform(True)
+                image = reader.read()
+                if not image.isNull():
+                    item.setIcon(QIcon(QPixmap.fromImage(image)))
+            self.schedule()
+            break
+
+    def describe(self, item):
+        path = item.data(Qt.UserRole) if item else None
+        self.star.setEnabled(bool(path))
+        self.star.setText("★ Unfavourite" if path and path in self.stars else "☆ Favourite")
+
+    def toggle(self):
+        item = self.items.currentItem()
+        if not item:
+            return
+        path = item.data(Qt.UserRole)
+        if not path:
+            return
+        self.stars = [p for p in self.stars if p != path] if path in self.stars else [path]+self.stars
+        self.canvas.browser_panel.prefs.setValue(self.key, self.stars)
+        self.signature = None
+        self.refresh()
+
+    def open_item(self, item):
+        path = item.data(Qt.UserRole)
+        if path:
+            if os.path.isfile(path):
+                self.canvas.preview(path)
+            else:
+                self.canvas.win.toast("Image is no longer available.")
+
+    def refresh(self):
+        if not self.isVisible():
+            return
+        import hashlib
+        c = self.canvas
+        key = "film/" + hashlib.sha256(str(c.store).encode()).hexdigest()
+        if key != getattr(self, "key", None):
+            self.key = key
+            self.stars = list(c.browser_panel.prefs.value(key, [], type=list))
+        idx = self.tabs.currentIndex()
+        nodes = c.nodes
+        active = [str(n.title) for n in nodes if getattr(n, "busy", False)]
+        self.info.setText(f"{len(active)} active" if active else "Idle")
+        self.star.setVisible(idx != 3)
+        signature = (key, idx, tuple(active) if idx == 3 else tuple(
+            (n.nid, n.path, len(getattr(n, "history", []) or [])) for n in nodes))
+        if self.signature == signature:
+            return
+        self.signature = signature
+        self.items.clear()
+        self.describe(None)
+        if idx == 3:
+            for title in active or ["No active jobs"]:
+                self.items.addItem(title)
+            return
+        images = [n for n in nodes if n.out_type == "image" and not n.is_video]
+        if idx == 0:
+            paths = list(dict.fromkeys(str(p) for n in images for p in getattr(n, "history", []) if p))
+            def modified(path):
+                try:
+                    return os.path.getmtime(path)
+                except OSError:
+                    return 0
+            paths = sorted(paths, key=modified, reverse=True)[:80]
+        elif idx == 1:
+            paths = list(dict.fromkeys(str(n.path) for n in images if n.path))
+        else:
+            paths = self.stars
+        for path in paths:
+            item = QListWidgetItem(os.path.basename(path), self.items)
+            item.setData(Qt.UserRole, path)
+            item.setToolTip(path)
+        if not paths:
+            self.items.addItem(("No renders", "No images", "No favourites")[idx])
+        self.schedule()
+
+
 class CardProperties(QWidget):
     """Edit the existing card controls, keeping their validation and change handlers."""
     def __init__(self, canvas):
@@ -2488,11 +2627,37 @@ class CardProperties(QWidget):
             return item
 
         self.description = label()
-        self.form = QFormLayout()
-        self.form.setRowWrapPolicy(QFormLayout.WrapAllRows)
-        self.form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
-        box.addLayout(self.form)
+        self.sections = {}
+        self.forms = {}
+        for title in ("Generation", "Creative", "References", "Advanced"):
+            header = QToolButton()
+            header.setText(title)
+            header.setCheckable(True)
+            header.setChecked(title != "Advanced")
+            header.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+            header.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            body = QWidget()
+            form = QFormLayout(body)
+            form.setContentsMargins(3, 2, 3, 4)
+            form.setRowWrapPolicy(QFormLayout.WrapAllRows)
+            form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+            def fold(opened, h=header, b=body):
+                h.setArrowType(Qt.DownArrow if opened else Qt.RightArrow)
+                b.setVisible(opened)
+            fold(header.isChecked())
+            header.toggled.connect(fold)
+            box.addWidget(header)
+            box.addWidget(body)
+            self.sections[title] = header, body
+            self.forms[title] = form
+        self.refs = QWidget()
+        self.references = QHBoxLayout(self.refs)
+        self.references.setContentsMargins(0, 0, 0, 0)
+        self.forms["References"].addRow(self.refs)
+        self.ref_key = None
+        self.field_groups = {}
         self.fields = {}
+        # Controls are shared with the original card through its signals.
         for key, title in (("model","Model"), ("ratio_cb","Aspect ratio"), ("tier","Resolution"),
                            ("scale","Upscale factor"), ("seed_ed","Seed"), ("prompt","Prompt")):
             if key == "prompt":
@@ -2509,12 +2674,20 @@ class CardProperties(QWidget):
                 field.activated.connect(lambda index, k=key: self.write(k, index))
             field.setAccessibleName(title)
             field.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-            self.form.addRow(title, field)
+            group = {"prompt":"Creative", "seed_ed":"Advanced"}.get(key, "Generation")
+            self.field_groups[key] = group
+            self.forms[group].addRow(title, field)
             self.fields[key] = field
         self.details = label()
         self.run = QPushButton()
         self.run.clicked.connect(lambda: canvas._on_card(canvas.run_or_stop))
-        box.addWidget(self.run)
+        from mot_twin import edit_continuity
+        notes = QPushButton("Project continuity…")
+        notes.clicked.connect(lambda: edit_continuity(canvas, canvas.store))
+        box.addWidget(notes)
+        self.run.setMinimumHeight(40)
+        self.run.setObjectName("generateAction")
+        outer.addWidget(self.run)
         box.addStretch()
 
     def write(self, key, value):
@@ -2547,13 +2720,15 @@ class CardProperties(QWidget):
                     title += "\n" + os.path.basename(card.path)
             self.description.setText(title)
             gen = isinstance(card, GenNode)
+            shown = set()
             for key, field in self.fields.items():
                 src = getattr(card, key, None)
                 show = isinstance(src, type(field)) and not src.isHidden()
                 if field.isHidden() == show:
-                    self.form.setRowVisible(field, show)
+                    self.forms[self.field_groups[key]].setRowVisible(field, show)
                 if not show:
                     continue
+                shown.add(self.field_groups[key])
                 field.setEnabled(src.isEnabled() and not getattr(card, "busy", False))
                 field.setToolTip(src.toolTip())
                 if isinstance(field, QComboBox):
@@ -2577,10 +2752,33 @@ class CardProperties(QWidget):
                     details.append("Inputs · " + ", ".join(inputs))
                 if getattr(card, "cost_text", ""):
                     details.append(card.cost_text)
+            sources = [w.src for w in card.wires if w.dst is card and w.src.path and w.src.out_type == "image"][:3] if card else []
+            if sources:
+                shown.add("References")
+            ref_key = tuple((n.path, id(getattr(n, "pix", None))) for n in sources)
+            if ref_key != self.ref_key:
+                self.ref_key = ref_key
+                while self.references.count():
+                    self.references.takeAt(0).widget().deleteLater()
+                for src in sources:
+                    tile = QToolButton()
+                    tile.setToolTip(str(src.title))
+                    tile.setAccessibleName(str(src.title))
+                    if isinstance(getattr(src,"pix",None), QPixmap):
+                        from PySide6.QtCore import QSize
+                        tile.setIcon(QIcon(src.pix))
+                        tile.setIconSize(QSize(62,44))
+                    else:
+                        tile.setText("View")
+                    tile.clicked.connect(lambda checked=False,p=src.path:self.canvas.preview(p))
+                    self.references.addWidget(tile)
+            for name, (header, body) in self.sections.items():
+                header.setVisible(name in shown)
+                body.setVisible(name in shown and header.isChecked())
             self.details.setText("\n".join(details))
             self.run.setVisible(gen)
             if gen:
-                self.run.setText("Stop" if card.busy else "Run this card")
+                self.run.setText("Stop" if card.busy else "Generate" if getattr(card,"kind","") in ("gen","video") else "Run this card")
         finally:
             self.syncing = False
 
@@ -2766,6 +2964,18 @@ class NodeCanvas(QGraphicsView):
             action.triggered.connect(lambda checked=False: fn())
             self._quick[label] = action
 
+        self.film = ProjectStrip(self)
+        self.film.hide()
+        self.film_clock = QTimer(self)
+        self.film_clock.timeout.connect(self.film.refresh)
+        self.film_clock.start(1200)
+        self.film_wanted = True
+        self.cinema = False
+        self.layout_choice = QComboBox()
+        self.layout_choice.setAccessibleName("Workspace layout")
+        self.layout_choice.addItems(["Professional", "Creator", "Cinema"])
+        strip.addWidget(self.layout_choice)
+        self.layout_choice.activated.connect(self._layout_preset)
         tools = strip.addAction("Tools")
         tools.setCheckable(True)
         tools.setChecked(True)
@@ -2773,7 +2983,7 @@ class NodeCanvas(QGraphicsView):
         self.browser_panel = ToolBrowser(self)
         self.browser_panel.hide()
         self._preferred_side = "Properties"
-        self._panel_wanted = {"Properties": True, "Tools": True}
+        self._panel_wanted = {"Properties": True, "Tools": False}
         tools.toggled.connect(lambda on: self._choose_panel("Tools", on))
         toggle = strip.addAction("Properties")
         toggle.setCheckable(True)
@@ -2782,6 +2992,11 @@ class NodeCanvas(QGraphicsView):
         self.inspector = CardProperties(self)
         self.inspector.hide()
         toggle.toggled.connect(lambda on: self._choose_panel("Properties", on))
+        film = strip.addAction("Filmstrip")
+        film.setCheckable(True)
+        film.setChecked(True)
+        self._quick["Filmstrip"] = film
+        film.toggled.connect(self._toggle_film)
         add("+ Add", self.spotlight)
         add("Import", self.add_images_dialog)
         strip.addSeparator()
@@ -2808,6 +3023,18 @@ class NodeCanvas(QGraphicsView):
         self._place_properties()
         strip.setGeometry(0, 0, self.width(), 44)
 
+    def _layout_preset(self, index):
+        self.cinema = index == 2
+        self._panel_wanted = {"Tools": index == 1, "Properties": not self.cinema}
+        self._preferred_side = "Tools" if index == 1 else "Properties"
+        self.film_wanted = not self.cinema
+        self._quick["Filmstrip"].setChecked(self.film_wanted)
+        self._place_properties()
+
+    def _toggle_film(self, enabled):
+        self.film_wanted = enabled
+        self._place_properties()
+
     def _choose_panel(self, key, on):
         self._panel_wanted[key] = on
         if on:
@@ -2829,15 +3056,24 @@ class NodeCanvas(QGraphicsView):
             action.blockSignals(True)
             action.setChecked(bool(size))
             action.blockSignals(False)
-        self.browser_panel.setGeometry(0, 44, left, max(0, self.height()-44))
+        bottom = 132 if self.film_wanted and self.height() >= 610 else 0
+        self.film.setGeometry(0, self.height()-bottom, self.width(), bottom)
+        self.film.setVisible(bool(bottom))
+        if getattr(self, "minimap", None) is not None:
+            self.minimap.setVisible(len(self.nodes) >= 3 and not self.cinema)
+        self.film.raise_()
+        self.film.refresh()
+        self.film.schedule()
+        self.browser_panel.setGeometry(0, 44, left, max(0, self.height()-44-bottom))
         self.browser_panel.setVisible(bool(left))
         self.browser_panel.raise_()
-        self.bar.move(left + 16, self.bar.y())
-        self.inspector.setGeometry(self.width() - width, 44, width, max(0, self.height()-44))
+        self.bar.setVisible(not self.cinema and self.height()-bottom >= self.bar.sizeHint().height()+48)
+        self.bar.move(left + 8, 48)
+        self.inspector.setGeometry(self.width() - width, 44, width, max(0, self.height()-44-bottom))
         self.inspector.setVisible(bool(width))
         self.inspector.raise_()
-        if self.viewportMargins().left() != left or self.viewportMargins().right() != width or self.viewportMargins().top() != 44:
-            self.setViewportMargins(left, 44, width, 0)
+        if self.viewportMargins().left() != left or self.viewportMargins().right() != width or self.viewportMargins().top() != 44 or self.viewportMargins().bottom() != bottom:
+            self.setViewportMargins(left, 44, width, bottom)
         self._refresh_actions()
 
     def _style_actions(self):
@@ -2848,6 +3084,14 @@ class NodeCanvas(QGraphicsView):
             "QToolButton:hover{background:%s;}" % (c["card"], c["edge"], c["sub"], c["edge"]))
 
         self.shortcuts_bar.setStyleSheet(self.action_strip.styleSheet())
+        theme = ("QLabel,QToolButton{color:%s;} QToolButton{border:0;padding:5px;text-align:left;}"
+                 "QToolButton:hover,QTabBar::tab:selected{background:%s;}"
+                 "QTabBar::tab{padding:5px 12px;} QTabBar::tab:selected{border-bottom:2px solid #C9A962;}"
+                 "QPushButton#generateAction{background:#e5bd70;color:#161719;font-weight:600;border-radius:5px;}"
+                 "QListWidget::item:selected{border:1px solid #C9A962;}" % (c["sub"],c["edge"]))
+        for part in (self.inspector, self.browser_panel, self.film):
+            part.setStyleSheet(theme)
+            part.setAutoFillBackground(True)
 
     def _on_card(self, fn):
         cards = self.scene().selectedItems()
@@ -2859,7 +3103,7 @@ class NodeCanvas(QGraphicsView):
         nodes = [n for n in selected if isinstance(n, Node)]
         one = nodes[0] if len(nodes) == len(selected) == 1 else None
         self.inspector.refresh(one, len(selected))
-        self._show_shortcuts(one)
+        self._show_shortcuts(None if self.cinema else one)
         media = bool(one and one.path)
         gen = isinstance(one, GenNode)
         visible = {"Run workflow": not selected, "Run": gen, "Preview": media,
@@ -2938,7 +3182,7 @@ class NodeCanvas(QGraphicsView):
             b = QToolButton()
             b.setToolTip(tip)
             b.setCheckable(check)
-            b.setFixedSize(38, 38)
+            b.setFixedSize(30, 30)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _=False: fn())
             lay.addWidget(b)
@@ -3043,14 +3287,14 @@ class NodeCanvas(QGraphicsView):
             self.action_strip.setGeometry(0, 0, self.width(), 44)
             self.action_strip.raise_()
         self.bar.adjustSize()
-        self.bar.move(self.viewportMargins().left() + 16, max(48, (self.height() - self.bar.height()) // 2))
-        self.hint.setGeometry(0, 0, self.width(), max(40, self.height() - 24))
+        self.bar.move(self.viewportMargins().left() + 8, 48)
+        self.hint.setGeometry(0, 0, self.width(), max(40, self.height() - self.viewportMargins().bottom() - 24))
         if getattr(self, "start", None) is not None:
             self.start.setVisible(not self.nodes)
             self.start.place()
         if getattr(self, "minimap", None) is not None:
-            self.minimap.move(self.width() - self.viewportMargins().right() - self.minimap.width() - 16, self.height() - self.minimap.height() - 16)
-            self.minimap.setVisible(len(self.nodes) >= 3)
+            self.minimap.move(self.width() - self.viewportMargins().right() - self.minimap.width() - 16, self.height() - self.viewportMargins().bottom() - self.minimap.height() - 16)
+            self.minimap.setVisible(len(self.nodes) >= 3 and not getattr(self, "cinema", False))
             self.minimap.raise_()
         self.credit_lab.adjustSize()
         self.credit_lab.move(self.width() - self.viewportMargins().right() - self.credit_lab.width() - 16, 50)
@@ -4917,6 +5161,7 @@ class NodeCanvas(QGraphicsView):
         self._loading = False
         self.store = path
         self.load()
+        self.film.refresh()
         self.hint.setVisible(not self.nodes)
         if getattr(self, "start", None) is not None:
             self.start.setVisible(not self.nodes)
