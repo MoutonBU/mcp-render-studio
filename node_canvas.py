@@ -3244,6 +3244,14 @@ class NodeCanvas(QGraphicsView):
         film.toggled.connect(self._toggle_film)
         import production_core
         import studio_review
+        import studio_start
+        add("Quick Create",lambda:studio_start.quick(self))
+        self.solo_roots=[]
+        self.solo_action=QAction("Solo",strip)
+        self.solo_action.setCheckable(True)
+        self.solo_action.setToolTip("Dim unrelated cards · Select a card first")
+        self.solo_action.toggled.connect(lambda enabled:studio_start.solo(self,enabled))
+        self._quick["Solo"]=self.solo_action
         add("Production", lambda: production_core.show(self))
         add("Shots", lambda: studio_review.show(self))
         add("Direction", lambda: studio_review.direction(self))
@@ -3283,11 +3291,13 @@ class NodeCanvas(QGraphicsView):
             strip.widgetForAction(action).setPopupMode(QToolButton.InstantPopup)
             return popup
 
+        strip.addAction(q["Quick Create"])
         strip.addAction(q["+ Add"])
         strip.addAction(q["Search"])
         self.small_menu = menu("Menu", ["Import","Run","Run workflow","Production"])
         strip.addAction(q["Import"])
         strip.addSeparator()
+        strip.addAction(q["Solo"])
         strip.addAction(q["Run"])
         strip.addAction(q["Run workflow"])
         view = self.view_menu = menu("View", ["Fit","Viewer",None,"Tools","Properties","Filmstrip","Float tools","Compact"])
@@ -3332,7 +3342,7 @@ class NodeCanvas(QGraphicsView):
                         ("Properties","Show settings for the selected card"), ("Run workflow","Run all eligible cards after confirmation"),
                         ("Production","Render queue, missing files and GPU status")):
             q[key].setToolTip(tip)
-        for key in ("+ Add","Run","Run workflow"):
+        for key in ("Quick Create","Run","Run workflow"):
             strip.widgetForAction(q[key]).setObjectName("primaryAction")
         self.scene().selectionChanged.connect(self._refresh_actions)
         self._refresh_actions()
@@ -3728,6 +3738,9 @@ class NodeCanvas(QGraphicsView):
         visible["Models"] = bool(gen and not one.busy and isinstance(model, QComboBox) and not model.isHidden() and model.isEnabled() and model.count())
         for key, show in visible.items():
             self._quick[key].setVisible(show)
+        if self.solo_roots and not any(n in self.nodes for n in self.solo_roots):
+            self.solo_action.setChecked(False)
+        self.solo_action.setVisible(bool(nodes or self.solo_roots))
         self.remove_selection.setVisible(bool(nodes))
         self.card_actions.setTitle("Selection" if nodes else "Organise")
         narrow = self.width() < 790
@@ -4711,6 +4724,9 @@ class NodeCanvas(QGraphicsView):
     # ---------- mouse: wires, panning
     def drawForeground(self,p,rect):
         super().drawForeground(p,rect)
+        if getattr(self,"solo_roots",None):
+            import studio_start
+            studio_start.shade(self,p,rect)
         if hasattr(self,"nav") and self.nav.guides:
             p.save()
             pen=QPen(QColor("#e5bd70"),1,Qt.DashLine)
@@ -5000,6 +5016,9 @@ class NodeCanvas(QGraphicsView):
                 fn=self.nav.keys.get("Alt+Shift+"+chr(e.key()))
                 if fn:
                     return fn()
+        if e.key()==Qt.Key_Escape and self.solo_roots and not any(getattr(n,"busy",False) for n in self.nodes):
+            self.solo_action.setChecked(False)
+            return
         if e.key() == Qt.Key_Escape and getattr(self, "_copy_drag", None):
             self._copy_drag = None
             self.unsetCursor()
@@ -5173,6 +5192,9 @@ class NodeCanvas(QGraphicsView):
         return sorted(nodes, key=lambda n: len(self._upstream(n)))
 
     def run_workflow(self):
+        if self.solo_roots:
+            self.win.toast("Exit Solo before running the entire workspace.")
+            return
         from production_core import issues
         for n in self.nodes:
             if isinstance(n, GenNode):
@@ -5942,6 +5964,7 @@ class NodeCanvas(QGraphicsView):
             self.viewport().update()
 
     def _open_store(self, path):
+        self.solo_action.setChecked(False)
         self._loading = True
         for w in list(self.wires):
             w.detach()

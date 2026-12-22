@@ -199,7 +199,7 @@ def visual_audio_models(media):
                 (media == "video" and AUDIO_VISION[mid] == "seed"))}
 
 
-def show(win, model=False, desk=None, canvas=None, reference=None):
+def show(win, model=False, desk=None, canvas=None, reference=None, task=None):
     from node_canvas import _Work
     choices = MODELS if model else AUDIO
     if reference:
@@ -216,6 +216,13 @@ def show(win, model=False, desk=None, canvas=None, reference=None):
     layout.setSpacing(14)
     selector = W.QComboBox()
     selector.addItems(list(choices))
+    defaults={"voice":"elevenlabs/eleven_v3","effects":"elevenlabs/eleven_sfx_v3",
+              "music":"gemini-interactions/lyria-3.5"}
+    if task in defaults:
+        for title,mid in choices.items():
+            if mid==defaults[task]:
+                selector.setCurrentText(title)
+                break
     mode = W.QComboBox()
     mode.addItems(["Audio", "Dub video from script", "Translate video"])
     language = W.QComboBox()

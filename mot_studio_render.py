@@ -1011,6 +1011,8 @@ class MainWindow(QMainWindow):
         self.suite_stack.addWidget(self._forge_panel())
         self._suite_set(SETTINGS.get("suite_tab", "ai"), False)
         v = av
+        import studio_start
+        studio_start.home(self,v)
         g = QGridLayout()
         g.setSpacing(12)
         import studio_assets
@@ -1050,6 +1052,8 @@ class MainWindow(QMainWindow):
         return w
 
     def refresh_recent(self):
+        import studio_start
+        studio_start.refresh(self)
         while self.recent_grid.count():
             it = self.recent_grid.takeAt(0)
             wd = it.widget()
