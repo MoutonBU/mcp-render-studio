@@ -21,6 +21,6 @@ p = flora_page.FloraPage(os.path.abspath("fd")); st.addWidget(p); st.setCurrentW
 st.setCurrentWidget(g); wait(1500); shot("canvas")
 st.setCurrentWidget(p); w.move(60, 10); w.resize(900, 600); wait(3000); shot("moved")
 w.showMinimized(); wait(1500); shot("minimised"); w.showNormal(); wait(2500)
-p.web.runJavaScript("(()=>{const r=document.getElementById('sea').getBoundingClientRect();return[r.left+r.width/2,r.top+r.height/2]})()", 0, lambda r: globals().__setitem__("xy", r)); wait(1500)
+p.web.runJavaScript("(()=>{const r=document.getElementById('sea').getBoundingClientRect();return JSON.stringify([r.left+r.width/2,r.top+r.height/2])})()", 0, lambda r: globals().__setitem__("xy", __import__('json').loads(r))); wait(1500)
 t = p.view.focusProxy() or p.view; QTest.mouseClick(t, Qt.MouseButton.LeftButton, pos=QPoint(int(xy[0]), int(xy[1]))); wait(2000); shot("dropdown")
 print("DONE", flush=True); os._exit(0)

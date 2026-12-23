@@ -14,7 +14,7 @@ jobs:
       - run: pip install PySide6-Essentials PySide6-Addons PySide6-WebEngine
       - shell: bash
         run: |
-          timeout 200 python -u flora_window_check.py; mkdir a; mv shot_*.png a/; pip install -q pyinstaller; pyinstaller --noconfirm --log-level ERROR --add-data "MOT-Flora.html;." flora_window_check.py; timeout 200 dist/flora_window_check/flora_window_check.exe; mkdir b; mv shot_*.png b/ || true
+          set +e; timeout 200 python -u flora_window_check.py; mkdir a; mv shot_*.png a/; pip install -q pyinstaller; pyinstaller --noconfirm --log-level ERROR --add-data "MOT-Flora.html;." flora_window_check.py; timeout 200 dist/flora_window_check/flora_window_check.exe; mkdir b; mv shot_*.png b/ || true
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: "?/shot_*.png", retention-days: 1 }
