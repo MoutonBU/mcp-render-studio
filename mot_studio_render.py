@@ -424,7 +424,8 @@ class MainWindow(QMainWindow):
         import projects
         self.projects = projects.Projects(DATA_DIR, _SFX)
         self.dprojects = projects.Projects(DATA_DIR, _SFX, "director")          # the Director's Cut has its own project folders
-        root.addWidget(self._build_header())
+        self.studio_header = self._build_header()
+        root.addWidget(self.studio_header)
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
@@ -509,6 +510,7 @@ class MainWindow(QMainWindow):
     def show_page(self, p):
         prev = self.stack.currentWidget()
         self.stack.setCurrentWidget(p)
+        self._workspace_visibility()
         if prev is not p:
             self._fade_in(p)
         compact = p is not self.home_page
@@ -1367,11 +1369,25 @@ class MainWindow(QMainWindow):
         self._refresh_ws_strip()
         return w
 
+    def _workspace_visibility(self):
+        canvas = getattr(self, "nodes", None)
+        simple = bool(getattr(canvas, "single_row", False))
+        active = simple and self.stack.currentWidget() is getattr(self, "nodes_page", None) and self.stack.currentWidget() is not None
+        self.studio_header.setVisible(not active)
+        self.side.setVisible(not active)
+        for button in getattr(self, "_simple_buttons", ()):
+            button.setVisible(simple)
+        for button in getattr(self, "_full_buttons", ()):
+            button.setVisible(not simple)
+
     def _refresh_ws_strip(self):
         """Use a bounded picker so folder count never pushes actions off screen."""
         for lay, store, here in ((getattr(self, "ws_lay", None), self.projects, None), (getattr(self, "dir_lay", None), getattr(self, "dprojects", None), "director")):
             if lay is None or store is None:
                 continue
+            if not here:
+                self._simple_buttons = []
+                self._full_buttons = []
             while lay.count():
                 it = lay.takeAt(0)
                 if it.widget():
@@ -1445,6 +1461,27 @@ class MainWindow(QMainWindow):
                 lay.addWidget(nb)
             lay.addStretch(1)
             if not here:
+                self._full_buttons = [label, project, create]
+                for title,key in (("Create","Quick Create"),("Import","Import"),("Frame","Fit")):
+                    button = QPushButton(title)
+                    button.clicked.connect(lambda checked=False,k=key:self.nodes._quick[k].trigger())
+                    self._simple_buttons.append(button)
+                    lay.addWidget(button)
+                more = QPushButton("More")
+                menu = QMenu(more)
+                more.setMenu(menu)
+                options.setTitle("Project")
+                media.setTitle("Capture && media")
+                menu.addMenu(options)
+                menu.addMenu(media)
+                menu.addSeparator()
+                for key in ("Search","Tidy","Run","Run workflow"):
+                    menu.addAction(self.nodes._quick[key])
+                menu.addSeparator()
+                menu.addActions(self.nodes.small_menu.actions())
+                self._simple_buttons.append(more)
+                lay.addWidget(more)
+                lay.addStretch(1)
                 modes = QComboBox()
                 modes.setAccessibleName("Workspace mode")
                 modes.addItems(["Simple","Studio","Advanced","Custom"])
@@ -1452,8 +1489,8 @@ class MainWindow(QMainWindow):
                 modes.model().item(3).setEnabled(False)
                 modes.activated.connect(lambda i:self.nodes._layout_preset((2,0,1)[i]) if i<3 else None)
                 self.nodes.mode_picker = modes
-                self.nodes._sync_mode()
                 lay.addWidget(modes)
+                self.nodes._place_properties()
 
     def _ws_new(self):
         from PySide6.QtWidgets import QInputDialog
