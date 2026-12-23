@@ -1423,6 +1423,12 @@ class MainWindow(QMainWindow):
                 create = QPushButton("Capture && media")
                 media = QMenu(create)
                 create.setMenu(media)
+                def launch_flora():
+                    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "MOT-Flora.html")
+                    if not os.path.isfile(path) or not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
+                        self.toast("Could not open MOT Flora. Check the installation and default browser.")
+                media.addAction("MOT Flora · Tree modeller",launch_flora)
+                media.addSeparator()
                 lay.addWidget(create)
                 extra = (("Capture","Record a screen region or save a screenshot",lambda: studio_capture.show(self,canvas=self.nodes)),
                           ("Audio","Generate audio",lambda: studio_assets.show(self,canvas=self.nodes)),
