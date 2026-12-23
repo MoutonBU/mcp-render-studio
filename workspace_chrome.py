@@ -41,6 +41,17 @@ class WorkspaceChrome:
         self.saved = QLabel("Workspace")
         self.zoom = QLabel()
         self.gpu = QLabel()
+        for text,opening in (("Save scene",False),("Open scene",True)):
+            button = QToolButton()
+            button.setText(text)
+            button.setFixedHeight(22)
+            button.setToolTip("Open a trusted .motscene as a new project" if opening else
+                              "Save workspace and approval history. Keep linked assets in place.")
+            def invoke(checked=False,load=opening):
+                from mot_scene import action
+                action(c,load)
+            button.clicked.connect(invoke)
+            row.addWidget(button)
         row.addWidget(self.saved)
         row.addStretch()
         row.addWidget(self.gpu)
