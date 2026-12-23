@@ -83,7 +83,7 @@ export function foliage(T,o){
   // leaves sit in a spiral (137.5 deg) on short twigs carried by the youngest wood
   const R=rng(o.seed+99),host=[];for(let i=1;i<T.n;i++)if(T.rad[i]<o.twig*1.48&&!T.bare?.[i])host.push(i);
   const wsum=host.reduce((s,i)=>s+.25+T.light[i],0)||1,total=Math.round(o.lai*o.area/(o.length*o.length*o.ratio*.72)*wsum/o.weight0),sea=o.sea,sp=o.spray>1?o.spray:0;
-  const f=Math.min(1,Math.max(o.detail,2600/Math.max(1,total)),150000/(sp?Math.max(1,sp/22):1)/Math.max(1,total/(sp||1))),scale=1/Math.sqrt(f),cl=!o.lg||o.lg.mode==='classic',avg=cl?9:Math.max(1,spots({...o.lg,arr:o.arr},o.twigLen,.0015,rng(5)).length),perTwig=cl?Math.max(Math.max(2,perNode(o.arr)),Math.round(9*f)):avg,thin=Math.max(.25,o.twig/.0042),M=new THREE.Matrix4,ax=new V,out=new V,x=new V,y=new V,z=new V,p=new V,d=new V,ref=new V,c=new THREE.Color,fl=new THREE.Color;
+  const f=Math.min(1,Math.max(o.detail*(sp?2.9:1),2600/Math.max(1,total)),150000/Math.max(1,total/(sp||1))),scale=1/Math.sqrt(f),cl=!o.lg||o.lg.mode==='classic',avg=cl?9:Math.max(1,spots({...o.lg,arr:o.arr},o.twigLen,.0015,rng(5)).length),perTwig=cl?Math.max(Math.max(2,perNode(o.arr)),Math.round(9*f)):avg,thin=Math.max(.25,o.twig/.0042),M=new THREE.Matrix4,ax=new V,out=new V,x=new V,y=new V,z=new V,p=new V,d=new V,ref=new V,c=new THREE.Color,fl=new THREE.Color;
   const leaves=[],cols=[],twigs=[],flowers=[],fruit=[];let carry=0;
   if(o.direct)direct(T,o,R,scale,leaves,cols);else for(const i of host){const par=T.par[i];ax.set(T.X[i]-T.X[par],T.Y[i]-T.Y[par],T.Z[i]-T.Z[par]);const L=ax.length()||.1;ax.normalize();
     carry+=total*f*(.25+T.light[i])/wsum/(sp||perTwig);
@@ -101,10 +101,10 @@ export function foliage(T,o){
         const N=dd.clone().multiplyScalar(.6);N.y+=.75;N.addScaledVector(Y,-N.dot(Y)).normalize();const X=new V().crossVectors(Y,N).normalize();
         X.multiplyScalar(len);Y.multiplyScalar(len);N.multiplyScalar(len);if(sp)M.makeBasis(X.copy(lx).multiplyScalar(len),Y.copy(dd).multiplyScalar(len),N.copy(ly).multiplyScalar(-len)).setPosition(pp);else M.makeBasis(X,Y,N).setPosition(pp.x+dd.x*tl*h,pp.y+dd.y*tl*h,pp.z+dd.z*tl*h);
         if(!gone){leaves.push(...M.elements);
-        const old=R()<.006,occ=.42+.58*li;if(old)c.setRGB(.42,.08,.03);else if(o.col){const v=.8+R()*.4;c.setRGB(o.col[0]*v,o.col[1]*v,o.col[2]*v)}else c.setHSL(.285+R()*.035+(h>.85?-.03:0),.38+R()*.12,(.10+R()*.04+(h>.85?.04:0)));
+        const old=o.old&&R()<.006,occ=.42+.58*li;if(old)c.setRGB(.42,.08,.03);else if(o.col){const v=.8+R()*.4;c.setRGB(o.col[0]*v,o.col[1]*v,o.col[2]*v)}else c.setHSL(.285+R()*.035+(h>.85?-.03:0),.38+R()*.12,(.10+R()*.04+(h>.85?.04:0)));
         if(o.photo){const v=(.88+R()*.24);c.setRGB(v,v,v*.97);}
         // new growth is paler; turning leaves lose green first
-        const k=o.photo?4:1;if(sea.flush)c.lerp(fl.setRGB(.2*k,.34*k,.05*k),sea.flush*R()*.8);if(turn)c.lerp(fl.setRGB(pal[0]*(o.photo?2.2:1),pal[1]*(o.photo?2.2:1),pal[2]*(o.photo?2.2:1)),turn*.92);const vv=1+(R()-.5)*o.vary;cols.push(c.r*occ*vv,c.g*occ*vv,c.b*occ*vv)}
+        const k=o.photo?4:1;if(sea.flush)c.lerp(fl.setRGB(.2*k,.34*k,.05*k),sea.flush*R()*.8);if(turn)c.lerp(fl.setRGB(pal[0]*(o.photo?2.2:1),pal[1]*(o.photo?2.2:1),pal[2]*(o.photo?2.2:1)),turn*.92);const vv=1+(R()-.5)*o.vary;const G=o.gain||[1,1,1],oc=o.gain?.3+.7*occ:occ;cols.push(c.r*oc*vv*G[0],c.g*oc*vv*G[1],c.b*oc*vv*G[2])}
         if(o.season&&li>.35&&k<nL*.75&&R()<(o.season===1?.5*o.bloom:.13*o.crop)/Math.sqrt(f)){const isF=o.season===1,s=(isF?o.flowerSize*(.85+R()*.3):o.berry*(.75+R()*.3))/1000;frame(out,isF?o.flowerFace:o.fruitFace,0,R,M,s);M.setPosition(pp.x+dd.x*tl*h+out.x*.004,pp.y+dd.y*tl*h,pp.z+dd.z*tl*h+out.z*.004);(o.season===1?flowers:fruit).push(...M.elements)}
       }}}
   return{leaves:new Float32Array(leaves),cols:new Float32Array(cols),twigs:new Float32Array(twigs),flowers:new Float32Array(flowers),fruit:new Float32Array(fruit),realCount:total,leafArea:total*o.length*o.length*o.ratio*.72}}

@@ -1,3 +1,9 @@
+## 1.1.029
+
+- MOT Flora plants look like their species: nine bark patterns with their own colours, leaves with real outlines and veins (oak, maple, birch, ginkgo, thorn tree, needles and more), and ten crown shapes.
+- Plants grow as open-ground trees by default, as wide as the widest tenth of the measured trees. Choose Forest in the Plants window for narrow forest trees.
+- Fuller crowns, softer light through the leaves, and leaves that no longer thin out with distance. Exported models carry the new leaf and bark textures.
+
 ## 1.1.028
 
 - MOT Flora is now its own tab next to Forge and 360°. It runs inside the program on the graphics card, works offline and no longer opens a web browser. Install the full Windows package; the quick update does not contain its drawing engine.
