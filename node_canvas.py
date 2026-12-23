@@ -1167,6 +1167,10 @@ class GenNode(Node):
         if on == getattr(self, "_nb_vis", False):
             return
         self._nb_vis = on
+        if hasattr(self,"details_btn"):
+            if self.details_btn.isChecked():
+                self.fit_rows()
+            return
         d = 102 if on else -102
         self.PANEL_H += d
         self.MIN_H = self.PANEL_H + 120
@@ -1512,6 +1516,8 @@ class GenNode(Node):
         d = super().to_json()
         if getattr(self,"scene_lock",None):
             d["scene_lock"] = self.scene_lock
+        if hasattr(self,"details_btn"):
+            d["advanced_open"] = self.details_btn.isChecked()
         d.update(self.extra_json(), history=self.history, hi=self.hi, took=getattr(self, "took", {}))
         return d
 
@@ -4298,6 +4304,9 @@ class NodeCanvas(QGraphicsView):
         nid = nid or self._new_id()
         n = cls(self, nid, title or "%s #%d" % (base, sum(isinstance(x, cls) and x.kind == kind for x in self.nodes) + 1))
         n.fill_models(self.win.model_names(), "")
+        if kind in ("gen","video","angle","roomangle"):
+            from card_details import install
+            install(n)
         if nid is None and not self._loading:
             self._apply_remembered(n)                          # a new card starts with the options you used last
         return self._register(n, pos)
@@ -6058,6 +6067,8 @@ class NodeCanvas(QGraphicsView):
             import scene_lock_ui
             n.scene_lock = d["scene_lock"]
             scene_lock_ui.update_button(n)
+        if n is not None and d.get("advanced_open") and hasattr(n,"details_btn"):
+            n.details_btn.setChecked(True)
         if n is not None and d.get("sz"):
             n.apply_size(d["sz"][0], d["sz"][1])
         if n is not None and d.get("tag") in TAGS:
