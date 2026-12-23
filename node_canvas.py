@@ -2080,6 +2080,8 @@ class Wire(QGraphicsPathItem):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         col = "#8c9aa8" if getattr(self.src, "depth", False) else TYPE_COL.get(self.src.out_type, pal()["wire"])
         hot = self.isSelected() or self._hover or self.src.isSelected() or self.dst.isSelected()
+        if not hot and not getattr(self.dst,"busy",False) and getattr(self.src.canvas,"_wire_focus",False):
+            p.setOpacity(p.opacity()*.22)
         p.setPen(QPen(QColor(accent() if hot else col), 3.0 if hot else 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(self.path())
@@ -3280,6 +3282,8 @@ class NodeCanvas(QGraphicsView):
         add("Compare shots", lambda: inspect_shot(self))
         add("Continuity", lambda: edit_continuity(self, self.store))
         add("Fit", self.fit_all)
+        add("Tidy", lambda:self.tidy())
+        self._quick["Tidy"].setToolTip("Arrange workflows left to right. Select two or more cards to tidy only those. Ctrl+Z undoes it.")
         add("Compact", lambda: self._density())
         add("Float tools", lambda: self._float_tools())
         add("Help", self.show_howto)
@@ -3294,7 +3298,7 @@ class NodeCanvas(QGraphicsView):
                     popup.addSeparator()
             return popup
 
-        for key in ("Quick Create","Import","Search","Fit","Properties","Run","Run workflow"):
+        for key in ("Quick Create","Import","Search","Fit","Tidy","Properties","Run","Run workflow"):
             strip.addAction(q[key])
         self.small_menu = menu("More", ["+ Add","Solo","Production", "Tools", "Filmstrip"])
         strip.addAction(self.small_menu.menuAction())
@@ -3700,6 +3704,11 @@ class NodeCanvas(QGraphicsView):
         nodes = [n for n in selected if isinstance(n, Node)]
         one = nodes[0] if len(nodes) == len(selected) == 1 else None
         linked = {wire for n in nodes for wire in n.wires}
+        self._quick["Tidy"].setText("Tidy selection" if len(nodes)>=2 else "Tidy")
+        focus = bool(nodes or any(isinstance(item,QGraphicsPathItem) for item in selected))
+        if focus != getattr(self,"_wire_focus",False):
+            self._wire_focus = focus
+            self.viewport().update()
         previous = getattr(self, "_linked", set())
         if previous != linked:
             for wire in (previous ^ linked):
@@ -4513,59 +4522,24 @@ class NodeCanvas(QGraphicsView):
 
     # ---------- view
     def tidy(self):
-        """Lines every card up in columns by how far it is from the start of the workflow, then slides them there."""
-        if not self.nodes or any(getattr(x, "busy", False) for x in self.nodes):
+        """Arrange complete workflows or just the selected cards in one undo step."""
+        from canvas_layout import arrange
+        if any(getattr(n,"busy",False) for n in self.nodes):
+            self.win.toast("Finish the running job before arranging cards.")
             return
-        ins = {x: [w.src for w in self.wires if w.dst is x] for x in self.nodes}
-        depth = {}
-
-        def dep(x, seen=()):
-            if x in depth:
-                return depth[x]
-            if x in seen:
-                return 0
-            depth[x] = 0 if not ins[x] else 1 + max(dep(s, seen + (x,)) for s in ins[x] if s in ins)
-            return depth[x]
-        for x in self.nodes:
-            dep(x)
-        cols = {}
-        for x in sorted(self.nodes, key=lambda x: (depth[x], x.pos().y())):
-            cols.setdefault(depth[x], []).append(x)
-        gx = int(min(x.pos().x() for x in self.nodes) // 28) * 28
-        gy = int(min(x.pos().y() for x in self.nodes) // 28) * 28
-        target, cx = {}, gx
-        for k in sorted(cols):
-            cy, sub_w = gy, 0
-            for x in cols[k]:
-                if cy > gy and cy + x.h > gy + 1500:                  # a tall column wraps into a second one beside it
-                    cx += int((sub_w + 150) // 28 + 1) * 28
-                    cy, sub_w = gy, 0
-                target[x] = QPointF(cx, cy)
-                sub_w = max(sub_w, x.w)
-                cy += int((x.h + 70) // 28 + 1) * 28
-            cx += int((sub_w + 150) // 28 + 1) * 28
-        start = {x: QPointF(x.pos()) for x in self.nodes}
-        an = QVariantAnimation(self)
-        an.setDuration(320)
-        an.setStartValue(0.0)
-        an.setEndValue(1.0)
-        an.setEasingCurve(QEasingCurve.Type.InOutCubic)
-
-        def step(v):
-            for x in self.nodes:
-                if x in target:
-                    s, t = start[x], target[x]
-                    x.setPos(s + (t - s) * v)
-            for w_ in self.wires:
-                w_.refresh()
-
-        def done():
-            self.touch()
-            self.fit_all()
-        an.valueChanged.connect(step)
-        an.finished.connect(done)
-        self._tidy_anim = an
-        an.start()
+        selected = [n for n in self.nodes if n.isSelected()]
+        partial = len(selected)>=2
+        cards = selected if partial else self.nodes
+        if len(cards)<2:
+            return
+        chosen = set(cards)
+        target = arrange(cards,self.wires,[n for n in self.nodes if n not in chosen])
+        self._push_undo()
+        for node,pos in target.items():
+            node.setPos(pos)
+        self._push_undo()
+        self.touch()
+        self._focus_cards(partial)
 
     def compare_selected(self):
         import node_extras
