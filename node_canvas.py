@@ -5373,7 +5373,7 @@ class NodeCanvas(QGraphicsView):
             return False
         return self._start_batch(g, w, pics[:1], g.angle_prompt(), [""])
 
-    def _start_batch(self, g, w, ordered, base, items):
+    def _start_batch(self, g, w, ordered, base, items, scene_target=""):
         try:
             import node_looklock
             base = node_looklock.apply(self, g, base)           # the project's locked look, while the lock is on
@@ -5492,7 +5492,7 @@ class NodeCanvas(QGraphicsView):
         final = bool(chain and job.get("tier_final"))
         if final:                                             # the steps ran at 2K: one last pass enlarges the finished picture to the size you chose
             items = items + ["Upscale this picture without changing anything."]
-        g._batch = {"scene_target": getattr(lock_target,"path","") if lock.get("enabled") else "",
+        g._batch = {"scene_target": scene_target or (getattr(lock_target,"path","") if lock.get("enabled") else ""),
                     "w": w, "job": job, "base": base, "items": items, "i": 0, "chain": chain, "last": "", "final": final}
         g.used = None
         g.set_busy(True, gen_note or "Starting...")

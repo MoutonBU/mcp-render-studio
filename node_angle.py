@@ -750,7 +750,15 @@ def run_angle(c, g):
     notes_hold = {"t": ""}
     sam_hold = {"path": "", "found": [], "err": "", "sheet": "", "depth": ""}
 
+    target_path = new.path
+    sources = [r.path for r in refs[:5]] if g.pic_btn.isChecked() and not getattr(new, "orig_path", "") else []
+    projected = None
+
     def work(prog):
+        nonlocal projected
+        if sources and os.path.isfile(str(target_path)+".scene.npz") and not has_markup(new_png):
+            from angle_projection import angle_png
+            projected = angle_png(target_path, new_png, sources)
         mem = memory
         site_mem = ""
         if has_markup(new_png):
@@ -905,6 +913,22 @@ def run_angle(c, g):
             except Exception:
                 board_refs = refs
         looked = board_refs is not refs
+
+        def start_angle(pictures, instructions, plan=None):
+            if projected and g.pic_btn.isChecked():
+                from node_media import _Pic
+                data = draw_pins(projected, plan) if plan is not None else projected
+                name = "angle_" + hashlib.sha256(data).hexdigest() + ".png"
+                path = os.path.join(pins_dir(), name)
+                with open(path, "wb") as output:
+                    output.write(data)
+                pictures = [_Pic(path)] + pictures[1:]
+                instructions += ("\nPicture 1 includes reprojected finishes. Preserve the target camera and "
+                                 "geometry. Complete uncovered surfaces and remove projection artifacts.")
+            g.last_prompt = instructions
+            g.prompt.setToolTip("Prompt used for the last picture:\n\n" + instructions)
+            c._start_batch(g, w, pictures, instructions, [""], scene_target=target_path)
+
         if pins:
             camera, items, unseen = pins
             from node_media import _Pic
@@ -947,7 +971,7 @@ def run_angle(c, g):
                 o2, pr2 = build_pins(its)
                 g.last_prompt = pr2
                 g.prompt.setToolTip("Prompt used for the last picture:\n\n" + pr2)
-                c._start_batch(g, w, o2, pr2, [""])
+                start_angle(o2, pr2, its)
 
             def checker(its, done):
                 """Asks the vision model to look at every box again; done(items, error) gets the corrected items."""
@@ -967,7 +991,7 @@ def run_angle(c, g):
                 th2.start()
             ask_plan(c, g, new_png, camera, items, unseen, go, pk, checker)
             return
-        c._start_batch(g, w, order, prompt, [""])
+        start_angle(order, prompt, items if pins else None)
     th.done.connect(fin)
     th.finished.connect(th.deleteLater)
     c._threads.append(th)
