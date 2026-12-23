@@ -475,6 +475,16 @@ class PhotoMatch(QDialog):
         r.addWidget(self.canvas_box, 1)
         side.addLayout(r)
         r = QHBoxLayout()
+        import camera_lens
+        auto_lens = QPushButton("Auto lens")
+        auto_lens.setToolTip("Estimate horizontal field of view and hold it for the next point solve.")
+        def estimate_lens():
+            if camera_lens.apply(self.photo_path,self.cf,self.say):
+                if self.lens_cb.isChecked():
+                    self._auto_hold = True
+                self.lens_cb.setChecked(False)
+        auto_lens.clicked.connect(estimate_lens)
+        r.addWidget(auto_lens)
         self.model_btn = QPushButton("Open 3D model...")
         self.model_btn.clicked.connect(self.open_model)
         self.up_box = QComboBox()
@@ -741,6 +751,9 @@ class PhotoMatch(QDialog):
             self.say("Could not read that picture.")
             return
         self.photo = cv2.cvtColor(im, cv2.COLOR_BGR2RGB)
+        if getattr(self,"_auto_hold",False):
+            self.lens_cb.setChecked(True)
+            self._auto_hold = False
         self.photo_path = path
         h, w = self.photo.shape[:2]
         self.view.aspect = w / float(h)

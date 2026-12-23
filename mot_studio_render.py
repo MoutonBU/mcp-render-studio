@@ -745,7 +745,7 @@ class MainWindow(QMainWindow):
         self.mode_btn.setToolTip("Change the look of the whole program")
         self.sheet(self.mode_btn, "QPushButton{background:#151412;border:1px solid #3a352b;border-radius:6px;padding:5px 14px;}")
         lay.addWidget(self.mode_btn, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.goto_btn = QPushButton("  Go to...   Ctrl+K")
+        self.goto_btn = QPushButton("  Search…   Ctrl+K")
         self.goto_btn.setToolTip("Jump to a page or run a common action")
         self.goto_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.goto_btn.clicked.connect(self.quick_menu)
@@ -1011,6 +1011,8 @@ class MainWindow(QMainWindow):
         self.suite_stack.addWidget(self._forge_panel())
         self._suite_set(SETTINGS.get("suite_tab", "ai"), False)
         v = av
+        import studio_start
+        studio_start.home(self,v)
         g = QGridLayout()
         g.setSpacing(12)
         import studio_assets
@@ -1050,6 +1052,8 @@ class MainWindow(QMainWindow):
         return w
 
     def refresh_recent(self):
+        import studio_start
+        studio_start.refresh(self)
         while self.recent_grid.count():
             it = self.recent_grid.takeAt(0)
             wd = it.widget()
@@ -1348,13 +1352,15 @@ class MainWindow(QMainWindow):
 
     # ---------- used by the node workspace
     def _build_nodes(self):
-        w, v = self.page("Workspace")
-        v.setContentsMargins(0, 12, 0, 0)
-        v.itemAt(0).layout().setContentsMargins(36, 0, 36, 0)
+        w = QWidget()
+        w.setObjectName("studioPage")
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0,0,0,0)
+        v.setSpacing(0)
         self.ws_strip = QWidget()
         self.ws_lay = QHBoxLayout(self.ws_strip)
-        self.ws_lay.setContentsMargins(36, 0, 36, 6)
-        self.ws_lay.setSpacing(6)
+        self.ws_lay.setContentsMargins(14,6,14,6)
+        self.ws_lay.setSpacing(8)
         v.addWidget(self.ws_strip)
         self.nodes = NodeCanvas(self, self.projects.workspace())
         v.addWidget(self.nodes, 1)
@@ -1362,7 +1368,7 @@ class MainWindow(QMainWindow):
         return w
 
     def _refresh_ws_strip(self):
-        """The project folders along the top of the Workspace page and, separately, of the Director's Cut page: one chip each, click to go in, + for a new one, Save a copy (Workspace only), and right-click a chip to rename or remove it."""
+        """Use a bounded picker so folder count never pushes actions off screen."""
         for lay, store, here in ((getattr(self, "ws_lay", None), self.projects, None), (getattr(self, "dir_lay", None), getattr(self, "dprojects", None), "director")):
             if lay is None or store is None:
                 continue
@@ -1372,24 +1378,65 @@ class MainWindow(QMainWindow):
                     it.widget().hide()
                     it.widget().deleteLater()
             cur = store.get()["id"]
-            for p in store.all():
-                b = QPushButton("\U0001F4C1  " + p["name"])
-                on = p["id"] == cur
-                b.setCursor(Qt.CursorShape.PointingHandCursor)
-                b.setToolTip("%s '%s'. Click to open it; right-click to rename or remove." % ("Director's Cut folder" if here else "Workspace", p["name"]))
-                b.setStyleSheet(lq("QPushButton{background:%s;border:1px solid %s;border-radius:6px;color:%s;font-weight:600;padding:5px 14px;}QPushButton:hover{border-color:#cdb675;}" % (("#b39a55", "#b39a55", "#1a1608") if on else ("transparent", "#2a2721", "#cdb675"))))
-                b.clicked.connect(lambda _=False, i=p["id"], h=here: self.switch_director(i) if h else self.switch_project(i))
-                b.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-                b.customContextMenuRequested.connect(lambda pos, i=p["id"], bb=b, h=here: self._ws_menu(i, bb.mapToGlobal(pos), h))
-                lay.addWidget(b)
-            extra = (("+", "A new empty folder", (lambda: self._dws_new()) if here else (lambda: self._ws_new())),) + ((("Save a copy", "Saves the workspace you are in as a new workspace, so you can go on from here and come back to this one later", self._ws_copy),) if here is None else ())
             if not here:
+                back = QPushButton("‹  Home")
+                back.clicked.connect(lambda:self.show_page(self.home_page))
+                lay.addWidget(back)
+            label = QLabel("Director’s Cut  /" if here else "Project")
+            lay.addWidget(label)
+            picker = QComboBox()
+            picker.setAccessibleName("Switch folders")
+            picker.setMinimumWidth(100)
+            picker.setMaximumWidth(260)
+            for project in store.all():
+                picker.addItem(project["name"],project["id"])
+            picker.setCurrentIndex(picker.findData(cur))
+            picker.activated.connect(lambda i, box=picker, h=here:
+                                     self.switch_director(box.itemData(i)) if h else self.switch_project(box.itemData(i)))
+            lay.addWidget(picker,1)
+            if here:
+                manage = QPushButton("Manage…")
+                manage.setToolTip("Rename or remove the current folder")
+                manage.clicked.connect(lambda checked=False, b=manage, pid=cur, h=here:
+                                       self._ws_menu(pid,b.mapToGlobal(b.rect().bottomLeft()),h))
+                lay.addWidget(manage)
+            else:
+                project = QPushButton("Project options")
+                options = QMenu(project)
+                project.setMenu(options)
+                options.addAction("New project…",self._ws_new)
+                options.addAction("Save a copy…",self._ws_copy)
+                options.addAction("Manage project…",lambda checked=False,b=project,pid=cur:
+                                  self._ws_menu(pid,b.mapToGlobal(b.rect().bottomLeft())))
+                options.addSeparator()
+                for text,opening,pack in (("Save linked scene…",False,False),("Pack scene…",False,True),("Open scene…",True,False)):
+                    def invoke(checked=False,load=opening,portable=pack):
+                        from mot_scene import action
+                        action(self.nodes,load,portable)
+                    options.addAction(text,invoke)
+                lay.addWidget(project)
+            if here:
+                extra = (("+", "A new empty folder", self._dws_new),)
+            else:
                 import studio_assets
                 import studio_capture
-                extra += (("Capture","Record a screen region or save a screenshot",lambda: studio_capture.show(self,canvas=self.nodes)),
+                create = QPushButton("Capture && media")
+                media = QMenu(create)
+                create.setMenu(media)
+                def launch_flora():
+                    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "MOT-Flora.html")
+                    if not os.path.isfile(path) or not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
+                        self.toast("Could not open MOT Flora. Check the installation and default browser.")
+                media.addAction("MOT Flora · Tree modeller",launch_flora)
+                media.addSeparator()
+                lay.addWidget(create)
+                extra = (("Capture","Record a screen region or save a screenshot",lambda: studio_capture.show(self,canvas=self.nodes)),
                           ("Audio","Generate audio",lambda: studio_assets.show(self,canvas=self.nodes)),
                           ("3D Model","Create a 3D asset",lambda: studio_assets.show(self,True)))
             for txt, tip, fn in extra:
+                if not here:
+                    media.addAction(tip+"…",fn)
+                    continue
                 nb = QPushButton(txt)
                 nb.setToolTip(tip)
                 nb.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -1397,6 +1444,16 @@ class MainWindow(QMainWindow):
                 nb.clicked.connect(lambda _=False, f=fn: f())
                 lay.addWidget(nb)
             lay.addStretch(1)
+            if not here:
+                modes = QComboBox()
+                modes.setAccessibleName("Workspace mode")
+                modes.addItems(["Simple","Studio","Advanced","Custom"])
+                modes.setToolTip("Simple hides side panels. Studio shows the Inspector. Advanced also opens tools.")
+                modes.model().item(3).setEnabled(False)
+                modes.activated.connect(lambda i:self.nodes._layout_preset((2,0,1)[i]) if i<3 else None)
+                self.nodes.mode_picker = modes
+                self.nodes._sync_mode()
+                lay.addWidget(modes)
 
     def _ws_new(self):
         from PySide6.QtWidgets import QInputDialog
@@ -1489,6 +1546,8 @@ class MainWindow(QMainWindow):
         self.dir_lay.setSpacing(6)
         v.addWidget(self.dir_strip)
         self.director = NodeCanvas(self, self._director_store())
+        self.director.chrome.disabled = True
+        self.director._place_properties()
         for x in (self.director.bar, self.director.minimap, self.director.hint, self.director.start, self.director.credit_lab, self.director.total_lab):
             x.hide()
             x.setVisible = lambda *_a, **_k: None                  # these workspace helpers stay hidden here
@@ -2526,7 +2585,7 @@ class MainWindow(QMainWindow):
         m = QMenu(self)
         m.addSection("Go to")
         for label, _icon, attr in self.NAV:
-            m.addAction(label, lambda a=attr: self.show_page(getattr(self, a)))
+            m.addAction(label, lambda checked=False, a=attr: self.show_page(getattr(self, a)))
         m.addSection("Do")
         m.addAction("Projects...", self.projects_dialog)
         m.addAction("Style lock: switch on or off", self._style_lock_toggle)
@@ -2536,7 +2595,14 @@ class MainWindow(QMainWindow):
         m.addAction("Open Photo match (3D model on a photo of the site)", self._open_photo_match)
         m.addAction("Check for new AI models", lambda: self.catalog_refresh(manual=True))
         m.addAction("Change the look...", self.pick_look)
-        m.exec(self.goto_btn.mapToGlobal(self.goto_btn.rect().bottomLeft()))
+        director = self.stack.currentWidget() is self.director_page and getattr(self, "_director_loaded", False)
+        canvas = self.director if director else self.nodes
+        page = self.director_page if director else self.nodes_page
+        navigation = [(a.text(), a.trigger) for a in m.actions() if not a.isSeparator()]
+        try:
+            canvas._commands(navigation, lambda: self.show_page(page))
+        finally:
+            m.deleteLater()
 
     def _style_lock_toggle(self):
         self.show_page(self.nodes_page)

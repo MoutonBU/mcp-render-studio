@@ -389,6 +389,17 @@ class AngleNode(GenNode):
                                  "You can also right-click any picture > Use as Site context to give an aerial or street picture instead.")
         self.site_btn.clicked.connect(lambda: site_dialog(self.canvas, self))
         self.row.insertWidget(1, self.site_btn)
+        import angle_check
+        self.check_btn = QPushButton("Check angle")
+        self.check_btn.setToolTip("Local preview and repair mask from up to five connected references. No credits.")
+        self.check_btn.clicked.connect(lambda: angle_check.check_card(self))
+        self.row.addWidget(self.check_btn)
+        import object_lock
+        self.object_locks = []
+        self.lock_btn = QPushButton("Object Lock")
+        self.lock_btn.setToolTip("Outline an object on a calibrated reference to prioritise its visible surfaces.")
+        self.lock_btn.clicked.connect(lambda: object_lock.edit(self))
+        self.row.addWidget(self.lock_btn)
         self.row2 = QHBoxLayout()
         self.plan_btn = QCheckBox("Plan first")
         self.plan_btn.setChecked(True)
@@ -475,10 +486,13 @@ class AngleNode(GenNode):
             self.status.setText("Reference: %s  ·  New angle: %s" % (", ".join(r.title for r in refs), new.title) + ("  ·  Site: %d picture%s" % (ns, "" if ns == 1 else "s") if ns else ""))
 
     def extra_json(self):
-        return dict(prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped, plan_first=self.plan_btn.isChecked(), ref_pic=self.pic_btn.isChecked(), boxes=self.boxes_btn.isChecked(), sam=self.sam_btn.isChecked(), sam_set=self.sam_set.currentIndex(), planner=self.planner.currentIndex(), iopts=self.image_opts(), site_params=dict(getattr(self, "site_params", {}) or {}), quick=self.quick_btn.isChecked())
+        return dict(object_locks=self.object_locks, prompt=self.prompt.toPlainText(), model=self.model.currentText(), swapped=self.swapped, plan_first=self.plan_btn.isChecked(), ref_pic=self.pic_btn.isChecked(), boxes=self.boxes_btn.isChecked(), sam=self.sam_btn.isChecked(), sam_set=self.sam_set.currentIndex(), planner=self.planner.currentIndex(), iopts=self.image_opts(), site_params=dict(getattr(self, "site_params", {}) or {}), quick=self.quick_btn.isChecked())
 
     def load_extra(self, d):
         self.prompt.setPlainText(d.get("prompt", ""))
+        self.object_locks = list(d.get("object_locks") or [])
+        if self.object_locks:
+            self.lock_btn.setText(f"Object Lock ({len(self.object_locks)})")
         self.swapped = bool(d.get("swapped", False))
         self.plan_btn.setChecked(bool(d.get("plan_first", True)))
         self.pic_btn.setChecked(bool(d.get("ref_pic", True)))
@@ -750,7 +764,20 @@ def run_angle(c, g):
     notes_hold = {"t": ""}
     sam_hold = {"path": "", "found": [], "err": "", "sheet": "", "depth": ""}
 
+    target_path = new.path
+    sources = [r.path for r in refs[:5]] if g.pic_btn.isChecked() and not getattr(new, "orig_path", "") else []
+    projected = None
+    locks = list(getattr(g,"object_locks",[]))
+    lock_notes = []
+    if locks and (not sources or not os.path.isfile(str(target_path)+".scene.npz")):
+        c._finish(g,False,"Object Lock needs Reference picture enabled and an unmarked calibrated target.")
+        return False
+
     def work(prog):
+        nonlocal projected
+        if sources and os.path.isfile(str(target_path)+".scene.npz") and (locks or not has_markup(new_png)):
+            from angle_projection import angle_png
+            projected = angle_png(target_path, new_png, sources, locks, lock_notes)
         mem = memory
         site_mem = ""
         if has_markup(new_png):
@@ -905,6 +932,23 @@ def run_angle(c, g):
             except Exception:
                 board_refs = refs
         looked = board_refs is not refs
+
+        def start_angle(pictures, instructions, plan=None):
+            if projected and g.pic_btn.isChecked():
+                from node_media import _Pic
+                data = draw_pins(projected, plan) if plan is not None else projected
+                name = "angle_" + hashlib.sha256(data).hexdigest() + ".png"
+                path = os.path.join(pins_dir(), name)
+                with open(path, "wb") as output:
+                    output.write(data)
+                pictures = [_Pic(path)] + pictures[1:]
+                instructions += ("\nPicture 1 includes reprojected finishes. Preserve the target camera and "
+                                 "geometry. Complete uncovered surfaces and remove projection artifacts.")
+                instructions += "".join(lock_notes)
+            g.last_prompt = instructions
+            g.prompt.setToolTip("Prompt used for the last picture:\n\n" + instructions)
+            c._start_batch(g, w, pictures, instructions, [""], scene_target=target_path)
+
         if pins:
             camera, items, unseen = pins
             from node_media import _Pic
@@ -947,7 +991,7 @@ def run_angle(c, g):
                 o2, pr2 = build_pins(its)
                 g.last_prompt = pr2
                 g.prompt.setToolTip("Prompt used for the last picture:\n\n" + pr2)
-                c._start_batch(g, w, o2, pr2, [""])
+                start_angle(o2, pr2, its)
 
             def checker(its, done):
                 """Asks the vision model to look at every box again; done(items, error) gets the corrected items."""
@@ -967,7 +1011,7 @@ def run_angle(c, g):
                 th2.start()
             ask_plan(c, g, new_png, camera, items, unseen, go, pk, checker)
             return
-        c._start_batch(g, w, order, prompt, [""])
+        start_angle(order, prompt, items if pins else None)
     th.done.connect(fin)
     th.finished.connect(th.deleteLater)
     c._threads.append(th)

@@ -22,6 +22,20 @@ def issues(canvas, card):
             errors.append(f"Missing file · {src.path}")
         elif not src.path and not hasattr(src, "history"):
             errors.append(f"Empty input · {src.title}")
+    if getattr(card,"kind","")=="video" and hasattr(card,"caps"):
+        kinds = [n.out_type for n in canvas.inputs_of(card)]
+        limits = card.caps
+        if not card.is_local():
+            mode = card.use.currentIndex()
+            if not card.use.isEnabled():
+                limits = (0,0,0)
+            elif mode != 2:
+                limits = (1 + int(mode==1),0,0)
+            else:
+                limits = (min(limits[0],10), *limits[1:])
+        for key,limit in zip(("image","video","audio"),limits):
+            if kinds.count(key)>limit:
+                errors.append(f"{key.title()} inputs · {kinds.count(key)} connected, {limit} supported. Change model or input mode.")
     return errors
 
 
@@ -254,7 +268,21 @@ def show(c):
         errors = [f"{n.title} · {error}" for n in cards().values() for error in issues(c,n)]
         report.setPlainText("\n".join(errors) or "No missing or incompatible connected files detected.")
 
+    pause = W.QPushButton()
+    queue.addWidget(pause)
+    def label():
+        pause.setText("Resume queue · manual start" if c.queue_paused else "Pause after current card")
+    def toggle():
+        c.queue_paused = not c.queue_paused
+        label()
+        c.touch()
+    pause.clicked.connect(toggle)
+    label()
+
     def run():
+        if c.queue_paused:
+            report.setPlainText("Queue paused. Check provider history before resuming.")
+            return
         if not c.pending_cards:
             return
         if any(n.busy for n in cards().values()) or c._chain:
@@ -270,11 +298,16 @@ def show(c):
                                   W.QMessageBox.Yes|W.QMessageBox.No,W.QMessageBox.No) != W.QMessageBox.Yes:
             return
         c._stopped = False
+        c.queue_active = n.nid
+        if not c.save():
+            c.queue_active = None
+            report.setPlainText("Could not save a recovery checkpoint. Job not started.")
+            return
         if c.run_node(n):
-            c.pending_cards.pop(0)
-            c._save_t.start(700)
             d.accept()
         else:
+            c.queue_active = None
+            c.touch()
             report.setPlainText("Card did not start. Check the card settings and status.")
 
     def locate():

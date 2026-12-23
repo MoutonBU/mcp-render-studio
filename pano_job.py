@@ -10,6 +10,7 @@ from PIL import Image
 
 import pano360 as p
 import scene_lock as sl
+from angle_projection import project
 
 
 class Camera:
@@ -100,6 +101,13 @@ def signature(source,outdoor,model,tier,fov,cad,state,finishes=""):
              [sl.identity(v) for v in state.get("approved",[]) if Path(v).is_file()]]
     digest = hashlib.sha256()
     if cad:
+        sidecar = Path(str(source)+".scene.npz")
+        parts += ["projection-v2", sl.identity(sidecar) if sidecar.is_file() else None]
+        if state.get("memory"):
+            for path in state.get("approved",[]):
+                calibration = Path(str(path)+".scene.npz")
+                if calibration.is_file():
+                    parts.append(sl.identity(calibration))
         mesh,scene,eye,axes = cad
         parts += ["cad",scene,np.round(np.asarray(eye,float),3).tolist(),np.round(np.asarray(axes,float),4).tolist()]
         for data in mesh:
@@ -195,9 +203,10 @@ def render(canvas,source,root,outdoor,model,tier,width,fov,cad,state,key,stop,pr
             cad = True
             color = p.read(path)
             depth = np.asarray(Image.open(folder/"depth.png").convert("L"))
-            if sl.native(path) is None:
+            view = sl.native(path)
+            if view is None:
                 raise ValueError("Camera data changed. Scan again.")
-            guide = color.copy()
+            guide,used = project(color,view,[selected,source])
             mask = np.zeros((n,n),np.float32)
             rays = p.square_rays(n,index)
             for j,other in accepted.items():
@@ -228,8 +237,16 @@ def render(canvas,source,root,outdoor,model,tier,width,fov,cad,state,key,stop,pr
                     sl.save_view(path,source_view.scene,source_view.z,source_view.eye,source_view.axes,fov,".source.npz")
             refs = [guide_png,ref]
             if cad:
+                extra = list(state.get("approved",[])) if state.get("memory") else []
+                hint,used = project(guide,view,[source]+extra,mask)
+                if used.any():
+                    refs[0] = p.png(hint)
                 refs.append(p.png(depth))
                 (folder/"depth.png").write_bytes(refs[-1])
+        if cad:
+            if locked:
+                used &= mask == 0
+            progress(f"{name} · {used.mean():.1%} covered by projected finishes")
         memory = ""
         if state.get("memory"):
             check()
@@ -270,6 +287,9 @@ def render(canvas,source,root,outdoor,model,tier,width,fov,cad,state,key,stop,pr
                      if cad else "Fill blank grey regions with plausible unseen surroundings of this same place. Keep existing pixels aligned. ")
                   +memory+finishes)
         check()
+        if cad and used.any():
+            prompt += (f" Picture {4 if locked else 1} includes reprojected finishes. Keep them aligned "
+                       "with the geometry and complete uncovered areas without copying projection artifacts.")
         if locked:
             prompt += ("\nGeometry lock. Picture 1 fixes perspective and silhouettes. Picture 4 shows lime depth edges and any approved overlap strips. "
                        "Keep every wall, opening, stair, column, roof and ground boundary on those edges. Continue adjacent finishes across seams. "
