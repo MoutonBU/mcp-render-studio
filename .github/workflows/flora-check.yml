@@ -1,0 +1,20 @@
+name: Flora window check
+on:
+  push:
+    branches: [flora-check]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install PySide6-Essentials PySide6-Addons PySide6-WebEngine
+      - shell: bash
+        run: |
+          for m in now window opengl; do echo "== $m"; timeout 150 python -u flora_window_check.py $m || echo "stopped $?"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: "shot_*.png", retention-days: 1 }
