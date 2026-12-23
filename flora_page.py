@@ -206,8 +206,15 @@ class FloraPage(QWidget):
                 self.view.setGeometry(box)
             if not self.view.isVisible():
                 self.view.show()
+                QTimer.singleShot(90, self._nudge)
         elif self.view.isVisible():
             self.view.hide()
+
+    def _nudge(self):
+        """A page that was hidden draws its first frame only after a size change, so it gets one."""
+        if self.view is not None and self.view.isVisible():
+            self.view.resize(self.view.width(), self.view.height() - 1)
+            QTimer.singleShot(60, self._place)
 
     def eventFilter(self, who, e):
         if who is self.top and e.type() in (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.WindowStateChange):
