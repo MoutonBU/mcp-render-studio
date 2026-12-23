@@ -1352,13 +1352,15 @@ class MainWindow(QMainWindow):
 
     # ---------- used by the node workspace
     def _build_nodes(self):
-        w, v = self.page("Workspace")
-        v.setContentsMargins(0, 12, 0, 0)
-        v.itemAt(0).layout().setContentsMargins(36, 0, 36, 0)
+        w = QWidget()
+        w.setObjectName("studioPage")
+        v = QVBoxLayout(w)
+        v.setContentsMargins(0,0,0,0)
+        v.setSpacing(0)
         self.ws_strip = QWidget()
         self.ws_lay = QHBoxLayout(self.ws_strip)
-        self.ws_lay.setContentsMargins(36, 0, 36, 6)
-        self.ws_lay.setSpacing(6)
+        self.ws_lay.setContentsMargins(14,6,14,6)
+        self.ws_lay.setSpacing(8)
         v.addWidget(self.ws_strip)
         self.nodes = NodeCanvas(self, self.projects.workspace())
         v.addWidget(self.nodes, 1)
@@ -1376,7 +1378,11 @@ class MainWindow(QMainWindow):
                     it.widget().hide()
                     it.widget().deleteLater()
             cur = store.get()["id"]
-            label = QLabel("Director’s Cut  /" if here else "Workspace  /")
+            if not here:
+                back = QPushButton("‹  Home")
+                back.clicked.connect(lambda:self.show_page(self.home_page))
+                lay.addWidget(back)
+            label = QLabel("Director’s Cut  /" if here else "Project")
             lay.addWidget(label)
             picker = QComboBox()
             picker.setAccessibleName("Switch folders")
@@ -1388,19 +1394,43 @@ class MainWindow(QMainWindow):
             picker.activated.connect(lambda i, box=picker, h=here:
                                      self.switch_director(box.itemData(i)) if h else self.switch_project(box.itemData(i)))
             lay.addWidget(picker,1)
-            manage = QPushButton("Manage…")
-            manage.setToolTip("Rename or remove the current folder")
-            manage.clicked.connect(lambda checked=False, b=manage, pid=cur, h=here:
-                                   self._ws_menu(pid,b.mapToGlobal(b.rect().bottomLeft()),h))
-            lay.addWidget(manage)
-            extra = (("+", "A new empty folder", (lambda: self._dws_new()) if here else (lambda: self._ws_new())),) + ((("Save a copy", "Saves the workspace you are in as a new workspace, so you can go on from here and come back to this one later", self._ws_copy),) if here is None else ())
-            if not here:
+            if here:
+                manage = QPushButton("Manage…")
+                manage.setToolTip("Rename or remove the current folder")
+                manage.clicked.connect(lambda checked=False, b=manage, pid=cur, h=here:
+                                       self._ws_menu(pid,b.mapToGlobal(b.rect().bottomLeft()),h))
+                lay.addWidget(manage)
+            else:
+                project = QPushButton("Project options")
+                options = QMenu(project)
+                project.setMenu(options)
+                options.addAction("New project…",self._ws_new)
+                options.addAction("Save a copy…",self._ws_copy)
+                options.addAction("Manage project…",lambda checked=False,b=project,pid=cur:
+                                  self._ws_menu(pid,b.mapToGlobal(b.rect().bottomLeft())))
+                options.addSeparator()
+                for text,opening,pack in (("Save linked scene…",False,False),("Pack scene…",False,True),("Open scene…",True,False)):
+                    def invoke(checked=False,load=opening,portable=pack):
+                        from mot_scene import action
+                        action(self.nodes,load,portable)
+                    options.addAction(text,invoke)
+                lay.addWidget(project)
+            if here:
+                extra = (("+", "A new empty folder", self._dws_new),)
+            else:
                 import studio_assets
                 import studio_capture
-                extra += (("Capture","Record a screen region or save a screenshot",lambda: studio_capture.show(self,canvas=self.nodes)),
+                create = QPushButton("Capture && media")
+                media = QMenu(create)
+                create.setMenu(media)
+                lay.addWidget(create)
+                extra = (("Capture","Record a screen region or save a screenshot",lambda: studio_capture.show(self,canvas=self.nodes)),
                           ("Audio","Generate audio",lambda: studio_assets.show(self,canvas=self.nodes)),
                           ("3D Model","Create a 3D asset",lambda: studio_assets.show(self,True)))
             for txt, tip, fn in extra:
+                if not here:
+                    media.addAction(tip+"…",fn)
+                    continue
                 nb = QPushButton(txt)
                 nb.setToolTip(tip)
                 nb.setCursor(Qt.CursorShape.PointingHandCursor)

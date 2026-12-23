@@ -3038,7 +3038,7 @@ class NodeCanvas(QGraphicsView):
         self._build_actions()
         from canvas_navigation import Navigation
         self.nav = Navigation(self)
-        self._place_properties()
+        self._restore_panels({"preset":2})
 
     _SHORTCUTS = (
         ("upscale", "Enhance", "image"), ("video", "Animate", "image"),
@@ -3286,20 +3286,13 @@ class NodeCanvas(QGraphicsView):
                     popup.addAction(q[key])
                 else:
                     popup.addSeparator()
-            action = popup.menuAction()
-            strip.addAction(action)
-            strip.widgetForAction(action).setPopupMode(QToolButton.InstantPopup)
             return popup
 
-        strip.addAction(q["Quick Create"])
-        strip.addAction(q["+ Add"])
-        strip.addAction(q["Search"])
-        self.small_menu = menu("Menu", ["Import","Run","Run workflow","Production"])
-        strip.addAction(q["Import"])
-        strip.addSeparator()
-        strip.addAction(q["Solo"])
-        strip.addAction(q["Run"])
-        strip.addAction(q["Run workflow"])
+        for key in ("Quick Create","Import","Search","Fit","Properties","Run","Run workflow"):
+            strip.addAction(q[key])
+        self.small_menu = menu("More", ["+ Add","Solo","Production", "Tools", "Filmstrip"])
+        strip.addAction(self.small_menu.menuAction())
+        strip.widgetForAction(self.small_menu.menuAction()).setPopupMode(QToolButton.InstantPopup)
         view = self.view_menu = menu("View", ["Fit","Viewer",None,"Tools","Properties","Filmstrip","Float tools","Compact"])
         layouts = view.addMenu("Workspace layout")
         for i in range(self.layout_choice.count()):
@@ -3322,17 +3315,9 @@ class NodeCanvas(QGraphicsView):
                                                 "Duplicate","Groups","More ▾"])
         self.review_actions = menu("Review", ["Shots","Compare","Versions","Compare shots","Continuity"])
         self.remove_selection = self.card_actions.addAction("Delete selected",lambda:self.delete_selected())
-        self.small_menu.menuAction().setVisible(False)
         self.small_menu.addSeparator()
         for group in (view,self.card_actions,self.review_actions):
             self.small_menu.addMenu(group)
-        strip.addAction(q["Production"])
-        strip.addSeparator()
-        strip.addAction(q["Fit"])
-        strip.addAction(q["Tools"])
-        strip.addAction(q["Properties"])
-        strip.addAction(q["Versions"])
-        strip.addAction(q["Compare"])
         for key, label in (("Production","Queue & diagnostics"), ("Properties","Inspector"),
                            ("More ▾","All card options…"), ("Viewer","Focus preview"),
                            ("Fit","Frame all"), ("Shots","Shot library"), ("Groups","Manage groups…")):
@@ -3431,7 +3416,7 @@ class NodeCanvas(QGraphicsView):
 
     def _toggle_cinema(self):
         if self.cinema:
-            self._restore_panels(getattr(self, "_before_cinema", {}))
+            self._restore_panels(getattr(self, "_before_cinema", {}) or {"preset":0})
         else:
             self._before_cinema = self._panel_state()
             self._restore_panels({"preset": 2})
@@ -3743,9 +3728,6 @@ class NodeCanvas(QGraphicsView):
         self.solo_action.setVisible(bool(nodes or self.solo_roots))
         self.remove_selection.setVisible(bool(nodes))
         self.card_actions.setTitle("Selection" if nodes else "Organise")
-        narrow = self.width() < 790
-        if self.small_menu.menuAction().isVisible()!=narrow:
-            self.small_menu.menuAction().setVisible(narrow)
         self.inspector.refresh(one, len(selected))
         if hasattr(self,"nav") and (self.nav.minimal or getattr(self,"_had_minimal",False)):
             self._had_minimal=self.nav.minimal
@@ -5775,6 +5757,7 @@ class NodeCanvas(QGraphicsView):
         self.total_lab.setText(txt)
         try:
             self.win.set_cost(txt)
+            self.total_lab.hide()
         except Exception:
             pass
         self.total_lab.adjustSize()
@@ -5990,7 +5973,7 @@ class NodeCanvas(QGraphicsView):
         self.queue_paused, self.queue_active = False, None
         self._bookmarks = {}
         self._before_cinema = {}
-        self._restore_panels({})
+        self._restore_panels({"preset":2})
         self.load()
         self.film.refresh()
         self.hint.setVisible(not self.nodes)
@@ -6038,7 +6021,7 @@ class NodeCanvas(QGraphicsView):
             self.start.place()
         self._last_snap, self._last_key = self._snap(), self._snap_key(self._snap())
         self._bookmarks = data.get("bookmarks") if isinstance(data.get("bookmarks"), dict) else {}
-        self._restore_panels(data.get("panels"))
+        self._restore_panels(data.get("panels") or {"preset":2})
         store = self.store
         def restore_view():
             if self.store != store or self._restore_camera(data.get("camera")):
