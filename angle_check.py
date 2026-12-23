@@ -24,13 +24,20 @@ def output_folder():
     return Path(tempfile.mkdtemp(dir=root))
 
 
-def angle(target, refs, folder):
+def angle(target, refs, folder, locks=()):
     view = sl.native(target)
     with Image.open(target) as im:
         if not compatible(view,*im.size):
             raise ValueError("Use a Room or Site capture with camera and depth data as the new angle.")
         base = np.asarray(im.convert("RGB"))
-    guide,mask = project(base,view,refs)
+    owners = np.zeros(base.shape[:2],np.uint16) if locks else None
+    guide,mask = project(base,view,refs,locks=locks,owners=owners)
+    if locks:
+        for index in range(1,len(locks)+1):
+            Image.fromarray(owners==index).save(folder/f"object-{index}.png")
+        overlay = guide.copy()
+        overlay[owners>0] = (.5*guide[owners>0]+[15,120,100]).astype(np.uint8)
+        Image.fromarray(overlay).save(folder/"Angle-objects.png")
     return folder,[write_view(folder,"Angle",guide,mask)]
 
 
@@ -69,6 +76,8 @@ def show(parent, result):
     layout.addWidget(W.QLabel("Green = reference coverage     Red = needs filling     •     Coverage is not an accuracy score"))
     mode = W.QComboBox()
     mode.addItems(["Coverage","Projected guide","Repair mask · white areas need filling"])
+    if (folder/"Angle-objects.png").is_file():
+        mode.addItem("Object Lock · teal highlights visible selections")
     layout.addWidget(mode)
     grid = W.QGridLayout()
     layout.addLayout(grid)
@@ -80,7 +89,7 @@ def show(parent, result):
         grid.addWidget(label,2*(i//3),i%3)
         grid.addWidget(W.QLabel(f"{name}   {ratio:.1%} covered"),2*(i//3)+1,i%3)
     def refresh(index):
-        suffix = ("-coverage.png",".png","-repair.png")[index]
+        suffix = ("-coverage.png",".png","-repair.png","-objects.png")[index]
         w,h = (680,390) if len(rows)==1 else (202,202)
         for label,(name,_) in zip(images,rows):
             pix = G.QPixmap(str(folder/(name+suffix)))
@@ -106,7 +115,8 @@ def check_card(card):
     target = new.path
     paths = [r.path for r in refs[:5]]
     card.check_btn.setEnabled(False)
-    thread = _Work(lambda progress: angle(target,paths,output_folder()),c)
+    locks = list(card.object_locks)
+    thread = _Work(lambda progress: angle(target,paths,output_folder(),locks),c)
     def finish(result,error):
         c._threads = [t for t in c._threads if t.isRunning()]
         if card not in c.nodes:

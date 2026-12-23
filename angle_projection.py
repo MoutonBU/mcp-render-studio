@@ -14,11 +14,13 @@ def compatible(view, w, h):
             and 0 < view.f < np.inf)
 
 
-def project(base, target, paths, protected=None):
+def project(base, target, paths, protected=None, locks=(), owners=None):
     """Prefer the closest depth match and central image samples. Leave disocclusions and approved edges intact."""
     h,w = base.shape[:2]
     used = np.zeros((h,w), bool)
     result = base.copy()
+    if locks and owners is None:
+        owners = np.zeros((h,w),np.uint16)
     if not compatible(target,w,h):
         return result,used
     best = np.full((h,w),np.inf,np.float32) if len(paths)>1 else None
@@ -35,6 +37,9 @@ def project(base, target, paths, protected=None):
                 rgb = np.asarray(im.convert("RGB"))
         except (OSError, ValueError, IndexError, ZeroDivisionError):
             continue
+        if locks:
+            from object_lock import labels
+            ids = labels(path,locks,rgb.shape[1],rgb.shape[0])
         rotation = target.axes @ src.axes.T
         offset = (target.eye-src.eye) @ src.axes.T
         horizontal = ((x-.5)/target.f)[:,None]*rotation[0]+rotation[2]
@@ -60,17 +65,23 @@ def project(base, target, paths, protected=None):
             sampled = src.z[(b*src.h).astype(int),(a*src.w).astype(int)]
             error = np.abs(sampled-z[i,j])/z[i,j]
             keep = error <= .015
+            if locks:
+                selected = ids[(b*len(rgb)).astype(int),(a*rgb.shape[1]).astype(int)]
             if best is not None:
                 score = (error + .01*((a-.5)**2+(b-.5)**2)).astype(np.float32)
+                if locks:
+                    score[selected>0] -= 1
                 keep &= score < best[start+i,j]
                 best[start+i[keep],j[keep]] = score[keep]
             dest = (start+i[keep],j[keep])
             result[dest] = rgb[(b[keep]*len(rgb)).astype(int),(a[keep]*rgb.shape[1]).astype(int)]
+            if locks:
+                owners[dest] = selected[keep]
             used[dest] = True
     return result,used
 
 
-def angle_png(path, png, paths):
+def angle_png(path, png, paths, locks=(), notes=None):
     if not Path(str(path)+".scene.npz").is_file():
         return None
     try:
@@ -79,7 +90,11 @@ def angle_png(path, png, paths):
             return None
         with Image.open(io.BytesIO(png)) as im:
             base = np.asarray(im.convert("RGB"))
-        guide,used = project(base,view,paths)
+        owners = np.zeros(base.shape[:2],np.uint16) if locks else None
+        guide,used = project(base,view,paths,locks=locks,owners=owners)
+        if locks and notes is not None:
+            from object_lock import describe
+            notes.append(describe(owners,locks))
         if used.any():
             out = io.BytesIO()
             Image.fromarray(guide).save(out,format="PNG")
