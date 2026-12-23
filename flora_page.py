@@ -188,7 +188,7 @@ class FloraPage(QWidget):
     def _attach(self):
         """Windows cannot mix Direct3D (this page) and OpenGL (the Workspace canvas) in one window: the page stays black. There the page
         gets a frameless window of its own that belongs to the program's window and is kept exactly over this tab."""
-        self.lost = False
+        self.lost, self.live = False, True
         if QGuiApplication.platformName() != "windows":
             self.lay.insertWidget(0, self.view, 1)
             return
@@ -198,23 +198,20 @@ class FloraPage(QWidget):
         self._place()
 
     def _place(self):
-        if self.view is None or self.top is None:
+        """Keeps the page over the tab. On other tabs it is parked outside the screen and paused, not hidden: a hidden page can come back black."""
+        if self.view is None or self.top is None or self.lost:
             return
-        if self.isVisible() and not self.top.isMinimized() and not self.lost:
-            box = QRect(self.mapToGlobal(QPoint(0, 0)), self.size())
-            if self.view.geometry() != box:
-                self.view.setGeometry(box)
-            if not self.view.isVisible():
-                self.view.show()
-                QTimer.singleShot(90, self._nudge)
-        elif self.view.isVisible():
-            self.view.hide()
-
-    def _nudge(self):
-        """A page that was hidden draws its first frame only after a size change, so it gets one."""
-        if self.view is not None and self.view.isVisible():
-            self.view.resize(self.view.width(), self.view.height() - 1)
-            QTimer.singleShot(60, self._place)
+        here = self.isVisible() and self.top.isVisible()
+        if self.top.isMinimized():
+            here = False                                  # Windows takes the page down and up together with the program's window
+        box = QRect(self.mapToGlobal(QPoint(0, 0)), self.size()) if here else QRect(QPoint(-20000, -20000), self.view.size())
+        if self.view.geometry() != box:
+            self.view.setGeometry(box)
+        if not self.view.isVisible() and here:
+            self.view.show()
+        if here != self.live:
+            self.live = here
+            self.web.runJavaScript("window.__still=%d" % (not here))
 
     def eventFilter(self, who, e):
         if who is self.top and e.type() in (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.WindowStateChange):

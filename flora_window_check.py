@@ -20,7 +20,7 @@ w.show(); wait(1200)
 p = flora_page.FloraPage(os.path.abspath("fd")); st.addWidget(p); st.setCurrentWidget(p); p.open(); wait(25000); shot("open")
 st.setCurrentWidget(g); wait(1500); shot("canvas")
 st.setCurrentWidget(p); w.move(60, 10); w.resize(900, 600); wait(3000); shot("moved")
-for k in range(3):
+for k in range(8):
     st.setCurrentWidget(g); wait(700); st.setCurrentWidget(p); wait(1500); shot("switch%d" % k)
 w.showMinimized(); wait(1500); shot("minimised"); w.showNormal(); wait(2500)
 p.web.runJavaScript("(()=>{const r=document.getElementById('sea').getBoundingClientRect();return JSON.stringify([r.left+r.width/2,r.top+r.height/2])})()", 0, lambda r: globals().__setitem__("xy", __import__('json').loads(r))); wait(1500)
