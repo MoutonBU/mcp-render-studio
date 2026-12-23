@@ -55,7 +55,6 @@ class WorkspaceChrome:
         self.clock = QTimer(c)
         self.clock.timeout.connect(self.poll)
         self.clock.start(15000)
-        c.film_clock.timeout.connect(self.update)
         QTimer.singleShot(1500,c,self.poll)
 
     def update(self):

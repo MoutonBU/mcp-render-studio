@@ -1,3 +1,7 @@
+## 1.1.025
+
+- Fix a startup crash in 1.1.024 by connecting the workspace status display after its timer is created. Add a workspace startup test to the Windows build.
+
 ## 1.1.024
 
 - New workspaces start in Simple mode. Use Advanced on generation cards and More on the toolbar to reach extra settings.

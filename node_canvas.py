@@ -3044,6 +3044,7 @@ class NodeCanvas(QGraphicsView):
         self.chrome = WorkspaceChrome(self)
         self.chrome.theme(pal(),look.icon_pixmap)
         self._build_actions()
+        self.film_clock.timeout.connect(self.chrome.update)
         from canvas_navigation import Navigation
         self.nav = Navigation(self)
         self._restore_panels({"preset":2})
