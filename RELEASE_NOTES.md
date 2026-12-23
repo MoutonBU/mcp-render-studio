@@ -1,3 +1,13 @@
+## 1.1.027
+
+- MOT Flora is rebuilt. Open it from Capture & media. It now grows trees by simulated light competition, starting with a white milkwood checked against published measurements.
+- Generator, Node and Freehand modes: shape the whole tree, move single branches with handles, or draw, bend, trim, sculpt and paint by hand.
+- Add branches, twigs, leaves, roots or your own meshes from a zoomable generator graph.
+- Your own materials, material sets, meshes, masks, displacements and plain-English rules, with four seasons.
+- Grow a tree to match the outline of a photo. Naming the species with Claude works only in the claude.ai version.
+- Export one GLB model with a DXF plan symbol, or a set of LOD models with Unreal import steps.
+- This replaces the earlier MOT Flora and its five preset trees. Install the full Windows package.
+
 ## 1.1.026
 
 - Simple mode uses one workspace toolbar. Choose Simple from the layout picker on existing projects. Home restores the full navigation.

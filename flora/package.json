@@ -1,1 +1,1 @@
-{"private":true,"dependencies":{"three":"0.160.0"},"devDependencies":{"esbuild":"0.28.2"}}
+{"private":true,"type":"module","dependencies":{"three":"0.187.0"},"devDependencies":{"esbuild":"0.28.2"}}
