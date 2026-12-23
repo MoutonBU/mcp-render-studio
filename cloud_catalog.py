@@ -131,6 +131,25 @@ def load_learned(path):
         pass
 
 
+def kling_reference_caps(j, top):
+    """Only activate typed contents that the model advertises."""
+    contents = _res(j,top.get("contents",{}))
+    items = _res(j,contents.get("items",{}))
+    tags = set()
+    for variant in [items]+items.get("oneOf",[])+items.get("anyOf",[]):
+        props = _props(j,variant)
+        if "url" not in props:
+            continue
+        field = _res(j,props.get("type",{}))
+        tags.update(_enum_list(j,field) or [])
+        tags.add(field.get("const"))
+    limit = contents.get("maxItems")
+    room = max(0,limit-1) if isinstance(limit,int) else 15
+    return dict(mi=min(room,10 if isinstance(limit,int) else 1) if "refer_image" in tags else 0,
+                mv=min(room,5 if isinstance(limit,int) else 1) if "feature_video" in tags else 0,
+                media_limit=room)
+
+
 def profile(mid, kind, j):
     """What we know about one model from its schema, or None when it is not something we can drive."""
     top_s = request_schema(j)
@@ -192,6 +211,8 @@ def profile(mid, kind, j):
     if "prompt" not in mp:
         return None
     pf = dict(id=mid, kind=kind, map=mp)
+    if mid == "kling/kling-4.5-preview":
+        pf["kling_caps"] = kling_reference_caps(j,top)
     try:                                               # every field of the request we did not map, with its type and a short description (so a model's own way of taking pictures / videos can be added)
         left = []
         used = {v["n"] for v in mp.values()}
@@ -280,7 +301,7 @@ def refresh(key, path, progress=None):
         if not kind:
             continue
         o = (old.get("models") or {}).get(mid)
-        if o and o.get("etag") == et and o.get("etag") and o.get("pv") == PROFILE_VERSION:
+        if o and o.get("etag") == et and o.get("etag") and o.get("pv") == PROFILE_VERSION and (mid != "kling/kling-4.5-preview" or "kling_caps" in o):
             keep[mid] = o
         else:
             todo.append((mid, et, kind))
@@ -362,11 +383,13 @@ def apply(data):
                         sp["ratios"] = tuple(pf["ratios"])
             continue
         if pf["kind"] == "video" and mid not in have_v and mid in ("kling/kling-4.0", "kling/kling-4.0-flash", "kling/kling-4.5-preview"):
-            omni = mid != "kling/kling-4.5-preview"
+            caps = (pf.get("kling_caps",{}) if mid == "kling/kling-4.5-preview"
+                    else dict(mi=10,mv=5,media_limit=15))
+            mi,mv = caps.get("mi",0),caps.get("mv",0)
             M.VIDEO_MODELS[pretty(mid)] = dict(
                 id=mid, fam="kling_contents", durs=tuple(pf.get("durs") or (5,)), ress=tuple(pf.get("ress") or ()),
-                ratios=tuple(pf.get("ratios") or ()), frames=not mid.endswith("-flash"), refs=omni,
-                mi=10 if omni else 0, mv=5 if omni else 0, ma=0, text_only=False, needs_image=False)
+                ratios=tuple(pf.get("ratios") or ()), frames=not mid.endswith("-flash"), refs=bool(mi or mv),
+                mi=mi, mv=mv, media_limit=caps.get("media_limit",2), ma=0, text_only=False, needs_image=False)
         elif pf["kind"] == "video" and mid not in have_v and mid.startswith("wan/happywan"):         # own body: first / last frame, up to 10 reference pictures, 3 clips, 3 sounds
             M.VIDEO_MODELS[pretty(mid)] = dict(id=mid, fam="happywan", map=pf["map"], durs=tuple(pf.get("durs") or (5,)), ress=tuple(pf.get("ress") or ("480P", "720P", "1080P")),
                                                ratios=tuple(pf.get("ratios") or ()), frames=True, refs=True, mi=10, mv=3, ma=3, text_only=False, needs_image=False, audio=True, extra=None)

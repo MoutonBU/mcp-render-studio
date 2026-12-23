@@ -471,6 +471,10 @@ def kling_contents_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, r
     if (refs or vids) and not sp["refs"]:
         raise CloudError("Use Start frame or Start + end frame for Kling 4.5 Preview.")
     frames = [(kind, img) for kind, img in (("first_frame", first), ("last_frame", last)) if img is not None]
+    if sp["id"] == "kling/kling-4.5-preview" and (refs or vids):
+        mi,mv,_ = ref_caps(sp)
+        if len(refs)>mi or len(vids)>mv or len(frames)+len(refs)+len(vids)>sp.get("media_limit",mi+mv):
+            raise CloudError("Too many Kling 4.5 inputs for this model. Check References limits.")
     if len(refs) + len(frames) > 10 or len(vids) > 5:
         raise CloudError("Kling 4.0 accepts up to 10 pictures including frames and 5 reference videos.")
     if not prompt and not frames and not refs and not vids:
