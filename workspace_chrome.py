@@ -41,15 +41,17 @@ class WorkspaceChrome:
         self.saved = QLabel("Workspace")
         self.zoom = QLabel()
         self.gpu = QLabel()
-        for text,opening in (("Save scene",False),("Open scene",True)):
+        for text,opening,pack in (("Save scene",False,False),("Pack scene",False,True),("Open scene",True,False)):
             button = QToolButton()
             button.setText(text)
             button.setFixedHeight(22)
             button.setToolTip("Open a trusted .motscene as a new project" if opening else
                               "Save workspace and approval history. Keep linked assets in place.")
-            def invoke(checked=False,load=opening):
+            if pack:
+                button.setToolTip("Bundle supported media, render history and camera data for transfer")
+            def invoke(checked=False,load=opening,portable=pack):
                 from mot_scene import action
-                action(c,load)
+                action(c,load,portable)
             button.clicked.connect(invoke)
             row.addWidget(button)
         row.addWidget(self.saved)

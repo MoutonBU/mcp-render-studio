@@ -10,16 +10,33 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
 
 
-def save_scene(store, dest):
+def save_scene(store, dest, portable=False):
     data = read_workspace(Path(store).read_bytes())
     doc = dict(format="MOT Scene", version=1, workspace=data,
                approvals=Twin(store).records(history=True))
-    write_file(dest, encode(doc))
+    if portable:
+        from scene_pack import pack
+        pack(doc,store,dest)
+    else:
+        write_file(dest,encode(doc))
 
 
 def restore(projects, source):
     source = Path(source)
-    doc = json.loads(source.read_bytes())
+    from zipfile import is_zipfile
+    if not is_zipfile(source):
+        return _restore(projects,source,json.loads(source.read_bytes()))
+    import tempfile, shutil
+    from scene_pack import unpack
+    folder = Path(tempfile.mkdtemp(prefix="scene-media-",dir=projects.dir)).resolve()
+    try:
+        return _restore(projects,source,unpack(source,folder))
+    except Exception:
+        shutil.rmtree(folder,ignore_errors=True)
+        raise
+
+
+def _restore(projects,source,doc):
     if not isinstance(doc,dict) or doc.get("format")!="MOT Scene" or doc.get("version")!=1:
         raise ValueError("Unsupported MOT Scene file.")
     data = read_workspace(encode(doc["workspace"]))
@@ -57,7 +74,7 @@ def restore(projects, source):
         raise
 
 
-def action(canvas, opening):
+def action(canvas, opening, portable=False):
     from PySide6.QtWidgets import QFileDialog
     win = canvas.win
     if getattr(win,"nodes",None) is not canvas:
@@ -69,7 +86,7 @@ def action(canvas, opening):
     if opening:
         path,_ = QFileDialog.getOpenFileName(win,"Open trusted scene as new project","","MOT Scene (*.motscene)")
     else:
-        path,_ = QFileDialog.getSaveFileName(win,"Save linked scene · media stays in place",
+        path,_ = QFileDialog.getSaveFileName(win,"Pack scene with media" if portable else "Save linked scene · media stays in place",
                                              "Scene.motscene","MOT Scene (*.motscene)")
     if not path or not canvas.save():
         return
@@ -77,11 +94,12 @@ def action(canvas, opening):
         if opening:
             pid = restore(win.projects,path)
             win.switch_project(pid)
-            win.toast("Opened as a new project. Media links use the original locations.")
+            win.toast("Opened as a new project.")
         else:
             if not path.lower().endswith(".motscene"):
                 path += ".motscene"
-            save_scene(canvas.store,path)
-            win.toast("Scene saved. Keep linked media and camera files in place.")
+            save_scene(canvas.store,path,portable)
+            win.toast("Packed supported media. External dependencies may still be linked."
+                      if portable else "Scene saved. Keep linked media and camera files in place.")
     except Exception as exc:
         win.toast(f"Scene operation failed — {exc}")
