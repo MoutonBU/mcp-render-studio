@@ -1,3 +1,7 @@
+## 1.1.026
+
+- Simple mode uses one workspace toolbar. Choose Simple from the layout picker on existing projects. Home restores the full navigation.
+
 ## 1.1.025
 
 - Fix a startup crash in 1.1.024 by connecting the workspace status display after its timer is created. Add a workspace startup test to the Windows build.
