@@ -1,3 +1,13 @@
+## 1.1.024
+
+- New workspaces start in Simple mode. Use Advanced on generation cards and More on the toolbar to reach extra settings.
+- Tidy arranges workflows or selected cards. Selecting cards dims unrelated wires.
+- Save linked scenes or pack supported media and camera data for transfer from Project options.
+- Check Angle and Check 360° prepare local coverage previews and masks. Object Lock prioritises outlined regions in calibrated Match Angle references.
+- Auto lens estimates horizontal field of view in Photo Match and 360 Studio.
+- Open MOT Flora from Capture & media for procedural tree modelling in a WebGL browser. Export static GLB meshes, PNG previews and editable settings.
+- Install the full Windows package for the bundled Flora modeller.
+
 ## 1.1.023
 
 - MOT 360 Studio: if a run stops or fails, press generate again to continue it. Finished views are not paid for again. You can still start a fresh run.
