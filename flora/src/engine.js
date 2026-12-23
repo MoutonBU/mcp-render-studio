@@ -33,8 +33,11 @@ function plant(p,F,crowd){
   const band=y=>{const f=Math.max(0,Math.min(hb.length-1.001,y/p.height*hb.length-.5)),i=f|0,u=f-i;return[hb[i][0]*(1-u)+hb[i+1][0]*u,hb[i][1]*(1-u)+hb[i+1][1]*u]};
   // where the photo shows sky inside the crown, buds are held back; where it shows leaves, they grow
   const mp=p.map?.g?{...p.map,g:Float32Array.from(p.map.g,c=>+c/9)}:null,seen=(x,y)=>{if(!mp)return 1;const i=Math.floor((x/p.height/mp.half+1)/2*mp.nx),j=Math.floor(y/p.height*mp.ny);return i<0||j<0||i>=mp.nx||j>=mp.ny?0:mp.g[j*mp.nx+i]};
+  // real crowns are not smooth domes: some boughs reach further than others, which gives the masses and hollows
+  const B0=rng(p.seed+313),bumps=p.lumpy&&!hb?Array.from({length:22},(_,i)=>{const y=-.15+1.1*((i+.5)/22),a=i*2.39996+B0()*.9,r=Math.sqrt(Math.max(0,1-y*y));return[Math.sin(a)*r,y,Math.cos(a)*r,(B0()-.42)*1.9]}):null;
+  const lump=(x,y,z)=>{if(!bumps)return 1;const cy=p.height*.42,X0=x*p.spread,Y0=(y-cy)*1.5,Z0=z*p.spread,m=Math.hypot(X0,Y0,Z0)||1;let s=0,w=0;for(const b of bumps){const c=Math.max(0,(X0*b[0]+Y0*b[1]+Z0*b[2])/m),k=Math.pow(c,14);s+=k*b[3];w+=k}const e=Math.min(1,Math.max(0,(1-y/p.height)/.22));return 1+p.lumpy*(w>1e-6?s/(w+.08):0)*(.25+.75*e)};
   const flat=p.flat||0,far=(x,y,z)=>{if(hb){if(y>p.height)return 2;const[c,h]=band(y);return Math.hypot(x-c,z)/h}const s=p.spread/Math.max(.05,prof(y)),w=(x*ux+z*uz)/p.height,r=s*Math.hypot(x,z)/p.height,h=y/p.height,dome=Math.hypot(h,r),plate=Math.max(h,r*.82);
-    return(dome*(1-flat)+plate*flat)*(1+p.windExposure*(w>0?2.2*w:.35*w)+p.windExposure*.12)};
+    return(dome*(1-flat)+plate*flat)*(1/lump(x,y,z))*(1+p.windExposure*(w>0?2.2*w:.35*w)+p.windExposure*.12)};
   const add=(pr,x,y,z,a,b,c,ph,t)=>{const i=n++;par[i]=pr;mainC[i]=-1;lat[i]=-1;core[i]=0;X[i]=x;Y[i]=y;Z[i]=z;dx[i]=a;dy[i]=b;dz[i]=c;phi[i]=ph;born[i]=t;shade(x+ox,y,z+oz,A);return i};
   add(-1,0,0,0,0,1,0,R()*6.28,0);const hist=[];
   const latDir=(i)=>{ // axillary direction: branch angle off the axis, divergence from the leaf arrangement

@@ -1,5 +1,7 @@
 ## 1.1.029
 
+- Fix the blank MOT Flora tab. Windows could not draw it in the same window as the Workspace canvas; it now has its own drawing window fitted over the tab.
+- Trees branch and fill out more naturally: a branching habit per crown shape, uneven crowns instead of smooth domes, and denser leaves.
 - MOT Flora plants look like their species: nine bark patterns with their own colours, leaves with real outlines and veins (oak, maple, birch, ginkgo, thorn tree, needles and more), and ten crown shapes.
 - Plants grow as open-ground trees by default, as wide as the widest tenth of the measured trees. Choose Forest in the Plants window for narrow forest trees.
 - Fuller crowns, softer light through the leaves, and leaves that no longer thin out with distance. Exported models carry the new leaf and bark textures.

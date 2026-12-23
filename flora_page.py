@@ -7,7 +7,8 @@ import json
 import os
 import sys
 
-from PySide6.QtCore import QObject, QThread, Qt, QUrl, Signal, Slot
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QThread, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QFileDialog, QLabel, QPushButton, QVBoxLayout, QWidget
 
 GPU_FLAGS = ("--ignore-gpu-blocklist", "--enable-gpu-rasterization", "--force_high_performance_gpu")
@@ -105,7 +106,7 @@ class FloraPage(QWidget):
         super().__init__(parent)
         self.setObjectName("floraPage")
         self.data_dir, self.toast = os.path.join(data_dir, "flora"), toast or (lambda text: None)
-        self.view = self.web = self.profile = None
+        self.view = self.web = self.profile = self.top = None
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(0, 0, 0, 0)
         self.lay.setSpacing(0)
@@ -179,10 +180,60 @@ class FloraPage(QWidget):
         self.view = QWebEngineView(self)
         self.view.setPage(self.web)
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-        self.lay.insertWidget(0, self.view, 1)
+        self._attach()
         self.note.hide()
         self.again.hide()
         self.web.load(QUrl.fromLocalFile(path))
+
+    def _attach(self):
+        """Windows cannot mix Direct3D (this page) and OpenGL (the Workspace canvas) in one window: the page stays black. There the page
+        gets a frameless window of its own that belongs to the program's window and is kept exactly over this tab."""
+        self.lost, self.live = False, True
+        if QGuiApplication.platformName() != "windows":
+            self.lay.insertWidget(0, self.view, 1)
+            return
+        self.top = self.window()
+        self.view.setParent(self.top, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.NoDropShadowWindowHint)
+        self.top.installEventFilter(self)
+        self._place()
+
+    def _place(self):
+        """Keeps the page over the tab. On other tabs it is parked outside the screen and paused, not hidden: a hidden page can come back black."""
+        if self.view is None or self.top is None or self.lost:
+            return
+        here = self.isVisible() and self.top.isVisible()
+        if self.top.isMinimized():
+            here = False                                  # Windows takes the page down and up together with the program's window
+        box = QRect(self.mapToGlobal(QPoint(0, 0)), self.size()) if here else QRect(QPoint(-20000, -20000), self.view.size())
+        if self.view.geometry() != box:
+            self.view.setGeometry(box)
+        if not self.view.isVisible() and here:
+            self.view.show()
+        if here != self.live:
+            self.live = here
+            self.web.runJavaScript("window.__still=%d" % (not here))
+
+    def eventFilter(self, who, e):
+        if who is self.top and e.type() in (QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.WindowStateChange):
+            self._place()
+            QTimer.singleShot(0, self._place)
+        return super().eventFilter(who, e)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._place()
+
+    def moveEvent(self, e):
+        super().moveEvent(e)
+        self._place()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        QTimer.singleShot(0, self._place)
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        self._place()
 
     def _save(self, item):
         start = self._folder()
@@ -220,18 +271,23 @@ class FloraPage(QWidget):
         return os.path.join(os.path.expanduser("~"), "Documents")
 
     def _stopped(self, how, code):
+        self.lost = True
         self.view.hide()
         self._say("MOT Flora stopped, most likely because the graphics card ran out of memory. Your last settings are kept.", True)
 
     def restart(self):
         self.note.hide()
         self.again.hide()
+        self.lost = False
         self.view.show()
+        self._place()
         self.web.triggerAction(self.web.WebAction.Reload)
 
     def shutdown(self):
         """The page has to go before its profile, or its storage may not be written."""
         if self.view is not None:
+            if self.top is not None:
+                self.top.removeEventFilter(self)
             self.view.setPage(None)
             self.view.deleteLater()
             self.web.deleteLater()
