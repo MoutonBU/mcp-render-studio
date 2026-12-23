@@ -111,7 +111,12 @@ class Studio(QDialog):
         self.lens.setValue(70)
         self.lens.setSuffix("°")
         self.lens.setToolTip("Horizontal field of view of the original photograph. Saved cameras take precedence.")
-        form.addRow("Photo FOV",self.lens)
+        import camera_lens
+        lens_row = QHBoxLayout()
+        lens_row.addWidget(self.lens)
+        self.auto_lens = button(lens_row,"Auto lens",lambda:camera_lens.apply(self.source,self.lens,self.status.setText))
+        self.auto_lens.setToolTip("Read the saved lens or estimate it from a photograph locally.")
+        form.addRow("Photo FOV",lens_row)
         self.cad = button(side,"Open Room viewer",self.open_model)
         self.mode.currentIndexChanged.connect(self.changed)
         self.scene.currentIndexChanged.connect(self.changed)
@@ -160,6 +165,7 @@ class Studio(QDialog):
     def changed(self):
         self.lock_btn.setEnabled(bool(self.mode.currentIndex()))
         self.lens.setEnabled(not self.mode.currentIndex())
+        self.auto_lens.setEnabled(not self.mode.currentIndex())
         self.cad.setText("Open Site viewer" if self.scene.currentIndex() else "Open Room viewer")
 
     def open_model(self):
