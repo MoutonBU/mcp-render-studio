@@ -3599,6 +3599,10 @@ class NodeCanvas(QGraphicsView):
         state = (self._panel_wanted["Tools"],self._panel_wanted["Properties"],self.film_wanted)
         index = {(False,False,False):0,(False,True,True):1,(True,True,True):2}.get(state,3)
         picker.setCurrentIndex(index)
+        self.single_row = index == 0 and self.cinema
+        self.action_strip.setVisible(not self.single_row)
+        if hasattr(self.win, "_workspace_visibility"):
+            self.win._workspace_visibility()
 
     def _place_properties(self):
         if getattr(self,"mode_picker",None) is not None:
@@ -3650,8 +3654,9 @@ class NodeCanvas(QGraphicsView):
             self.inspector.setGeometry(self.width() - width, 44, width, max(0, self.height()-44-bottom))
             self.inspector.setVisible(bool(width))
             self.inspector.raise_()
-        if self.viewportMargins().left() != left or self.viewportMargins().right() != width or self.viewportMargins().top() != 44 or self.viewportMargins().bottom() != bottom:
-            self.setViewportMargins(left, 44, width, bottom)
+        top = 0 if getattr(self, "single_row", False) else 44
+        if self.viewportMargins().left() != left or self.viewportMargins().right() != width or self.viewportMargins().top() != top or self.viewportMargins().bottom() != bottom:
+            self.setViewportMargins(left, top, width, bottom)
         if nav:
             nav.place()
         if getattr(self,"start",None) is not None and not self.nodes:
