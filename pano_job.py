@@ -102,7 +102,12 @@ def signature(source,outdoor,model,tier,fov,cad,state,finishes=""):
     digest = hashlib.sha256()
     if cad:
         sidecar = Path(str(source)+".scene.npz")
-        parts += ["projection-v1", sl.identity(sidecar) if sidecar.is_file() else None]
+        parts += ["projection-v2", sl.identity(sidecar) if sidecar.is_file() else None]
+        if state.get("memory"):
+            for path in state.get("approved",[]):
+                calibration = Path(str(path)+".scene.npz")
+                if calibration.is_file():
+                    parts.append(sl.identity(calibration))
         mesh,scene,eye,axes = cad
         parts += ["cad",scene,np.round(np.asarray(eye,float),3).tolist(),np.round(np.asarray(axes,float),4).tolist()]
         for data in mesh:
@@ -232,7 +237,8 @@ def render(canvas,source,root,outdoor,model,tier,width,fov,cad,state,key,stop,pr
                     sl.save_view(path,source_view.scene,source_view.z,source_view.eye,source_view.axes,fov,".source.npz")
             refs = [guide_png,ref]
             if cad:
-                hint,used = project(guide,view,[source],mask)
+                extra = list(state.get("approved",[])) if state.get("memory") else []
+                hint,used = project(guide,view,[source]+extra,mask)
                 if used.any():
                     refs[0] = p.png(hint)
                 refs.append(p.png(depth))

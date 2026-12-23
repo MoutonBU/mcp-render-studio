@@ -81,6 +81,8 @@ class Studio(QDialog):
             return b
         import pano_help
         button(top,'How to · Tutorial',lambda:pano_help.tutorial(self))
+        self.check_btn = button(top,"Check 360°",self.check_coverage)
+        self.check_btn.setToolTip("Prepare coverage previews and repair masks for all six views locally. No credits.")
         self.open_btn = button(top,"Open panorama…",self.open_pano)
         button(top,"Reset view",lambda:self.viewer.reset())
         self.html = button(top,"Export HTML…",self.export)
@@ -190,6 +192,7 @@ class Studio(QDialog):
         self.busy = True
         self.panel.setEnabled(False)
         self.html.setEnabled(False)
+        self.check_btn.setEnabled(False)
         self.open_btn.setEnabled(False)
         self.stop.setEnabled(can_stop)
         th = _Work(task,self.c)
@@ -198,6 +201,7 @@ class Studio(QDialog):
             self.c.add_used(self,th.credits)
             self.busy = False
             self.panel.setEnabled(True)
+            self.check_btn.setEnabled(True)
             self.open_btn.setEnabled(True)
             self.stop.setEnabled(False)
             self.html.setEnabled(bool(self.output))
@@ -239,6 +243,28 @@ class Studio(QDialog):
         if dest:
             self.status.setText("Embedding panorama…")
             self.run(lambda progress:pano_web.export(self.output,dest),lambda _:self.status.setText("Saved "+dest))
+
+    def check_coverage(self):
+        import angle_check
+        source = self.source
+        if not Path(source).is_file():
+            self.status.setText("Choose an approved render first.")
+            return
+        try:
+            cad = pano_job.snapshot(self.c,bool(self.scene.currentIndex())) if self.mode.currentIndex() else None
+        except Exception as ex:
+            self.status.setText(str(ex))
+            return
+        refs = list(self.state.get("approved",[])) if self.memory.isChecked() else []
+        fov = self.lens.value()
+        n = 1024 if self.tier.currentText()=="1K" else 2048
+        self.cancel = threading.Event()
+        def task(progress):
+            return angle_check.panorama(source,refs,cad,fov,n,angle_check.output_folder(),self.cancel,progress)
+        def done(result):
+            self.status.setText("Six local guides and masks saved.")
+            angle_check.show(self,result)
+        self.run(task,done,True)
 
     def generate(self):
         key = self.c.win.cloud_key()

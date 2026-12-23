@@ -64,3 +64,44 @@ class ProjectionTests(unittest.TestCase):
         result,mask = project(base,self.target,[self.path])
         self.assertTrue(mask.all())
         np.testing.assert_array_equal(result[12::25,12::25],self.rgb[::-1,::-1])
+
+    def test_best_depth_wins_in_either_order(self):
+        second = self.path.with_name("better.png")
+        Image.fromarray(self.base).save(second)
+        sl.inherit(self.path,[second])
+        self.z += .04
+        self.save()
+        for paths in ([self.path,second],[second,self.path]):
+            guide,_ = project(self.rgb,self.target,paths)
+            np.testing.assert_array_equal(guide,self.base)
+
+    def test_local_angle_masks(self):
+        from angle_check import angle
+        dest = self.path.with_name("target.png")
+        Image.fromarray(self.base).save(dest)
+        sl.save_view(dest,"room:a",self.z,[1,0,0],np.eye(3),90)
+        folder,rows = angle(dest,[self.path],dest.parent)
+        self.assertEqual(rows,[("Angle",.875)])
+        with Image.open(folder/"Angle-repair.png") as im:
+            mask = np.asarray(im)
+            self.assertTrue(mask[:,-1].all())
+            self.assertFalse(mask[:,:-1].any())
+
+    def test_photo_panorama(self):
+        from angle_check import panorama
+        import threading
+        folder,rows = panorama(self.path,[],None,90,64,self.path.parent,threading.Event(),lambda msg:None)
+        self.assertEqual(len(rows),6)
+        self.assertGreater(rows[0][1],0)
+        self.assertEqual(rows[2][1],0)
+        self.assertEqual(len(list(folder.glob("*-repair.png"))),6)
+
+    def test_cad_panorama_with_calibrated_capture(self):
+        import threading
+        from unittest.mock import patch
+        from angle_check import panorama
+        cad = (None,"room:a",np.zeros(3),np.eye(3))
+        with patch("pano_job.capture",return_value=(self.base,None,self.target)) as capture:
+            _,rows = panorama(self.path,[],cad,90,8,self.path.parent,threading.Event(),lambda msg:None)
+        self.assertEqual(capture.call_count,6)
+        self.assertTrue(all(r==1 for _,r in rows))

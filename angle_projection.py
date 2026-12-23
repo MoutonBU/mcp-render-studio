@@ -15,12 +15,13 @@ def compatible(view, w, h):
 
 
 def project(base, target, paths, protected=None):
-    """First visible reference wins. Leave disocclusions and approved edges intact."""
+    """Prefer the closest depth match and central image samples. Leave disocclusions and approved edges intact."""
     h,w = base.shape[:2]
     used = np.zeros((h,w), bool)
     result = base.copy()
     if not compatible(target,w,h):
         return result,used
+    best = np.full((h,w),np.inf,np.float32) if len(paths)>1 else None
     x = (np.arange(w)+.5)/w
     cols = (x*target.w).astype(int)
     for path in dict.fromkeys(paths):
@@ -41,7 +42,7 @@ def project(base, target, paths, protected=None):
             rows = slice(start,start+96)
             y = (np.arange(start,min(start+96,h))+.5)/h
             depth = target.z[(y*target.h).astype(int)[:,None],cols]
-            valid = (depth>.001) & np.isfinite(depth) & ~used[rows]
+            valid = (depth>.001) & np.isfinite(depth)
             if protected is not None:
                 valid &= protected[rows] == 0
             if not valid.any():
@@ -57,7 +58,12 @@ def project(base, target, paths, protected=None):
             a,b = u[i,j],v[i,j]
             # Both nearer occluders and deeper background samples are unsafe.
             sampled = src.z[(b*src.h).astype(int),(a*src.w).astype(int)]
-            keep = np.abs(sampled-z[i,j]) <= .015*z[i,j]
+            error = np.abs(sampled-z[i,j])/z[i,j]
+            keep = error <= .015
+            if best is not None:
+                score = (error + .01*((a-.5)**2+(b-.5)**2)).astype(np.float32)
+                keep &= score < best[start+i,j]
+                best[start+i[keep],j[keep]] = score[keep]
             dest = (start+i[keep],j[keep])
             result[dest] = rgb[(b[keep]*len(rgb)).astype(int),(a[keep]*rgb.shape[1]).astype(int)]
             used[dest] = True

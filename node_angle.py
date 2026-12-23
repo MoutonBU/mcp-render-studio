@@ -389,6 +389,11 @@ class AngleNode(GenNode):
                                  "You can also right-click any picture > Use as Site context to give an aerial or street picture instead.")
         self.site_btn.clicked.connect(lambda: site_dialog(self.canvas, self))
         self.row.insertWidget(1, self.site_btn)
+        import angle_check
+        self.check_btn = QPushButton("Check angle")
+        self.check_btn.setToolTip("Local preview and repair mask from up to five connected references. No credits.")
+        self.check_btn.clicked.connect(lambda: angle_check.check_card(self))
+        self.row.addWidget(self.check_btn)
         self.row2 = QHBoxLayout()
         self.plan_btn = QCheckBox("Plan first")
         self.plan_btn.setChecked(True)
