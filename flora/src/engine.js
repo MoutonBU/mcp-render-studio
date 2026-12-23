@@ -2,11 +2,12 @@
 // (light competition by shadow propagation + Borchert-Honda resource allocation + shedding)
 // with pipe-model thickening (Shinozaki 1964). Units: metres. No imported code.
 // Several plants can grow in one light field, so a cluster competes for the sun.
-import{turnOf}from'./place.js';
+import{turnOf}from'./place.js';import{useCrown,growCrowns}from'./crown.js';
 export function rng(seed){let a=(seed*2654435761)>>>0||1;return()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 export const grow=(p,onStep)=>growMany([p],onStep)[0];
 const reach=p=>p.hull?.length?p.height*1.1:p.height*Math.min(1.1,1.25*Math.max(1,...(p.profile||[1]))/p.spread/(p.flat?.82:1)+.12);
 export function growMany(list,onStep){
+  if(list.every(useCrown))return growCrowns(list);
   const p0=list[0],L0=Math.min(...list.map(p=>p.segment));let ext=0,top=0;for(const p of list){const[x,z]=p.site||[0,0];ext=Math.max(ext,Math.abs(x)+reach(p),Math.abs(z)+reach(p));top=Math.max(top,p.height)}
   const G=list.length>1?176:128,cell=Math.max(L0,ext*2/G),HG=Math.min(224,Math.ceil(top*1.15/cell)+4),S=new Float32Array(G*G*HG),half=G/2,QM=Math.min(12,Math.max(3,Math.round(Math.min(1.6,top*.18)/cell))),B=1.45;
   const cx=x=>Math.floor(x/cell+half),cy=y=>Math.floor(y/cell);
@@ -39,18 +40,32 @@ function plant(p,F,crowd){
   const flat=p.flat||0,far=(x,y,z)=>{if(hb){if(y>p.height)return 2;const[c,h]=band(y);return Math.hypot(x-c,z)/h}const s=p.spread/Math.max(.05,prof(y)),w=(x*ux+z*uz)/p.height,r=s*Math.hypot(x,z)/p.height,h=y/p.height,dome=Math.hypot(h,r),plate=Math.max(h,r*.82);
     return(dome*(1-flat)+plate*flat)*(1/lump(x,y,z))*(1+p.windExposure*(w>0?2.2*w:.35*w)+p.windExposure*.12)};
   const add=(pr,x,y,z,a,b,c,ph,t)=>{const i=n++;par[i]=pr;mainC[i]=-1;lat[i]=-1;core[i]=0;X[i]=x;Y[i]=y;Z[i]=z;dx[i]=a;dy[i]=b;dz[i]=c;phi[i]=ph;born[i]=t;shade(x+ox,y,z+oz,A);return i};
-  add(-1,0,0,0,0,1,0,R()*6.28,0);const hist=[];
+  add(-1,0,0,0,0,1,0,R()*6.28,0);const hist=[];let framed=0;if(p.arch&&!hb)frame(p.arch);
   const latDir=(i)=>{ // axillary direction: branch angle off the axis, divergence from the leaf arrangement
     const a=dx[i],b=dy[i],c=dz[i];let px,py,pz;if(Math.abs(b)<.9){px=c;py=0;pz=-a}else{px=0;py=-c;pz=b}
     let m=Math.hypot(px,py,pz)||1;px/=m;py/=m;pz/=m;const qx=b*pz-c*py,qy=c*px-a*pz,qz=a*py-b*px;
     const an=(p.branchAngle+(R()-.5)*22)*Math.PI/180,s=Math.sin(an),k=Math.cos(an),cp=Math.cos(phi[i]),sp=Math.sin(phi[i]);
     return[a*k+s*(px*cp+qx*sp),b*k+s*(py*cp+qy*sp),c*k+s*(pz*cp+qz*sp)]};
+  // the species' own framework: how far the trunk carries on as one stem, how many main boughs it bears, how steeply they leave it low down
+  // and high up, whether they come in yearly tiers, and which way they bend. Everything finer grows from it by competition for light.
+  function frame(f){const R=rng(p.seed+71),Ht=p.height,top=Math.min(.97,f.trunk)*Ht,L1=L*1.0,rad=Math.PI/180;
+    const run=(from,d,len,opt)=>{let pr=from,[a,b,c]=d,s=0,k=0;const out=[];while(s<len&&n<MAX-50){const q=s/len,wob=opt.wob;a+=(R()-.5)*wob;b+=(R()-.5)*wob*.7+opt.bend*(L1/len)*(opt.late?q*2:1);c+=(R()-.5)*wob;const g=Math.hypot(a,b,c)||1;a/=g;b/=g;c/=g;const x=X[pr]+a*L1,y=Y[pr]+b*L1,z=Z[pr]+c*L1;if(k>(f.tier?3:1)&&(far(x,y,z)>opt.lim||y<Math.min(.5,Ht*.06)))break;const i=add(pr,x,y,z,a,b,c,R()*6.28,0);if(opt.lat&&k===0)lat[pr]=i;else mainC[pr]=i;pr=i;out.push(i);s+=L1;k++}return out};
+    // trunk: stations where boughs leave are worked out first, so that a tier can sit close together
+    const lo=Math.max(p.clear,f.n?Ht*.012:0),hs=[];if(f.tier){const gap=Math.max(f.tier,Ht/46);for(let y=lo;y<top;y+=gap*(.85+R()*.3))for(let k=0,m=Math.max(3,Math.round(f.n*Math.min(1,1.7*(1-y/Ht)+.15)));k<m;k++)hs.push([y+k*.035*Math.min(1,Ht/8),k])}else for(let i=0;i<f.n;i++)hs.push([lo+(Math.max(top,lo+L1*f.n*.35)-lo)*Math.pow((i+.15+R()*.6)/f.n,f.low||1),i]);hs.sort((a,b)=>a[0]-b[0]);
+    let pr=0,h=0,x=0,z=0,w=[0,0];const st=[];const to=y=>{while(y-h>1e-3){const d=Math.min(L1,y-h);w[0]=w[0]*.86+(R()-.5)*f.sway;w[1]=w[1]*.86+(R()-.5)*f.sway;x+=w[0]*d;z+=w[1]*d;h+=d;const g=Math.hypot(w[0],1,w[1]),i=add(pr,x,h,z,w[0]/g,1/g,w[1]/g,R()*6.28,0);mainC[pr]=i;pr=i}};
+    for(const e of hs){to(Math.max(h+.02,e[0]));st.push([pr,e[1],h])}to(Math.max(top,h+L1));let az=R()*360;
+    for(const[i,k,y]of st){if(lat[i]!==-1)continue;const u=Math.min(1,Math.max(0,(y-lo)/Math.max(.01,Ht-lo)));if(f.tier){if(k===0)az+=36+R()*40;az+=360/f.n*(.85+R()*.3)}else az+=137.5+(R()-.5)*70;
+      const an=(f.a0+(f.a1-f.a0)*u+(R()-.5)*(f.tier?8:18))*rad,A=az*rad,s=Math.sin(an),d=[s*Math.sin(A),Math.cos(an),s*Math.cos(A)];const lim=f.reach||.8,b=run(i,d,Ht,{wob:f.wob,bend:f.bend,late:f.late,lim:lim*(.8+R()*.25),lat:1});
+      // side boughs: left and right of the main bough, in its own plane where the species spreads its branches flat
+      const m=b.length,cnt=Math.min(Math.round(f.sub*Math.min(1.6,m*L1/Math.max(1,Ht*.25))),Math.floor(m/2));for(let q=0;q<cnt;q++){const j=b[Math.min(m-2,Math.floor(m*(.22+.7*(q+R()*.6)/cnt)))];if(j===undefined||lat[j]!==-1)continue;const a=dx[j],e=dy[j],c=dz[j],g=Math.hypot(a,c)||1,side=(q%2?1:-1),t=(f.sa||48)*rad*(.85+R()*.3),ph=f.plane?0:(R()-.5)*1.5,sx=c/g*side,sz=-a/g*side,D=[a*Math.cos(t)+Math.sin(t)*sx*Math.cos(ph),e*Math.cos(t)+Math.sin(t)*Math.abs(Math.sin(ph))+(f.plane?0:.12),c*Math.cos(t)+Math.sin(t)*sz*Math.cos(ph)];run(j,D,(m-b.indexOf(j))*L1*.75,{wob:f.wob,bend:f.bend*.7,late:f.late,lim:lim*.98,lat:1})}}
+    framed=n;for(let i=0;i<n;i++)born[i]=2}
   const div=turnOf(p.arr);
   const shoot=(from,d,v,isLat,t)=>{let m=Math.min(p.maxFlush,Math.floor(v));const len=L*Math.min(1.25,v/m);let pr=from,[a,b,c]=d;
     for(let s=0;s<m&&n<Math.min(MAX-2,p.maxNodes);s++){const x=X[pr],y=Y[pr],z=Z[pr];let gx=0,gy=0,gz=0;const stem=!isLat&&y<p.clear&&p.clear>.6;
       for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(let k=-1;k<=1;k++){if(!i&&!j&&!k)continue;const w=sh(x+ox+i*cell*2,y+j*cell*2,z+oz+k*cell*2);gx-=i*w;gy-=j*w;gz-=k*w}
       let g=Math.hypot(gx,gy,gz)||1;const j=stem?p.gnarl*.25:p.gnarl;if(hb){const[hc,h]=band(y+len*2),e=Math.hypot(x-hc,z)/h;if(e>.7){a-=(x-hc)/h*.35*e;c-=z/h*.35*e}}
       const lk=p.light*(crowd?1.35:1);a+=lk*gx/g+(R()-.5)*j-ux*p.windExposure*.16;b+=lk*gy/g+p.tropism+(R()-.5)*j;c+=lk*gz/g+(R()-.5)*j-uz*p.windExposure*.16;
+      if(p.arch&&isLat){const e=Math.hypot(x,z)||1,o=p.arch.out??.06;a+=x/e*o;c+=z/e*o;b-=o*.6}
       if(flat&&y>p.height*.62&&b>0)b*=1-flat*.7*(y/p.height-.62)/.38;
       g=Math.hypot(a,b,c)||1;a/=g;b/=g;c/=g;if(y+b*len<.35&&pr!==0&&b<0&&p.height>1.2){b=.05;g=Math.hypot(a,b,c);a/=g;b/=g;c/=g}
       const q=add(pr,x+a*len,y+b*len,z+c*len,a,b,c,phi[pr]+div+(R()-.5)*.2,t);
@@ -70,7 +85,7 @@ function plant(p,F,crowd){
       if(lat[i]===-1&&i>0&&vl>=1&&room&&Y[i]>=p.clear)shoot(i,latDir(i),vl,true,t)}
     // 3. shed branches that cost more than they earn
     const dead=new Uint8Array(n);let nd=0;
-    for(let i=0;i<n0;i++){const c=lat[i];if(c>=0&&c<n0&&t-born[c]>4&&Q[c]/cnt[c]<p.shed)dead[c]=1}
+    for(let i=0;i<n0;i++){const c=lat[i];if(c>=0&&c<n0&&t-born[c]>4&&(!framed||t>9)&&!(framed&&born[c]===2&&(p.arch.keep!==0||Y[c]>p.height*.6))&&Q[c]/cnt[c]<p.shed)dead[c]=1}
     for(let i=1;i<n;i++){if(dead[par[i]])dead[i]=1;nd+=dead[i]}
     if(nd){for(let i=1;i<n;i++)if(dead[i]&&!dead[par[i]])core[par[i]]+=p.heart*Math.pow(rad[i],p.pipe); // disused pipes stay behind as heartwood
       const map=new Int32Array(n);let m=0;for(let i=0;i<n;i++){if(dead[i]){shade(X[i]+ox,Y[i],Z[i]+oz,-A);map[i]=-2}else map[i]=m++}

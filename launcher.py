@@ -12,6 +12,9 @@ import re
 import sys
 
 
+OPTIX_HELPER = True      # this start-up file can run as the small OptiX denoiser process of MOT Flora
+
+
 def _ver(txt):
     return tuple(int(x) for x in re.findall(r"\d+", str(txt)))
 
@@ -128,6 +131,10 @@ def _early_splash():
 
 
 def run():
+    if "--optix-helper" in sys.argv:               # MOT Flora's denoiser: no window, no program, only the pictures it is sent
+        _start_overlay()
+        import optix_denoise
+        return optix_denoise.serve()
     if sys.platform == "win32":
         try:
             import ctypes

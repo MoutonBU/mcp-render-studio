@@ -1,3 +1,30 @@
+## 1.1.030
+
+- New Generation tab in MOT Flora: set how many trunks, boughs, branches, small branches, twigs, leaves and surface roots the plant has, or leave any of them on Auto. The numbers beside each level are counted off the finished plant. Palms, aloes, grasses and reeds have their own levels, such as fronds and leaflets.
+- Leaf shape: fold, curl, cup, roll, twist and wave the leaves themselves, with ready-made shapes and a preview of one leaf. Banana and wild banana leaves can be torn by wind.
+- Leaf map maker: load the colour, normal, roughness and other maps of a leaf sheet, click the leaves you want, and each is cut out of all the maps together, turned stem down and given a mesh that follows its outline. Put them on the plant or save them as PNG, OBJ and GLB.
+- Real flower heads for more than 130 kinds of plants, among them proteas, pincushions, agapanthus, lavender, hydrangea, aloes, bougainvillea, jacaranda, wattle and pampas grass. Shape, colours, size and number can be changed. Other plants follow their family and the flower colour on record.
+- Grasses arch, bamboo grows as canes, wild date palms and krantz aloes grow in clumps, and arum lilies, prickly pears, cannas and sour figs have their own way of growing.
+- The thin white lines round leaves are gone. They came from the page showing through the soft edges.
+- Every tree and bush in MOT Flora has a new crown. Leaf masses are set out inside the outline of the species, limbs are carried to each of them, and branches fork through them towards free space. Conifers grow yearly tiers with flat side sprays, willows hang real shoots. This also counts for trees from a photo.
+- Leaves and bark deep in the crown are shaded by how much sky they see, so crowns have depth. Trunks have the thickness that belongs to the crown they carry.
+- Denoiser for the path tracer: NVIDIA OptiX from your display driver (535 or newer), or a built-in one for other cards. A clean picture shows after a few light passes.
+- Bananas and strelitzias grow as clumps, and aloes, agapanthus and grasses have their recorded size.
+- MOT Flora trees grow in the pattern of their species: spruce and fir in flat tiers on one trunk, oak with heavy sideways boughs, beech and maple around a long stem, gum tall and clear, elm as a vase, willow arching over, thorn trees with early forks and a flat top, shrubs with many stems from the ground.
+- Real photographed bark at its true size, real leaves and a real lawn, from Poly Haven and ambientCG (both CC0). Nine new bark kinds, among them fever tree, plane, willow, cherry and redwood.
+- Trees stand in a real place with real light: the sky, horizon and lawn of Green Point Park in Cape Town, seen from the sunny north side.
+- Leaves are drawn at their true size, light passes through them, crowns are fuller, and every species has its own outline.
+- USD export for VFX (Houdini, Blender, Maya, Unreal): every leaf or needle shoot as an instance of real geometry, bark and leaf textures, light passing through the leaves in Karma, and no baked shade.
+- Close-up level: single real leaves and needles instead of picture cards, up to 700,000 leaves on screen.
+- Palms, tree ferns, aloes, grasses, agapanthus, bananas and strelitzias have veined leaves with a midrib, dry tips and proper leaf stalks. Aloes carry their skirt of dry leaves and quiver trees their rosettes.
+- Bark and its relief are sharper (1024 pixels), crowns are fuller, and leaves face many ways as real ones do.
+- Path trace button: a true light simulation of the tree with its bark, leaf and lawn materials, sun and sky. Draft, Good and Final quality, and Save picture. It starts again by itself when the view or a material changes.
+- 41 plants added that the open records lacked, such as tipuana, Cape chestnut, keurboom, river bushwillow, white karee, buffalo thorn, paperbark thorn, quiver tree, cedar of Lebanon, swamp cypress, Cotton palm, cycads, lavender and thatching reed. Their sizes are reference estimates and are marked so.
+- Leaves hang, lie in level sheets or bunch at the twig ends as the species does. Weeping trees are measured again after their branches hang.
+- Trees whose records came from saplings now grow to a mature size.
+- Fan palms, cycads, reeds and grasses are redrawn, and the false dark lower half on tall trees is gone.
+- Tree sizes match the field records: typical difference 0.0% on height and crown width and 0.6% on trunk in a test of 49 trees.
+
 ## 1.1.029
 
 - Fix the blank MOT Flora tab. Windows could not draw it in the same window as the Workspace canvas; it now has its own drawing window fitted over the tab.

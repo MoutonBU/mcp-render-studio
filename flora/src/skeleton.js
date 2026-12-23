@@ -3,11 +3,11 @@
 import{rng}from'./engine.js';
 import{spots,chains,pointOn}from'./place.js';
 import{bendAt}from'./spine.js';
-const F=['par','mainC','lat','X','Y','Z','rad','light','born','tag','bare'];
-export function open(T){const S={};for(const k of F)S[k]=T[k]?Array.from(T[k]):new Array(T.n).fill(0);S.dead=new Array(T.n).fill(false);S.hist=T.hist;S.cycles=T.cycles;return S}
+const F=['par','mainC','lat','X','Y','Z','rad','light','born','tag','bare','ox','oy','oz'];
+export function open(T){const S={};for(const k of F)S[k]=T[k]?Array.from(T[k]):new Array(T.n).fill(0);if(T.out)['ox','oy','oz'].forEach((k,e)=>{S[k]=Array.from({length:T.n},(_,i)=>T.out[i*3+e])});S.out=!!T.out;S.dead=new Array(T.n).fill(false);S.hist=T.hist;S.cycles=T.cycles;return S}
 const add=(S,o)=>{const i=S.X.length;for(const k of F)S[k].push(o[k]??0);S.dead.push(false);return i};
 // a node carries one side branch; a second one gets a node of its own at the same place
-export function attach(S,h){if(S.lat[h]<0)return h;if(S.mainC[h]<0)return h;const m=S.mainC[h],j=add(S,{par:h,mainC:m,lat:-1,X:S.X[h]*.7+S.X[m]*.3,Y:S.Y[h]*.7+S.Y[m]*.3,Z:S.Z[h]*.7+S.Z[m]*.3,rad:S.rad[h]*.7+S.rad[m]*.3,light:S.light[h],born:S.born[h],tag:S.tag[h],bare:S.bare[h]});S.mainC[h]=j;S.par[m]=j;return S.lat[j]<0?j:attach(S,j)}
+export function attach(S,h){if(S.lat[h]<0)return h;if(S.mainC[h]<0)return h;const m=S.mainC[h],j=add(S,{par:h,mainC:m,lat:-1,X:S.X[h]*.7+S.X[m]*.3,Y:S.Y[h]*.7+S.Y[m]*.3,Z:S.Z[h]*.7+S.Z[m]*.3,rad:S.rad[h]*.7+S.rad[m]*.3,light:S.light[h],born:S.born[h],tag:S.tag[h],bare:S.bare[h],ox:S.ox[h],oy:S.oy[h],oz:S.oz[h]});S.mainC[h]=j;S.par[m]=j;return S.lat[j]<0?j:attach(S,j)}
 export function sub(S,i){const o=[],st=[i];while(st.length){const n=st.pop();if(n<0||S.dead[n])continue;o.push(n);st.push(S.mainC[n],S.lat[n])}return o}
 export function nearest(S,a,skip){let b=-1,bd=1e9;for(let i=0;i<S.X.length;i++){if(S.dead[i]||skip?.has(i))continue;const d=(S.X[i]-a[0])**2+(S.Y[i]-a[1])**2+(S.Z[i]-a[2])**2;if(d<bd){bd=d;b=i}}return b}
 const norm=v=>{const l=Math.hypot(...v)||1;return[v[0]/l,v[1]/l,v[2]/l]},crs=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
@@ -46,7 +46,7 @@ export function applyEdits(S,edits,o){edits.forEach((e,n)=>{const at=a=>nearest(
     else if(e.t==='trim')for(const a of e.a){const i=at(a);if(i>0)cutOff(S,i)}
     else if(e.t==='draw'){const R=rng(o.seed+n*37+5),h=at(e.p[0]);if(h<0||e.p.length<2)return;limb(S,h,e.p.slice(1),Math.min(e.r,Math.max(o.twig,S.rad[h]*.85)),{twig:o.twig,tag:S.tag[h],leafy:e.leafy!==false,gnarl:.35,up:.25,sub:e.sub},R,e.sub>0?0:3)}});return S}
 export function close(S){const T={},map=new Map,ord=[],st=[0];while(st.length){const i=st.pop();if(i<0||S.dead[i]||map.has(i))continue;map.set(i,ord.length);ord.push(i);st.push(S.lat[i],S.mainC[i])}
-  const n=T.n=ord.length;for(const k of F)T[k]=k==='par'||k==='mainC'||k==='lat'?new Int32Array(n):new Float32Array(n);ord.forEach((i,j)=>{for(const k of F)T[k][j]=k==='par'||k==='mainC'||k==='lat'?(S[k][i]>=0&&map.has(S[k][i])?map.get(S[k][i]):-1):S[k][i]});T.hist=S.hist;T.cycles=S.cycles;return T}
+  const n=T.n=ord.length;for(const k of F)T[k]=k==='par'||k==='mainC'||k==='lat'?new Int32Array(n):new Float32Array(n);ord.forEach((i,j)=>{for(const k of F)T[k][j]=k==='par'||k==='mainC'||k==='lat'?(S[k][i]>=0&&map.has(S[k][i])?map.get(S[k][i]):-1):S[k][i]});if(S.out){T.out=new Float32Array(n*3);for(let i=0;i<n;i++){T.out[i*3]=T.ox[i];T.out[i*3+1]=T.oy[i]||(T.ox[i]?0:1);T.out[i*3+2]=T.oz[i]}}T.hist=S.hist;T.cycles=S.cycles;return T}
 // first and last boundaries: b = {trunk:[first,last], boughs:.., branches:.., twigs:..} as shares of the limb that carries them
 export function bounds(S,b,o){const n=S.X.length,gr=groups(S,o.names),len=new Float32Array(n),pos=new Float32Array(n),st=new Int32Array(n),next=i=>{const m=S.mainC[i],l=S.lat[i];return m<0?l:l<0?m:S.rad[l]>S.rad[m]?l:m},top=b.trunk?.[1]??1;
   for(let i=0;i<n;i++){const p=S.par[i],d=p>=0?Math.hypot(S.X[i]-S.X[p],S.Y[i]-S.Y[p],S.Z[i]-S.Z[p]):0;if(p>=0&&next(p)===i){st[i]=st[p];pos[i]=pos[p]+d}else{st[i]=i;pos[i]=0}len[st[i]]=Math.max(len[st[i]],pos[i])}

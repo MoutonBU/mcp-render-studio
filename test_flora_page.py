@@ -25,9 +25,20 @@ class FloraPageTests(unittest.TestCase):
     def test_offline_file_is_complete(self):
         import flora_page
         text = Path(flora_page.program_file()).read_text(encoding="utf-8")
-        for part in ("self.MOT_WORKER=", "self.MOT_PLANTS="):
+        for part in ("self.MOT_WORKER=", "self.MOT_PLANTS=", "self.MOT_TEX="):
             self.assertIn(part, text)
         self.assertIsNone(re.search(r'<(script|link)[^>]+(src|href)="http', text))
+
+    def test_optix_layouts(self):
+        """The sizes of NVIDIA's own header for ABI 87, and a clear answer without an NVIDIA driver."""
+        import ctypes
+        import optix_denoise as o
+        self.assertEqual([ctypes.sizeof(t) for t in (o.Image, o.Options, o.Guides, o.Layer, o.Params, o.Sizes, o.ContextOptions)], [32, 12, 192, 104, 32, 56, 24])
+        self.assertEqual((o.Layer.output.offset, o.Layer.kind.offset, o.Sizes.scratch.offset, o.Params.average.offset), (64, 96, 16, 16))
+        if not o.library():
+            with self.assertRaises(RuntimeError):
+                o.Helper().run(64, 64, b"", b"", b"")
+        self.assertIn("--optix-helper", (HERE / "launcher.py").read_text(encoding="utf-8"))
 
     def test_never_opens_a_browser(self):
         main = (HERE / "mot_studio_render.py").read_text(encoding="utf-8")

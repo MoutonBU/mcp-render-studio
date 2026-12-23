@@ -19,7 +19,13 @@ BRIDGE = """
     new QWebChannel(qt.webChannelTransport,function(c){
       var h=c.objects.host;
       h.answered.connect(function(id,good,text){var w=wait[id];delete wait[id];if(w)(good?w[0]:w[1])(good?text:new Error(text))});
-      h.writer(function(name){ok({writer:name,ask:function(q,jpeg){return new Promise(function(y,no){var id=++n;wait[id]=[y,no];h.ask(id,q,jpeg)})}})});
+      var back={};h.piece.connect(function(id,text){(back[id]=back[id]||[]).push(text)});
+      h.denoised.connect(function(id,good,text){var w=wait[id],p=back[id]||[];delete wait[id];delete back[id];if(!w)return;if(!good){w[1](new Error(text));return}
+        var s=atob(p.join('')),a=new Uint8Array(s.length);for(var i=0;i<s.length;i++)a[i]=s.charCodeAt(i);w[0](a)});
+      function b64(a){return new Promise(function(y){var r=new FileReader();r.onload=function(){y(r.result.split(',')[1]||'')};r.readAsDataURL(new Blob([a]))})}
+      function denoise(w,tall,color,albedo,normal){return Promise.all([b64(color),b64(albedo),b64(normal)]).then(function(l){return new Promise(function(y,no){
+        var id=++n;wait[id]=[y,no];l.forEach(function(t,k){for(var i=0;i<t.length;i+=3e6)h.put(id,k,t.slice(i,i+3e6))});h.denoise(id,w,tall)})})}
+      h.optix(function(can){h.writer(function(name){ok({writer:name,optix:can,denoise:denoise,ask:function(q,jpeg){return new Promise(function(y,no){var id=++n;wait[id]=[y,no];h.ask(id,q,jpeg)})}})})});
     });
   });
 })();
@@ -69,13 +75,56 @@ class _Ask(QThread):
             self.done.emit(self.n, False, str(e))
 
 
+class _Clean(QThread):
+    """One path-traced picture through the OptiX denoiser of the graphics driver."""
+    done = Signal(int, bool, str)
+    piece = Signal(int, str)
+
+    def __init__(self, parent, helper, n, w, h, parts):
+        super().__init__(parent)
+        self.helper, self.n, self.w, self.h, self.parts = helper, n, w, h, parts
+
+    def run(self):
+        try:
+            text = base64.b64encode(self.helper.run(self.w, self.h, *[base64.b64decode("".join(p)) for p in self.parts])).decode()
+            for i in range(0, len(text), 3000000):
+                self.piece.emit(self.n, text[i:i + 3000000])
+            self.done.emit(self.n, True, "")
+        except Exception as e:
+            self.done.emit(self.n, False, str(e))
+
+
 class Host(QObject):
-    """What the page may ask of the program: which writing model there is, and one question about one photo."""
+    """What the page may ask of the program: which writing model there is, one question about one photo, and a denoised picture."""
     answered = Signal(int, bool, str)
+    denoised = Signal(int, bool, str)
+    piece = Signal(int, str)
 
     def __init__(self, parent):
         super().__init__(parent)
-        self.jobs = set()
+        self.jobs, self.pictures = set(), {}
+        import optix_denoise
+        self.optix_tool, self.helper = optix_denoise, optix_denoise.Helper()
+
+    @Slot(result=bool)
+    def optix(self):
+        return bool(self.optix_tool.library() and self.optix_tool.command())
+
+    @Slot(int, int, str)
+    def put(self, n, part, text):
+        if 0 <= part < 3:
+            if n not in self.pictures and len(self.pictures) > 2:
+                self.pictures.clear()
+            self.pictures.setdefault(n, ([], [], []))[part].append(text)
+
+    @Slot(int, int, int)
+    def denoise(self, n, w, h):
+        job = _Clean(self, self.helper, n, w, h, self.pictures.pop(n, ([], [], [])))
+        self.jobs.add(job)
+        job.piece.connect(self.piece)
+        job.done.connect(self.denoised)
+        job.finished.connect(lambda j=job: self.jobs.discard(j))
+        job.start()
 
     @Slot(result=str)
     def writer(self):
@@ -286,6 +335,10 @@ class FloraPage(QWidget):
     def shutdown(self):
         """The page has to go before its profile, or its storage may not be written."""
         if self.view is not None:
+            if getattr(self, "host", None):
+                for job in list(self.host.jobs):
+                    job.wait(3000)
+                self.host.helper.stop()
             if self.top is not None:
                 self.top.removeEventFilter(self)
             self.view.setPage(None)
