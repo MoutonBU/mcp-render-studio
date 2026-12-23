@@ -13,7 +13,7 @@ app = QApplication([])
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 import flora_page
 w = QMainWindow(); w.resize(1200, 700); st = QStackedWidget(); w.setCentralWidget(st)
-g = QGraphicsView(QGraphicsScene()); g.scene().addText("canvas"); g.setViewport(QOpenGLWidget()); st.addWidget(g)
+sc = QGraphicsScene(); g = QGraphicsView(sc); sc.addText("canvas"); g.setViewport(QOpenGLWidget()); st.addWidget(g)
 def wait(ms):
     l = QEventLoop(); QTimer.singleShot(ms, l.quit); l.exec()
 w.show(); wait(1500)
