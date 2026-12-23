@@ -1,3 +1,14 @@
+## 1.1.028
+
+- MOT Flora is now its own tab next to Forge and 360°. It runs inside the program on the graphics card, works offline and no longer opens a web browser. Install the full Windows package; the quick update does not contain its drawing engine.
+- Plants: 21,124 trees, shrubs, grasses, palms, aloes, ferns and restios to search and grow. Every value says whether it was measured, taken from flora records, a family rule or an estimate. Data: Tallo (Jucker et al. 2022) and AusTraits 8, both CC BY 4.0, processed for this program.
+- Generation modes for leaves, added branches and meshes: classic, proportional, absolute, phyllotaxy, interval, bifurcation, flood and parent, with 14 leaf arrangements.
+- First and Last boundaries for every generator, with marks on the tree.
+- Spine controls per layer, with a green parent curve and a blue profile curve. Forces: gravity, direction, summer and winter wind, and flat layers.
+- Cluster: up to 20 trees grow together and compete for light.
+- Bend gizmo in Freehand: click a branch, then drag the handles.
+- Tree from photo follows the gaps inside the crown as well as the outline, and searches faster. Naming the species can use the AI key saved in the program, only when ticked.
+
 ## 1.1.027
 
 - MOT Flora is rebuilt. Open it from Capture & media. It now grows trees by simulated light competition, starting with a white milkwood checked against published measurements.

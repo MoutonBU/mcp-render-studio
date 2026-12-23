@@ -448,7 +448,9 @@ class MainWindow(QMainWindow):
         self.gallery_page = self._build_gallery()
         self.nodes_page = self._build_nodes()
         self.director_page = self._build_director()
-        for p in (self.home_page, self.render_page, self.models_page, self.account_page, self.gallery_page, self.nodes_page, self.director_page):
+        import flora_page
+        self.flora_page = flora_page.FloraPage(DATA_DIR, self.toast)
+        for p in (self.home_page, self.render_page, self.models_page, self.account_page, self.gallery_page, self.nodes_page, self.director_page, self.flora_page):
             self.stack.addWidget(p)
         self._build_menu()
         self._build_statusbar()
@@ -532,6 +534,8 @@ class MainWindow(QMainWindow):
         if p is self.nodes_page and not self._nodes_loaded:
             self._nodes_loaded = True
             self.nodes.load()
+        if p is self.flora_page:
+            self.flora_page.open()
         if p is self.director_page:
             self._director_open()
         elif prev is self.director_page:
@@ -550,7 +554,7 @@ class MainWindow(QMainWindow):
 
     # ---------- sidebar and status bar
     NAV = (("Home", "home", "home_page"), ("Workspace", "board", "nodes_page"), ("Render", "image", "render_page"),
-           ("Models", "cube", "models_page"), ("Gallery", "layers", "gallery_page"), ("Director", "film", "director_page"), ("Account", "user", "account_page"))
+           ("Models", "cube", "models_page"), ("Gallery", "layers", "gallery_page"), ("Director", "film", "director_page"), ("Account", "user", "account_page"), ("MOT Flora", "tree", "flora_page"))
 
     def _build_sidebar(self):
         f = QFrame()
@@ -1439,11 +1443,7 @@ class MainWindow(QMainWindow):
                 create = QPushButton("Capture && media")
                 media = QMenu(create)
                 create.setMenu(media)
-                def launch_flora():
-                    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "MOT-Flora.html")
-                    if not os.path.isfile(path) or not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
-                        self.toast("Could not open MOT Flora. Check the installation and default browser.")
-                media.addAction("MOT Flora · Tree modeller",launch_flora)
+                media.addAction("MOT Flora · Tree modeller",lambda: self.show_page(self.flora_page))
                 media.addSeparator()
                 lay.addWidget(create)
                 extra = (("Capture","Record a screen region or save a screenshot",lambda: studio_capture.show(self,canvas=self.nodes)),
@@ -2994,6 +2994,7 @@ class MainWindow(QMainWindow):
                 if j.worker and j.worker.isRunning():
                     j.worker.mode = "pause"
                     j.worker.wait(15000)
+        self.flora_page.shutdown()
         stop_engine()
         super().closeEvent(e)
 
@@ -3004,6 +3005,7 @@ def main():
         QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     except Exception:
         pass
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)      # MOT Flora's page needs it, and it only counts before the application exists
     app = QApplication.instance() or QApplication(sys.argv)
     load_settings()
     app.setWindowIcon(look.app_icon())

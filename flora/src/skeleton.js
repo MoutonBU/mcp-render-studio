@@ -1,6 +1,8 @@
 // Works on the grown skeleton: extra branch and root generators, and hand edits (move, bend, draw, trim...).
 // Edits are stored by position, so they find the nearest wood again if the growth settings change.
 import{rng}from'./engine.js';
+import{spots,chains,pointOn}from'./place.js';
+import{bendAt}from'./spine.js';
 const F=['par','mainC','lat','X','Y','Z','rad','light','born','tag','bare'];
 export function open(T){const S={};for(const k of F)S[k]=T[k]?Array.from(T[k]):new Array(T.n).fill(0);S.dead=new Array(T.n).fill(false);S.hist=T.hist;S.cycles=T.cycles;return S}
 const add=(S,o)=>{const i=S.X.length;for(const k of F)S[k].push(o[k]??0);S.dead.push(false);return i};
@@ -20,10 +22,15 @@ export function groups(S,names){ // which generator each piece of wood belongs t
   const n=S.X.length??S.n,g=new Array(n),lv=new Uint8Array(n);for(let i=0;i<n;i++){const t=S.tag?.[i];g[i]=t?'b'+t:names[lv[i]];const m=S.mainC[i],l=S.lat[i],c=m<0?l:l<0?m:S.rad[l]>S.rad[m]?l:m;for(const q of[m,l])if(q>=0)lv[q]=Math.min(2,lv[i]+(q===c?0:1))}return g}
 export function addGenerators(S,gens,o){for(const g of gens){const R=rng(o.seed*17+g.num*101),q={twig:o.twig,tag:g.num,leafy:g.leafy,gnarl:g.curl*.9,up:g.up,sub:g.sub};S=refresh(S);
     if(g.kind==='roots'){const r=S.rad[0];for(let k=0;k<g.count;k++){const a=k/g.count*6.283+(R()-.5)*.7,l=g.len*(1+g.vary*(R()*2-1)),ph=R()*6;shoot(S,0,[Math.cos(a),0,Math.sin(a)],l,r*g.thick,{...q,leafy:false,up:0,sub:g.sub*.5,floor:u=>.12*r/.25*(1-u)*(1-u)+.02+.03*Math.sin(u*9+ph)-u*u*.14},R,1)}continue}
-    const gr=groups(S,o.names),hs=[],cum=[];let s=0;for(let i=1;i<S.X.length;i++){const tw=S.rad[i]<o.twig*1.48&&!S.tag[i],w=tw?'twigs':gr[i],y=S.Y[i]/o.H;if(w!==g.on||y<g.lo||y>g.hi||S.light[i]<g.light)continue;s+=tw?.2:Math.sqrt(S.rad[i]);hs.push(i);cum.push(s)}if(!hs.length)continue;
-    const nn=Math.min(g.count,Math.floor(45000/Math.max(4,g.len*20)));for(let k=0;k<nn;k++){const v=R()*s;let a=0,b=hs.length-1;while(a<b){const m=(a+b)>>1;cum[m]<v?a=m+1:b=m}const i=hs[a],p=S.par[i],ax=norm([S.X[i]-S.X[p],S.Y[i]-S.Y[p],S.Z[i]-S.Z[p]]),p1=norm(crs(ax,Math.abs(ax[1])<.9?[0,1,0]:[1,0,0])),p2=crs(ax,p1),f=R()*6.283,an=g.angle*Math.PI/180;
-      shoot(S,i,ax.map((v,e)=>v*Math.cos(an)+(p1[e]*Math.cos(f)+p2[e]*Math.sin(f))*Math.sin(an)),g.len*(1+g.vary*(R()*2-1)),Math.max(o.twig*.6,S.rad[i]*g.thick),q,R,g.len<.4?2:1)}}
+    const gr=groups(S,o.names),tw=i=>S.rad[i]<o.twig*1.48&&!S.tag[i],want=i=>(tw(i)?'twigs':gr[i])===g.on,ch=chains(S,want,q=>{const m=S.mainC[q],l=S.lat[q];return m<0?l:l<0?m:S.rad[l]>S.rad[m]?l:m}),sites=[];if(!ch.length)continue;
+    const okh=q=>{const h=q.at[1]/o.H;return h>=g.lo&&h<=g.hi&&q.light>=g.light};
+    if(g.mode==='classic'){const cum=[];let s=0;for(const c of ch){s+=c.len*Math.sqrt(S.rad[c.c[0]])*(.25+S.light[c.c[0]]);cum.push(s)}for(let k=0;k<g.count*3&&sites.length<g.count;k++){const v=R()*s;let a=0,b=ch.length-1;while(a<b){const m=(a+b)>>1;cum[m]<v?a=m+1:b=m}const q=pointOn(S,ch[a],g.first+R()*Math.max(0,g.last-g.first),R()*6.283);if(okh(q))sites.push(q)}}
+    else if(g.mode==='fork'){for(const c of ch)for(const i of c.c)if(S.mainC[i]>=0&&S.lat[i]>=0){const u=c.l[c.c.indexOf(i)+1]/c.len;if(u>=g.first&&u<=g.last){const q=pointOn(S,c,u,R()*6.283);if(okh(q))sites.push(q)}}}
+    else for(const c of ch)for(const[u,az]of spots({...g,num:g.amt,free:1},c.len,S.rad[c.c[0]],R)){const q=pointOn(S,c,u,az);if(okh(q))sites.push(q);if(sites.length>4000)break}
+    const cap=Math.min(sites.length,Math.floor(45000/Math.max(4,g.len*20))),sk=sites.length/Math.max(1,cap);for(let k=0;k<cap;k++){const q=sites[Math.floor(k*sk)],an=g.angle*Math.PI/180,d=q.ax.map((v,e)=>v*Math.cos(an)+q.out[e]*Math.sin(an));
+      shoot(S,q.i,d,Math.max(.03,g.len*(1+g.vary*(R()*2-1))),Math.max(o.twig*.6,q.r*g.thick),q0(g,o),R,g.len<.4?2:1)}}
   return S}
+const q0=(g,o)=>({twig:o.twig,tag:g.num,leafy:g.leafy,gnarl:g.curl*.9,up:g.up,sub:g.sub});
 const refresh=S=>open(close(S));
 const shift=(S,l,d,w)=>{for(const i of l){S.X[i]+=d[0]*w;S.Y[i]+=d[1]*w;S.Z[i]+=d[2]*w}};
 // moves a point; the rest of its branch follows, down to where the branch starts
@@ -40,3 +47,10 @@ export function applyEdits(S,edits,o){edits.forEach((e,n)=>{const at=a=>nearest(
     else if(e.t==='draw'){const R=rng(o.seed+n*37+5),h=at(e.p[0]);if(h<0||e.p.length<2)return;limb(S,h,e.p.slice(1),Math.min(e.r,Math.max(o.twig,S.rad[h]*.85)),{twig:o.twig,tag:S.tag[h],leafy:e.leafy!==false,gnarl:.35,up:.25,sub:e.sub},R,e.sub>0?0:3)}});return S}
 export function close(S){const T={},map=new Map,ord=[],st=[0];while(st.length){const i=st.pop();if(i<0||S.dead[i]||map.has(i))continue;map.set(i,ord.length);ord.push(i);st.push(S.lat[i],S.mainC[i])}
   const n=T.n=ord.length;for(const k of F)T[k]=k==='par'||k==='mainC'||k==='lat'?new Int32Array(n):new Float32Array(n);ord.forEach((i,j)=>{for(const k of F)T[k][j]=k==='par'||k==='mainC'||k==='lat'?(S[k][i]>=0&&map.has(S[k][i])?map.get(S[k][i]):-1):S[k][i]});T.hist=S.hist;T.cycles=S.cycles;return T}
+// first and last boundaries: b = {trunk:[first,last], boughs:.., branches:.., twigs:..} as shares of the limb that carries them
+export function bounds(S,b,o){const n=S.X.length,gr=groups(S,o.names),len=new Float32Array(n),pos=new Float32Array(n),st=new Int32Array(n),next=i=>{const m=S.mainC[i],l=S.lat[i];return m<0?l:l<0?m:S.rad[l]>S.rad[m]?l:m},top=b.trunk?.[1]??1;
+  for(let i=0;i<n;i++){const p=S.par[i],d=p>=0?Math.hypot(S.X[i]-S.X[p],S.Y[i]-S.Y[p],S.Z[i]-S.Z[p]):0;if(p>=0&&next(p)===i){st[i]=st[p];pos[i]=pos[p]+d}else{st[i]=i;pos[i]=0}len[st[i]]=Math.max(len[st[i]],pos[i])}
+  for(let i=1;i<n;i++){if(S.dead[i])continue;const p=S.par[i],side=st[i]===i,u=pos[p]/(len[st[p]]||1);if(!side){if(top<1&&gr[i]==='trunk'&&pos[i]/(len[st[i]]||1)>top)cutOff(S,i);continue}const k=S.tag[i]?null:S.rad[i]<o.twig*1.48?'twigs':gr[i],e=k&&b[k];const lo=Math.max(e?.[0]??0,gr[p]==='trunk'&&!S.tag[i]?b.trunk?.[0]??0:0);if(!S.tag[i]&&(u<lo||u>(e?.[1]??1)))cutOff(S,i)}return S}
+// bend modifiers: the start point finds its limb, and everything beyond it on that limb bends
+export function bendFrame(S,m){const thin=new Set;for(let k=0;k<S.X.length;k++)if(S.rad[k]<(m.r||0)*.5)thin.add(k);let i=nearest(S,m.a,thin);if(i<0)i=nearest(S,m.a);if(i<0)return null;const next=k=>{const a=S.mainC[k],l=S.lat[k];return a<0?l:l<0?a:S.rad[l]>S.rad[a]?l:a};let j=i,d=0;while(next(j)>=0&&d<Math.max(.25,m.len*.5)){const q=next(j);d+=Math.hypot(S.X[q]-S.X[j],S.Y[q]-S.Y[j],S.Z[q]-S.Z[j]);j=q}const o=[S.X[i],S.Y[i],S.Z[i]],w=i===j?[0,1,0]:norm([S.X[j]-o[0],S.Y[j]-o[1],S.Z[j]-o[2]]),a=m.dir*Math.PI/180;let b=Math.abs(w[1])<.9?[0,1,0]:[Math.sin(a),0,-Math.cos(a)];if(Math.abs(w[1])<.9){const s=norm(crs(w,b)),u=crs(s,w);b=[0,1,2].map(e=>u[e]*Math.cos(a)+s[e]*Math.sin(a))}const k=b[0]*w[0]+b[1]*w[1]+b[2]*w[2];b=norm([b[0]-w[0]*k,b[1]-w[1]*k,b[2]-w[2]*k]);return{i,o,w,b,ang:m.ang,len:m.len,twist:m.twist||0}}
+export function applyBends(S,mods,skip){for(const m of mods){if(m.id===skip)continue;const f=bendFrame(S,m);if(!f)continue;for(const j of sub(S,f.i)){const q=bendAt([S.X[j],S.Y[j],S.Z[j]],f);S.X[j]=q[0];S.Y[j]=q[1];S.Z[j]=q[2]}}return S}

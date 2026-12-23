@@ -94,6 +94,7 @@ def _early_splash():
             QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
         except Exception:
             pass
+        QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)      # needed by the MOT Flora page, before the application exists
         app = QApplication.instance() or QApplication(sys.argv)
         app.setWindowIcon(look.app_icon())
         pm = look.logo_pixmap()

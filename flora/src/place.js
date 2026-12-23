@@ -1,0 +1,22 @@
+// Where organs sit on a branch: leaf arrangements (phyllotaxy) and generation modes, shared by leaves, meshes and added branches.
+const D=Math.PI/180,GOLD=137.507764*D;
+// [label, organs per node, turn from node to node, spread within a node]
+export const ARR={spiral:['Alternate, spiral 137.5°',1,GOLD,0],distichous:['Alternate, distichous',1,Math.PI,0],spiral120:['Alternate, tristichous 120°',1,120*D,0],spiral144:['Alternate, 2/5 spiral 144°',1,144*D,0],decussate:['Opposite, decussate',2,Math.PI/2,Math.PI],oppdist:['Opposite, distichous',2,0,Math.PI],spirodec:['Opposite, spiral',2,68*D,Math.PI],whorled:['Whorls of three',3,Math.PI/3,120*D],whorl4:['Whorls of four',4,Math.PI/4,Math.PI/2],whorl5:['Whorls of five',5,36*D,72*D],fascicled:['Bundles of two',2,GOLD,16*D],fasc3:['Bundles of three',3,GOLD,14*D],fasc5:['Bundles of five',5,GOLD,11*D],basal:['Basal tuft',1,GOLD,0]};
+const arr=a=>ARR[a]||ARR.spiral;
+export const turnOf=a=>{const q=arr(a);return q[1]===1?q[2]:q[2]||Math.PI},perNode=a=>arr(a)[1];
+export const azimuth=(a,k)=>{const[,n,turn,sp]=arr(a),node=Math.floor(k/n),j=k%n;return node*turn+(n>1&&sp<.6?(j-(n-1)/2)*sp:j*sp)};
+export const MODES=[['classic','Classic, by light'],['prop','Proportional'],['propstep','Proportional steps'],['abs','Absolute'],['absstep','Absolute steps'],['phyllo','Phyllotaxy'],['interval','Interval'],['fork','Bifurcation'],['flood','Flood'],['parent','Parent, at the tip']];
+export const MODE_HELP={classic:'More where there is more light',prop:'A number per metre, at random points',propstep:'A number per metre, evenly spaced',abs:'A fixed number on each, at random points',absstep:'A fixed number on each, evenly spaced',phyllo:'At every node, in the leaf arrangement',interval:'One at every set distance',fork:'Only where the wood forks',flood:'Covers the whole surface',parent:'One at the end of each'};
+// positions along one length: list of [share of the length, azimuth, organ index]
+export function spots(g,len,rad,R){const a=g.first??0,b=Math.max(a,g.last??1),span=(b-a)*len,out=[],roll=(g.roll||0)*D+(g.free?R()*6.283:0),sw=(g.sweep??360)/360,jm=g.jumble||0;const push=(u,az,k,step)=>{u+=(R()-.5)*jm*step;if(u<a-1e-6||u>b+1e-6)return;let z=az;if(sw<1){z=((az%6.2832)+6.2832)%6.2832;z=(z>Math.PI?z-6.2832:z)*sw}out.push([u,z+roll+(R()-.5)*jm*1.2,k])};
+  const num=g.num??10,mm=Math.max(.0005,(g.step??20)/1000);let n;
+  switch(g.mode){case'prop':case'propstep':n=num*span;n=Math.floor(n)+(R()<n%1?1:0);break;case'abs':case'absstep':n=Math.round(num);break;case'flood':n=6.283*rad*span*num*100;n=Math.floor(n)+(R()<n%1?1:0);break;case'interval':n=Math.floor(span/mm)+1;break;case'phyllo':n=(Math.floor(span/mm)+1)*perNode(g.arr);break;case'parent':return[[b,roll,0]];default:n=Math.round(num)}
+  n=Math.min(n,4000);const even=g.mode==='propstep'||g.mode==='absstep'||g.mode==='interval';
+  if(g.mode==='phyllo'){const pn=perNode(g.arr);for(let k=0;k<n;k++)push(a+Math.floor(k/pn)*mm/len,azimuth(g.arr,k),k,mm/len);return out}
+  for(let k=0;k<n;k++)if(even)push(g.mode==='interval'?a+k*mm/len:a+(k+.5)/n*(b-a),k*GOLD,k,(b-a)/n);else push(a+R()*(b-a),R()*6.283,k,0);return out}
+// host branches as chains of nodes with running length
+export function chains(T,want,kids){const n=T.n??T.X.length,out=[],seen=new Uint8Array(n);for(let i=1;i<n;i++){if(seen[i]||T.dead?.[i]||!want(i)||(T.par[i]>0&&want(T.par[i])&&kids(T.par[i])===i))continue;const c=[],l=[0];let q=i,s=0,p=T.par[i];while(q>=0&&want(q)){seen[q]=1;s+=Math.hypot(T.X[q]-T.X[p],T.Y[q]-T.Y[p],T.Z[q]-T.Z[p]);c.push(q);l.push(s);p=q;q=kids(q)}if(c.length&&s>0)out.push({c,l,len:s})}return out}
+// a point on a chain: position, axis, a sideways direction at the given azimuth, wood radius
+export function pointOn(T,ch,u,az){const s=u*ch.len;let k=0;while(k<ch.c.length-1&&ch.l[k+1]<s)k++;const i=ch.c[k],p=T.par[i],w=Math.min(1,Math.max(0,(s-ch.l[k])/Math.max(1e-9,ch.l[k+1]-ch.l[k])));let a=[T.X[i]-T.X[p],T.Y[i]-T.Y[p],T.Z[i]-T.Z[p]],m=Math.hypot(...a)||1;a=a.map(v=>v/m);
+  let e=Math.abs(a[1])<.95?[a[2],0,-a[0]]:[1,0,0];m=e[0]*a[0]+e[1]*a[1]+e[2]*a[2];e=[e[0]-a[0]*m,e[1]-a[1]*m,e[2]-a[2]*m];m=Math.hypot(...e)||1;e=e.map(v=>v/m);const f=[a[1]*e[2]-a[2]*e[1],a[2]*e[0]-a[0]*e[2],a[0]*e[1]-a[1]*e[0]],c=Math.cos(az),d=Math.sin(az);
+  return{i,at:[T.X[p]+(T.X[i]-T.X[p])*w,T.Y[p]+(T.Y[i]-T.Y[p])*w,T.Z[p]+(T.Z[i]-T.Z[p])*w],ax:a,out:[e[0]*c+f[0]*d,e[1]*c+f[1]*d,e[2]*c+f[2]*d],r:T.rad[p]*(1-w)+T.rad[i]*w,light:T.light[i]}}
