@@ -25,7 +25,11 @@ BRIDGE = """
       function b64(a){return new Promise(function(y){var r=new FileReader();r.onload=function(){y(r.result.split(',')[1]||'')};r.readAsDataURL(new Blob([a]))})}
       function denoise(w,tall,color,albedo,normal){return Promise.all([b64(color),b64(albedo),b64(normal)]).then(function(l){return new Promise(function(y,no){
         var id=++n;wait[id]=[y,no];l.forEach(function(t,k){for(var i=0;i<t.length;i+=3e6)h.put(id,k,t.slice(i,i+3e6))});h.denoise(id,w,tall)})})}
-      h.optix(function(can){h.writer(function(name){ok({writer:name,optix:can,denoise:denoise,ask:function(q,jpeg){return new Promise(function(y,no){var id=++n;wait[id]=[y,no];h.ask(id,q,jpeg)})}})})});
+      var got=[],api={scenePick:function(){h.scene_pick()},sceneLink:function(w){h.scene_link(w)},toForge:function(name,bytes){return b64(bytes).then(function(t){for(var i=0;i<t.length;i+=3e6)h.keep(t.slice(i,i+3e6));h.to_forge(name)})},toWork:function(name,bytes){return b64(bytes).then(function(t){for(var i=0;i<t.length;i+=3e6)h.keep(t.slice(i,i+3e6));h.to_work(name)})}};
+      h.scene_piece.connect(function(t){if(t==='')got=[];else got.push(t)});
+      h.scene_ready.connect(function(name,link){var l=got;got=[];var n=0,u=l.map(function(t){var s=atob(t),a=new Uint8Array(s.length);for(var i=0;i<s.length;i++)a[i]=s.charCodeAt(i);n+=a.length;return a}),o=new Uint8Array(n),k=0;u.forEach(function(a){o.set(a,k);k+=a.length});if(api.onScene)api.onScene(name,o,link)});
+      h.scene_say.connect(function(t){if(api.onSceneSay)api.onSceneSay(t)});
+      h.optix(function(can){h.writer(function(name){ok(Object.assign(api,{writer:name,optix:can,denoise:denoise,ask:function(q,jpeg){return new Promise(function(y,no){var id=++n;wait[id]=[y,no];h.ask(id,q,jpeg)})}}))})});
     });
   });
 })();
@@ -94,17 +98,222 @@ class _Clean(QThread):
             self.done.emit(self.n, False, str(e))
 
 
+SCENE_TYPES = "Models (*.usd *.usda *.usdc *.usdz *.abc *.fbx *.obj *.glb *.gltf *.stl *.ply *.blend)"
+
+
+class SceneLink(QObject):
+    """Brings a model into MOT Flora as one GLB: a file from Houdini, Blender or Maya, or the scene of the MOT Forge window.
+    It keeps watching, so every save in Houdini and every change in MOT Forge comes through by itself. The reading is done by the
+    3D engine of MOT Forge, in a process of its own, so Forge can carry on meanwhile."""
+    piece = Signal(str)
+    ready = Signal(str, str)
+    say = Signal(str)
+    PIECE = 3000000                       # three bytes are four characters, so a piece can be read by itself
+
+    def __init__(self, parent, folder):
+        super().__init__(parent)
+        self.folder, self.what, self.seen, self.sent, self.busy, self.engine, self.quiet = folder, "", None, None, False, None, False
+        self.timer = QTimer(self)
+        self.timer.setInterval(700)
+        self.timer.timeout.connect(self._look)
+        self.rest = QTimer(self)
+        self.rest.setSingleShot(True)
+        self.rest.setInterval(120000)
+        self.rest.timeout.connect(self._sleep)
+
+    def _eng(self):
+        if self.engine is None:
+            import forge_engine
+            import look
+            self.engine = forge_engine.Engine(getattr(look, "SETTINGS", None) or {})
+        return self.engine
+
+    def follow(self, what):
+        self.what, self.seen, self.sent, self.quiet = what, None, None, False
+        if what:
+            self.timer.start()
+            self._look()
+        else:
+            self.timer.stop()
+
+    def _forge(self):
+        import forge_window
+        return forge_window._WIN[0] if forge_window._WIN and forge_window._WIN[0].isVisible() else None
+
+    def _state(self):
+        """What the linked scene looks like now: anything that differs after a change."""
+        if self.what != "forge":
+            try:
+                st = os.stat(self.what)
+                return (st.st_mtime_ns, st.st_size) if st.st_size else None
+            except OSError:
+                return None                              # Houdini is replacing the file just now
+        w = self._forge()
+        if w is None:
+            return None
+        specs, _ = w._scene_parts(False)
+        for sp in specs:
+            if sp.get("src"):
+                try:
+                    sp["mtime"] = os.path.getmtime(sp["src"])
+                except OSError:
+                    pass
+        self.specs = specs
+        return hash(json.dumps(specs, sort_keys=True, default=str))
+
+    def _look(self):
+        if self.busy or not self.what:
+            return
+        try:
+            now = self._state()
+        except Exception:
+            return                                       # a shape is half made; look again in a moment
+        still, self.seen = now == self.seen, now
+        if now is None or now == self.sent or not (still or self.sent is None and self.what != "forge"):
+            return
+        if self.what == "forge" and not any(s.get("visible", True) for s in self.specs):
+            if not self.quiet:
+                self.quiet = True
+                self.say.emit("MOT Forge is linked. Make or import a shape there and it appears here.")
+            return
+        self.quiet, self.sent = False, now
+        self._read()
+
+    def _read(self):
+        what, out = self.what, os.path.join(self.folder, "scene.glb")
+        if what.lower().endswith(".glb"):
+            self._send(what, what)
+            return
+        eng = self._eng()
+        if not eng.available():
+            self.say.emit("This needs the 3D engine, which comes with the full installer. A GLB file works without it.")
+            self.follow("")
+            return
+        os.makedirs(self.folder, exist_ok=True)
+        self.busy = True
+        self.rest.stop()
+        self.say.emit("Reading %s" % ("the scene of MOT Forge" if what == "forge" else os.path.basename(what)))
+        msg = {"cmd": "scene_glb", "specs": self.specs, "path": out} if what == "forge" else {"cmd": "convert", "src": what, "path": out}
+        eng.request(msg, lambda r: self._made(r, what, out), key="scene")
+
+    def _made(self, r, what, out):
+        self.busy = False
+        self.rest.start()
+        if what != self.what:
+            return
+        if not r.get("ok"):
+            self.say.emit("That model could not be read. %s" % str(r.get("error", "")).split(": ", 1)[-1])
+            return
+        self._send(out, what)
+
+    def _send(self, path, what):
+        try:
+            with open(path, "rb") as f:
+                self.piece.emit("")
+                while True:
+                    b = f.read(self.PIECE)
+                    if not b:
+                        break
+                    self.piece.emit(base64.b64encode(b).decode())
+        except OSError as e:
+            self.say.emit("That model could not be read. %s" % e)
+            return
+        self.ready.emit("MOT Forge" if what == "forge" else os.path.basename(what), what)
+
+    def _sleep(self):
+        if self.engine is not None and not self.busy:
+            self.engine.stop()                           # gives its memory back; the next change starts it again
+
+    def stop(self):
+        self.timer.stop()
+        self.rest.stop()
+        if self.engine is not None:
+            self.engine.stop()
+
+
 class Host(QObject):
-    """What the page may ask of the program: which writing model there is, one question about one photo, and a denoised picture."""
+    """What the page may ask of the program: which writing model there is, one question about one photo, a denoised picture, and a scene from outside."""
     answered = Signal(int, bool, str)
     denoised = Signal(int, bool, str)
     piece = Signal(int, str)
+    scene_piece = Signal(str)
+    scene_ready = Signal(str, str)
+    scene_say = Signal(str)
 
     def __init__(self, parent):
         super().__init__(parent)
         self.jobs, self.pictures = set(), {}
         import optix_denoise
         self.optix_tool, self.helper = optix_denoise, optix_denoise.Helper()
+        self.link = SceneLink(self, os.path.join(parent.data_dir, "scene"))
+        self.link.piece.connect(self.scene_piece)
+        self.link.ready.connect(self.scene_ready)
+        self.link.say.connect(self.scene_say)
+        self.kept = []
+
+    @Slot()
+    def scene_pick(self):
+        page = self.parent()
+        path, _ = QFileDialog.getOpenFileName(page, "Import a scene into MOT Flora", page._folder(kind="scene"), SCENE_TYPES)
+        if path:
+            page._folder(os.path.dirname(path), "scene")
+            self.link.follow(path)
+
+    @Slot(str)
+    def scene_link(self, what):
+        """follow the MOT Forge window, or a file again after the program was closed, or nothing"""
+        if what == "forge":
+            if self.link._forge() is None:
+                try:
+                    import forge_window
+                    forge_window.open_forge(self.parent().window())
+                except Exception as e:
+                    self.scene_say.emit("MOT Forge could not be opened. %s" % e)
+                    return
+        elif what and not os.path.isfile(what):
+            self.scene_say.emit("%s is not there any more, so the link is off." % os.path.basename(what))
+            return
+        self.link.follow(what)
+
+    @Slot(str)
+    def keep(self, text):
+        self.kept.append(text)
+
+    def _write(self, name):
+        text, self.kept = self.kept, []
+        safe = "".join(c for c in name if c.isalnum() or c in "._- ").strip(". ") or "scene.glb"
+        folder = os.path.join(self.parent().data_dir, "sent")
+        os.makedirs(folder, exist_ok=True)
+        stem, ext = os.path.splitext(safe)
+        path, n = os.path.join(folder, safe), 1
+        while os.path.exists(path):
+            n += 1
+            path = os.path.join(folder, "%s_%d%s" % (stem, n, ext))
+        with open(path, "wb") as f:
+            for t in text:
+                f.write(base64.b64decode(t))
+        return path
+
+    @Slot(str)
+    def to_forge(self, name):
+        try:
+            import forge_window
+            path = self._write(name)
+            forge_window.open_forge(self.parent().window())._place_usd(path)
+            self.scene_say.emit("%s is in MOT Forge." % os.path.splitext(name)[0])
+        except Exception as e:
+            self.scene_say.emit("It could not be sent to MOT Forge. %s" % e)
+
+    @Slot(str)
+    def to_work(self, name):
+        try:
+            path = self._write(name)
+            if self.parent().place is None:
+                raise RuntimeError("The Workspace is not open.")
+            self.parent().place(path)
+            self.scene_say.emit("%s is in the Workspace." % os.path.splitext(name)[0])
+        except Exception as e:
+            self.scene_say.emit("It could not be sent to the Workspace. %s" % e)
 
     @Slot(result=bool)
     def optix(self):
@@ -151,9 +360,10 @@ class Host(QObject):
 class FloraPage(QWidget):
     """An empty page until it is opened the first time, so the program starts as fast as before."""
 
-    def __init__(self, data_dir, toast=None, parent=None):
+    def __init__(self, data_dir, toast=None, parent=None, place=None):
         super().__init__(parent)
         self.setObjectName("floraPage")
+        self.place = place                               # puts a picture or a model file on the Workspace
         self.data_dir, self.toast = os.path.join(data_dir, "flora"), toast or (lambda text: None)
         self.view = self.web = self.profile = self.top = None
         self.lay = QVBoxLayout(self)
@@ -303,9 +513,9 @@ class FloraPage(QWidget):
         item.stateChanged.connect(state)
         item.accept()
 
-    def _folder(self, new=None):
-        """Remembers the folder of the last save."""
-        f = os.path.join(self.data_dir, "folder.json")
+    def _folder(self, new=None, kind=""):
+        """Remembers the folder of the last save, and of the last scene that was opened."""
+        f = os.path.join(self.data_dir, (kind or "folder") + ".json")
         try:
             if new:
                 with open(f, "w", encoding="utf-8") as h:
@@ -339,6 +549,7 @@ class FloraPage(QWidget):
                 for job in list(self.host.jobs):
                     job.wait(3000)
                 self.host.helper.stop()
+                self.host.link.stop()
             if self.top is not None:
                 self.top.removeEventFilter(self)
             self.view.setPage(None)

@@ -40,6 +40,54 @@ class FloraPageTests(unittest.TestCase):
                 o.Helper().run(64, 64, b"", b"", b"")
         self.assertIn("--optix-helper", (HERE / "launcher.py").read_text(encoding="utf-8"))
 
+    def test_scene_link_follows_a_file_and_forge(self):
+        """A saved file comes through once, and again after every save; the Forge scene comes through when a shape changes."""
+        import base64
+        import flora_page
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as temp:
+            link = flora_page.SceneLink(None, temp)
+            got, data = [], []
+            link.piece.connect(lambda t: data.clear() if t == "" else data.append(t))
+            link.ready.connect(lambda name, what: got.append((name, b"".join(base64.b64decode(t) for t in data))))
+            path = Path(temp) / "scene one.glb"
+            path.write_bytes(b"glTF" + bytes(4000000))
+            link.follow(str(path))
+            self.assertEqual([g[0] for g in got], ["scene one.glb"])
+            self.assertEqual(got[0][1], path.read_bytes())
+            link._look()
+            self.assertEqual(len(got), 1)
+            path.write_bytes(b"glTF second save")
+            link._look()
+            link._look()
+            self.assertEqual(got[1][1], b"glTF second save")
+            path.unlink()
+            link._look()
+            self.assertEqual(len(got), 2)
+
+            class Window:
+                specs = [{"name": "Box_01", "pos": [0, 0, 0], "visible": True}]
+
+                def _scene_parts(self, camera):
+                    return [dict(s) for s in self.specs], []
+
+            asked = []
+            link._forge = Window
+            link._read = lambda: asked.append(link.specs)
+            link.follow("forge")
+            link._look()
+            link._look()
+            self.assertEqual(len(asked), 1)
+            Window.specs = [{"name": "Box_01", "pos": [2, 0, 0], "visible": True}]
+            link._look()
+            link._look()
+            self.assertEqual(asked[-1][0]["pos"], [2, 0, 0])
+            link.stop()
+            app.processEvents()
+        server = (HERE / "mot_fusion" / "engine_server.py").read_text(encoding="utf-8")
+        for command in ('c == "convert"', 'c == "scene_glb"'):
+            self.assertIn(command, server)
+
     def test_never_opens_a_browser(self):
         main = (HERE / "mot_studio_render.py").read_text(encoding="utf-8")
         self.assertNotIn("MOT-Flora.html", main)

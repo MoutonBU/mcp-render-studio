@@ -449,7 +449,7 @@ class MainWindow(QMainWindow):
         self.nodes_page = self._build_nodes()
         self.director_page = self._build_director()
         import flora_page
-        self.flora_page = flora_page.FloraPage(DATA_DIR, self.toast)
+        self.flora_page = flora_page.FloraPage(DATA_DIR, self.toast, place=lambda path: self.nodes.add_image(path, self.nodes._view_center()))
         for p in (self.home_page, self.render_page, self.models_page, self.account_page, self.gallery_page, self.nodes_page, self.director_page, self.flora_page):
             self.stack.addWidget(p)
         self._build_menu()

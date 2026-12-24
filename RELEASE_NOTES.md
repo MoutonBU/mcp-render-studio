@@ -1,3 +1,21 @@
+## 1.1.031
+
+- New Scene tab in MOT Flora: bring in a model and grow on it. It reads GLB, FBX, OBJ, STL, PLY, USD, USDZ, Alembic and BLEND at true size, up to 12 million triangles. Copies scattered in Houdini or Blender come in as real objects.
+- Live link: a file from Houdini, Blender or Maya is followed, so every save there shows in MOT Flora. "Live link to MOT Forge" does the same with the open Forge scene. What grows on the model is made again on the new shape.
+- Moss, dry moss and lichen, grass tufts, fallen leaves, small ferns, any plant from the library and your own meshes can be strewn over the model. Set how much is covered, and steer it by slope, height, shade, cracks, compass side and patches, or paint it on and rub it out by hand.
+- Climbers that cling: ivy, Boston ivy, creeping fig, star jasmine, wisteria, bougainvillea, climbing rose, dead stems and strangler fig roots. They feel their way over the surface, bridge joints, turn corners, fan out and hang off edges. Click where they must start, or let them choose.
+- Something to climb on without a model: brick wall, garden wall, pergola, rose arch, picket fence, trellis, column and boulder. Moss, ferns and climbers can also grow on the trunk and boughs of the plant itself.
+- Exports go back to the place of the source file, so they fit straight over the scene in Houdini. The model can be left out of the export.
+- Real fruit instead of round berries: pine, spruce, cedar and cypress cones, acorns, thorn tree pods, gum nuts, winged seeds, apples, citrus, figs, dates, coconuts, bananas and more, matched to the species.
+- Bark stays sharp when you stand against the trunk. New: fallen leaves under the plant, dead leaves on it, and dead, broken twigs.
+- Clipped plants: hedge, ball, dome, cone, column, cube, ball on a stem, spiral, three balls and cloud pruning, with your own sizes. Pots in six shapes.
+- 18 cacti and tree euphorbias with ribs and spines, among them the candelabra tree, saguaro, golden barrel, San Pedro and Hoodia. Their sizes are estimates. Monstera leaves have slots and holes.
+- Age slider: the same plant from seedling to record height, with the trunk and crown that belong to that height.
+- Up to 20 different plants of one species exported together as USD, with one file that holds them all as variants.
+- Send a plant or a grown-over model straight to MOT Forge, or a picture of it to the Workspace.
+- The path tracer does several light passes in each frame on a strong graphics card.
+- Fixed: MOT Forge could not import GLB files, and plants without a leaf colour of their own changed colour when they were opened again.
+
 ## 1.1.030
 
 - New Generation tab in MOT Flora: set how many trunks, boughs, branches, small branches, twigs, leaves and surface roots the plant has, or leave any of them on Auto. The numbers beside each level are counted off the finished plant. Palms, aloes, grasses and reeds have their own levels, such as fronds and leaflets.
