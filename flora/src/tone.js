@@ -7,25 +7,27 @@ Olea capensis,Olea woodiana:#8f9c62 .5
 Populus alba,Tilia tomentosa,Banksia integrifolia,Banksia marginata:#dfe2d8 .9
 Populus canescens:#c3c8b6 .75
 Populus:#a3b184 .55
-Buddleja salviifolia,Buddleja glomerata,Buddleja loricata:#c9ccb8 .85
-Buddleja saligna:#cfd3c4 .8
-Buddleja:#c4c8b0 .8
-Tarchonanthus,Brachylaena discolor,Brachylaena:#cdd1c3 .85
+Buddleja salviifolia,Buddleja glomerata,Buddleja loricata:#a6ab92 .75
+Buddleja saligna:#b4baa8 .75
+Buddleja:#b4baa2 .75
+Helichrysum,Salvia africana-lutea:#a3ad98 .5
+Tarchonanthus,Brachylaena discolor,Brachylaena:#b3b9a7 .75
 Leucadendron argenteum,Elaeagnus,Pyrus salicifolia:#c9d0c6 .8
-Magnolia grandiflora:#7a624a .62
+Magnolia grandiflora:#7d6f50 .36
 Magnolia:#a3b07e .5
-Quercus ilex,Quercus suber:#b2b7a0 .8
+Quercus ilex,Quercus suber:#a3ab8e .7
 Quercus robur,Quercus:#8ea26c .5
-Grevillea robusta,Grevillea banksii:#c4cbbd .8
-Metrosideros excelsa,Acca,Feijoa,Artemisia:#d3d5c8 .85
-Croton gratissimus,Croton:#cfd0c0 .8
+Grevillea robusta,Grevillea banksii:#adb6a2 .7
+Metrosideros excelsa,Acca,Feijoa,Artemisia:#b4bba8 .75
+Croton gratissimus,Croton:#bcc0ad .75
 Ficus rubiginosa,Chrysophyllum:#836a4c .6
 Cinnamomum:#a7b996 .6
 Curtisia:#9aa678 .55
 Kiggelaria,Dombeya,Nuxia:#9ba97c .55
 Acacia,Vachellia,Senegalia:#86975c .3
 Eucalyptus,Corymbia,Callistemon,Melaleuca:#8f9f72 .25
-Eriobotrya,Lantana,Pomaderris:#b29b77 .7
+Eriobotrya,Pomaderris:#a39a74 .6
+Lantana:#9ba679 .5
 Salix,Trema:#a9b893 .6
 Rhododendron:#97a06a .5
 Celtis,Ulmus,Zelkova:#93a765 .45
@@ -33,28 +35,37 @@ Combretum,Terminalia:#9aac70 .5
 Ficus:#93a660 .5
 Platanus,Acer:#a1b277 .5
 Betula,Fagus,Alnus,Carpinus,Tilia,Corylus:#93a763 .45
-Sideroxylon:#90a062 .5
+Sideroxylon:#7f9256 .45
 Coccoloba,Mimusops,Manilkara:#a3ab7c .55`);
 // new shoots that are not simply a lighter green
-const FLUSH=tab(`Syzygium,Photinia:#8e4022 .9
-Eucalyptus,Corymbia,Angophora:#8a4e2c .55
+const FLUSH=tab(`Photinia,Syzygium paniculatum,Syzygium australe:#8e4022 .9
+Syzygium:#8f5a2c .45
+Eucalyptus,Corymbia,Angophora:#8b8440 .25
+Helichrysum,Salvia africana-lutea,Artemisia,Eriocephalus:#93a18a .3
+Metalasia:#8c9f70 .25
+Tarchonanthus,Brachylaena:#93a386 .3
+Buddleja:#8fa07c .3
 Cinnamomum:#9c5a34 .7
 Mangifera:#8f5138 .8
 Brachystegia:#a5361f .9
-Harpephyllum,Trichilia,Ekebergia:#8a5f2c .55
-Callistemon,Melaleuca:#a8707a .6
-Euclea,Diospyros,Maytenus,Gymnosporia:#96602f .5
-Rapanea,Myrsine,Olinia:#8c4a38 .6
+Harpephyllum:#98ad3c .85
+Trichilia:#8f9c3a .5
+Ekebergia:#8f7a34 .5
+Callistemon,Melaleuca:#9c7a5a .35
+Euclea,Diospyros,Maytenus,Gymnosporia:#8f8a3e .4
+Rapanea,Myrsine,Olinia:#8c5a38 .35
 Agathis,Podocarpus,Afrocarpus:#a7b06a .5
 Ficus:#a2924e .5
-Rosa,Nandina,Acer palmatum:#8b3a26 .7
-Quercus robur:#a07f3e .45
+Rosa,Nandina:#8b3a26 .7
+Acer palmatum:#9a7a34 .35
+Quercus robur:#93903e .35
 Searsia,Rhus:#93763a .45
 Sideroxylon:#8a6530 .5
 Magnolia:#9a8b52 .5
 Leucospermum,Leucadendron,Protea:#a4685a .45
 Combretum,Terminalia:#a39a48 .5
-Schefflera,Camellia:#8f6a38 .45
+Schefflera:#8f9a42 .45
+Camellia:#84803a .4
 Jacaranda:#7a8a3a .3`);
 // single old leaves that turn before they drop: colour, and how many in a hundred
 const OLD=tab(`Harpephyllum:#a51f10 .6
