@@ -99,7 +99,7 @@ function plant(p,F,crowd){
 export function measure(T){
   let H=0,x0=0,z0=0;for(let i=0;i<T.n;i++)H=Math.max(H,T.Y[i]);x0=T.X[0];z0=T.Z[0];
   let w=0;for(let a=0;a<18;a++){const c=Math.cos(a*Math.PI/18),s=Math.sin(a*Math.PI/18);let lo=1e9,hi=-1e9;for(let i=0;i<T.n;i++){const v=T.X[i]*c+T.Z[i]*s;if(v<lo)lo=v;if(v>hi)hi=v}w+=hi-lo}
-  w/=18;const at=Math.min(1.3,H*.15);let a=0,stems=0;for(let i=1;i<T.n;i++){const q=T.par[i];if(q>=0&&T.Y[q]<=at&&T.Y[i]>at&&T.rad[i]>Math.min(.03,H*.004)){a+=T.rad[i]**2;stems++}}
+  w/=18;if(T.over){H+=T.over*.8;w+=2*T.over}const at=Math.min(1.3,H*.15);let a=0,stems=0;for(let i=1;i<T.n;i++){const q=T.par[i];if(q>=0&&T.Y[q]<=at&&T.Y[i]>at&&T.rad[i]>Math.min(.03,H*.004)){a+=T.rad[i]**2;stems++}}
   const D=2*Math.sqrt(a);let fork=H,i=0;while(i>=0){const m=T.mainC[i],l=T.lat[i];if(m>=0&&l>=0&&Math.min(T.rad[m],T.rad[l])>.45*Math.max(T.rad[m],T.rad[l])){fork=T.Y[i];break}i=(l>=0&&(m<0||T.rad[l]>T.rad[m]))?l:m}
   let sx=0,sy=0,sxx=0,sxy=0,k=0;for(const h of T.hist||[])if(h.D>.03&&h.H<H*.97){const x=Math.log(h.D),y=Math.log(h.H);sx+=x;sy+=y;sxx+=x*x;sxy+=x*y;k++}
   const slope=k>4?(k*sxy-sx*sy)/(k*sxx-sx*sx):NaN;
