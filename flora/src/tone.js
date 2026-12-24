@@ -60,7 +60,7 @@ Rosa,Nandina:#8b3a26 .7
 Acer palmatum:#9a7a34 .35
 Quercus robur:#93903e .35
 Searsia,Rhus:#93763a .45
-Sideroxylon:#8a6530 .5
+Sideroxylon:#8c8a45 .35
 Magnolia:#9a8b52 .5
 Leucospermum,Leucadendron,Protea:#a4685a .45
 Combretum,Terminalia:#a39a48 .5
@@ -68,13 +68,13 @@ Schefflera:#8f9a42 .45
 Camellia:#84803a .4
 Jacaranda:#7a8a3a .3`);
 // single old leaves that turn before they drop: colour, and how many in a hundred
-const OLD=tab(`Harpephyllum:#a51f10 .6
+const OLD=tab(`Harpephyllum:#a02214 .45
 Ekebergia:#b0341a .8
 Cinnamomum:#a8421c 1
 Sideroxylon:#8c2a14 .5
 Eucalyptus,Corymbia:#a4582a 1.2
 Trichilia,Ficus,Syzygium,Magnolia,Citrus:#b99a24 .5
-Searsia,Rhus:#ad4a1e .6
+Searsia,Rhus:#a8481e .35
 Olea:#b0a03a .3
 Coccoloba:#a4381c 1`);
 // how waxy the upper face is: 0 felt, 1 polished

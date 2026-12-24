@@ -105,7 +105,7 @@ Aloidendron dichotomum:.44 .5 2.7 2.1 5x4.5
 Aloidendron:.42 .52 2.6 2.1
 Carissa:.01 .45 2.6 3.6
 Tecoma:.01 .5 2.2 2.8
-Cussonia:.52 .5 2.5 2.4 | trunk=.62,n=7,a0=50,a1=20,lobes=9,lobe=.42,gap=1.3
+Cussonia:.52 .5 2.5 2.4 | trunk=.62,n=7,a0=50,a1=20,lobes=9,lobe=.42,gap=1.3,limbs=4,pads=3,pad=1.5
 Dombeya:.2 .52 2.3 2.2
 Ziziphus:.18 .5 2.3 2.4 | bend=-.35
 Pappea:.15 .52 2.5 2.5
