@@ -1,5 +1,10 @@
 ## 1.1.031
 
+- More real plants in MOT Flora. Light: the shaded side of a crown is no longer black, sunlight glows through the leaves, leaves shine by species, and soft shade lies on the ground under the tree.
+- Leaf colour: every boughful differs a little, leaves in the sun are lighter than those in the shade, new shoots have the colour of the species (red on lilly pilly, bronze on oak), and the backs are paler, such as silver on olive and rust brown on magnolia. Four different leaves for each species, some with spots, burnt tips, bites and holes. Set it with "Spots, bites and holes" and "New shoots".
+- Crowns: uneven outlines, gaps where the sky shows, and shoots that run ahead. Height, crown width and trunk still match the record. Oaks, planes, celtis and other trees that were measured in woods get the wider crown of a tree that stands alone (an estimate, marked so).
+- Twigs bend instead of breaking at sharp corners, end in buds, and young wood is browner than old bark. Thorn trees have their thorns: long white pairs on sweet thorn and fever tree, hooks on Senegalia, one straight and one hooked on buffalo thorn. "Thorns" sets their length.
+- Fine-leaved trees such as jacaranda, sweet thorn and pepper tree have separate small leaflets, and stay fine from far off instead of turning into broad leaves.
 - New Scene tab in MOT Flora: bring in a model and grow on it. It reads GLB, FBX, OBJ, STL, PLY, USD, USDZ, Alembic and BLEND at true size, up to 12 million triangles. Copies scattered in Houdini or Blender come in as real objects.
 - Live link: a file from Houdini, Blender or Maya is followed, so every save there shows in MOT Flora. "Live link to MOT Forge" does the same with the open Forge scene. What grows on the model is made again on the new shape.
 - Moss, dry moss and lichen, grass tufts, fallen leaves, small ferns, any plant from the library and your own meshes can be strewn over the model. Set how much is covered, and steer it by slope, height, shade, cracks, compass side and patches, or paint it on and rub it out by hand.

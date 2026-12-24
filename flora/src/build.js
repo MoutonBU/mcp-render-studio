@@ -1,5 +1,5 @@
 // Turns the grown skeleton into geometry: branch tubes, twigs, leaves, flowers, fruit, bark texture.
-import * as THREE from 'three';
+import{tint,field}from'./tone.js';import * as THREE from 'three';
 import{rng}from'./engine.js';
 import{groups}from'./skeleton.js';
 import{spots,chains,pointOn,azimuth,perNode}from'./place.js';
@@ -33,20 +33,20 @@ function joints(T,minR,o,starts){const L=new Map,own=new Int32Array(T.n).fill(-1
     const w=hid;gx=n.x*(1-w)+gx*w;gy=n.y*(1-w)+gy*w;gz=n.z*(1-w)+gz*w;const m=Math.hypot(gx,gy,gz)||1;return[p.x+(x-p.x)*w,p.y+(y-p.y)*w,p.z+(z-p.z)*w,gx/m,gy/m,gz/m,hid<1?1:near]};
   return{L,blend}}
 function tubes(T,minR,o,name,starts,J){
-  const pos=[],nor=[],uv=[],col=[],mix=[],jn=[],oc=[],idx=[],a=new V,b=new V,tan=new V,up=new V,side=new V,q=new V,trunk=o.col||[.50,.46,.41],twig=o.twigCol||o.col||[.42,.38,.29],lvl=LEVELS.includes(name)?name:'branches',ds=o.flat?[]:o.disps.filter(d=>d[lvl]);
+  const pos=[],nor=[],uv=[],col=[],mix=[],jn=[],oc=[],idx=[],a=new V,b=new V,tan=new V,up=new V,side=new V,q=new V,trunk=o.col||[.50,.46,.41],twig=o.twigCol||o.young||o.col||[.42,.38,.29],lvl=LEVELS.includes(name)?name:'branches',ds=o.flat?[]:o.disps.filter(d=>d[lvl]);
   for(const s of starts){
     const r0=T.rad[s];if(r0<minR)continue;const lb=J?.L.get(s)||limbOf(T,s,minR),{P,Rr,Lt}=lb;if(P.length<2)continue;const js=lb.all||[];let lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];
     for(const p of P){lo=[Math.min(lo[0],p.x),Math.min(lo[1],p.y),Math.min(lo[2],p.z)];hi=[Math.max(hi[0],p.x),Math.max(hi[1],p.y),Math.max(hi[2],p.z)]}
     const near=l=>l.filter(d=>[0,1,2].every(e=>d.p[e]>lo[e]-r0-d.r&&d.p[e]<hi[e]+r0+d.r)),sc=near(o.sculpt),pt=near(o.paint),disp=r0>.03?ds:[];
-    const crv=new THREE.CatmullRomCurve3(P,false,'centripetal');let sub=r0>.1?3:r0>.02?2:1,sides=r0>.12?18:r0>.05?11:r0>.02?7:r0>.008?5:3;
+    const crv=new THREE.CatmullRomCurve3(P,false,'centripetal');let sub=r0>.1?3:r0>.02?2:1,sides=r0>.12?18:r0>.05?11:r0>.02?8:r0>.008?6:o.flat?3:4;
     if(o.coarse){sub=1;sides=Math.max(3,Math.round(sides*.45))}else if(disp.length||sc.length||pt.length&&r0>.02){const len0=crv.getLength(),cell=Math.max(.012,Math.min(.05,r0*.18));sides=Math.max(sides,Math.min(56,Math.round(6.283*r0/cell)));sub=Math.max(sub,Math.min(14,Math.ceil(len0/(P.length-1)/cell)))}
     // more rings and sides only where a joint needs them
     const nS=P.length-1,U=[];if(js.length){const kb=Math.max(...js.map(j=>j.k));sides=Math.max(sides,Math.min(30,Math.max(8,Math.round(6.283*r0/Math.max(.004,kb*.42)))))}
-    for(let i=0;i<nS;i++){const sl=P[i].distanceTo(P[i+1]);let n=sub;for(const j of js){const e=Math.min(P[i].distanceTo(j.c),P[i+1].distanceTo(j.c));if(e<j.reach*.8)n=Math.max(n,Math.min(9,Math.ceil(sl/Math.max(.008,j.k*.4))))}for(let q=0;q<n;q++)U.push((i+q/n)/nS)}U.push(1);
+    for(let i=0;i<nS;i++){const sl=P[i].distanceTo(P[i+1]);let n=sub;if(!o.flat){/* a bend gets rings enough to look like a bend */const e=q=>q>0&&q<nS?a.subVectors(P[q],P[q-1]).angleTo(b.subVectors(P[q+1],P[q])):0;n=Math.max(n,Math.min(5,1+Math.ceil(Math.max(e(i),e(i+1))/.2)))}for(const j of js){const e=Math.min(P[i].distanceTo(j.c),P[i+1].distanceTo(j.c));if(e<j.reach*.8)n=Math.max(n,Math.min(9,Math.ceil(sl/Math.max(.008,j.k*.4))))}for(let q=0;q<n;q++)U.push((i+q/n)/nS)}U.push(1);
     const m=U.length-1,rep=Math.max(1,Math.round(2*Math.PI*r0/o.tile)),moved=disp.length||sc.length;let len=0;side.set(1,0,0);const base=pos.length/3;
     for(let k=0;k<=m;k++){const u=U[k],f=u*(P.length-1),i=Math.min(P.length-2,Math.floor(f)),w=f-i;
       crv.getPoint(u,a);if(k)len+=a.distanceTo(b);b.copy(a);crv.getTangent(u,tan);up.crossVectors(tan,side).normalize();if(up.lengthSq()<.1)up.set(0,0,1);side.crossVectors(up,tan).normalize();
-      let r=Rr[i]*(1-w)+Rr[i+1]*w;if(k===m)r*=.35;let calm=1;for(const e of js)calm=Math.min(calm,smooth(a.distanceTo(e.c)/(e.reach*1.1)-.25));const mx0=o.twigCol?+(s===0||!!T.bare&&r>.03):Math.min(1,r/.05);
+      let r=Rr[i]*(1-w)+Rr[i+1]*w;if(k===m)r*=.35;let calm=1;for(const e of js)calm=Math.min(calm,smooth(a.distanceTo(e.c)/(e.reach*1.1)-.25));const mx0=o.twigCol?+(s===0||!!T.bare&&r>.03):o.young?smooth((r-.004)/.036):Math.min(1,r/.05);
       for(let j=0;j<=sides;j++){const jj=j%sides,t=jj/sides*Math.PI*2,c=Math.cos(t),d=Math.sin(t);let rr=r;
         if(r>.04){rr*=1+calm*o.lumps*(.07*Math.sin(3*t+a.y*2.1+s)+.05*Math.sin(5*t-a.y*3.7));if(a.y<1&&s===0)rr*=1+o.flare*Math.exp(-Math.max(0,a.y)/.28)*(1+.45*calm*Math.sin(5*t+1))}
         q.copy(side).multiplyScalar(c).addScaledVector(up,d);let x=a.x+q.x*rr,y=a.y+q.y*rr,z=a.z+q.z*rr,pa=0,jw=0;if(js.length){const e=J.blend(lb,{x,y,z},q);if(e){x=e[0];y=e[1];z=e[2];q.set(e[3],e[4],e[5]);jw=e[6]}}const mx=jw?mx0+(Math.max(mx0,Math.min(1,(lb.up?T.rad[T.par[s]]:r)/.05))-mx0)*jw:mx0;jn.push(jw);oc.push(Lt[i]*(1-w)+Lt[i+1]*w);const cl=[0,1,2].map(e=>twig[e]*(1-mx)+trunk[e]*mx);
@@ -106,12 +106,12 @@ export function foliage(T,o){
   // leaves sit in a spiral (137.5 deg) on short twigs carried by the youngest wood
   const R=rng(o.seed+99),host=[];for(let i=1;i<T.n;i++)if(T.rad[i]<o.twig*1.48&&!T.bare?.[i])host.push(i);
   const tf=o.tuft||0,wt=new Float32Array(T.n);if(tf)for(const i of host){const e=T.mainC[i]<0&&T.lat[i]<0;wt[i]=e?1+2.4*tf:1-.85*tf}else wt.fill(1);if(T.out)for(const i of host)wt[i]*=(.05+T.light[i])/(.25+T.light[i]);const wsum=host.reduce((s,i)=>s+(.25+T.light[i])*wt[i],0)||1,wall=tf?host.reduce((s,i)=>s+.25+T.light[i],0):wsum,total=o.count||Math.round(o.lai*o.area/(o.length*o.length*o.ratio*.72)*wall/o.weight0),sea=o.sea,sp=o.spray>1?o.spray:0;
-  const f=Math.min(1,o.count?1:Math.max(o.detail*(sp?2.9:1),70000*Math.min(1,o.detail/.35)/Math.max(1,total)),(o.cap||150000)/Math.max(1,total/(sp||1))),scale=1/Math.sqrt(f),cl=!o.lg||o.lg.mode==='classic',avg=cl?9:Math.max(1,spots({...o.lg,arr:o.arr},o.twigLen,.0015,rng(5)).length),perTwig=cl&&o.per?o.per:cl?Math.max(Math.max(2,perNode(o.arr)),Math.round(9*f)):avg,thin=Math.min(1.35,Math.max(.25,o.twig/.0042)),M=new THREE.Matrix4,ax=new V,out=new V,x=new V,y=new V,z=new V,p=new V,d=new V,ref=new V,c=new THREE.Color,fl=new THREE.Color;
-  const nrm=T.out?[]:null,ocs=T.out?[]:null,leaves=[],cols=[],twigs=[],flowers=[],fruit=[];let carry=0;
+  const f=Math.min(1,o.count?1:Math.max(o.detail*(sp?2.9:1),70000*Math.min(1,o.detail/.35)/Math.max(1,total)),(o.cap||150000)/Math.max(1,total/(sp||1))),scale=1/Math.sqrt(f),cl=!o.lg||o.lg.mode==='classic',avg=cl?9:Math.max(1,spots({...o.lg,arr:o.arr},o.twigLen,.0015,rng(5)).length),perTwig=cl&&o.per?o.per:cl?Math.max(Math.max(4,perNode(o.arr)),Math.round(9*f)):avg,thin=Math.min(1.35,Math.max(.25,o.twig/.0042)),M=new THREE.Matrix4,ax=new V,out=new V,x=new V,y=new V,z=new V,p=new V,d=new V,ref=new V,c=new THREE.Color,fl=new THREE.Color;
+  const tc=[0,0,0],bw=Math.max(.12,(o.W||4)*.13),nrm=T.out?[]:null,ocs=T.out?[]:null,leaves=[],cols=[],twigs=[],flowers=[],fruit=[];let carry=0;
   if(o.direct)direct(T,o,R,scale,leaves,cols);else if(o.rosette){ // quiver trees and their kin: one tight rosette on every branch end
     for(let i=1;i<T.n;i++){if(T.mainC[i]>=0||T.lat[i]>=0)continue;const par=T.par[i];ax.set(T.X[i]-T.X[par],T.Y[i]-T.Y[par],T.Z[i]-T.Z[par]).normalize();ax.y+=.5;ax.normalize();ref.set(-ax.z,.01,ax.x);ref.addScaledVector(ax,-ref.dot(ax)).normalize();y.crossVectors(ax,ref);const n=20;for(let k=0;k<n;k++){const u=k/n,a=k*2.39996+i,e=-.35+1.6*u+R()*.12,s=o.length*(1-.45*u)*(.85+R()*.3);out.copy(ref).multiplyScalar(Math.cos(a)).addScaledVector(y,Math.sin(a));d.copy(out).multiplyScalar(Math.cos(e)).addScaledVector(ax,Math.sin(e)).normalize();z.copy(ax).addScaledVector(d,-ax.dot(d)).normalize();x.crossVectors(d,z).normalize();p.set(T.X[i],T.Y[i],T.Z[i]).addScaledVector(ax,(u-.6)*o.length*.28);M.makeBasis(x.multiplyScalar(s),d.multiplyScalar(s),z.multiplyScalar(s)).setPosition(p);leaves.push(...M.elements);const v=(.85+R()*.25)*(o.raw?1:.6+.4*T.light[i]),c0=o.col||[.2,.28,.2];cols.push(c0[0]*v,c0[1]*v,c0[2]*v)}}}else for(const i of host){const par=T.par[i];ax.set(T.X[i]-T.X[par],T.Y[i]-T.Y[par],T.Z[i]-T.Z[par]);const L=ax.length()||.1;ax.normalize();
-    carry+=total*f*(.25+T.light[i])*wt[i]/wsum/(sp||perTwig);
-    while(carry>=1){carry--;const a=R()*6.283,u=R();ref.set(R()-.5,R()-.5,R()-.5).cross(ax).normalize();
+    const bush=o.tone?field(T.X[i]/bw+o.seed,T.Y[i]/bw,T.Z[i]/bw)*.65+field(T.X[i]/bw*2.7,T.Y[i]/bw*2.7+o.seed,T.Z[i]/bw*2.7)*.35:.5;carry+=total*f*(.25+T.light[i])*wt[i]/wsum/(sp||perTwig);
+    while(carry>=1){carry--;const a=R()*6.283,u=R(),tw=(R()+R())/2;ref.set(R()-.5,R()-.5,R()-.5).cross(ax).normalize();
       const tl=o.twigLen*(.5+R());d.copy(ax).multiplyScalar(.55+R()*.4).addScaledVector(ref,.9);{const hg=o.hang||0,fl=o.flat||0;if(fl&&R()<fl){ref.set(-ax.z,0,ax.x).normalize().multiplyScalar(R()<.5?-1:1);d.copy(ax).multiplyScalar(.6).addScaledVector(ref,.8);d.y*=.25;}d.y+=.28*(1-fl)*(1-hg)-hg*(.25+R()*1.5)}d.normalize();const reach=o.old||o.tight?0:Math.pow(R(),.8)*Math.max(o.far||0,Math.min(.62*L,Math.max(0,L-tl))); // the fine side twigs that the coarse wood leaves out
 
       p.set(T.X[par],T.Y[par],T.Z[par]).addScaledVector(ax,u*L);
@@ -127,9 +127,9 @@ export function foliage(T,o){
         X.multiplyScalar(len);Y.multiplyScalar(len);N.multiplyScalar(len);if(sp&&o.flat){const w=(R()-.5)*1.5,cw=Math.cos(w),sw=Math.sin(w),qx=lx.clone();lx.multiplyScalar(cw).addScaledVector(ly,sw);ly.multiplyScalar(cw).addScaledVector(qx,-sw)}if(sp)M.makeBasis(X.copy(lx).multiplyScalar(len),Y.copy(dd).multiplyScalar(len),N.copy(ly).multiplyScalar(-len)).setPosition(pp);else M.makeBasis(X,Y,N).setPosition(pp.x+dd.x*tl*h,pp.y+dd.y*tl*h,pp.z+dd.z*tl*h);
         if(!gone){leaves.push(...M.elements);
         const old=o.old&&R()<.006,occ=.42+.58*li;if(old)c.setRGB(.42,.08,.03);else if(o.col){const v=o.gain?.89+R()*.22:.8+R()*.4;c.setRGB(o.col[0]*v,o.col[1]*v,o.col[2]*v)}else c.setHSL(.285+R()*.035+(h>.85?-.03:0),.38+R()*.12,(.10+R()*.04+(h>.85?.04:0)));
-        if(o.photo){const v=(.88+R()*.24);c.setRGB(v,v,v*.97);}
+        if(o.photo){const v=(.88+R()*.24);c.setRGB(v,v,v*.97);}const tn=o.tone;if(tn&&!old){if(R()<tn.olds*(sp?.2:1))c.setRGB(tn.old[0],tn.old[1],tn.old[2]).multiplyScalar((o.photo?2.2:1)*(.8+R()*.4));else{tc[0]=c.r;tc[1]=c.g;tc[2]=c.b;tint(tc,o.photo?{...tn,flush:null}:tn,{li,tip:sp?.72:h,bush,twig:tw,R,sp:o.shoots??.35,vary:o.vary});c.setRGB(tc[0],tc[1],tc[2])}}
         // new growth is paler; turning leaves lose green first
-        const k=o.photo?4:1;if(sea.flush)c.lerp(fl.setRGB(.2*k,.34*k,.05*k),sea.flush*R()*.8);if(turn)c.lerp(fl.setRGB(pal[0]*(o.photo?2.2:1),pal[1]*(o.photo?2.2:1),pal[2]*(o.photo?2.2:1)),turn*.92);const vv=1+(R()-.5)*o.vary;const G=o.gain||[1,1,1],oc=o.raw?1:o.gain?.42+.58*occ:occ,wm=o.gain?(R()-.5)*.24:0;const oz=ocs&&!o.raw?Math.min(1.08,.27+1.05*li):oc;if(ocs){ocs.push(oz);nrm.push(T.out[i*3],T.out[i*3+1],T.out[i*3+2])}cols.push(c.r*oz*vv*G[0]*(1+wm),c.g*oz*vv*G[1],c.b*oz*vv*G[2]*(1-wm*.6))}
+        const k=o.photo?4:1;if(sea.flush&&!tn)c.lerp(fl.setRGB(.2*k,.34*k,.05*k),sea.flush*R()*.8);if(turn)c.lerp(fl.setRGB(pal[0]*(o.photo?2.2:1),pal[1]*(o.photo?2.2:1),pal[2]*(o.photo?2.2:1)),turn*.92);const vv=tn?1:1+(R()-.5)*o.vary;const G=o.gain||[1,1,1],oc=o.raw?1:o.gain?.42+.58*occ:occ,wm=o.gain&&!tn?(R()-.5)*.24:0;const oz=ocs&&!o.raw?Math.min(1.08,.27+1.05*li):oc;if(ocs){ocs.push(oz);nrm.push(T.out[i*3],T.out[i*3+1],T.out[i*3+2])}cols.push(c.r*oz*vv*G[0]*(1+wm),c.g*oz*vv*G[1],c.b*oz*vv*G[2]*(1-wm*.6))}
         if(o.season&&!(o.season===1&&o.head)&&li>.35&&k<nL*.75&&R()<(o.season===1?.5*o.bloom:.13*o.crop)/Math.sqrt(f)){const isF=o.season===1,s=(isF?o.flowerSize*(.85+R()*.3):o.berry*(.75+R()*.3))/1000;frame(out,isF?o.flowerFace:o.fruitFace,0,R,M,s);M.setPosition(pp.x+dd.x*tl*h+out.x*.004,pp.y+dd.y*tl*h,pp.z+dd.z*tl*h+out.z*.004);(o.season===1?flowers:fruit).push(...M.elements)}
       }}}
   const hd=o.season===1&&o.head?heads(T,o):null;
