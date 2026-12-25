@@ -15385,14 +15385,15 @@ Phytolacca americana,,Phytolaccaceae,herb,1.44,3,,,,,,,,,,,,113,37.4,,,,,,,,,ell
 Phytolacca dioica,,Phytolaccaceae,tree,5.43,7,,,,,,,,,,,,111,67.8,,,,,,,,,ovate,,11,,,
 Phytolacca octandra,,Phytolaccaceae,herb,0.98,2,,,,,,,,,,,,90.5,31.7,,,,,,,,,elliptical,6.32,5.92,,,
 Picea abies,Norway spruce,Pinaceae,tree,27.1,48.6,1.415,0.818,0.3432,0.552,6687,6159,35.6,54,,,,14.7,,,,,,,spiral,d,,,126,,,1,1.58
-Picea engelmannii,,Pinaceae,tree,,48.6,1.014,0.784,0.311,0.507,658,452,23.8,46.7,,,,,,,,,,,spiral,f,,,,,,1,1.43
+Picea engelmannii,Engelmann spruce,Pinaceae,tree,,48.6,1.014,0.784,0.311,0.507,658,452,23.8,46.7,,,,,,,,,,,spiral,f,,,,,,1,1.43
 Picea glauca,White spruce,Pinaceae,tree,,39.8,1.162,0.833,0.278,0.578,663,479,21.7,33.9,,,,,,,,,,,spiral,f,,,,,,1,1.57
-Picea mariana,,Pinaceae,tree,,28.3,1.267,0.746,0.1342,0.741,2641,1260,15.7,22.4,,,,,,,,,,,spiral,f,,,,,,1,1.75
-Picea obovata,,Pinaceae,tree,,25.1,1.433,0.761,0.4243,0.482,331,248,16.4,20.9,,,,,,,,,,,spiral,f,,,,,,1,
-Picea pungens,,Pinaceae,tree,6.79,50,,,,,2,2,,,,,,21.9,,,,,,,spiral,d,,linear,74.2,,,1,
-Picea rubens,,Pinaceae,tree,,29.9,1.261,0.777,0.5414,0.449,195,161,24.4,45.4,,,,,,,,,,,spiral,f,,,,,,1,1.47
+Picea mariana,Black spruce,Pinaceae,tree,,28.3,1.267,0.746,0.1342,0.741,2641,1260,15.7,22.4,,,,,,,,,,,spiral,f,,,,,,1,1.75
+Picea obovata,Siberian spruce,Pinaceae,tree,,25.1,1.433,0.761,0.4243,0.482,331,248,16.4,20.9,,,,,,,,,,,spiral,f,,,,,,1,
+Picea omorika,Serbian spruce,Pinaceae,tree,15,50,,,,,,,,,15,34,4.5,16,1.6,e,,,,,spiral,e,e,linear,50,18,,1,
+Picea pungens,Blue spruce,Pinaceae,tree,6.79,50,,,,,2,2,,,12,32,5.5,21.9,,,,,,,spiral,d,,linear,74.2,,,1,
+Picea rubens,Red spruce,Pinaceae,tree,,29.9,1.261,0.777,0.5414,0.449,195,161,24.4,45.4,,,,,,,,,,,spiral,f,,,,,,1,1.47
 Picea sitchensis,Sitka spruce,Pinaceae,tree,,96,,,,,11,10,64.7,190.3,,,,,,,,,,,spiral,f,,,,,,1,
-Picea smithiana,,Pinaceae,tree,,76,1.579,0.74,,,2574,,40.3,77.2,,,,,,,,,,,spiral,f,,,,,,1,
+Picea smithiana,Morinda spruce,Pinaceae,tree,,76,1.579,0.74,,,2574,,40.3,77.2,,,,,,,,,,,spiral,f,,,,,,1,
 Picnomon acarna,,Asteraceae,herb,0.683,1,,,,,,,,,,,,80.2,4.23,,,,,,spiral,f,,oblanceolate,4.94,,,,
 Picris angustifolia,,Asteraceae,herb,0.555,2,,,,,,,,,,,,237,22.3,,,,,,spiral,f,,linear,6,,yellow_orange,,
 Picris barbarorum,,Asteraceae,herb,0.462,1,,,,,,,,,,,,110,10,,,,,,spiral,f,,oblanceolate,5.48,,,,

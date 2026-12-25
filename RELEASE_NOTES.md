@@ -1,12 +1,15 @@
 ## 1.1.033
 
-- New tree shapes in MOT Flora, checked against laser scans of 22 real street trees. A limb now holds its line and turns up to the light, as the scanned limbs do, where ours were too crooked and hung too low. Outlines are as ragged as on the real trees, tops are a few leaders of unequal height and one side of a crown runs further than the other.
-- Baobab, tree aloe and quiver tree carry their crowns on thick bare limbs. The tree aloe has leaves of its true length.
+- New tree shapes in MOT Flora, checked against laser scans of 40 real street trees. A limb now holds its line and turns up to the light, as the scanned limbs do, where ours were too crooked and hung too low. Outlines are as ragged as on the real trees, tops are a few leaders of unequal height and one side of a crown runs further than the other.
+- Baobab, tree aloe, quiver tree and cabbage trees carry their crowns on thick bare limbs. The tree aloe has leaves of its true length.
 - Say what you want: type "a young olive, taller, more open", "8 m high and 7 m wide" or "maak dit herfs", in English or Afrikaans. "Undo" goes back.
 - Nine to pick from: MOT Flora grows nine plants of the same kind next to each other and you click the best one.
 - Handles on the plant: pull the top for height, the side for width and the foot for the trunk.
 - Size by place, as curves: branches that get shorter towards the tip of the branch that carries them, for limbs, branches, side shoots and twigs, and leaves that get smaller towards the end of a twig, a branch or the top of the tree. One slider in Simple, a curve for each level in All controls.
-- New shape sliders: main limbs, weight on the limbs, uneven sides and storm damage, with broken limbs and new shoots under the break.
+- Angles and gravity, a new step on the left. Pick a layer: whole tree, trunk, limbs, branches, small branches, twigs or leaves. Each has its own curve for the angle it grows out at and its own curve for gravity, from foot to tip. Drag the branches in the small drawing, use the two sliders, or open the curves. The same panel is in All controls.
+- Branches no longer all leave the stem at one angle. They are steep at the top and flatter further down, and on spruce, Douglas fir, pin oak, horse chestnut, giant sequoia, swamp cypress and others that grow that way the lowest ones hang. Deodar cedar and hemlock hang at the tips, Lebanon cedar stays level, Atlas cedar rises, and glossy abelia, spiraea, cotoneaster and butterfly bush arch over. The ends of limbs turn up as on 799 limbs of scanned street trees.
+- Serbian spruce added.
+- New shape sliders: main limbs, leaves in clumps, weight on the limbs, uneven sides and storm damage, with broken limbs and new shoots under the break.
 - A tree grows away from your building: import the model, press "Stand the plant here" and click the ground. No limb goes through a wall or a roof. It can be switched off under Scene.
 - Export, "Moving in the wind": a GLB with bones in the limbs and a loop without a jump, for Blender, Houdini and Unreal. Leaves ride on their branches and do not flutter by themselves.
 - New pictures of the trees and shrubs to pick from.

@@ -31,6 +31,7 @@ const A=[
  ['clumps?|clumpy|layered|polle|bolle|lae','leaves in clumps',(c,s)=>c.add('arch.clump',.35*s,0,1)],
  ['storm\\w*|broken|damaged|gebreek\\w*|beskadig\\w*','storm damage',(c,s)=>c.add('arch.storm',.35*s,0,1)],
  ['wind.?swept|leaning|leans?|one.?sided|windverwaaid|skuins|leun','one-sided',(c,s)=>c.add('arch.lop',1*s,0,3)],
+ ['(?:branches|limbs|takke) (?:that )?(?:hang|droop)\\w*|(?:more|meer) (?:gravity|swaartekrag)','branches that hang more',(c,s)=>c.angle('all',0,.35*s)],['(?:less|minder) (?:gravity|swaartekrag)|branches (?:that )?lift','branches that lift',(c,s)=>c.angle('all',0,-.35*s)],['steep\\w*(?: branches)?|branches up|steil\\w*(?: takke)?','steeper branches',(c,s)=>c.angle('all',-15*s,0)],['(?:level|flat|flatter|horizontal) branches|(?:plat|horisontale) takke','flatter branches',(c,s)=>c.angle('all',15*s,0)],
  ['weep\\w*|droop\\w*|hanging leaves|treur\\w*','hanging',(c,s)=>{c.add('hang',.3*s,0,1);c.add('arch.weep',.2*s,0,.9)}],
  ['crown (?:higher|up)|lift the crown|kroon ho[eë]r|see under','a higher crown',(c,s)=>c.add('clear',c.H()*.12*s,0,c.H()*.75)],
  ['crown lower|to the ground|kroon laer|tot op die grond','a lower crown',(c,s)=>c.add('clear',-c.H()*.12*s,0,c.H()*.75)],
