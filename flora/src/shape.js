@@ -70,9 +70,9 @@ Calodendrum capense,Calodendrum:.2 .5 2.5 2.4 8x8 | trunk=.42,n=11
 Erythrina caffra:.2 .56 2.8 2.1 11x12.5 | trunk=.3,n=7,a0=70,a1=34,lobes=48,lobe=.22,gap=1.3
 Erythrina lysistemon:.22 .58 2.6 2 8x8 | trunk=.28,n=6,a0=62,a1=30,lobes=40,lobe=.22,gap=1.4
 Erythrina:.22 .56 2.6 2
-Vachellia karroo:.12 .50 2.3 2.1 8x8 | fork=.24
+Vachellia karroo:.06 .50 2.3 2.3 6.5x7.6 | fork=.1
 Vachellia xanthophloea:.38 .6 2.5 1.8 | trunk=.42,n=8,a0=52,a1=26,bend=.1,lobes=70,lobe=.17,gap=1.35,squash=.62,deep=.3
-Vachellia tortilis:.5 .74 4.4 1.35 5.5x9 | trunk=.42,n=7,a0=56,a1=36,squash=.36
+Vachellia tortilis:.62 .80 4.2 2.2 5.5x9 | trunk=.42,n=7,a0=56,a1=36,squash=.36
 Vachellia erioloba:.24 .54 2.6 2.1 | bend=-.15
 Vachellia sieberiana:.4 .68 3.6 1.5 | squash=.4
 Vachellia:.3 .6 2.7 1.7

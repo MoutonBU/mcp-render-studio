@@ -4,7 +4,7 @@
 // instead of many equal stems from one point. The unequal shares give a stronger and a weaker arm at every fork, as in real wood.
 import{field}from'./noise.js';
 const cl=(x,a,b)=>x<a?a:x>b?b:x,hyp=Math.hypot,RAD=Math.PI/180,sm=(a,b,x)=>{const t=cl((x-a)/(b-a),0,1);return t*t*(3-2*t)};
-export function limbGrow(o){let M=Math.round(o.want*(o.cfg.tips||.36)),g=[];for(let k=0;k<3;k++){g=grow(o,M);const q=g.length/o.want;if(globalThis.DBG)console.log('tips',M,'nodes',g.length,'want',o.want);if(q>.86&&q<1.16)break;M=Math.max(40,Math.round(M/cl(q,.3,3)))}return g}
+export function limbGrow(o){let M=Math.round(o.want*(o.cfg.tips||.19)),g=[];for(let k=0;k<3;k++){g=grow(o,M);const q=g.length/o.want;if(globalThis.DBG)console.log('tips',M,'nodes',g.length,'want',o.want);if(q>.86&&q<1.16)break;M=Math.max(40,Math.round(M/cl(q,.3,3)))}return g}
 function grow({R,trunk,H,Rm,y0,lowY,edge,cen,top,want,cfg,blocked},M){
   const T=trunk.length,Hc=H-y0,S=Math.cbrt(Rm*Rm*Hc),m0=S*1.28/Math.cbrt(want)*.62;
   // ---- how far the outline is from the middle of the crown in every direction
@@ -12,18 +12,19 @@ function grow({R,trunk,H,Rm,y0,lowY,edge,cen,top,want,cfg,blocked},M){
   for(let e=0;e<=NE;e++)for(let k=0;k<NA;k++){const el=(e/NE-.5)*Math.PI,A=k/NA*6.28319,h=Math.cos(el),d=[Math.sin(A)*h,Math.sin(el),Math.cos(A)*h];let lo=0,hi=big;for(let s=0;s<9;s++){const m=(lo+hi)/2;isIn(d[0]*m,yc+d[1]*m,d[2]*m)?lo=m:hi=m}far[e*NA+k]=Math.max(lo,Rm*.05)}
   const reach=(u,v,w,g)=>{const e=cl((Math.asin(cl(v/g,-1,1))/Math.PI+.5)*NE,0,NE-.001),k=((Math.atan2(u,w)/6.28319+1)%1)*NA,i=e|0,j=k|0,fe=e-i,fk=k-j,j1=(j+1)%NA;return(far[i*NA+j]*(1-fk)+far[i*NA+j1]*fk)*(1-fe)+(far[(i+1)*NA+j]*(1-fk)+far[(i+1)*NA+j1]*fk)*fe};
   // ---- the places the leaves want to be: in the outer, lit part of the crown, few in the dark inside and underneath, none in the holes
-  const px=new Float32Array(M),py=new Float32Array(M),pz=new Float32Array(M),f0=R()*90,W0=cfg.wild??1,core=cfg.core??.20,th=cfg.skin??.55,hole=cfg.hole??.26;let m=0;
+  const wl=Rm*(cfg.whip??.13),sw=cfg.stray??.8,tx=new Float32Array(M),ty=new Float32Array(M),tz=new Float32Array(M);const px=new Float32Array(M),py=new Float32Array(M),pz=new Float32Array(M),f0=R()*90,W0=cfg.wild??1,core=cfg.core??.20,th=cfg.skin??.55,hole=cfg.hole??.26;let m=0;
   for(let t=0;m<M&&t<M*60;t++){const X=(R()*2-1)*Rm*1.3,Z=(R()*2-1)*Rm*1.3,Y=y0*.84+R()*(H-y0*.84),cx=cen(Y),u=X-cx,v=Y-yc,g=hyp(u,v,Z)||1e-6;let r=g/reach(u,v,Z,g);if(r>1.12)continue;{const h=hyp(u,Z)||1,q=field(u/h*1.3+f0,3.3,Z/h*1.3+f0);if(Y<y0+Hc*(cfg.hem??.22)*(cl((q-.28)*1.7,0,1)+.10*R())*(.35+.65*cl(h/Rm,0,1)))continue}const dx=u/g*2.1,dy=v/g*2.1,dz=Z/g*2.1,lb=1.04-.40*W0*cl((.60-field(dx+f0,dy,dz+f0))*2.2,0,1)*(1-.35*cl(v/g,0,1))+.10*W0*(field(dx*3+f0,dy*3+9,dz*3)-.5);r/=lb;if(r>1)continue;
-    let w=core+(1-core)*sm(1-th*1.35,1-th*.45,r);w*=1-(cfg.under??.40)*cl(-v/g*1.6,0,1);if(hole>0){const q=field(X/Rm*3.1+f0,Y/Rm*3.6+5,Z/Rm*3.1+f0);w*=sm(hole-.10,hole+.10,q)}if(R()>w||blocked&&blocked(X,Y,Z))continue;px[m]=X;py[m]=Y;pz[m]=Z;m++}
+    let w=core+(1-core)*sm(1-th*1.35,1-th*.45,r);w*=1-(cfg.under??.40)*cl(-v/g*1.6,0,1);if(hole>0){const q=field(X/Rm*3.1+f0,Y/Rm*3.6+5,Z/Rm*3.1+f0);w*=sm(hole-.10,hole+.10,q)}if(R()>w||blocked&&blocked(X,Y,Z))continue;/* the leaves are carried by long shoots that run out to the light: X,Y,Z is the tip of one, the limbs only have to reach its foot */
+    const ry=(Y-(y0-Hc*(cfg.low??-.12)))*.85,rg=hyp(u,ry,Z)||1;let a=u/rg+(R()-.5)*sw,b=ry/rg*(cfg.lift??1)+(cfg.rise2??.14)+(R()-.5)*sw*.8,c=Z/rg+(R()-.5)*sw;const g1=hyp(a,b,c)||1;a/=g1;b/=g1;c/=g1;const l=wl*(.45+.95*R())*(.6+.4*sm(.3,.9,r));tx[m]=X;ty[m]=Y;tz[m]=Z;px[m]=X-a*l;py[m]=Math.max(Y-b*l,Y*.5);pz[m]=Z-c*l;m++}
   M=m;if(M<20)return[];
   // ---- output
   const out=[];const put=(q,X,Y,Z,o,a)=>{out.push({p:q,x:X,y:Y,z:Z,o,age:0,stub:0,d:a});return T+out.length-1};const P=i=>i<T?trunk[i]:out[i-T];
   const idx=new Int32Array(M);for(let i=0;i<M;i++)idx[i]=i;const key=new Float32Array(M),tmp=new Int32Array(M),kid=new Uint8Array(T);for(let i=1;i<T;i++)if(trunk[i].p>=0)kid[trunk[i].p]++;
   const mean=(a,b)=>{let x=0,y=0,z=0;for(let i=a;i<b;i++){const k=idx[i];x+=px[k];y+=py[k];z+=pz[k]}const n=b-a;return[x/n,y/n,z/n]};
   // the share of a limb, a bough or a spray draws together round its own middle and rounds its edge: that is what opens the gaps
-  const LV=cfg.levels||[[.14,.95,.92],[.030,.90,.80],[.006,.92,.86]];
-  const gather=(a,b,q)=>{const[,sh,fl]=q,c=mean(a,b),n=b-a;let sx=0,sy=0;for(let i=a;i<b;i++){const k=idx[i];sx+=(px[k]-c[0])**2+(pz[k]-c[2])**2;sy+=(py[k]-c[1])**2}sx=Math.sqrt(sx/n/2)*1.9+1e-6;sy=Math.sqrt(sy/n)*1.9+1e-6;const tx=(R()-.5)*.24,tz=(R()-.5)*.24;
-    for(let i=a;i<b;i++){const k=idx[i],u=px[k]-c[0],v=py[k]-c[1],w=pz[k]-c[2],r=hyp(u/sx,v/sy,w/sx)||1e-6,s=sh*(r<.6?1:(.6+.4*Math.tanh((r-.6)/.4))/r),low=v<0?fl:1-(1-fl)*.25;px[k]=c[0]+u*s;pz[k]=c[2]+w*s;py[k]=c[1]+v*s*low+(u*tx+w*tz)*s+sy*(1-sh)*.35}};
+  const LV=cfg.levels||[[.14,.97,.95],[.030,.94,.88]];
+  const gather=(a,b,q)=>{const[,sh,fl]=q,c=mean(a,b),n=b-a;let sx=0,sy=0;for(let i=a;i<b;i++){const k=idx[i];sx+=(px[k]-c[0])**2+(pz[k]-c[2])**2;sy+=(py[k]-c[1])**2}sx=Math.sqrt(sx/n/2)*1.9+1e-6;sy=Math.sqrt(sy/n)*1.9+1e-6;const t1=(R()-.5)*.24,t2=(R()-.5)*.24;
+    for(let i=a;i<b;i++){const k=idx[i],u=px[k]-c[0],v=py[k]-c[1],w=pz[k]-c[2],r=hyp(u/sx,v/sy,w/sx)||1e-6,s=sh*(r<.6?1:(.6+.4*Math.tanh((r-.6)/.4))/r),low=v<0?fl:1-(1-fl)*.25;const X=px[k],Y=py[k],Z=pz[k];px[k]=c[0]+u*s;pz[k]=c[2]+w*s;py[k]=c[1]+v*s*low+(u*t1+w*t2)*s+sy*(1-sh)*.35;tx[k]+=px[k]-X;ty[k]+=py[k]-Y;tz[k]+=pz[k]-Z}};
   const ux=new Float32Array(M),uy=new Float32Array(M),uz=new Float32Array(M);
   // the share is cut across its widest side as seen from the wood
   const cut=(a,b,X,Y,Z,q)=>{let mx=0,my=0,mz=0;for(let i=a;i<b;i++){const k=idx[i],u=px[k]-X,v=py[k]-Y,w=pz[k]-Z,g=hyp(u,v,w)||1e-6;ux[k]=u/g;uy[k]=v/g;uz[k]=w/g;mx+=ux[k];my+=uy[k];mz+=uz[k]}const n=b-a;mx/=n;my/=n;mz/=n;let xx=0,yy=0,zz=0,xy=0,xz=0,yz=0;for(let i=a;i<b;i++){const k=idx[i],u=ux[k]-mx,v=uy[k]-my,w=uz[k]-mz;xx+=u*u;yy+=v*v;zz+=w*w;xy+=u*v;xz+=u*w;yz+=v*w}
@@ -34,8 +35,11 @@ function grow({R,trunk,H,Rm,y0,lowY,edge,cen,top,want,cfg,blocked},M){
   const stack=[],knot=cfg.kink??.25,wb=cfg.wob??.16,trop=cfg.up2??.04;
   const run=(j,D,a,b,lv,o,first)=>{const n=b-a;while(lv<LV.length&&n<=LV[lv][0]*M){if(n>5)gather(a,b,LV[lv]);lv++}
     let{x:X,y:Y,z:Z}=P(j),d0=P(j).d||0,q=j;const C=mean(a,b),dist=hyp(C[0]-X,C[1]-Y,C[2]-Z),big=cl(Math.cbrt(n/9),1,2.6),h=m0*big*(.86+.28*R());
-    if(n<=3&&dist>m0*(5+2*n)&&!first)return;/* no lone whips across the open */if(n===1){const k=Math.max(1,Math.min(4,Math.round(dist/m0)));for(let s=1;s<=k;s++){const u=s/k,e=(R()-.5)*m0*.28;q=put(q,X+(C[0]-X)*u+e*(s<k),Y+(C[1]-Y)*u+(R()-.5)*m0*.28*(s<k)+trop*m0*u,Z+(C[2]-Z)*u+(R()-.5)*m0*.28*(s<k),o,d0+dist*u)}if(R()<(cfg.shoots??.30)){let E=[C[0]-X,C[1]-Y,C[2]-Z],g=hyp(...E)||1;const cy=(C[1]-yc)*.8,cg=hyp(C[0],cy,C[2])||1;E=[E[0]/g*.6+C[0]/cg*.7,E[1]/g*.6+cy/cg*.7+.12,E[2]/g*.6+C[2]/cg*.7];g=hyp(...E)||1;let[x,y,z]=[out.at(-1).x,out.at(-1).y,out.at(-1).z];const w=1+Math.floor(R()*R()*3.4);for(let s=1;s<=w;s++){x+=(E[0]/g+(R()-.5)*.3)*m0;y+=(E[1]/g+(R()-.5)*.3)*m0;z+=(E[2]/g+(R()-.5)*.3)*m0;q=put(q,x,y,z,o,d0+dist+s*m0)}}return}
-    const share=n/M,bare=(cfg.bare??.26)*(.62+.76*R())*(first?(cfg.first??.12):share>.22?(cfg.near??.5):1),want=Math.min(dist*.92,dist*bare+h),lim=(cfg.split??42)*RAD*(.78+.44*R())*(share<.004?.72:1),qs=(cfg.even?(.36+.14*R()):.20+.30*R())*(R()<.5?-1:1);
+    if(n<=3&&dist>m0*(5+2*n)&&!first)return;/* no lone whips across the open */if(n===1){const e=idx[a],k=dist<m0*.7?0:Math.max(1,Math.min(5,Math.round(dist/m0)));for(let s=1;s<=k;s++){const u=s/k,w=s<k?m0*.3:0;q=put(q,X+(C[0]-X)*u+(R()-.5)*w,Y+(C[1]-Y)*u+(R()-.5)*w,Z+(C[2]-Z)*u+(R()-.5)*w,o,d0+dist*u)}
+      // the shoot itself: it sets out along the branch, straightens towards the light, and the end lifts or nods
+      let x=k?C[0]:X,y=k?C[1]:Y,z=k?C[2]:Z;const v=[tx[e]-x,ty[e]-y,tz[e]-z],l=hyp(...v)||1e-6,ns=Math.max(2,Math.min(8,Math.round(l/m0))),h=l/ns,nod=(cfg.nod??.10)*(.4+1.2*R()),sd=[(R()-.5)*.35,(R()-.5)*.35];let dl=d0+dist;for(let s=1;s<=ns;s++){const u=s/ns,b=Math.sin(Math.PI*u);const nx=x+v[0]/ns,nz=z+v[2]/ns,ny=y+v[1]/ns;x=nx;y=ny;z=nz;dl+=h;q=put(q,x+sd[0]*b*l*.3+(R()-.5)*h*.12,y+nod*l*b*.6,z+sd[1]*b*l*.3+(R()-.5)*h*.12,o,dl)}
+      return}
+    const share=n/M,bare=(cfg.bare??.26)*(.62+.76*R())*(first?(cfg.first??.12):share>.22?(cfg.near??.5):1),want=first&&cfg.first===0?0:Math.min(dist*.92,dist*bare+h),lim=(cfg.split??42)*RAD*(.78+.44*R())*(share<.004?.72:1),qs=(cfg.even?(.36+.14*R()):.20+.30*R())*(R()<.5?-1:1);
     let L=0,W=[0,0,0],r=null;for(let s=0;s<60;s++){r=cut(a,b,X,Y,Z,qs);if(L>=want&&r.an>=lim||L>=dist*.94&&s)break;if(s>1||s&&share<.05){const e=side(a,b,X,Y,Z,D);if(e){r=e;break}}
       const c=[C[0]-X,C[1]-Y,C[2]-Z],g=hyp(...c)||1e-6,st=cl(.28+.20*L/dist+.25*(1-big/2.6),.16,.5),k=wb*(share>.02?1.7:1.9);W=W.map(v=>v*.62+(R()-.5)*k);let E=[D[0]*(1-st)+c[0]/g*st+W[0],D[1]*(1-st)+c[1]/g*st+W[1]*.85+trop*.5,D[2]*(1-st)+c[2]/g*st+W[2]];
       if(R()<.26){/* old forks and lost buds leave a bend */const k=knot*(.5+R());E=E.map(v=>v+(R()-.5)*2*k)}const e=hyp(...E)||1;D=E.map(v=>v/e);const l=Math.min(h,Math.max(m0*.6,dist-L));X+=D[0]*l;Y=Math.max(Y+D[1]*l,Math.min(Y,lowY*.7));Z+=D[2]*l;L+=l;q=put(q,X,Y,Z,o,d0+L);
