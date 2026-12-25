@@ -1,6 +1,6 @@
 // The shape of one leaf: fold along the midrib, rolled edges, curl from stalk to tip, twist and wavy margins, applied to real geometry.
 // The blade is bent without stretching, so a curled leaf keeps its length and width.
-import*as THREE from'three';import{perNode,azimuth}from'./place.js';import{rng}from'./engine.js';
+import{at5}from'./taper.js';import*as THREE from'three';import{perNode,azimuth}from'./place.js';import{rng}from'./engine.js';
 export const LF0={fold:0,curl:0,tip:.4,roll:0,twist:0,wave:0,waves:4,cup:0,tear:0,vary:.35},RD=Math.PI/180;
 export const lfBent=f=>!!f&&['fold','curl','roll','twist','wave','cup'].some(k=>f[k]);
 export const lfOn=f=>!!f&&['fold','curl','roll','twist','wave','cup','tear'].some(k=>f[k]);
@@ -34,7 +34,7 @@ function strip(o,f,R,rows,K,P,N,U,I,map){const at=P.length/3,hm=o.aspect/2,z0=(x
 const done=(P,N,U,I,C)=>{const g=new THREE.BufferGeometry;if(C)g.setAttribute('color',new THREE.Float32BufferAttribute(C,3));g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(N,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(U,2));g.setIndex(I);return g};
 export function oneLeaf({aspect,stalk=0,rows=8,K=4,z,form,seed=1}){const P=[],N=[],U=[],I=[],R=rng(seed*7+3),f=form?ownForm(form,R):null;strip({aspect,z},f,R,rows,K,P,N,U,I,{p:q=>[q[0],q[1]+stalk,q[2]],n:q=>q});if(stalk){const s=P.length/3;P.push(-.01,0,0,.01,0,0,0,stalk+.03,0);N.push(0,0,1,0,0,1,0,0,1);U.push(.5,.4,.5,.4,.5,.4);I.push(s,s+1,s+2)}return done(P,N,U,I)}
 // a leafy shoot with every leaf as its own bent blade, in the arrangement of the species
-export function shootGeo({aspect,n,arr,twig,rows=2,K=2,form,open=1,seed=1,bunch=0,tiles=0}){const Q=rng(seed*31+9),C=[],P=[],N=[],U=[],I=[],R=rng(seed*13+5),pn=perNode(arr),nodes=Math.max(1,Math.ceil(n/pn)),base=form||{...LF0};
-  for(let i=0;i<n;i++){const h=Math.pow((Math.floor(i/pn)+.35+R()*.4)/nodes,1-.55*bunch),a=azimuth(arr,i)+(R()-.5)*.5,op=(1.2-.72*h)*open+(R()-.5)*.34,s=Math.sin(op),c=Math.cos(op),ox=Math.cos(a),oz=Math.sin(a),l=(.72+.5*R())*(1.06-.22*Math.max(0,h-.6)),ro=(R()-.5)*.7,cr=Math.cos(ro),sr=Math.sin(ro);
+export function shootGeo({aspect,n,arr,twig,rows=2,K=2,form,open=1,seed=1,bunch=0,tiles=0,sz=null}){const Q=rng(seed*31+9),C=[],P=[],N=[],U=[],I=[],R=rng(seed*13+5),pn=perNode(arr),nodes=Math.max(1,Math.ceil(n/pn)),base=form||{...LF0};
+  for(let i=0;i<n;i++){const h=Math.pow((Math.floor(i/pn)+.35+R()*.4)/nodes,1-.55*bunch),a=azimuth(arr,i)+(R()-.5)*.5,op=(1.2-.72*h)*open+(R()-.5)*.34,s=Math.sin(op),c=Math.cos(op),ox=Math.cos(a),oz=Math.sin(a),l=(.72+.5*R())*(1.06-.22*Math.max(0,h-.6))*at5(sz,h),ro=(R()-.5)*.7,cr=Math.cos(ro),sr=Math.sin(ro);
     const D=[ox*s,c,oz*s],W0=[-oz,0,ox],/* right-handed, so the upper face is the front */N0=[-ox*c,s,-oz*c],W=W0.map((v,k)=>v*cr+N0[k]*sr),M=N0.map((v,k)=>v*cr-W0[k]*sr),st=.05,b=.84+.26*Q()+.12*Math.max(0,h-.55),y=(Q()-.5)*.16+.12*Math.max(0,h-.6);strip({aspect,tile:tiles?pickTile(Q()):-1,col:C,rgb:[b*(1+y),b*(1+y*.35),b*(1-y)]},ownForm(base,R),R,rows,K,P,N,U,I,{p:q=>[0,1,2].map(k=>(W[k]*q[0]+D[k]*(q[1]+st)+M[k]*q[2])*l+(k===1?twig*h:0)),n:q=>[0,1,2].map(k=>W[k]*q[0]+D[k]*q[1]+M[k]*q[2])})}
   return done(P,N,U,I,C)}

@@ -126,7 +126,7 @@ Salix mucronata:.12 .5 2.1 2.5 | weep=.14
 Salix babylonica:.1 .5 2.5 3.8 11x11.5
 Salix:.12 .48 2.1 2.4
 Kigelia:.18 .5 2.4 2.4
-Adansonia:.42 .72 2.7 1.3
+Adansonia:.42 .72 2.7 1.3 | fork=1.1,main=7,sway=.012
 Diospyros:.15 .48 2.3 2.5
 Brabejum:.04 .5 2.3 2.7
 Quercus robur:.16 .45 2.4 2.5 17x15.5
