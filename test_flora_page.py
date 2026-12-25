@@ -29,6 +29,11 @@ class FloraPageTests(unittest.TestCase):
             self.assertIn(part, text)
         self.assertIsNone(re.search(r'<(script|link)[^>]+(src|href)="http', text))
 
+    def test_park_is_packed(self):
+        html = (HERE / "MOT-Flora.html").read_text(encoding="utf-8")
+        for name in ('"env": "data:application', '"sky": "data:image', '"lawn": "data:image', '"grass": "data:image'):
+            self.assertIn(name, html)
+
     def test_optix_layouts(self):
         """The sizes of NVIDIA's own header for ABI 87, and a clear answer without an NVIDIA driver."""
         import ctypes

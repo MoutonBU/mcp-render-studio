@@ -1,3 +1,14 @@
+## 1.1.032
+
+- MOT Flora has a new view. Plants stand in a photographed park near Pretoria instead of on a plain green lawn, with the measured light of that park, its clouds and trees around them and real blades of grass at their feet.
+- Light as outside: as soon as you stop moving, the view gathers light from the sun and the whole sky, pass by pass, with a shadow for each piece of sky. After a few seconds shade is soft, crowns have depth and leaves glow against the sun. It starts again when you turn the view or change something.
+- Colours keep the tone of a photo instead of the hard contrast of a game. The path tracer stands in the same park and shows the same colours.
+- Shapes: limbs are crooked, with an angle at every fork, instead of bending like hoses. Crowns fan out to all sides and close round at the top, and dead stubs stay behind where shaded branches fell off.
+- Bark keeps its relief round the forks and is no longer too pale. Date palms and jelly palms have the diamond scars of their old leaves, and palm trunks no longer swell at the foot.
+- Leaves of all plants are equally bright under the same light. Palm fronds and pine needles were too bright.
+- The wind now waits until you press Play wind, and the grey figure is off until you press Person.
+- "Send the picture to the workspace" gathers light first.
+
 ## 1.1.031
 
 - More real plants in MOT Flora. Light: the shaded side of a crown is no longer black, sunlight glows through the leaves, leaves shine by species, and soft shade lies on the ground under the tree.

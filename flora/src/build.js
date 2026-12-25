@@ -43,7 +43,7 @@ function tubes(T,minR,o,name,starts,J){
     // more rings and sides only where a joint needs them
     const nS=P.length-1,U=[];if(js.length){const kb=Math.max(...js.map(j=>j.k));sides=Math.max(sides,Math.min(30,Math.max(8,Math.round(6.283*r0/Math.max(.004,kb*.42)))))}
     for(let i=0;i<nS;i++){const sl=P[i].distanceTo(P[i+1]);let n=sub;if(!o.flat){/* a bend gets rings enough to look like a bend */const e=q=>q>0&&q<nS?a.subVectors(P[q],P[q-1]).angleTo(b.subVectors(P[q+1],P[q])):0;n=Math.max(n,Math.min(5,1+Math.ceil(Math.max(e(i),e(i+1))/.2)))}for(const j of js){const e=Math.min(P[i].distanceTo(j.c),P[i+1].distanceTo(j.c));if(e<j.reach*.8)n=Math.max(n,Math.min(9,Math.ceil(sl/Math.max(.008,j.k*.4))))}for(let q=0;q<n;q++)U.push((i+q/n)/nS)}U.push(1);
-    const m=U.length-1,rep=Math.max(1,Math.round(2*Math.PI*r0/o.tile)),moved=disp.length||sc.length;let len=0;side.set(1,0,0);const base=pos.length/3;
+    const m=U.length-1,rb=Math.max(r0,Rr[Math.min(Rr.length-1,3)]),rep=Math.max(1,Math.round(2*Math.PI*rb/o.tile)),moved=disp.length||sc.length;let len=0;side.set(1,0,0);const base=pos.length/3;
     for(let k=0;k<=m;k++){const u=U[k],f=u*(P.length-1),i=Math.min(P.length-2,Math.floor(f)),w=f-i;
       crv.getPoint(u,a);if(k)len+=a.distanceTo(b);b.copy(a);crv.getTangent(u,tan);up.crossVectors(tan,side).normalize();if(up.lengthSq()<.1)up.set(0,0,1);side.crossVectors(up,tan).normalize();
       let r=Rr[i]*(1-w)+Rr[i+1]*w;if(k===m)r*=.35;let calm=1;for(const e of js)calm=Math.min(calm,smooth(a.distanceTo(e.c)/(e.reach*1.1)-.25));const mx0=o.twigCol?+(s===0||!!T.bare&&r>.03):o.young?smooth((r-.004)/.036):Math.min(1,r/.05);
@@ -53,7 +53,7 @@ function tubes(T,minR,o,name,starts,J){
         for(const e of pt){const l=Math.hypot(x-e.p[0],y-e.p[1],z-e.p[2])/e.r;if(l<1){const g=(1-l*l)*e.o;if(e.mask)pa=e.mask>0?Math.min(1,pa+g):Math.max(0,pa-g);else for(let h=0;h<3;h++)cl[h]+=(e.c[h]/(o.photo?1:.75)-cl[h])*g}}
         const ctx={x,y,z,nx:q.x,ny:q.y,nz:q.z,u:t*r0,v:len,H:o.H,paint:pa};let dd=0;for(const e of disp)dd+=dispAt(e,ctx)*maskAt(o.masks[e.mask],ctx)*(1-jw);
         for(const e of sc){const l=Math.hypot(x-e.p[0],y-e.p[1],z-e.p[2])/e.r;if(l<1){const g=(1-l*l)**2;dd+=e.k==='knot'?e.s*(l<.45?(l/.45)**2*1.1-.35:g*2.1):e.k==='crack'?-Math.abs(e.s)*(1-l)**.6:e.s*g}}
-        dd=Math.max(-r*.8,dd);pos.push(x+q.x*dd,y+q.y*dd,z+q.z*dd);nor.push(q.x,q.y,q.z);uv.push(j/sides*rep,len*rep/(2*Math.PI*r0));for(let e=0;e<3;e++)col.push(cl[e]);mix.push(o.cover?maskAt(o.masks[o.cover.mask],ctx)*o.cover.amt:0)}
+        dd=Math.max(-r*.8,dd);pos.push(x+q.x*dd,y+q.y*dd,z+q.z*dd);nor.push(q.x,q.y,q.z);uv.push(j/sides*rep,len*rep/(2*Math.PI*rb));for(let e=0;e<3;e++)col.push(cl[e]);mix.push(o.cover?maskAt(o.masks[o.cover.mask],ctx)*o.cover.amt:0)}
       if(k)for(let j=0;j<sides;j++){const e=base+(k-1)*(sides+1)+j,n=e+sides+1;idx.push(e,e+1,n,n,e+1,n+1)}}
     if(moved){const S=sides+1,g=(k,j)=>base+Math.max(0,Math.min(m,k))*S+(j%sides+sides)%sides;for(let k=0;k<=m;k++)for(let j=0;j<=sides;j++){const e=g(k,j+1)*3,f=g(k,j-1)*3,h=g(k+1,j)*3,l=g(k-1,j)*3;a.set(pos[e]-pos[f],pos[e+1]-pos[f+1],pos[e+2]-pos[f+2]);b.set(pos[h]-pos[l],pos[h+1]-pos[l+1],pos[h+2]-pos[l+2]);q.crossVectors(a,b);const n=(base+k*S+j)*3;if(q.x*nor[n]+q.y*nor[n+1]+q.z*nor[n+2]<0)q.negate();if(q.lengthSq()>1e-16){q.normalize();const w=jn[base+k*S+j];q.multiplyScalar(1-w);q.x+=nor[n]*w;q.y+=nor[n+1]*w;q.z+=nor[n+2]*w;q.normalize();nor[n]=q.x;nor[n+1]=q.y;nor[n+2]=q.z}}}
   }
