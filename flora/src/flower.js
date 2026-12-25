@@ -22,14 +22,14 @@ const maker=(seed,lite)=>{const P=[],U=[],I=[],R=rng(seed);let nth=0;
 const up=[0,1,0],pol=(a,y=0)=>[Math.cos(a),y,Math.sin(a)];
 const MAKE={
  daisy(m){const n=17;for(let i=0;i<n;i++){const a=i/n*TAU+m.R()*.08;m.petal([Math.cos(a)*.1,.02,Math.sin(a)*.1],pol(a,.16+m.R()*.1),up,.4,.125,{curl:.28+m.R()*.2,prof:'strap',r:3,k:1})}m.ball([0,.015,0],.13,.07,2,10,4,0);for(let i=0;i<10;i++)m.petal([0,-.03,0],pol(i*.628,.1),[0,-1,0],.13,.07,{row:4,r:1,k:1})},
- protea(m,cup){/* rows of pointed bracts round a tight dome of hundreds of flowers */const o=cup?.42:1,R=m.R,Q=cup?[[14,.30,1.30,.12],[14,.52,1.0,.13],[13,.62,.78,.14],[12,.60,.58,.13]]:[[16,.20,1.42,.10],[16,.36,1.22,.115],[15,.50,1.00,.13],[14,.58,.80,.14],[13,.58,.60,.135]];Q.forEach(([n,s,t0,w],q)=>{for(let i=0;i<n;i++){const a=(i+q*.5)/n*TAU+(R()-.5)*.10,t=t0*o+(R()-.5)*.09,r=.17-q*.008,l=s*(.93+.14*R())*(cup?1.25:1);m.petal([Math.cos(a)*r,.02+q*.022,Math.sin(a)*r],[Math.cos(a)*Math.sin(t),Math.cos(t),Math.sin(a)*Math.sin(t)],[-Math.cos(a),.25,-Math.sin(a)],l,w,{row:q<1?5:0,prof:'point',curl:(cup?-.25:-.42+q*.06)+(R()-.5)*.12,cup:.42,r:4,k:2})}});
+ protea(m,cup){/* rows of pointed bracts round a tight dome of hundreds of flowers */const o=cup?.42:1,R=m.R,Q=cup?[[14,.30,1.30,.12],[14,.52,1.0,.13],[13,.62,.78,.14],[12,.60,.58,.13]]:[[15,.20,1.30,.12],[15,.37,1.06,.145],[14,.52,.84,.16],[13,.60,.66,.165],[12,.58,.50,.155]];Q.forEach(([n,s,t0,w],q)=>{for(let i=0;i<n;i++){const a=(i+q*.5)/n*TAU+(R()-.5)*.10,t=t0*o+(R()-.5)*.09,r=.17-q*.008,l=s*(.93+.14*R())*(cup?1.25:1);m.petal([Math.cos(a)*r,.02+q*.022,Math.sin(a)*r],[Math.cos(a)*Math.sin(t),Math.cos(t),Math.sin(a)*Math.sin(t)],[-Math.cos(a),.25,-Math.sin(a)],l,w,{row:q<1?5:0,prof:'point',curl:(cup?-.25:-.42+q*.06)+(R()-.5)*.12,cup:.42,r:4,k:2})}});
   const N=cup?120:210;if(!cup)m.ball([0,.10,0],.135,.15,1,14,6,0);for(let i=0;i<N;i++){const u=Math.sqrt((i+.5)/N),a=i*G,r=(cup?.11:.145)*u,e=u*(cup?.55:.95),l=(cup?.56*(1-.40*u*u):.27-.05*u*u)*(.94+R()*.12);m.petal([Math.cos(a)*r,cup?.05:.06+.10*Math.sqrt(1-u*u),Math.sin(a)*r],[Math.cos(a)*Math.sin(e),Math.cos(e),Math.sin(a)*Math.sin(e)],pol(a),l,cup?.026:.017,{row:i%4?1:2,prof:'strap',curl:cup?.75*u:-.55*(1-u*.6),r:3,k:1})}},
  proteacup(m){MAKE.protea(m,1)},
- pincushion(m){m.ball([0,.12,0],.13,.12,5,8,4);for(let i=0;i<120;i++){const d=m.sph(i,120,.62),k=.36+m.R()*.05,p=m.petal([d[0]*.1,.12+d[1]*.1,d[2]*.1],[d[0],d[1]+.12,d[2]],add(up,d,-.5),k,.017,{prof:'strap',curl:-.55-m.R()*.3,r:3,k:1});m.petal(p,add(d,up,.6),d,.035,.034,{row:3,r:1,k:1})}for(let i=0;i<40;i++){const d=m.sph(i,40,.6);m.petal([d[0]*.12,.12+d[1]*.12,d[2]*.12],add(d,[m.R()-.5,m.R()-.5,m.R()-.5],.8),up,.15,.022,{row:1,curl:1.8,prof:'strap',r:3,k:1})}},
+ pincushion(m){m.ball([0,.12,0],.13,.12,5,8,4);for(let i=0;i<150;i++){const d=m.sph(i,150,.66),k=.34+m.R()*.04,p=m.petal([d[0]*.1,.12+d[1]*.1,d[2]*.1],[d[0],d[1]+.12,d[2]],add(up,d,-.5),k,.019,{prof:'strap',curl:-.85-m.R()*.35,r:4,k:1});m.petal(p,add(d,up,.6),d,.035,.034,{row:3,r:1,k:1})}for(let i=0;i<40;i++){const d=m.sph(i,40,.6);m.petal([d[0]*.12,.12+d[1]*.12,d[2]*.12],add(d,[m.R()-.5,m.R()-.5,m.R()-.5],.8),up,.15,.022,{row:1,curl:1.8,prof:'strap',r:3,k:1})}},
  bract(m){for(let q=0;q<3;q++)for(let i=0;i<9;i++){const a=(i+q*.37)/9*TAU,t=[1.15,.85,.5][q];m.petal([0,.04+q*.05,0],[Math.cos(a)*Math.sin(t),Math.cos(t),Math.sin(a)*Math.sin(t)],[-Math.cos(a)*.8,.8,-Math.sin(a)*.8],[.55,.5,.4][q],.17,{prof:'point',curl:-.3,cup:.3,r:3,k:2})}m.ball([0,.2,0],.085,.12,2,8,5)},
  umbel(m){const n=34;for(let i=0;i<n;i++){const d=nm(add(m.sph(i,n,.78),[m.R()-.5,m.R()-.5,m.R()-.5],.22)),L=.30+m.R()*.05,e=nm(add(d,up,-.10)),p=add([0,0,0],d,L);m.tube([[0,0,0],add([0,0,0],d,L*.55),p],[.006,.005,.006],4,3);m.horn(p,add(e,up,.05),.23,6,{flare:.62,neck:.42,w:.42,r0:.05,r1:.13})}},
  mop(m){/* florets of four sepals, crowded and pushing over each other into an uneven dome */const n=170,R=m.R,b=[0,1,2].map(()=>R()*6);for(let i=0;i<n;i++){const d=m.sph(i,n,.80),k=(.80+.30*R())*(1+.07*Math.sin(d[0]*5+b[0])*Math.sin(d[1]*4+b[1])*Math.sin(d[2]*5+b[2])*2),t=add(d,[R()-.5,R()-.5,R()-.5],.75);m.bloom([d[0]*.45*k,.1+.33*(d[1]*k+.75)*.62,d[2]*.45*k],t,.135+.05*R(),4,{open:1.18+.35*R(),curl:-.25-.3*R(),w:.92,row:R()<.86?0:1})}m.ball([0,.28,0],.32,.20,4,10,6)},
- corymb(m,n=30){for(let i=0;i<n;i++){const u=Math.sqrt((i+.5)/n),a=i*G,p=[Math.cos(a)*u*.44,.36-.16*u*u+m.R()*.04,Math.sin(a)*u*.44];m.tube([[0,0,0],mix([0,0,0],p,.6),p],[.007,.005,.005],4,3);m.bloom(p,[Math.cos(a)*u*.6,1,Math.sin(a)*u*.6],.2,5,{open:1.35,curl:.15})}},
+ corymb(m,n=30){for(let i=0;i<n;i++){const u=Math.sqrt((i+.5)/n),a=i*G,p=[Math.cos(a)*u*.44,.40-.27*u*u+m.R()*.04,Math.sin(a)*u*.44];m.tube([[0,0,0],mix([0,0,0],p,.6),p],[.007,.005,.005],4,3);m.bloom(p,[Math.cos(a)*u*1.15,1-.25*u,Math.sin(a)*u*1.15],.2,5,{open:1.35,curl:.15})}},
  spike(m){m.tube([[0,0,0],[0,.5,0],[0,.98,0]],[.012,.01,.004],4,4);const n=78;for(let i=0;i<n;i++){const u=(i+.5)/n,a=i*G,y=.1+.88*u,r=.075*(1-.72*u*u);m.petal([0,y-.02,0],[Math.cos(a)*1,.75,Math.sin(a)],up,r*1.2,.045,{row:5,prof:'point',r:1,k:1});m.bloom([Math.cos(a)*r,y,Math.sin(a)*r],[Math.cos(a),.35,Math.sin(a)],.085*(1-.4*u),4,{open:.95,curl:.5,eye:0,row:m.R()<.75?0:1})}},
  poker(m){m.tube([[0,0,0],[0,.5,0],[0,.97,0]],[.014,.012,.004],4,4);const n=120;for(let i=0;i<n;i++){const u=(i+.5)/n,a=i*G,y=.06+.9*u,r=.03,dn=-.95+1.5*u,L=.17*(1-.55*u);m.tube([[Math.cos(a)*r,y,Math.sin(a)*r],[Math.cos(a)*(r+L*.55),y+L*.45*dn,Math.sin(a)*(r+L*.55)],[Math.cos(a)*(r+L*.78),y+L*(dn-.2),Math.sin(a)*(r+L*.78)]],[.009,.014,.013],u<.32?1:0,4)}},
  raceme(m){m.tube([[0,0,0],[0,.5,0],[0,.985,0]],[.016,.012,.004],5,5);const n=130;for(let i=0;i<n;i++){const u=(i+.5)/n,a=i*G,y=.03+.94*u,dn=-.55+1.55*u,L=.125*(1-.6*u*u);const p=[Math.cos(a)*.012,y,Math.sin(a)*.012],q=[Math.cos(a)*(L*.55),y+L*.35*dn,Math.sin(a)*(L*.55)],e=[Math.cos(a)*(L*.9),y+L*(dn*.95),Math.sin(a)*(L*.9)];m.tube([p,q,e],[.006,.0115,.0095],0,4);if(u<.4)m.petal(e,add(e,q,-1),up,.03,.012,{row:3,r:1,k:1})}},
@@ -48,7 +48,7 @@ const MAKE={
  trumpets(m){for(let i=0;i<13;i++){const u=Math.sqrt((i+.4)/13),a=i*G,d=nm([Math.cos(a)*u*1.05,.9-.4*u,Math.sin(a)*u*1.05]);m.horn(d.map(v=>v*.08),add(d,[0,0,0]),.48,5,{flare:.9,neck:.6,w:.6,r0:.035,r1:.11})}for(let i=0;i<6;i++)m.petal([0,0,0],pol(i*1.05,.3),up,.18,.07,{row:4,prof:'point',r:2,k:1})},
  bells(m){m.tube([[0,0,0],[0,.5,0],[0,.95,0]],[.012,.01,.005],4,3);for(let i=0;i<44;i++){const u=(i+.5)/44,a=i*G,y=.12+.86*u,s=.16*(1-.35*u),c=[Math.cos(a)*.03,y,Math.sin(a)*.03],e=[Math.cos(a)*.75,-.25-.4*(1-u),Math.sin(a)*.75];m.tube([c,add(c,e,s*.45),add(c,e,s*.85),add(c,e,s)],[.006,.028,.026,.017].map(v=>v*1.0),m.R()<.7?0:1,5)}},
  bougain(m){for(let f=0;f<6;f++){const b=f*G,t=f?.75:.1,o=[Math.cos(b)*Math.sin(t)*.26,Math.cos(t)*.24,Math.sin(b)*Math.sin(t)*.26],d=nm(add(o,up,.12));m.tube([[0,0,0],o],[.006,.005],4,3);const g=m.ring([0,0,0],d,1),a0=m.R()*6;for(let i=0;i<3;i++){const e=g(a0+i*2.094);m.petal(o,add(d.map(v=>v*.9),e,.55),add(d.map(v=>v*.6),e,-1),.30,.24,{prof:'round',curl:.35,cup:.35,r:3,k:2})}m.tube([o,add(o,d,.15)],[.007,.01],7,4);m.bloom(add(o,d,.15),d,.05,5,{row:7,eye:0,r:1})}},
- spathe(m){const at=m.P.length/3,r=9,k=16;for(let i=0;i<=r;i++){const v=i/r;for(let e=0;e<=k;e++){const u=e/k*2-1,a=u*(Math.PI+.35*(1-v)),lip=.5+.5*Math.cos(a),w=.045+.075*v+.30*Math.pow(v,2.6)*(.62+.38*lip),y=v*(.62+.42*Math.pow(lip,1.6)*v)-.20*Math.pow(v,4)*(1-lip*.4);m.P.push(Math.cos(a)*w*(1+.55*lip*v*v),y,Math.sin(a)*w*(1-.02*u));m.U.push(v,(0+.5+u*.2)/ROWS)}}for(let i=0;i<r;i++)for(let e=0;e<k;e++){const A=at+i*(k+1)+e,B=A+k+1;m.I.push(A,A+1,B,B,A+1,B+1)}m.tube([[0,.05,0],[.0,.35,0],[.01,.62,0],[.015,.66,0]],[.026,.032,.026,.008],2,7)},
+ spathe(m){const at=m.P.length/3,r=9,k=16;for(let i=0;i<=r;i++){const v=i/r;for(let e=0;e<=k;e++){const u=e/k*2-1,a=u*(Math.PI+.35*(1-v)),lip=.5+.5*Math.cos(a),w=.045+.085*v+.36*Math.pow(v,2.5)*(.60+.40*lip),y=v*(.62+.42*Math.pow(lip,1.6)*v)-.20*Math.pow(v,4)*(1-lip*.4);m.P.push(Math.cos(a)*w*(1+.55*lip*v*v),y,Math.sin(a)*w*(1-.02*u));m.U.push(v,(0+.5+u*.2)/ROWS)}}for(let i=0;i<r;i++)for(let e=0;e<k;e++){const A=at+i*(k+1)+e,B=A+k+1;m.I.push(A,A+1,B,B,A+1,B+1)}m.tube([[0,.05,0],[.0,.35,0],[.01,.62,0],[.015,.66,0]],[.026,.032,.026,.008],2,7)},
  crane(m){const d=nm([1,.28,0]);m.tube([[0,-.02,0],[.12,.05,0],[.42,.14,0],[.86,.22,0]],[.035,.065,.045,.004],5,7);for(let f=0;f<3;f++){const x=.12+f*.11,b=[x,.10+x*.12,0];for(let i=0;i<3;i++){const s=(i-1)*.34;m.petal(b,[.22+f*.05-i*.12,1,s+.05*(f-1)],[1,-.2,s],.52-.05*f,.115,{prof:'point',curl:-.18,cup:.45,r:4,k:2})}m.petal(b,[.72,.75,.04*(f-1)],[-.7,.7,0],.40,.09,{row:1,prof:'point',cup:.7,r:4,k:2});m.petal(add(b,[.72,.75,0],.24),[.55,.75,.0],[-.7,.7,0],.17,.14,{row:1,prof:'point',cup:.3,r:2,k:2})}},
  iris(m){for(let q=0;q<2;q++)for(let i=0;i<3;i++){const a=(i+q*.5)/3*TAU;m.petal([0,.03,0],pol(a,.42),up,.52,q?.26:.33,{prof:'round',curl:.8,cup:.12,r:5,k:2});if(!q)m.petal([Math.cos(a)*.13,.115,Math.sin(a)*.13],pol(a,.2),up,.13,.08,{row:3,r:1,k:1})}for(let i=0;i<3;i++){const a=(i+.0)/3*TAU;m.petal([0,.05,0],pol(a,1.1),pol(a,-.6),.24,.09,{row:1,prof:'fan',curl:.5,r:3,k:2})}},
  plume(m){const bend=y=>[.14*y*y,y,.03*Math.sin(y*3)];m.tube([bend(0),bend(.35),bend(.7),bend(.98)],[.008,.006,.004,.001],4,3);const n=420;for(let i=0;i<n;i++){const u=(i+.5)/n,a=i*G,y=.03+.93*u,w=.22*Math.pow(Math.sin(Math.PI*Math.min(1,.10+.82*u)),.8)*(.75+m.R()*.5);m.petal(bend(y),[Math.cos(a)*.52+.12,1.0-.1*u,Math.sin(a)*.52],pol(a,-.4),w*1.6,.010+.008*m.R(),{row:m.R()<.6?0:1,prof:'thread',curl:.9+m.R()*1.1,r:3,k:1})}},
@@ -61,7 +61,7 @@ const THIN=/^(pincushion|brush|cyl|stamens|puff|plume|foxtail|poker|raceme|spike
 const geos=new Map;// lite 1 is the light version; lite 2 is for thousands of heads on a large tree: a loose tuft of petals in the outline of the head
 const TALL=/^(spike|poker|raceme|brush|cyl|pea|claw|bells|plume|foxtail|seed|scales|panicle)$/;
 function tuft(m,kind){const tall=TALL.test(kind),n=tall?24:20,w=kind==='panicle'?.24:kind==='brush'?.2:.11;for(let i=0;i<n;i++){const a=i*G,u=(i+.5)/n;if(tall){const y=.08+.88*u,r=w*(1-.75*u*u);m.petal([Math.cos(a)*r*.4,y-.05,Math.sin(a)*r*.4],[Math.cos(a),.45,Math.sin(a)],up,r*1.9+.05,w*1.5,{row:i%3?0:1,r:1,prof:'fan'})}else{const d=m.sph(i,n,.72);m.petal([d[0]*.12,.25+d[1]*.12,d[2]*.12],add(d,[m.R()-.5,m.R()-.5,m.R()-.5],.5),add(up,d,-.6),.36,.30,{row:i%3?0:1,r:1,prof:'fan'})}}}
-export function headGeo(kind,lite){const key=kind+(lite>1?'-b':lite?'-l':'');if(lite>1&&!geos.has(key)){const m=maker(kind.length*31,{on:0,w:1});tuft(m,kind);const g=new THREE.BufferGeometry;g.setAttribute('position',new THREE.Float32BufferAttribute(m.P,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(m.U,2));g.setIndex(m.I);g.computeVertexNormals();geos.set(key,g)}if(geos.has(key))return geos.get(key);const m=maker(kind.length*77+kind.charCodeAt(0),lite?{on:THIN.test(kind)?3:0,w:THIN.test(kind)?1.6:1}:null);MAKE[kind](m);const g=new THREE.BufferGeometry;g.setAttribute('position',new THREE.Float32BufferAttribute(m.P,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(m.U,2));g.setIndex(m.I);g.computeVertexNormals();geos.set(key,g);return g}
+export function headGeo(kind,lite){const key=kind+(lite>1?'-b':lite?'-l':'');if(lite>1&&!geos.has(key)){const m=maker(kind.length*31,{on:0,w:1});tuft(m,kind);const g=new THREE.BufferGeometry;g.setAttribute('position',new THREE.Float32BufferAttribute(m.P,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(m.U,2));g.setIndex(m.I);g.computeVertexNormals();geos.set(key,g)}if(geos.has(key))return geos.get(key);const m=maker(kind.length*77+kind.charCodeAt(0),lite?{on:THIN.test(kind)?3:0,w:THIN.test(kind)?1.6:1}:null);MAKE[kind](m);const g=new THREE.BufferGeometry;g.setAttribute('position',new THREE.Float32BufferAttribute(m.P,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(m.U,2));g.setIndex(m.I);g.computeVertexNormals();/* fluff has no hard faces: it takes the light as a soft body */if(/^(plume|foxtail)$/.test(kind)){const P=g.attributes.position.array,N=g.attributes.normal.array;for(let i=0;i<P.length;i+=3){const y=P[i+1],bx=kind==='plume'?.14*y*y:.30*y*y*y;let a=P[i]-bx,b=.05,c=P[i+2];const l=Math.hypot(a,c)||1e-6;a=a/l*.75+N[i]*.25;b=.62+N[i+1]*.15;c=c/l*.75+N[i+2]*.25;const q=Math.hypot(a,b,c)||1;N[i]=a/q;N[i+1]=b/q;N[i+2]=c/q}}geos.set(key,g);return g}
 // paint: a pale or deep base running to the tip colour, with fine veins; three colours are given and the rest follow
 const paints=new Map;export function paintTex(kind,a,b,c){const key=[kind,a,b,c].join();if(paints.has(key))return paints.get(key);const W=64,HR=16,H=ROWS*HR,cv=document.createElement('canvas');cv.width=W;cv.height=H;const x=cv.getContext('2d'),d=x.createImageData(W,H),C=h=>{const v=parseInt(h.slice(1),16);return[v>>16,v>>8&255,v&255]},A=C(a),B=C(b),E=C(c),dark=(v,k)=>v.map(e=>e*k),wh=(v,k)=>v.map(e=>e+(255-e)*k),R=rng(3);
   const deep=/hibis|iris/.test(kind),rows=[[deep?dark(E,.75):wh(A,.18),A,A],[wh(B,.1),B,B],[dark(E,.8),E,wh(E,.1)],[E,wh(E,.15),wh(E,.25)],[[92,112,52],[104,124,60],[112,132,70]],[dark(A,.55).map((v,i)=>v*.5+[70,84,42][i]*.5),dark(A,.7).map((v,i)=>v*.6+[96,104,58][i]*.4),dark(A,.85)],[dark(A,.55),dark(A,.6),dark(A,.65)],[[250,248,240],[250,248,240],[246,244,230]]];
@@ -71,7 +71,7 @@ const paints=new Map;export function paintTex(kind,a,b,c){const key=[kind,a,b,c]
 // what each plant carries: head, size in mm, petal, second and centre colour, then for trees and shrubs the share of the crown covered,
 // for tufts and rosettes how many stalks; stalk length against the height of the plant; which way it faces; 1 when it is grown for its flowers
 export const FL0={kind:'',a:'#eef0d8',b:'#f4f1e2',c:'#d9b13b',cover:.12,stalk:0,arms:1,bare:1};
-const T=`Protea cynaroides|protea|230|e39aa4 f7e6de f3e7dc|.16|0|up|1
+const T=`Protea cynaroides|protea|235|e58f8c f8ece2 f1ded2|.17|0|up|1
 Protea|proteacup|95|dd7c86 f3ded0 f4ead8|.10|0|up|1
 Leucospermum|pincushion|105|ee7d1f e2551c f7d24a|.26|0|up|1
 Leucadendron|bract|75|d8cf74 cfc25e 9a8a3a|.35|0|up|1
@@ -128,7 +128,7 @@ Gardenia|double|75|f8f4e6 f6efd8 efe2b0|.07|0|out|0
 Magnolia grandiflora|tulip|210|f8f4e6 f8f4e6 d8c68a|.05|0|up|0
 Magnolia|tulip|130|eab6c6 f6e2e6 c8b46a|.30|0|up|0
 Rhododendron|trumpets|130|c255a4 d277b6 7c2a68|.28|0|up|0
-Nerium|corymb|120|e8688f f0a0b8 f6d8a8|.20|0|up|1
+Nerium|trumpets|105|e8688f f0a0b8 f6d8a8|.20|0|up|1
 Prunus|corymb|55|f7dde4 f9ebee d88a9a|.9|0|out|0
 Malus|corymb|60|f8e2e6 f0b8c6 e8d060|.8|0|out|0
 Pyrus|corymb|55|fbf8f2 fbf8f2 c86a7a|.45|0|out|0
@@ -149,7 +149,7 @@ Plumeria|star|80|fbf6e8 fbf6e8 f3c83a|.2|0|up|0
 Lavandula stoechas|spike|60|6a4a9c 8a62b4 6a4a9c|.45|.20|up|1
 Lavandula|spike|70|7763b4 8f7cc6 5c4a94|.48|.24|up|1
 Salvia leucantha|spike|200|7a4a9c f0ecf4 7a4a9c|.40|.22|up|1
-Salvia rosmarinus|corymb|15|8c9bdc b9c3ee 8c9bdc|.11|0|up|1
+Salvia rosmarinus|spike|42|7f8fd8 a8b4ea 7f8fd8|.05|0|up|1
 Salvia|spike|150|4a55b8 6a74cc e8e8f4|.25|.16|up|1
 Leonotis|poker|230|ea7220 ea7220 d85a18|.12|.12|up|1
 Veronica|spike|90|8f7cc6 e2dcf0 8f7cc6|.35|0|up|1
@@ -170,7 +170,7 @@ Chrysanthemoides|daisy|32|f5c21f f5c21f d89a18|.12|.04|up|1
 Argyranthemum|daisy|45|faf8f2 faf8f2 efbe2a|.30|.08|up|1
 Arctotis|daisy|75|f6efe6 e88a3a 5a3a2a|.12|.3|up|1
 Gazania|daisy|65|f0961c f0961c 7a3a18|.12|.6|up|1
-Carpobrotus|daisy|70|e8d04a d65a9c efd060|.06|.6|up|1
+Carpobrotus|daisy|92|e8d04a d65a9c efd060|.06|.6|up|1
 Delosperma|daisy|35|d8489c d8489c efd060|.25|.6|up|1
 Lampranthus|daisy|40|d8489c d8489c efd060|.3|.6|up|1
 Drosanthemum|daisy|22|d678b4 d678b4 efd060|.35|.6|up|1
@@ -194,7 +194,7 @@ Iris|iris|100|5c56b4 7c74c8 eeb422|6|1.05|up|1
 Clivia|umbel|190|ec6a1e f09a3a f3cc4a|3|.95|up|1
 Crinum|umbel|240|f6ecee f0c0d0 e8c060|2|1.2|up|1
 Hemerocallis|trumpets|140|ee8a1e f0a83a f3cc4a|8|1.15|up|1
-Zantedeschia|spathe|190|fbf9f2 fbf9f2 efc32a|7|1.12|up|1
+Zantedeschia|spathe|160|fbf9f2 fbf9f2 efc32a|7|1.12|up|1
 Canna|trumpets|170|e2401f ea6a2a f3c83a|1|.6|up|1
 Heliconia|claw|300|d8301c e2512a f3c83a|3|.8|up|1
 Phormium|panicle|600|8a3a2a a0503a c87040|2|1.6|up|0
@@ -202,13 +202,13 @@ Xanthorrhoea|cyl|1100|d9cfa6 a89868 e8e0c0|1|.45|up|0
 Yucca|panicle|900|f6f2e4 f2ecd4 e8e4c0|1|.2|up|0
 Cordyline|panicle|700|f4efe0 f0e8d0 e8e0c0|2|.05|up|0
 Doryanthes|mop|400|c8281e c8281e 7a2a1a|1|2|up|0
-Cortaderia|plume|680|efe6d4 e6d8c0 d8c8a0|26|1.05|up|1
+Cortaderia|plume|640|c9b48e bba47e b89f78|20|1.05|up|1
 Pennisetum setaceum|foxtail|240|c08a92 d8b0b0 c8a0a0|60|.98|up|1
 Pennisetum|foxtail|170|d8c8a8 c8a890 c8a880|50|1|up|1
 Miscanthus|plume|280|dcc4a8 e8dcc4 c8a880|34|1.05|up|1
 Typha|cattail|230|5e3a1f b08a50 5e3a1f|8|1.0|up|1
 Phragmites|plume|320|a88a6a c0a888 a88a6a|30|1|up|1
-Themeda|seed|180|a8603a 8a7a3a a8603a|40|1.1|up|1
+Themeda|seed|210|a4502c 8a5a30 b06a3a|60|1.15|up|1
 Imperata|foxtail|160|f3eee2 e8e0d0 e8e0d0|40|1|up|1
 Eragrostis|seed|260|c8a878 a89060 c8a878|60|1.05|up|1
 Aristida|seed|200|cdb88a b8a070 cdb88a|50|1.05|up|1

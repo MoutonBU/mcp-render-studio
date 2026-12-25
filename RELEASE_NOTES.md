@@ -1,3 +1,13 @@
+## 1.1.034
+
+- All 68 plants on the pick page were put next to photos of the real plant, about 28 photos of each, and the ones that differed were corrected.
+- Trees: fever tree with several yellow-green limbs from low down and level layers of leaves. Umbrella thorn with a thin flat roof and open limbs under it. Weeping willow as a dome with leafy curtains of uneven length. Baobab with a domed crown on stout limbs. Frangipani with few thick branches and its leaves only at the ends. Karee airy and hanging. Japanese maple in layers. Stone pine without stray low limbs. Flamboyant, coral tree, jacaranda, sweet thorn, river red gum, real yellowwood, Natal fig, magnolia, birch, sweetgum and cypress reshaped.
+- Palms and cycads: a full round head on the Canary palm, dead leaves hanging under the crown of the cotton palm, a leaning coconut palm with hanging leaflets, rough stems and stiff leaves on cycads, and lacy fronds on tree ferns. New sliders: lowest fronds, top fronds, arch over, dead fronds, lean, swollen foot, leaflets hang or stand.
+- Shrubs are round, arching or upright by kind and no longer square. King protea, pincushion, rosemary, lavender and oleander have new flowers or a new habit.
+- Krantz aloe is a round bush of many heads. Agave has broad leaves, sour fig has fat three-sided leaves, and banana and arum lily have leaves of the right shape.
+- Grasses arch over with thin stems, and plumes are soft. Agapanthus, wild iris and flax have strap leaves that bend.
+- New slider "Level layers" under Shape, and you can type "in layers".
+
 ## 1.1.033
 
 - New tree shapes in MOT Flora, checked against laser scans of 40 real street trees. A limb now holds its line and turns up to the light, as the scanned limbs do, where ours were too crooked and hung too low. Outlines are as ragged as on the real trees, tops are a few leaders of unequal height and one side of a crown runs further than the other.

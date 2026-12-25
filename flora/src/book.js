@@ -23,7 +23,7 @@ Melia azedarach: bipinnate 330x260 s d furrow #6f6258 #46762c h:.3/0/.8 y:3.4 b4
 Peltophorum africanum: bipinnate 140x105 s s furrow #6a6055 #6f8c50 h:.3/.2/.3 b6x14:7.5x2.4
 Peltophorum pterocarpum: bipinnate 320x210 s s smooth #8d8678 #47752f h:.3/.3/.5 b9x14:17x7
 Jacaranda mimosifolia: bipinnate 350x190 o d blocks #57473b #6a9447 h:.25/.3/.5 b17x18:10x3.4:jac
-Delonix regia: bipinnate 400x210 s d smooth #9b9484 #5c8a38 h:.15/.8/.5 b16x25:9x3.6
+Delonix regia: bipinnate 400x210 s d smooth #9b9484 #4a7030 h:.15/.8/.5 b16x25:9x3.6
 Gleditsia triacanthos: pinnate 165x62 s d scale #6f665b #739846 h:.25/.4/.2 p12:29x10:elliptic:n
 Robinia pseudoacacia: pinnate 210x88 s d oak #6e6152 #6a9148 h:.3/.3/.2 p8:42x21:elliptic:t
 Vachellia karroo: bipinnate 42x38 s s furrow #4b4037 #587c38 b3x11:4.6x1.4 y:7
@@ -76,7 +76,7 @@ Wisteria sinensis: pinnate 270x130 s d smooth #8a8070 #68943f h:.6/0/.3 p6:68x25
 Erythrina lysistemon: palmate 200x182 s d smooth #a39d86 #55803a h:.35/0/.6 y:2.8 f3:111x97:ovate
 Erythrina caffra: palmate 205x184 s d smooth #a39d86 #55803a h:.35/0/.6 y:3 f3:112x97:ovate
 Erythrina crista-galli: palmate 190x150 s d furrow #7a6d5e #588a3a h:.3/0/.4 f3:95x48:elliptic
-Searsia lancea: palmate 140x112 s e blocks #54483d #47682e h:.55/0/.1 f3:104x11:lanceolate
+Searsia lancea: palmate 140x112 s e blocks #54483d #6e8748 h:.55/0/.1 y:4.4 f3:104x11:lanceolate
 Searsia pendulina: palmate 72x56 s e blocks #6a5e52 #5b853a h:.75/0/.1 f3:50x9:lanceolate
 Searsia crenata: palmate 27x28 s e grey #5f554a #3f642b h:.05/0/.2 y:5 f3:22x11:obovate
 Searsia glauca: palmate 33x36 s e grey #5f554a #58764b h:.05/0/.2 y:4.4 f3:24x16:obovate
@@ -149,7 +149,7 @@ Plumbago auriculata: obovate 46x17 s s smooth #8a8a5c #7a9f4d h:.15/0/.2 y:3.6
 Polygala myrtifolia: elliptic 36x11 s e smooth #857a68 #5f7f45 h:.05/0/.1 y:4
 Gymnosporia buxifolia: obovate 42x20 s e grey #6f665a #55783a h:.05/0/.5
 Protea repens: lanceolate 105x11 s e smooth #7b675a #5d8040 h:0/0/.6
-Protea cynaroides: elliptic 200x95 s e smooth #8a5a4a #557a42 h:0/0/.7
+Protea cynaroides: round 165x120 s e smooth #8f4a3c #4f7440 h:0/0/.7
 Protea neriifolia: lanceolate 145x26 s e smooth #7b675a #5f8245 h:0/0/.6
 Protea nitida: elliptic 135x45 s e furrow #b5afa2 #8ba192 h:0/0/.8
 Protea caffra: elliptic 165x32 s e scale #3f3a35 #70906a h:.05/0/.9
@@ -209,7 +209,7 @@ Populus nigra: heart 72x74 s d oak #7a7267 #55802f h:.4/0/.2
 Populus deltoides: heart 100x98 s d oak #857d71 #5a8a34 h:.5/0/.3
 Populus simonii: ovate 88x46 s d oak #a09a8c #5a8a34 h:.4/0/.2
 Salix mucronata: lanceolate 100x16 s s willow #847568 #6b9142 h:.6/0/0
-Salix babylonica: lanceolate 125x13 s d willow #847568 #7a9c46 h:1/0/0
+Salix babylonica: lanceolate 125x13 s d willow #847568 #90ad4c h:1/0/0
 Ulmus parvifolia: serrate 42x20 a s zelkova #9a846e #3f6d2a h:.25/.8/0
 Zelkova serrata: serrate 75x32 a d zelkova #9a846e #4c7330 h:.2/.85/0
 Combretum erythrophyllum: elliptic 85x34 o d peel #b3a488 #5a7d38 h:.35/0/.2

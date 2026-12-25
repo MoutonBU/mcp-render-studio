@@ -45,7 +45,7 @@ Olea europaea:.16 .5 2.3 2.3
 Olea:.15 .5 2.3 2.2
 Olea capensis:.15 .5 2.3 2.2 10x8
 Podocarpus:.1 .36 1.5 2.5 | trunk=.9,n=24,a0=74,a1=40
-Podocarpus latifolius:.1 .36 1.5 2.5 12x6.5 | trunk=.9,n=24,a0=74,a1=40
+Podocarpus latifolius:.12 .44 1.75 2.4 11x7.6 | trunk=.6,fork=.6,main=4,clump=.3,wob=.26
 Podocarpus henkelii:.06 .3 1.35 2.9 | trunk=.93,n=28,a0=84,a1=44
 Afrocarpus falcatus:.16 .5 2.1 2.3 16x11.5
 Harpephyllum caffrum:.2 .54 2.8 2.4 12x11 | trunk=.46,n=11,a0=60,a1=22,bend=.6,squash=1.3,up=.34,lobes=78,lobe=.165
@@ -67,14 +67,14 @@ Ilex mitis:.15 .45 1.8 2.3 12x8.5
 Halleria:.05 .52 2.3 2.5
 Dais:.2 .6 2.7 2 | trunk=.34,n=8,a0=54,a1=24
 Calodendrum capense,Calodendrum:.2 .5 2.5 2.4 8x8 | trunk=.42,n=11
-Erythrina caffra:.2 .56 2.8 2.1 11x12.5 | trunk=.3,n=7,a0=70,a1=34,lobes=48,lobe=.22,gap=1.3
-Erythrina lysistemon:.22 .58 2.6 2 8x8 | trunk=.28,n=6,a0=62,a1=30,lobes=40,lobe=.22,gap=1.4
+Erythrina caffra:.2 .54 2.6 2.1 11x12.5 | trunk=.28,fork=.65,main=6,wob=.36,clump=.4
+Erythrina lysistemon:.22 .56 2.4 2 8x8.5 | trunk=.28,fork=.65,main=5,wob=.36,clump=.45,airy=.6
 Erythrina:.22 .56 2.6 2
-Vachellia karroo:.06 .50 2.3 2.3 6.5x7.6 | fork=.1
-Vachellia xanthophloea:.38 .6 2.5 1.8 | trunk=.42,n=8,a0=52,a1=26,bend=.1,lobes=70,lobe=.17,gap=1.35,squash=.62,deep=.3
-Vachellia tortilis:.62 .80 4.2 2.2 5.5x9 | trunk=.42,n=7,a0=56,a1=36,squash=.36
+Vachellia karroo:.16 .54 2.3 1.9 6.5x7.6 | trunk=.3,fork=.5,main=5,airy=.8,clump=.55,lay=.5,wob=.34,dense=.66
+Vachellia xanthophloea:.3 .62 2.7 1.6 14x13 | trunk=.24,fork=.5,main=4,airy=.95,clump=.75,lay=.75,dense=.6,wob=.3
+Vachellia tortilis:.78 .4 2.4 4 5.5x10 | trunk=.3,fork=.8,main=6,airy=.8,clump=.55,lay=1,dense=.7,wob=.3,hem=.03
 Vachellia erioloba:.24 .54 2.6 2.1 | bend=-.15
-Vachellia sieberiana:.4 .68 3.6 1.5 | squash=.4
+Vachellia sieberiana:.6 .42 2.5 3 | trunk=.3,fork=.7,main=6,airy=.75,clump=.4,lay=1,dense=.8,wob=.3,hem=.08
 Vachellia:.3 .6 2.7 1.7
 Senegalia galpinii:.2 .54 2.4 2
 Senegalia:.3 .62 2.8 1.7
@@ -82,12 +82,13 @@ Albizia:.36 .68 3.2 1.5
 Acacia:.18 .46 2.1 2.2
 Combretum erythrophyllum:.12 .52 2.4 2.5
 Combretum:.16 .52 2.2 2.2
+Searsia lancea:.2 .45 2.1 2.3 6x6.6 | trunk=.28,fork=.7,main=5,airy=.75,clump=.7,weep=.16,dense=.68,wob=.36
 Schotia:.12 .5 2.4 2.7
 Bolusanthus:.2 .42 1.6 2.5
 Tarchonanthus camphoratus,Tarchonanthus:.06 .52 2.1 2.5 5x4.5
 Brachylaena:.06 .45 1.9 2.6
 Buddleja saligna:.06 .48 2.1 2.8 | weep=.1
-Buddleja:.02 .48 2.1 2.7
+Buddleja:.02 .5 2.1 2.2
 Dodonaea:.02 .48 2.1 2.7
 Syzygium cordatum:.18 .5 2.5 2.5
 Syzygium paniculatum:.06 .38 1.7 2.9 9x5.5
@@ -95,22 +96,24 @@ Syzygium:.12 .46 2.1 2.5
 Leucadendron argenteum:.12 .42 1.7 2.4 | trunk=.7,n=16,a0=44,a1=24
 Leucadendron:.02 .56 2.3 2.2
 Leucospermum conocarpodendron:.1 .5 2.8 2.8
-Leucospermum cordifolium:.02 .42 2.5 3.2 1.5x1.5
+Leucospermum cordifolium:.02 .38 2.1 2.6 1.3x1.8
 Leucospermum:.02 .42 2.5 3.2
 Protea nitida:.24 .56 2.3 1.9
 Protea cynaroides:.01 .55 2.2 2
 Protea:.02 .5 2.3 2.4
-Portulacaria:.01 .45 2.4 3.2
+Portulacaria:.01 .42 2.1 2.6 2.2x2.6 | clump=.5,airy=.5,wob=.4
 Aloidendron dichotomum:.44 .5 2.7 2.1 5x4.5
 Aloidendron:.42 .52 2.6 2.1
-Carissa:.01 .45 2.6 3.6
-Tecoma:.01 .5 2.2 2.8
+Carissa:.01 .38 2.1 2.7 1.8x2.3
+Tecoma:.01 .5 2.2 2.4
+Tecomaria:.01 .42 1.95 2.1 2.3x2.8 | airy=.6,clump=.3
+Plumbago:.01 .4 1.9 2.1 1.7x2.5 | airy=.5,weep=.08
 Cussonia:.52 .5 2.5 2.4 | trunk=.62,n=7,a0=50,a1=20,lobes=9,lobe=.42,gap=1.3,limbs=4,pads=3,pad=1.5
 Dombeya:.2 .52 2.3 2.2
 Ziziphus:.18 .5 2.3 2.4 | bend=-.35
 Pappea:.15 .52 2.5 2.5
 Peltophorum:.22 .55 2.6 2.1 | trunk=.32,n=8,a0=62,a1=32
-Ficus natalensis,Ficus lutea:.12 .48 2.7 2.9
+Ficus natalensis,Ficus lutea:.14 .48 2.5 2.7 | trunk=.24,fork=.6,main=6,clump=.2,wob=.34
 Ficus sur,Ficus sycomorus:.16 .5 2.5 2.4
 Ficus benjamina:.14 .48 2.7 3.1
 Ficus elastica:.1 .48 2.5 2.8
@@ -121,12 +124,12 @@ Nuxia:.15 .48 2.1 2.3
 Ptaeroxylon:.18 .42 1.6 2.3
 Rothmannia,Heteropyxis:.17 .44 1.9 2.3
 Pittosporum:.12 .48 2.2 2.5
-Euclea,Gymnosporia,Maytenus,Morella,Cassine:.02 .48 2.3 2.8
+Euclea,Gymnosporia,Maytenus,Morella,Cassine:.02 .46 2.15 2.5
 Salix mucronata:.12 .5 2.1 2.5 | weep=.14
-Salix babylonica:.1 .5 2.5 3.8 11x11.5
+Salix babylonica:.36 .32 1.9 2.2 10.5x11.5 | trunk=.4,fork=.85,main=6,weep=.5,clump=.5,wob=.3
 Salix:.12 .48 2.1 2.4
 Kigelia:.18 .5 2.4 2.4
-Adansonia:.42 .72 2.7 1.3 | fork=1.1,main=7,sway=.012
+Adansonia:.42 .42 2 2.3 | trunk=.62,fork=1.1,main=8,eq=.8,a0=80,a1=30,wob=.42,clump=.25,sway=.012
 Diospyros:.15 .48 2.3 2.5
 Brabejum:.04 .5 2.3 2.7
 Quercus robur:.16 .45 2.4 2.5 17x15.5
@@ -136,23 +139,24 @@ Quercus ilex:.14 .5 2.5 2.6
 Quercus suber:.2 .5 2.4 2.3 10x10
 Quercus:.18 .46 2.2 2.3
 Platanus:.2 .46 2.1 2.4
-Jacaranda:.26 .6 2.5 1.8
+Jacaranda:.24 .52 2.3 1.9 | trunk=.28,fork=.75,main=5,wob=.4,clump=.55,lay=.5
 Tipuana:.24 .58 2.9 2.1
 Schinus molle:.1 .48 2.3 3.4 | weep=.34
 Schinus terebinthifolia:.16 .5 2.4 2.6 | weep=.03
-Liquidambar:.12 .28 1.35 2.6 | trunk=.95,n=30,a0=78,a1=40
+Liquidambar:.12 .3 1.25 2.6 | trunk=.95,n=30,a0=78,a1=40,dome=.13
 Populus nigra:.1 .46 1.9 2.4
 Populus simonii:.15 .42 1.6 2.3
 Populus:.16 .48 2 2.2
-Betula:.16 .38 1.5 2.4
-Acer palmatum:.16 .58 2.6 1.8 5x5.5
+Betula pendula:.14 .36 1.35 2.2 | clump=.5,airy=.82,dome=.22,weep=.2
+Betula:.14 .36 1.35 2.2 | clump=.45,airy=.8,dome=.2
+Acer palmatum:.17 .54 2.4 2 4.5x5.6 | trunk=.16,fork=.8,main=6,lay=1,airy=.85,clump=.75,wob=.32
 Acer:.17 .46 2.2 2.3
 Fraxinus:.18 .48 2.2 2.2
 Ulmus parvifolia:.2 .58 2.5 1.9
 Ulmus:.2 .6 2.4 1.7
 Zelkova:.2 .64 2.4 1.55
 Cinnamomum:.18 .5 2.5 2.4
-Magnolia grandiflora:.08 .3 1.45 2.9 | trunk=.9,n=24,a0=74,a1=40
+Magnolia grandiflora:.07 .34 1.45 2.7 11x8.5 | trunk=.9,n=24,a0=74,a1=40,dome=.13,clump=.2
 Magnolia:.1 .5 2.2 2.3
 Lagerstroemia:.22 .64 2.4 1.55 | trunk=.12,n=6,a0=32,a1=14
 Prunus cerasifera:.2 .56 2.4 2
@@ -163,7 +167,7 @@ Eriobotrya:.18 .52 2.5 2.5 | trunk=.3,n=8,a0=58,a1=26
 Mangifera:.12 .46 2.5 2.9
 Persea:.14 .48 2.2 2.5
 Eucalyptus globulus:.34 .55 1.9 1.8
-Eucalyptus camaldulensis:.24 .55 2.4 1.9
+Eucalyptus camaldulensis:.2 .54 2.2 1.9 22x20 | trunk=.34,fork=.5,main=5,airy=.85,clump=.88,dense=.8,wild=1.4,wob=.4,weep=.06
 Eucalyptus cladocalyx:.46 .66 2.7 1.5 24x13 | trunk=.5,n=7,a0=36,a1=18,lobes=20,lobe=.24,gap=1.4,squash=.6
 Eucalyptus:.3 .57 2.2 1.8
 Corymbia ficifolia:.22 .52 2.5 2.4
@@ -172,7 +176,7 @@ Callistemon viminalis:.14 .5 2.3 2.9 5.5x4.8 | weep=.32
 Callistemon:.12 .5 2.2 2.5
 Melaleuca:.18 .45 1.8 2.4
 Metrosideros:.12 .5 2.6 2.6 | trunk=.16,n=7,a0=48,a1=22
-Pinus pinea:.58 .34 2.4 5.5 14x13 | trunk=.64,n=10,a0=56,a1=36,squash=.55
+Pinus pinea:.6 .34 2.2 5 14x13 | trunk=.62,fork=1,main=8,eq=.8,a0=56,a1=36,hem=.05,clump=.4
 Pinus pinaster:.42 .4 1.9 2.4 18x9
 Pinus radiata:.16 .24 1.45 2.8
 Pinus halepensis:.24 .5 2.2 2.2
@@ -180,7 +184,7 @@ Pinus canariensis:.12 .16 1.12 2.8
 Pinus sylvestris:.32 .5 2.2 2.1
 Pinus brutia:.2 .4 1.9 2.3
 Pinus:.12 .16 1.15 2.8
-Cupressus sempervirens:.02 .4 1.9 4.5
+Cupressus sempervirens:.02 .36 1.45 4
 Cupressus macrocarpa:.08 .3 1.7 2.9
 Cupressus:.05 .22 1.3 3.2
 Juniperus:.02 .3 1.5 3.2
@@ -199,7 +203,7 @@ Larix:.08 .1 1.1 3
 Taxodium,Metasequoia:.07 .12 1.12 3.2 | n=105
 Sequoia,Sequoiadendron:.08 .12 1.15 3.2
 Taxus:.02 .4 1.9 3
-Delonix:.36 .66 3.5 1.65
+Delonix:.44 .45 2.5 3 9x12.5 | trunk=.3,fork=.6,main=5,lay=.8,clump=.45,wob=.36,hem=.1
 Bauhinia variegata:.18 .54 2.3 2.1 7x7.5
 Bauhinia:.2 .52 2.4 2.3
 Brachychiton acerifolius:.16 .32 1.5 2.5 13x6 | trunk=.92,n=22,a0=70,a1=40
@@ -223,17 +227,20 @@ Pistacia:.2 .54 2.4 2.1
 Cercis siliquastrum:.14 .54 2.3 2 7.5x8
 Cercis:.16 .54 2.3 2.1
 Parkinsonia:.22 .56 2.4 2
-Plumeria:.3 .66 2.7 1.55 | trunk=.24,n=5,a0=52,a1=30
-Nerium:.01 .56 2.3 2.4
-Hibiscus:.02 .5 2.2 2.7
-Buxus:.01 .45 2.5 3.8
+Plumeria:.26 .5 2.2 1.8 4x4.6 | trunk=.2,fork=.9,main=5,eq=1,dense=.028,wob=.4,wild=.4,skin=.9
+Nerium:.01 .62 2.2 1.55 3x3 | a0=34,a1=10,airy=.4
+Hibiscus:.02 .48 2.1 2.3
+Buxus:.01 .4 2.1 2.5 | full=1,wob=.2
 Aesculus:.14 .42 2.2 2.8
 Liriodendron:.15 .4 1.7 2.5
 Lophostemon:.2 .48 2.1 2.5
-Rosa,Lavandula,Salvia:.01 .56 2.4 2.4`;
+Rosa,Salvia:.01 .56 2.4 2.1
+Lavandula:.01 .34 2.05 2.8 | full=1,a0=44,a1=8
+Salvia rosmarinus:.01 .42 2.1 2.4 | full=1,a0=40,a1=8,airy=.45
+Westringia,Coleonema,Metalasia,Phylica,Erica:.01 .46 2.1 2.2 | full=1`;
 const S=new Map;for(const r of T.split('\n')){const i=r.indexOf(':'),[a,f]=r.slice(i+1).split('|'),w=a.trim().split(/\s+/),e={b:+w[0],m:+w[1],u:+w[2],l:+w[3]};if(w[4]){const[h,c]=w[4].split('x').map(Number);e.H=h;e.W=c}if(f)e.arch=Object.fromEntries(f.trim().split(',').map(s=>{const[k,v]=s.split('=');return[k,+v]}));for(const n of r.slice(0,i).split(','))S.set(n.trim(),e)}
 // by crown kind, for every other plant
-export const SILD={round:[.14,.48,2.2,2.3],spread:[.18,.48,2.6,2.6],oval:[.12,.42,1.9,2.3],vase:[.2,.64,2.4,1.55],column:[.04,.45,2.6,3.4],cone:[.05,.1,1.08,3],open:[.34,.57,2.3,1.8],weep:[.08,.47,2.4,3.1],flat:[.42,.66,3.3,1.6],bush:[.01,.46,2.3,3]};
+export const SILD={round:[.14,.48,2.2,2.3],spread:[.18,.48,2.6,2.6],oval:[.12,.42,1.9,2.3],vase:[.2,.64,2.4,1.55],column:[.04,.45,2.6,3.4],cone:[.05,.1,1.08,3],open:[.34,.57,2.3,1.8],weep:[.08,.47,2.4,3.1],flat:[.42,.66,3.3,1.6],bush:[.01,.42,2.1,2.5]};
 export const silK=k=>{const d=SILD[k]||SILD.round;return{b:d[0],m:d[1],u:d[2],l:d[3]}};
 export const measured=n=>U.get(n)||null;
 // the outline for a plant; `own` tells whether the species or its genus is in the table

@@ -27,6 +27,7 @@ const A=[
  ['straight\\w*|upright|reguit\\w*|regop','straighter',(c,s)=>{c.add('arch.sway',-.09*s,0,.4);c.add('arch.wob',-.1*s,0,.6)}],
  ['wild\\w*|ragged|uneven|natural|rowwe?r?|ongelyk','a wilder outline',(c,s)=>c.add('arch.wild',.45*s,0,2)],
  ['neat\\w*|tidy|tidier|even\\b|smooth\\w*|netjies\\w*|gelyk','a neater outline',(c,s)=>c.add('arch.wild',-.5*s,0,2)],
+ ['(?:in )?(?:level |flat )?(?:layers?|layered|shelves|lae|etages?)\\b','leaves in level layers',(c,s)=>{c.add('arch.lay',.6*s,0,1.5);c.add('arch.clump',.25*s,0,1)}],
  ['heav(?:y|ier) (?:limbs?|branches)|sag\\w*|swaar\\w*|hangende takke','heavier limbs',(c,s)=>c.add('arch.sag',.5*s,0,2)],
  ['clumps?|clumpy|layered|polle|bolle|lae','leaves in clumps',(c,s)=>c.add('arch.clump',.35*s,0,1)],
  ['storm\\w*|broken|damaged|gebreek\\w*|beskadig\\w*','storm damage',(c,s)=>c.add('arch.storm',.35*s,0,1)],
