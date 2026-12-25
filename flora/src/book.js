@@ -22,7 +22,7 @@ Sclerocarya birrea: pinnate 250x100 s d blocks #8f8578 #5a7f3c h:.25/0/1 y:2.6 p
 Melia azedarach: bipinnate 330x260 s d furrow #6f6258 #46762c h:.3/0/.8 y:3.4 b4x3:48x19:serrate
 Peltophorum africanum: bipinnate 140x105 s s furrow #6a6055 #6f8c50 h:.3/.2/.3 b6x14:7.5x2.4
 Peltophorum pterocarpum: bipinnate 320x210 s s smooth #8d8678 #47752f h:.3/.3/.5 b9x14:17x7
-Jacaranda mimosifolia: bipinnate 350x190 o d blocks #7a6a55 #6a9447 h:.25/.3/.5 b17x18:10x3.4:jac
+Jacaranda mimosifolia: bipinnate 350x190 o d blocks #57473b #6a9447 h:.25/.3/.5 b17x18:10x3.4:jac
 Delonix regia: bipinnate 400x210 s d smooth #9b9484 #5c8a38 h:.15/.8/.5 b16x25:9x3.6
 Gleditsia triacanthos: pinnate 165x62 s d scale #6f665b #739846 h:.25/.4/.2 p12:29x10:elliptic:n
 Robinia pseudoacacia: pinnate 210x88 s d oak #6e6152 #6a9148 h:.3/.3/.2 p8:42x21:elliptic:t
