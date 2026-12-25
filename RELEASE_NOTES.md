@@ -1,5 +1,14 @@
 ## 1.1.032
 
+- MOT Flora has a new interface of its own, made to be easy. **Simple** shows eight steps on the left: Plant, Size, Shape, Leaves, Bark, Season, Extras and Scene. Each has only the settings that matter most, in plain words, with pictures to pick from: 68 plants, ten crowns, fifteen leaves and all the barks. A search box finds the other 21 000 plants. **All controls** brings back every setting, with a map of the parts of the plant under the view.
+- Bark no longer repeats. Every patch reads its own place in the scan, with weather and lichen over it, in the view, in Real light and in the exported textures.
+- Vines hang from the branches and climb the trunk, with leaves or as bare ropes: Extras, Vines on the tree.
+- Leaves in the deep shade inside a crown can drop, as on a real tree: Shape, Leaves in the shade inside.
+- Prune now cuts branches off, or makes them smaller or bigger, along the line you draw.
+- Autumn runs from the first yellow leaf to a bare tree with one slider.
+- Plain grey or white behind the plant, for a clean look at shape and colour.
+- Export is now sorted by program. New: OBJ with textures and a DXF plan symbol for ArchiCAD, SketchUp, 3ds Max and Rhino, and cut-out pictures with no background: this view, front, side and from above, with their true width in the file name.
+- Grasses grow in tufts of tillers with old straw between the green and a colour for each kind. Restios, hydrangea, king protea, rosemary, banana and low ground covers were redone, and blue fescue was added.
 - MOT Flora has a new view. Plants stand in a photographed park near Pretoria instead of on a plain green lawn, with the measured light of that park, its clouds and trees around them and real blades of grass at their feet.
 - Light as outside: as soon as you stop moving, the view gathers light from the sun and the whole sky, pass by pass, with a shadow for each piece of sky. After a few seconds shade is soft, crowns have depth and leaves glow against the sun. It starts again when you turn the view or change something.
 - Colours keep the tone of a photo instead of the hard contrast of a game. The path tracer stands in the same park and shows the same colours.
@@ -7,10 +16,10 @@
 - Leaves sit on long shoots that run out to the light, so a crown has a ragged edge instead of round balls of leaves. Feathered leaves of thorn trees are drawn at their true size and in full number, with the small feathers clear of each other. The sweet thorn was matched to a photo of a real one: it forks at the ground and its crown hangs low.
 - Shrubs come up as many stems from the ground and are leafy to the foot.
 - Stems are no longer perfectly round: they have hollows, swellings and uneven root ridges. Trees with a wide crown get a stem thick enough to carry it, and young birch branches are dark instead of white.
-- Generation, "Crown, how it grows" has two new sliders: where the stem forks, and how long the clear limb between forks is.
+- "Crown, how it grows" has two new sliders: where the stem forks, and how long the clear limb between forks is.
 - Bark keeps its relief round the forks and is no longer too pale. Date palms and jelly palms have the diamond scars of their old leaves, and palm trunks no longer swell at the foot.
 - Leaves of all plants are equally bright under the same light. Palm fronds and pine needles were too bright.
-- The wind now waits until you press Play wind, and the grey figure is off until you press Person.
+- The wind now waits until you press Wind, and the grey figure is off until you press Person.
 - "Send the picture to the workspace" gathers light first.
 
 ## 1.1.031

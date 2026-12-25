@@ -22,13 +22,13 @@ const maker=(seed,lite)=>{const P=[],U=[],I=[],R=rng(seed);let nth=0;
 const up=[0,1,0],pol=(a,y=0)=>[Math.cos(a),y,Math.sin(a)];
 const MAKE={
  daisy(m){const n=17;for(let i=0;i<n;i++){const a=i/n*TAU+m.R()*.08;m.petal([Math.cos(a)*.1,.02,Math.sin(a)*.1],pol(a,.16+m.R()*.1),up,.4,.125,{curl:.28+m.R()*.2,prof:'strap',r:3,k:1})}m.ball([0,.015,0],.13,.07,2,10,4,0);for(let i=0;i<10;i++)m.petal([0,-.03,0],pol(i*.628,.1),[0,-1,0],.13,.07,{row:4,r:1,k:1})},
- protea(m,cup){const n=15,o=cup?.42:1;for(let q=0;q<4;q++)for(let i=0;i<n;i++){const a=(i+q*.5)/n*TAU,s=[.26,.50,.60,.58][q],t=[1.35,1.02,.78,.56][q]*o,r=.15;m.petal([Math.cos(a)*r*(1-q*.05),.02+q*.022,Math.sin(a)*r*(1-q*.05)],[Math.cos(a)*Math.sin(t),Math.cos(t),Math.sin(a)*Math.sin(t)],[-Math.cos(a),.25,-Math.sin(a)],s*(cup?1.25:1),.135+q*.012,{row:q<1?5:0,prof:'point',curl:cup?-.25:-.30+q*.05,cup:.35,r:4,k:2})}
-  for(let i=0;i<110;i++){const u=Math.sqrt((i+.5)/110),a=i*G,r=.11*u;m.petal([Math.cos(a)*r,.05,Math.sin(a)*r],[Math.cos(a)*u*.55,1,Math.sin(a)*u*.55],pol(a),(cup?.56:.42)*(1-.40*u*u)*(.94+m.R()*.12),.026,{row:i%3?2:1,prof:'strap',curl:.75*u,r:3,k:1})}},
+ protea(m,cup){/* rows of pointed bracts round a tight dome of hundreds of flowers */const o=cup?.42:1,R=m.R,Q=cup?[[14,.30,1.30,.12],[14,.52,1.0,.13],[13,.62,.78,.14],[12,.60,.58,.13]]:[[16,.20,1.42,.10],[16,.36,1.22,.115],[15,.50,1.00,.13],[14,.58,.80,.14],[13,.58,.60,.135]];Q.forEach(([n,s,t0,w],q)=>{for(let i=0;i<n;i++){const a=(i+q*.5)/n*TAU+(R()-.5)*.10,t=t0*o+(R()-.5)*.09,r=.17-q*.008,l=s*(.93+.14*R())*(cup?1.25:1);m.petal([Math.cos(a)*r,.02+q*.022,Math.sin(a)*r],[Math.cos(a)*Math.sin(t),Math.cos(t),Math.sin(a)*Math.sin(t)],[-Math.cos(a),.25,-Math.sin(a)],l,w,{row:q<1?5:0,prof:'point',curl:(cup?-.25:-.42+q*.06)+(R()-.5)*.12,cup:.42,r:4,k:2})}});
+  const N=cup?120:210;if(!cup)m.ball([0,.10,0],.135,.15,1,14,6,0);for(let i=0;i<N;i++){const u=Math.sqrt((i+.5)/N),a=i*G,r=(cup?.11:.145)*u,e=u*(cup?.55:.95),l=(cup?.56*(1-.40*u*u):.27-.05*u*u)*(.94+R()*.12);m.petal([Math.cos(a)*r,cup?.05:.06+.10*Math.sqrt(1-u*u),Math.sin(a)*r],[Math.cos(a)*Math.sin(e),Math.cos(e),Math.sin(a)*Math.sin(e)],pol(a),l,cup?.026:.017,{row:i%4?1:2,prof:'strap',curl:cup?.75*u:-.55*(1-u*.6),r:3,k:1})}},
  proteacup(m){MAKE.protea(m,1)},
  pincushion(m){m.ball([0,.12,0],.13,.12,5,8,4);for(let i=0;i<120;i++){const d=m.sph(i,120,.62),k=.36+m.R()*.05,p=m.petal([d[0]*.1,.12+d[1]*.1,d[2]*.1],[d[0],d[1]+.12,d[2]],add(up,d,-.5),k,.017,{prof:'strap',curl:-.55-m.R()*.3,r:3,k:1});m.petal(p,add(d,up,.6),d,.035,.034,{row:3,r:1,k:1})}for(let i=0;i<40;i++){const d=m.sph(i,40,.6);m.petal([d[0]*.12,.12+d[1]*.12,d[2]*.12],add(d,[m.R()-.5,m.R()-.5,m.R()-.5],.8),up,.15,.022,{row:1,curl:1.8,prof:'strap',r:3,k:1})}},
  bract(m){for(let q=0;q<3;q++)for(let i=0;i<9;i++){const a=(i+q*.37)/9*TAU,t=[1.15,.85,.5][q];m.petal([0,.04+q*.05,0],[Math.cos(a)*Math.sin(t),Math.cos(t),Math.sin(a)*Math.sin(t)],[-Math.cos(a)*.8,.8,-Math.sin(a)*.8],[.55,.5,.4][q],.17,{prof:'point',curl:-.3,cup:.3,r:3,k:2})}m.ball([0,.2,0],.085,.12,2,8,5)},
  umbel(m){const n=34;for(let i=0;i<n;i++){const d=nm(add(m.sph(i,n,.78),[m.R()-.5,m.R()-.5,m.R()-.5],.22)),L=.30+m.R()*.05,e=nm(add(d,up,-.10)),p=add([0,0,0],d,L);m.tube([[0,0,0],add([0,0,0],d,L*.55),p],[.006,.005,.006],4,3);m.horn(p,add(e,up,.05),.23,6,{flare:.62,neck:.42,w:.42,r0:.05,r1:.13})}},
- mop(m){const n=120;for(let i=0;i<n;i++){const d=m.sph(i,n,.8),k=.94+m.R()*.1;m.bloom([d[0]*.47*k,.1+.36*(d[1]*k+.75)*.62+.0,d[2]*.47*k],add(d,[m.R()-.5,m.R()-.5,m.R()-.5],.35),.19,4,{open:1.45,curl:-.15,w:.85,row:m.R()<.7?0:1})}m.ball([0,.3,0],.36,.24,6,10,6)},
+ mop(m){/* florets of four sepals, crowded and pushing over each other into an uneven dome */const n=170,R=m.R,b=[0,1,2].map(()=>R()*6);for(let i=0;i<n;i++){const d=m.sph(i,n,.80),k=(.80+.30*R())*(1+.07*Math.sin(d[0]*5+b[0])*Math.sin(d[1]*4+b[1])*Math.sin(d[2]*5+b[2])*2),t=add(d,[R()-.5,R()-.5,R()-.5],.75);m.bloom([d[0]*.45*k,.1+.33*(d[1]*k+.75)*.62,d[2]*.45*k],t,.135+.05*R(),4,{open:1.18+.35*R(),curl:-.25-.3*R(),w:.92,row:R()<.86?0:1})}m.ball([0,.28,0],.32,.20,4,10,6)},
  corymb(m,n=30){for(let i=0;i<n;i++){const u=Math.sqrt((i+.5)/n),a=i*G,p=[Math.cos(a)*u*.44,.36-.16*u*u+m.R()*.04,Math.sin(a)*u*.44];m.tube([[0,0,0],mix([0,0,0],p,.6),p],[.007,.005,.005],4,3);m.bloom(p,[Math.cos(a)*u*.6,1,Math.sin(a)*u*.6],.2,5,{open:1.35,curl:.15})}},
  spike(m){m.tube([[0,0,0],[0,.5,0],[0,.98,0]],[.012,.01,.004],4,4);const n=78;for(let i=0;i<n;i++){const u=(i+.5)/n,a=i*G,y=.1+.88*u,r=.075*(1-.72*u*u);m.petal([0,y-.02,0],[Math.cos(a)*1,.75,Math.sin(a)],up,r*1.2,.045,{row:5,prof:'point',r:1,k:1});m.bloom([Math.cos(a)*r,y,Math.sin(a)*r],[Math.cos(a),.35,Math.sin(a)],.085*(1-.4*u),4,{open:.95,curl:.5,eye:0,row:m.R()<.75?0:1})}},
  poker(m){m.tube([[0,0,0],[0,.5,0],[0,.97,0]],[.014,.012,.004],4,4);const n=120;for(let i=0;i<n;i++){const u=(i+.5)/n,a=i*G,y=.06+.9*u,r=.03,dn=-.95+1.5*u,L=.17*(1-.55*u);m.tube([[Math.cos(a)*r,y,Math.sin(a)*r],[Math.cos(a)*(r+L*.55),y+L*.45*dn,Math.sin(a)*(r+L*.55)],[Math.cos(a)*(r+L*.78),y+L*(dn-.2),Math.sin(a)*(r+L*.78)]],[.009,.014,.013],u<.32?1:0,4)}},
@@ -71,7 +71,7 @@ const paints=new Map;export function paintTex(kind,a,b,c){const key=[kind,a,b,c]
 // what each plant carries: head, size in mm, petal, second and centre colour, then for trees and shrubs the share of the crown covered,
 // for tufts and rosettes how many stalks; stalk length against the height of the plant; which way it faces; 1 when it is grown for its flowers
 export const FL0={kind:'',a:'#eef0d8',b:'#f4f1e2',c:'#d9b13b',cover:.12,stalk:0,arms:1,bare:1};
-const T=`Protea cynaroides|protea|230|e9a7ad f6ddd2 f3ece0|.16|0|up|1
+const T=`Protea cynaroides|protea|230|e39aa4 f7e6de f3e7dc|.16|0|up|1
 Protea|proteacup|95|dd7c86 f3ded0 f4ead8|.10|0|up|1
 Leucospermum|pincushion|105|ee7d1f e2551c f7d24a|.26|0|up|1
 Leucadendron|bract|75|d8cf74 cfc25e 9a8a3a|.35|0|up|1
@@ -149,6 +149,7 @@ Plumeria|star|80|fbf6e8 fbf6e8 f3c83a|.2|0|up|0
 Lavandula stoechas|spike|60|6a4a9c 8a62b4 6a4a9c|.45|.20|up|1
 Lavandula|spike|70|7763b4 8f7cc6 5c4a94|.48|.24|up|1
 Salvia leucantha|spike|200|7a4a9c f0ecf4 7a4a9c|.40|.22|up|1
+Salvia rosmarinus|corymb|15|8c9bdc b9c3ee 8c9bdc|.11|0|up|1
 Salvia|spike|150|4a55b8 6a74cc e8e8f4|.25|.16|up|1
 Leonotis|poker|230|ea7220 ea7220 d85a18|.12|.12|up|1
 Veronica|spike|90|8f7cc6 e2dcf0 8f7cc6|.35|0|up|1
