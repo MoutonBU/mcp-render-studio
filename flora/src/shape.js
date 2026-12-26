@@ -1,3 +1,4 @@
+import{SHAPER}from'./rain.js';
 // The outline of each species, as four numbers that a person can read off a photograph:
 // where the crown starts (share of the height), where it is widest (share of the crown, from below), how it closes above and below.
 // Above and below: 1 is a straight line to a point, 2 a half ellipse, 4 almost flat.
@@ -126,7 +127,7 @@ Rothmannia,Heteropyxis:.17 .44 1.9 2.3
 Pittosporum:.12 .48 2.2 2.5
 Euclea,Gymnosporia,Maytenus,Morella,Cassine:.02 .46 2.15 2.5
 Salix mucronata:.12 .5 2.1 2.5 | weep=.14
-Salix babylonica:.36 .32 1.9 2.2 10.5x11.5 | trunk=.4,fork=.85,main=6,weep=.5,clump=.5,wob=.3
+Salix babylonica:.36 .32 1.9 2.2 10.5x11.5 | trunk=.4,fork=.85,main=6,weep=.62,clump=.4,wob=.3,wild=.5
 Salix:.12 .48 2.1 2.4
 Kigelia:.18 .5 2.4 2.4
 Adansonia:.42 .42 2 2.3 | trunk=.62,fork=1.1,main=8,eq=.8,a0=80,a1=30,wob=.42,clump=.25,sway=.012
@@ -238,7 +239,7 @@ Rosa,Salvia:.01 .56 2.4 2.1
 Lavandula:.01 .34 2.05 2.8 | full=1,a0=44,a1=8
 Salvia rosmarinus:.01 .42 2.1 2.4 | full=1,a0=40,a1=8,airy=.45
 Westringia,Coleonema,Metalasia,Phylica,Erica:.01 .46 2.1 2.2 | full=1`;
-const S=new Map;for(const r of T.split('\n')){const i=r.indexOf(':'),[a,f]=r.slice(i+1).split('|'),w=a.trim().split(/\s+/),e={b:+w[0],m:+w[1],u:+w[2],l:+w[3]};if(w[4]){const[h,c]=w[4].split('x').map(Number);e.H=h;e.W=c}if(f)e.arch=Object.fromEntries(f.trim().split(',').map(s=>{const[k,v]=s.split('=');return[k,+v]}));for(const n of r.slice(0,i).split(','))S.set(n.trim(),e)}
+const S=new Map;for(const r of(T+'\n'+SHAPER).split('\n')){const i=r.indexOf(':'),[a,f]=r.slice(i+1).split('|'),w=a.trim().split(/\s+/),e={b:+w[0],m:+w[1],u:+w[2],l:+w[3]};if(w[4]){const[h,c]=w[4].split('x').map(Number);e.H=h;e.W=c}if(f)e.arch=Object.fromEntries(f.trim().split(',').map(s=>{const[k,v]=s.split('=');return[k,+v]}));for(const n of r.slice(0,i).split(','))S.set(n.trim(),e)}
 // by crown kind, for every other plant
 export const SILD={round:[.14,.48,2.2,2.3],spread:[.18,.48,2.6,2.6],oval:[.12,.42,1.9,2.3],vase:[.2,.64,2.4,1.55],column:[.04,.45,2.6,3.4],cone:[.05,.1,1.08,3],open:[.34,.57,2.3,1.8],weep:[.08,.47,2.4,3.1],flat:[.42,.66,3.3,1.6],bush:[.01,.42,2.1,2.5]};
 export const silK=k=>{const d=SILD[k]||SILD.round;return{b:d[0],m:d[1],u:d[2],l:d[3]}};

@@ -1,3 +1,4 @@
+import{BOOKR}from'./rain.js';
 // Leaf, bark and season of the plants people use most, one line each. Reference values from general plant knowledge; sizes are of a full-grown leaf, stalk included.
 // name: outline, length x width in mm, arrangement (s spiral, o opposite, a two rows, w whorled), e evergreen d drops s drops some, bark, bark colour, leaf colour
 // h: hanging / in level sheets / bunched at the twig ends.  y: leaf layers.
@@ -22,7 +23,7 @@ Sclerocarya birrea: pinnate 250x100 s d blocks #8f8578 #5a7f3c h:.25/0/1 y:2.6 p
 Melia azedarach: bipinnate 330x260 s d furrow #6f6258 #46762c h:.3/0/.8 y:3.4 b4x3:48x19:serrate
 Peltophorum africanum: bipinnate 140x105 s s furrow #6a6055 #6f8c50 h:.3/.2/.3 b6x14:7.5x2.4
 Peltophorum pterocarpum: bipinnate 320x210 s s smooth #8d8678 #47752f h:.3/.3/.5 b9x14:17x7
-Jacaranda mimosifolia: bipinnate 350x190 o d blocks #57473b #6a9447 h:.25/.3/.5 b17x18:10x3.4:jac
+Jacaranda mimosifolia: bipinnate 350x190 o d blocks #57473b #6a9447 h:.25/.3/.5 y:4.5 b17x18:10x3.4:jac
 Delonix regia: bipinnate 400x210 s d smooth #9b9484 #4a7030 h:.15/.8/.5 b16x25:9x3.6
 Gleditsia triacanthos: pinnate 165x62 s d scale #6f665b #739846 h:.25/.4/.2 p12:29x10:elliptic:n
 Robinia pseudoacacia: pinnate 210x88 s d oak #6e6152 #6a9148 h:.3/.3/.2 p8:42x21:elliptic:t
@@ -281,7 +282,7 @@ Freylinia tropica: ovate 24x9 o e smooth #8f8470 #5b8038 h:.05/0/0
 Felicia amelloides: elliptic 30x11 o e smooth #857a68 #5f8648 h:0/0/0
 Myrsine africana: round 14x10 s e smooth #857a6d #39682a h:.02/0/0 y:5`;
 const A={s:'spiral',o:'decussate',a:'distichous',w:'whorled'},B=new Map;
-for(const r of T.trim().split('\n')){const i=r.indexOf(':'),v=r.slice(i+1).trim().split(/\s+/);if(v.length<7)continue;const[L,W]=v[1].split('x').map(Number),o={leaf:v[0],L,W,arr:A[v[2]],phen:v[3],bark:v[4],barkCol:v[5],leafCol:v[6].toLowerCase(),cm:null};
+for(const r of(T.trim()+'\n'+BOOKR).split('\n')){const i=r.indexOf(':'),v=r.slice(i+1).trim().split(/\s+/);if(v.length<7)continue;const[L,W]=v[1].split('x').map(Number),o={leaf:v[0],L,W,arr:A[v[2]],phen:v[3],bark:v[4],barkCol:v[5],leafCol:v[6].toLowerCase(),cm:null};
   for(const t of v.slice(7)){const k=t[0],q=t.slice(t[1]===':'?2:1).split(':');if(k==='h')o.hab=q[0].split('/').map(Number);else if(k==='y')o.lai=+q[0];else if(k==='l'||k==='q')o.cm={k,n:+q[0],d:+q[1],t:+q[2]};else{const[l,w]=q[1].split('x').map(Number),c=q.find(e=>/^c[\d.]+$/.test(e));o.cm={k,...(q.includes('jac')?{pic:'jac'}:{}),n:0,m:0,l:+(l/L).toFixed(4),w:+(w/l).toFixed(4),s:q[2]&&!/^[tn]$|^jac$|^c[\d.]/.test(q[2])?q[2]:'elliptic',t:q.includes('t')?1:0,c:c?+c.slice(1):0};[o.cm.n,o.cm.m]=k==='b'?q[0].split('x').map(Number):[+q[0],0];/* the feathers of a double leaf stand clear of each other */if(k==='b'&&!o.cm.pic&&o.cm.s!=='round')o.cm.l=+Math.min(o.cm.l,.40/o.cm.n).toFixed(4)}}
   B.set(r.slice(0,i),o)}
 export const bookOf=n=>B.get(n)||null,bookNames=()=>[...B.keys()];

@@ -71,7 +71,29 @@ const paints=new Map;export function paintTex(kind,a,b,c){const key=[kind,a,b,c]
 // what each plant carries: head, size in mm, petal, second and centre colour, then for trees and shrubs the share of the crown covered,
 // for tufts and rosettes how many stalks; stalk length against the height of the plant; which way it faces; 1 when it is grown for its flowers
 export const FL0={kind:'',a:'#eef0d8',b:'#f4f1e2',c:'#d9b13b',cover:.12,stalk:0,arms:1,bare:1};
-const T=`Protea cynaroides|protea|235|e58f8c f8ece2 f1ded2|.17|0|up|1
+const T=`Handroanthus|trumpets|95|f2c21c f0b414 e08a10|.45|0|up|0
+Handroanthus impetiginosus|trumpets|95|d66aa8 c85a9a f0d060|.45|0|up|0
+Brownea|mop|170|e0352c d82a24 f0c040|.05|0|hang|1
+Palicourea|bract|85|d81e1a c01814 f0e8d0|.30|0|up|1
+Palicourea guianensis|panicle|170|f0b024 f0c83c d85a18|.20|0|up|1
+Warszewiczia|bract|230|d41c18 e83020 f0b030|.22|0|up|1
+Triplaris|panicle|230|c85a62 d8747a e8a8a0|.30|0|up|1
+Parkia|puff|55|8a1c20 a82c28 c87a50|.05|0|hang|0
+Samanea|puff|50|e08aa0 f0c8d0 f4e8e0|.10|0|up|0
+Costus|cyl|95|c8281c d83a24 f0b838|1|.4|up|1
+Renealmia|raceme|230|d83018 e86428 f0c84c|1|.7|up|1
+Aechmea|raceme|200|d8401c e8641c f0d040|1|.9|up|1
+Guzmania|bract|125|d8281c e8482a f0e4a0|1|.42|up|1
+Heliconia rostrata|claw|420|d0241c e03a20 f0c428|3|.78|hang|1
+Heliconia bihai|claw|330|c8241c dc4a20 e8b83c|3|.8|up|1
+Heliconia psittacorum|claw|120|e8641c f08a2c 2c5a28|2|.85|up|1
+Calathea|cyl|180|8f6a34 a8803c d8b040|2|.62|up|1
+Calathea crotalifera|cyl|190|c8a02c d8b83c e8d060|2|.6|up|1
+Bixa|hibis|50|e8b0c0 f0c8d4 c85a80|.10|0|up|0
+Couroupita|hibis|60|d8705c e89a80 f0c040|0|0|out|0
+Cecropia|cyl|110|b8b48c c8c49c a8a478|.10|0|hang|0
+Hevea|panicle|90|e8e4b0 f0ecc0 d8d090|.20|0|hang|0
+Protea cynaroides|protea|235|e58f8c f8ece2 f1ded2|.17|0|up|1
 Protea|proteacup|95|dd7c86 f3ded0 f4ead8|.10|0|up|1
 Leucospermum|pincushion|105|ee7d1f e2551c f7d24a|.26|0|up|1
 Leucadendron|bract|75|d8cf74 cfc25e 9a8a3a|.35|0|up|1
