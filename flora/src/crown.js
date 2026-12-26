@@ -3,7 +3,7 @@
 // and flat side sprays instead. Wood thickness follows the pipe model, set so that the trunk has the recorded diameter.
 // Every point also carries how much open sky it sees and which way is out, which the foliage is shaded by.
 import{rng}from'./engine.js';import{field}from'./noise.js';import{silW}from'./shape.js';import{selfGrow}from'./habit.js';import{limbGrow}from'./limbs.js';import{axesGrow}from'./axes.js';
-import{crook}from'./crook.js';
+import{bendWood,keepThick,woodAt}from'./wood.js';
 const RAD=Math.PI/180,G=2.39996,cl=(x,a,b)=>x<a?a:x>b?b:x,hyp=Math.hypot;
 export const useCrown=p=>!!(p.arch&&(!p.form||p.form==='tree'||p.form==='shrub'||p.form==='mallee'));
 // half width of the crown at a height: a dome, widened or narrowed by the five profile values
@@ -149,7 +149,7 @@ function build(p,list,self,nt){
   // the thicker, straighter branch carries the line on
   for(let i=0;i<n;i++){const a=mainC[i],b=lat[i];if(a>=0&&b>=0){const s=k=>rad[k]*(1.15+(A[k]*A[i]+B[k]*B[i]+C[k]*C[i])*.35);if(s(b)>s(a)){mainC[i]=b;lat[i]=a}}else if(a<0&&b>=0){mainC[i]=b;lat[i]=-1}}
   /* a trunk narrows gently: where many limbs leave together it runs on as a cone and has no shoulder */for(let i=0,tp=0;mainC[i]>=0;){if(Y[i]<=top)tp=Math.max(.125,rad[i]/(.26*H));const c=mainC[i],d=hyp(X[c]-X[i],Y[c]-Y[i],Z[c]-Z[i]),m=rad[i]-d*tp;if(m<=rad[c]*1.02&&Y[c]>H*.6)break;/* the measured thickness at chest height stays as it is */if(rad[c]<m&&Y[c]>1.36)rad[c]=m;i=c}
-  if(real||f.crook)crook({n,par,mainC,lat,X,Y,Z,rad,/* what hangs is thin and hangs in a soft bow */free:f.weep?i=>born[i]===60:null},f.crook??(con?0:f.trunk>=.74?.45:.8),rng((p.seed||1)*17+5),H),fit();
+  const WD=woodAt(p.wood,{...f,crook:f.crook??(con?0:f.trunk>=.74?.45:.8),con:con?1:0});if(!hb){const at=Math.min(1.3,H*.15),chest=()=>{let a=0;for(let i=1;i<n;i++)if(Y[par[i]]<=at&&Y[i]>at)a+=rad[i]**2;return a},c0=chest();keepThick({n,par,mainC,rad,len},WD,p.twig*1.48,H);bendWood({n,par,mainC,lat,X,Y,Z,rad,/* what hangs is thin and hangs in a soft bow */free:f.weep?i=>born[i]===60:null},WD,rng((p.seed||1)*17+5),H,p.twig*1.48);fit();/* where the stem forks below chest height the limbs count too: the measured thickness stays */const c1=chest();if(c0>0&&Math.abs(c1/c0-1)>.01){const k=Math.sqrt(c0/c1);for(let i=0;i<n;i++)if(rad[i]>p.twig*3)rad[i]*=k}}
   // ---- a limb that would touch the building is set aside, towards the trunk, and the wood before and after it follows
   if(p.avoid){const at=avoidAt(p.avoid,site),hit=i=>{const r=rad[i]+.03;return at(X[i],Y[i],Z[i])||at(X[i]+r,Y[i],Z[i])||at(X[i]-r,Y[i],Z[i])||at(X[i],Y[i],Z[i]+r)||at(X[i],Y[i],Z[i]-r)||at(X[i],Y[i]-r,Z[i])||at(X[i],Y[i]+r,Z[i])},st=p.avoid.s*.2,mv=new Float32Array(n),go=i=>{let k=0;while(k<22&&hit(i)){const g=hyp(X[i],0,Z[i])||1;if(g<st*1.5)break;X[i]-=X[i]/g*st;Z[i]-=Z[i]/g*st;k++}if(k)mv[i]=1;return k};for(let i=1;i<n;i++)go(i);
     for(let k=0;k<14;k++){for(let i=1;i<n;i++)if(mv[par[i]]>.04)mv[i]=Math.max(mv[i],mv[par[i]]*.8);for(let i=n-1;i>0;i--)if(mv[i]>.04&&par[i]>0)mv[par[i]]=Math.max(mv[par[i]],mv[i]*.8);for(let i=1;i<n;i++){const c=mainC[i],q=par[i];if(mv[i]<.05||c<0||q<0)continue;const w=.45*mv[i];X[i]+=w*((X[q]+X[c])/2-X[i]);Y[i]+=w*((Y[q]+Y[c])/2-Y[i]);Z[i]+=w*((Z[q]+Z[c])/2-Z[i])}for(let i=1;i<n;i++)if(mv[i]>.04)go(i)}}

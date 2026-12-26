@@ -4,12 +4,15 @@
 export const NOISE3=`float un3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);vec4 a=vec4(0.,1.,57.,58.)+dot(i,vec3(1.,57.,113.)),b=a+113.;a=fract(sin(a*.10317+1.7)*43758.5453);b=fract(sin(b*.10317+1.7)*43758.5453);vec4 c=mix(a,b,f.z);vec2 d=mix(c.xz,c.yw,f.x);return mix(d.x,d.y,f.y);}
 `;
 export const UNTILE=NOISE3+`vec4 unA,unB;float unF=0.,unW=0.;
+/* whole numbers only, so the program works out the very same patches when it moves the surface (see relief.js) */
+float uh3(ivec3 i){uvec3 q=uvec3(i);uint h=(q.x*374761393u)^(q.y*668265263u)^(q.z*1274126177u);h=(h^(h>>13))*1274126177u;h^=h>>16;return float(h>>8)*(1./16777216.);}
+float ut3(vec3 p){ivec3 i=ivec3(floor(p));vec3 f=fract(p);f=f*f*(3.-2.*f);vec4 a=vec4(uh3(i),uh3(i+ivec3(1,0,0)),uh3(i+ivec3(0,1,0)),uh3(i+ivec3(1,1,0))),b=vec4(uh3(i+ivec3(0,0,1)),uh3(i+ivec3(1,0,1)),uh3(i+ivec3(0,1,1)),uh3(i+ivec3(1,1,1))),c=mix(a,b,f.z);vec2 d=mix(c.xz,c.yw,f.x);return mix(d.x,d.y,f.y);}
 /* p: place on the tree in metres, tl: pictures to the metre, k: how much it is broken up */
-void untile(vec3 p,float tl,float k){vec3 q=p*tl*vec3(.45,.27,.45);float n=(un3(q)*.70+un3(q*2.1+7.3)*.30)*12.*step(.001,k)*k,i=floor(n);unF=n-i;vec2 h=fract(sin(vec2(127.1,311.7)*(i+1.37))*4375.85453),g=fract(sin(vec2(127.1,311.7)*(i+2.37))*4375.85453);unA=vec4(h,mod(i,2.)<.5?1.:-1.,0.);unB=vec4(g,mod(i,2.)<.5?-1.:1.,0.);if(k<.001){unA=unB=vec4(0.,0.,1.,0.);unF=0.;}}
+void untile(vec3 p,float tl,float k){vec3 q=p*tl*vec3(.45,.27,.45);float n=(ut3(q)*.70+ut3(q*2.1+7.3)*.30)*12.*step(.001,k)*k,i=floor(n);unF=n-i;vec2 h=fract(vec2(.7548776662,.569840291)*(i+1.)*3.),g=fract(vec2(.7548776662,.569840291)*(i+2.)*3.);unA=vec4(h,mod(i,2.)<.5?1.:-1.,0.);unB=vec4(g,mod(i,2.)<.5?-1.:1.,0.);if(k<.001){unA=unB=vec4(0.,0.,1.,0.);unF=0.;}}
 vec2 unUA(vec2 u){return vec2(u.x*unA.z,u.y)+unA.xy;}vec2 unUB(vec2 u){return vec2(u.x*unB.z,u.y)+unB.xy;}
 float unMix(vec3 a,vec3 b){return smoothstep(.40,.60,unF+dot(b-a,vec3(.3,.6,.1))*1.6);}
 /* weather and age on top: broad light and dark, warm and cool, and pale crusts of lichen on the ridges */
-vec3 unAge(vec3 c,vec3 p,float li,float hi){float a=un3(p*vec3(1.9,.8,1.9)+3.1)*.5+un3(p*vec3(6.1,2.6,6.1))*.3+un3(p*vec3(.55,.3,.55)+9.)*.2;c*=.72+.56*a;c*=mix(vec3(1.07,1.,.90),vec3(.94,1.,1.07),un3(p*.9+21.));
+vec3 unAge(vec3 c,vec3 p,float li,float hi){float a=un3(p*vec3(1.9,.8,1.9)+3.1)*.5+un3(p*vec3(6.1,2.6,6.1))*.3+un3(p*vec3(.55,.3,.55)+9.)*.2;c*=.46+1.06*a;/* rain runs down in dark tracks, dust and sun leave pale ones */{float w=un3(p*vec3(7.5,.62,7.5)+61.)*.65+un3(p*vec3(19.,1.7,19.)+5.)*.35;c*=mix(.60,1.14,smoothstep(.30,.62,w));}c*=mix(vec3(1.07,1.,.90),vec3(.94,1.,1.07),un3(p*.9+21.));
   if(li>0.){float r=smoothstep(.50,.74,un3(p*vec3(1.4,.9,1.4)+40.)*.75+un3(p*5.+11.)*.25),s=un3(p*23.)*.6+un3(p*71.)*.4,m=smoothstep(.55,.66,s+hi*.18)*r*li;c=mix(c,vec3(.30,.33,.25)*(.75+.5*un3(p*130.)),m*.62);}return c;}
 `;
 // The same thing baked into one large picture for files that go to other programs: two pictures wide and four high, and it joins up on every

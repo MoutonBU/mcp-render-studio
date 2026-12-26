@@ -37,7 +37,7 @@ const shift=(S,l,d,w)=>{for(const i of l){S.X[i]+=d[0]*w;S.Y[i]+=d[1]*w;S.Z[i]+=
 export function moveNode(S,i,d,fall){if(i<=0)return;shift(S,sub(S,i),d,1);const chain=[];let c=i,p=S.par[i],L=0;while(p>0){L+=Math.hypot(S.X[c]-S.X[p]-(c===i?d[0]:0),S.Y[c]-S.Y[p]-(c===i?d[1]:0),S.Z[c]-S.Z[p]-(c===i?d[2]:0));chain.push([p,c,L]);if(S.lat[p]===c&&S.mainC[p]>=0&&S.rad[S.mainC[p]]>=S.rad[c]*.8)break;c=p;p=S.par[p]}
   const tot=fall||L||1;for(const[q,from,l]of chain){const w=Math.max(0,1-l/tot);if(w<=0)break;const k=w*w*(3-2*w);S.X[q]+=d[0]*k;S.Y[q]+=d[1]*k;S.Z[q]+=d[2]*k;const o=S.mainC[q]===from?S.lat[q]:S.mainC[q];if(o>=0)shift(S,sub(S,o),d,k)}}
 export const branchStart=(S,i)=>{let c=i;while(S.par[c]>0){const p=S.par[c],o=S.mainC[p]===c?S.lat[p]:S.mainC[p];if(o>=0&&S.rad[o]>S.rad[c])break;c=p}return c};
-const cutOff=(S,i)=>{const p=S.par[i];if(p<0)return;if(S.mainC[p]===i)S.mainC[p]=-1;if(S.lat[p]===i)S.lat[p]=-1;for(const q of sub(S,i))S.dead[q]=true};
+export const cutOff=(S,i)=>{const p=S.par[i];if(p<0)return;if(S.mainC[p]===i)S.mainC[p]=-1;if(S.lat[p]===i)S.lat[p]=-1;for(const q of sub(S,i))S.dead[q]=true};
 export function applyEdits(S,edits,o){edits.forEach((e,n)=>{const at=a=>nearest(S,a);
     if(e.t==='move')moveNode(S,at(e.a),e.d,e.f);
     else if(e.t==='rot'||e.t==='scl'){const i=at(e.a);if(i<=0)return;const p=[S.X[i],S.Y[i],S.Z[i]];for(const j of sub(S,i)){let v=[S.X[j]-p[0],S.Y[j]-p[1],S.Z[j]-p[2]];if(e.t==='rot'){const[x,y,z,w]=e.q,t=crs([x,y,z],v).map(k=>k*2),u=crs([x,y,z],t);v=v.map((k,m)=>k+w*t[m]+u[m])}else{v=v.map(k=>k*e.s);if(S.rad[j]>o.twig*1.48)S.rad[j]=Math.max(o.twig*1.5,S.rad[j]*e.s)}S.X[j]=p[0]+v[0];S.Y[j]=p[1]+v[1];S.Z[j]=p[2]+v[2]}}

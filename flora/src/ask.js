@@ -3,6 +3,14 @@ const K=[['oak|eik\\w*','Quercus robur'],['pin oak|moeraseik','Quercus palustris
 const NO='(?:no|without|remove|take away|geen|sonder|haal|minder)\\s+(?:the |any |die )?',LV='(?:leaf|leaves|blaar|blare)';
 // what to look for, what to say it did, what to do. s is how strongly it was said
 const A=[
+ // where on the plant: these go through the curves
+ ['(?:(?:only |net )?(?:the |die )?(?:tips?|ends?|punte?|ente?)[^,.]{0,24}(?:hang\\w*|droop\\w*|down)|(?:hang\\w*|droop\\w*|gravity|swaartekrag)[^,.]{0,24}(?:tips?|ends?|punte?|ente?))','ends that hang',(c,s)=>{const b=[[0,0],[.55,0],[.85,1],[1,1]];c.curve('boughs','grav',{v:.7*s,b});c.curve('branches','grav',{v:.75*s,b})}],
+ ['(?:low\\w*|bottom|onderste|lae) (?:branches|limbs|takke)[^,.]{0,16}(?:hang\\w*|droop\\w*|down|af)|(?:gravity|hang\\w*|swaartekrag)[^,.]{0,16}(?:bottom|low down|lower down|onder)','low branches that hang',(c,s)=>c.curve('all','grav',{v:.55*s,h:[[0,1],[.35,.8],[.65,0],[1,0]]})],
+ ['(?:top|upper|high\\w*|boonste) (?:branches|limbs|takke)[^,.]{0,16}(?:hang\\w*|droop\\w*|down|af)|(?:gravity|hang\\w*|swaartekrag)[^,.]{0,16}(?:top|high up|bo)','top branches that hang',(c,s)=>c.curve('all','grav',{v:.55*s,h:[[0,0],[.45,0],[.75,1],[1,1]]})],
+ ['(?:top|upper|high\\w*|boonste) (?:branches|limbs|takke)[^,.]{0,16}(?:lift\\w*|ris\\w*|up|steep\\w*|op|steil\\w*)','top branches that rise',(c,s)=>c.curve('all','grav',{v:-.55*s,h:[[0,0],[.45,0],[.75,1],[1,1]]})],
+ ['(?:no|fewer|less|geen|minder) (?:low\\w*|bottom|onderste|lae) (?:branches|limbs|takke)|(?:no|fewer|geen|minder) (?:branches|limbs|takke)[^,.]{0,14}(?:low|bottom|onder)\\w*','fewer branches low down',c=>c.curve('branches','num',{v:-.9,h:[[0,1],[.3,1],[.55,0],[1,0]]})],
+ [`${LV}[^,.]{0,14}(?:only|just|net|slegs)[^,.]{0,14}(?:tips?|ends?|punte?|ente?)|(?:only|net) ${LV}[^,.]{0,10}(?:tips?|ends?|punte?)`,'leaves only at the ends',c=>c.curve('leaf','num',{v:-1,p:[[0,1],[.45,1],[.75,0],[1,0]]})],
+ ['(?:curl\\w*|krul\\w*) (?:branches|limbs|takke)|(?:branches|limbs|takke) (?:that )?(?:curl|krul)\\w*','branches that curl',(c,s)=>c.curve('branches','curl',{v:.4*s})],
  [`(?:bigger|larger|longer|groter|langer) ${LV}|${LV} (?:bigger|larger|longer|groter)`,'larger leaves',(c,s)=>c.mul('length',1+.3*s,2,6000)],
  [`(?:smaller|shorter|kleiner|korter) ${LV}|${LV} (?:smaller|kleiner)(?! (?:to|towards|na))`,'smaller leaves',(c,s)=>c.mul('length',1/(1+.3*s),2,6000)],
  [`${LV}[^,.]{0,20}(?:smaller|kleiner)[^,.]{0,12}(?:tip|end|point|punt)`,'leaves smaller to the tip',(c,s)=>c.taper('leaf.branch',[1.12,1,.85,.65,.45])],
@@ -22,6 +30,7 @@ const A=[
  ['wider|broader|bre[eë]r|wyer|spread(?:ing)?','wider',(c,s)=>c.width(1+.22*s)],
  ['narrower|slimmer|nouer|skraler|smaller crown','narrower',(c,s)=>c.width(1/(1+.22*s))],
  ['(?:more )?(?:open|airy|see.through|light crown|oop|oper|lugtig\\w*|yl)\\b','more open',(c,s)=>c.add('arch.airy',.22*s,0,1)],
+ ['zig ?-?zag\\w*|sig-?sag|sharp corners','more zigzag',(c,s)=>c.wood('zz',.3*s)],['knobbly|knotted|knotty|knopperig|lumpy wood','knots and swellings',(c,s)=>{c.wood('kn',.4*s);c.wood('lu',.3*s)}],['ridged|muscled|fluted|geriffel\\w*','ridges along the wood',(c,s)=>c.wood('fl',.4*s)],['thick(?:er)? (?:branches|limbs|takke)|dik(?:ker)? takke','thicker limbs',(c,s)=>c.wood('th',.4*s)],
  ['dense\\w*|full\\w*|thick\\w*|bushy|bushier|digt\\w*|vol\\w*','denser',(c,s)=>{c.add('arch.airy',-.22*s,0,1);c.mul('lai',1+.15*s,.5,16)}],
  ['crooked|bent|gnarled|twisted|krom\\w*|skeef|knoetsig','more crooked',(c,s)=>{c.add('arch.crook',.4*s,0,1.8);c.add('arch.sway',.09*s,0,.4);c.add('arch.wob',.12*s,0,.6)}],
  ['straight\\w*|upright|reguit\\w*|regop','straighter',(c,s)=>{c.add('arch.sway',-.09*s,0,.4);c.add('arch.wob',-.1*s,0,.6)}],
@@ -49,5 +58,5 @@ const A=[
 ].map(([r,n,f,t])=>[new RegExp('(?:^|[^a-zA-Zë])('+r+')(?![a-zA-Zë])','i'),n,f,t]);
 export function understand(text){let t=' '+text.toLowerCase().replace(/[’']/g,'').replace(/\bnie\b/g,'')+' ';const out={plant:null,acts:[],rest:''};if(/\b(undo|ongedaan|go back|maak reg)\b/.test(t))return{...out,undo:true};if(/\b(nine|nege|choices|options|opsies|variations?)\b/.test(t))return{...out,nine:true};const ex=/\b(export|uitvoer|send to|stuur na|save as)\b/.test(t);if(ex)return{...out,xport:true};
   for(const[r,n]of K){const m=t.match(r);if(m){out.plant=n;t=t.replace(m[0],' ');break}}
-  for(const[r,n,f,name]of A){const m=t.match(r);if(!m)continue;const at=t.indexOf(m[1]),before=t.slice(Math.max(0,at-18),at),s=/(bit|little|slightly|bietjie|effens)\s*(more |meer )?$/.test(before)||/^\S*\s*(a bit|bietjie)/.test(t.slice(at+m[1].length,at+m[1].length+12))?.5:/(much|lot|very|far|baie|veel)\s*(more |meer )?$/.test(before)?1.8:1,inner=m[1].match(new RegExp(r.source.replace('(?:^|[^a-zA-Zë])(','(').replace(/\(\?!\[a-zA-Zë\]\)$/,''),'i')),mm=[m[1],...(inner||[]).slice(2).filter(v=>v!==undefined)];out.acts.push({n:(name?name(mm):n),f,s,m:mm});t=t.replace(m[1],' , ')}
-  out.rest=t.replace(/\b(an?|the|and|with|make|it|in|please|more|much|bit|little|very|of|to|a lot|lot|slightly|tree|bush|plant|die|n|en|met|maak|dit|asseblief|meer|baie|bietjie|boom|bos|effens|n)\b/g,' ').replace(/[^a-zë ]/g,' ').replace(/\s+/g,' ').trim();return out}
+  for(const[r,n,f,name]of A){const m=t.match(r);if(!m)continue;const at=t.indexOf(m[1]),before=t.slice(Math.max(0,at-18),at),s=/(bit|little|slightly|bietjie|effens)\s*(more |meer )?$/.test(before)||/^\S*\s*(a bit|bietjie)/.test(t.slice(at+m[1].length,at+m[1].length+12))?.5:/(much|lot|very|far|baie|veel)\s*(more |meer )?$/.test(before)?1.8:1,neg=/(less|fewer|minder)\s*$/.test(before),inner=m[1].match(new RegExp(r.source.replace('(?:^|[^a-zA-Zë])(','(').replace(/\(\?!\[a-zA-Zë\]\)$/,''),'i')),mm=[m[1],...(inner||[]).slice(2).filter(v=>v!==undefined)];out.acts.push({n:neg?'less '+String(name?name(mm):n).replace(/^more /,''):name?name(mm):n,f,s:neg?-s:s,m:mm});t=t.replace(m[1],' , ')}
+  out.rest=t.replace(/\b(an?|the|and|with|make|it|in|please|more|less|minder|much|bit|little|very|of|to|a lot|lot|slightly|tree|bush|plant|die|n|en|met|maak|dit|asseblief|meer|baie|bietjie|boom|bos|effens|n)\b/g,' ').replace(/[^a-zë ]/g,' ').replace(/\s+/g,' ').trim();return out}
