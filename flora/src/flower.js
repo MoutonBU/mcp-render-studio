@@ -4,7 +4,7 @@
 import*as THREE from'three';import{rng}from'./engine.js';
 const G=2.39996,TAU=6.28319,ROWS=8,hy=Math.hypot,cs=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],nm=v=>{const l=hy(...v)||1;return v.map(e=>e/l)},mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t),add=(a,b,k=1)=>a.map((v,i)=>v+b[i]*k);
 // paint rows: 0 petals, 1 second petals, 2 centre, 3 tips and pollen, 4 green, 5 bracts, 6 petals in shade, 7 white
-export const HEADS=[['','Small, five petals'],['daisy','Daisy'],['protea','Protea, open bowl'],['proteacup','Protea, narrow cup'],['pincushion','Pincushion'],['bract','Coloured leaf bracts'],['umbel','Umbel, trumpets on stalks'],['mop','Mophead'],['corymb','Flat cluster'],['spike','Spike'],['poker','Red-hot poker'],['raceme','Aloe candle'],['brush','Bottlebrush'],['cyl','Banksia candle'],['stamens','Gum blossom'],['puff','Pompon'],['mimosa','Strings of pompons'],['panicle','Loose cone of bells'],['pea','Pea flowers'],['claw','Coral claws'],['hibis','Hibiscus'],['tulip','Magnolia'],['double','Rose or camellia'],['star','Star'],['trumpets','Trumpet cluster'],['bells','Heath bells'],['bougain','Paper bracts'],['spathe','Arum'],['crane','Bird of paradise'],['iris','Iris'],['plume','Feather plume'],['foxtail','Foxtail'],['seed','Seed head, open'],['cattail','Bulrush'],['scales','Restio scales']];
+export const HEADS=[['','Small, five petals'],['daisy','Daisy'],['vygie','Vygie, many thin petals'],['protea','Protea, open bowl'],['proteacup','Protea, narrow cup'],['pincushion','Pincushion'],['bract','Coloured leaf bracts'],['umbel','Umbel, trumpets on stalks'],['mop','Mophead'],['corymb','Flat cluster'],['spike','Spike'],['poker','Red-hot poker'],['raceme','Aloe candle'],['brush','Bottlebrush'],['cyl','Banksia candle'],['stamens','Gum blossom'],['puff','Pompon'],['mimosa','Strings of pompons'],['panicle','Loose cone of bells'],['pea','Pea flowers'],['claw','Coral claws'],['hibis','Hibiscus'],['tulip','Magnolia'],['double','Rose or camellia'],['star','Star'],['trumpets','Trumpet cluster'],['bells','Heath bells'],['bougain','Paper bracts'],['spathe','Arum'],['crane','Bird of paradise'],['iris','Iris'],['plume','Feather plume'],['foxtail','Foxtail'],['seed','Seed head, open'],['cattail','Bulrush'],['scales','Restio scales']];
 const maker=(seed,lite)=>{const P=[],U=[],I=[],R=rng(seed);let nth=0;
   // a petal: starts at o, runs along d, faces n; bends towards -n by `curl` radians, cupped across by `cup`
   const petal=(o,d,n,len,wid,{row=0,curl=0,cup=.15,prof='round',r=3,k=2,t0=0}={})=>{d=nm(d);n=nm(add(n,d,-(n[0]*d[0]+n[1]*d[1]+n[2]*d[2])));const skip=lite&&lite.on&&nth++%lite.on;if(lite){r=Math.min(r,prof==='strap'||prof==='thread'?1:2);k=1;if(skip)r=1;wid*=lite.w}const s=cs(d,n),at=P.length/3,i0=I.length,u0=U.length;let p=[...o],a=0,end=p;const W=t=>({round:t<.58?.34+.66*Math.sin(t/.58*1.571):Math.sqrt(Math.max(0,1-Math.pow((t-.58)/.46,2.3))),point:Math.pow(Math.sin(Math.PI*Math.pow(t*.96+.04,.75)),.8)*(1-t*.15),strap:t>.98?.25:.9+.1*t,spoon:.25+.75*Math.pow(t,1.6)*(t>.95?.7:1),thread:1-.5*t,claw:Math.sin(Math.PI*(.2+t*.78)),fan:.12+t*.88})[prof];
@@ -22,6 +22,7 @@ const maker=(seed,lite)=>{const P=[],U=[],I=[],R=rng(seed);let nth=0;
 const up=[0,1,0],pol=(a,y=0)=>[Math.cos(a),y,Math.sin(a)];
 const MAKE={
  daisy(m){const n=17;for(let i=0;i<n;i++){const a=i/n*TAU+m.R()*.08;m.petal([Math.cos(a)*.1,.02,Math.sin(a)*.1],pol(a,.16+m.R()*.1),up,.4,.125,{curl:.28+m.R()*.2,prof:'strap',r:3,k:1})}m.ball([0,.015,0],.13,.07,2,10,4,0);for(let i=0;i<10;i++)m.petal([0,-.03,0],pol(i*.628,.1),[0,-1,0],.13,.07,{row:4,r:1,k:1})},
+ vygie(m){/* rows of narrow shining petals round a brush of stamens */for(const[n,l,e,h]of[[24,.42,.16,.02],[22,.40,.36,.035],[18,.33,.62,.05]])for(let i=0;i<n;i++){const a=(i+h*9)/n*TAU+(m.R()-.5)*.12;m.petal([Math.cos(a)*.085,h,Math.sin(a)*.085],pol(a,e+(m.R()-.5)*.14),up,l*(.9+.16*m.R()),.036,{row:h>.04?1:0,curl:.35+m.R()*.3,cup:.25,prof:'strap',r:4,k:1})}for(let i=0;i<70;i++){const a=i*G,r=.035+.05*Math.sqrt((i+.5)/70);m.petal([Math.cos(a)*r,.03,Math.sin(a)*r],pol(a+.4,3.2-r*9),pol(a),.12+.05*m.R(),.010,{row:2,curl:-.5*m.R(),prof:'thread',r:2,k:1})}m.ball([0,.02,0],.05,.04,4,8,3,0);m.ball([0,-.055,0],.10,.085,4,8,4);for(let i=0;i<5;i++)m.petal([Math.cos(i*1.257)*.07,-.02,Math.sin(i*1.257)*.07],pol(i*1.257,.55),[0,-1,0],.20,.07,{row:4,r:2,k:1,cup:.5,prof:'point'})},
  protea(m,cup){/* rows of pointed bracts round a tight dome of hundreds of flowers */const o=cup?.42:1,R=m.R,Q=cup?[[14,.30,1.30,.12],[14,.52,1.0,.13],[13,.62,.78,.14],[12,.60,.58,.13]]:[[15,.20,1.30,.12],[15,.37,1.06,.145],[14,.52,.84,.16],[13,.60,.66,.165],[12,.58,.50,.155]];Q.forEach(([n,s,t0,w],q)=>{for(let i=0;i<n;i++){const a=(i+q*.5)/n*TAU+(R()-.5)*.10,t=t0*o+(R()-.5)*.09,r=.17-q*.008,l=s*(.93+.14*R())*(cup?1.25:1);m.petal([Math.cos(a)*r,.02+q*.022,Math.sin(a)*r],[Math.cos(a)*Math.sin(t),Math.cos(t),Math.sin(a)*Math.sin(t)],[-Math.cos(a),.25,-Math.sin(a)],l,w,{row:q<1?5:0,prof:'point',curl:(cup?-.25:-.42+q*.06)+(R()-.5)*.12,cup:.42,r:4,k:2})}});
   const N=cup?120:210;if(!cup)m.ball([0,.10,0],.135,.15,1,14,6,0);for(let i=0;i<N;i++){const u=Math.sqrt((i+.5)/N),a=i*G,r=(cup?.11:.145)*u,e=u*(cup?.55:.95),l=(cup?.56*(1-.40*u*u):.27-.05*u*u)*(.94+R()*.12);m.petal([Math.cos(a)*r,cup?.05:.06+.10*Math.sqrt(1-u*u),Math.sin(a)*r],[Math.cos(a)*Math.sin(e),Math.cos(e),Math.sin(a)*Math.sin(e)],pol(a),l,cup?.026:.017,{row:i%4?1:2,prof:'strap',curl:cup?.75*u:-.55*(1-u*.6),r:3,k:1})}},
  proteacup(m){MAKE.protea(m,1)},
@@ -71,7 +72,8 @@ const paints=new Map;export function paintTex(kind,a,b,c){const key=[kind,a,b,c]
 // what each plant carries: head, size in mm, petal, second and centre colour, then for trees and shrubs the share of the crown covered,
 // for tufts and rosettes how many stalks; stalk length against the height of the plant; which way it faces; 1 when it is grown for its flowers
 export const FL0={kind:'',a:'#eef0d8',b:'#f4f1e2',c:'#d9b13b',cover:.12,stalk:0,arms:1,bare:1};
-const T=`Handroanthus|trumpets|95|f2c21c f0b414 e08a10|.45|0|up|0
+const T=`Handroanthus serratifolius|trumpets|95|f7ca14 f5bb0c e08a10|.9|0|up|1
+Handroanthus|trumpets|95|f2c21c f0b414 e08a10|.45|0|up|0
 Handroanthus impetiginosus|trumpets|95|d66aa8 c85a9a f0d060|.45|0|up|0
 Brownea|mop|170|e0352c d82a24 f0c040|.05|0|hang|1
 Palicourea|bract|85|d81e1a c01814 f0e8d0|.30|0|up|1
@@ -192,10 +194,10 @@ Chrysanthemoides|daisy|32|f5c21f f5c21f d89a18|.12|.04|up|1
 Argyranthemum|daisy|45|faf8f2 faf8f2 efbe2a|.30|.08|up|1
 Arctotis|daisy|75|f6efe6 e88a3a 5a3a2a|.12|.3|up|1
 Gazania|daisy|65|f0961c f0961c 7a3a18|.12|.6|up|1
-Carpobrotus|daisy|92|e8d04a d65a9c efd060|.06|.6|up|1
-Delosperma|daisy|35|d8489c d8489c efd060|.25|.6|up|1
-Lampranthus|daisy|40|d8489c d8489c efd060|.3|.6|up|1
-Drosanthemum|daisy|22|d678b4 d678b4 efd060|.35|.6|up|1
+Carpobrotus|vygie|88|ead65c e8cb58 f0dc78|.06|.6|up|1
+Delosperma|vygie|35|d8489c d8489c efd060|.25|.6|up|1
+Lampranthus|vygie|40|d8489c d8489c efd060|.3|.6|up|1
+Drosanthemum|vygie|22|d678b4 d678b4 efd060|.35|.6|up|1
 Felicia|daisy|32|6a8adc 6a8adc efbe2a|.2|.12|up|1
 Pelargonium|corymb|75|dc6a9c e890b8 f0c0d4|.16|.10|up|1
 Heliotropium|corymb|80|6a4a9c 8a6ab8 f0e8f4|.25|.02|up|1

@@ -54,7 +54,8 @@ Ekebergia:#8f7a34 .5
 Callistemon,Melaleuca:#9c7a5a .35
 Euclea,Diospyros,Maytenus,Gymnosporia:#8f8a3e .4
 Rapanea,Myrsine,Olinia:#8c5a38 .35
-Agathis,Podocarpus,Afrocarpus:#a7b06a .5
+Agathis:#a7b06a .5
+Podocarpus,Afrocarpus:#93a85a .28
 Ficus:#a2924e .5
 Rosa,Nandina:#8b3a26 .7
 Acer palmatum:#9a7a34 .35

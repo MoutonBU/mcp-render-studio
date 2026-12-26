@@ -5,7 +5,7 @@ import{BOOKR}from'./rain.js';
 // p6:90x22:lanceolate:t:c.3 = feathered, 6 pairs of leaflets of 90 x 22 mm, one at the tip, sickle bend .3
 // b17x18:9x3 = twice feathered, 17 pairs of side stalks with 18 pairs of leaflets of 9 x 3 mm
 // f3:100x11:lanceolate = 3 leaflets from one point.  l5:.6:1 = 5 lobes cut .6 deep, toothed
-const T=`Harpephyllum caffrum: pinnate 270x160 s e blocks #6b6157 #46782e h:.2/0/.9 p6:88x22:lanceolate:t:c.4
+const T=`Harpephyllum caffrum: pinnate 270x160 s e blocks #6b6157 #4b8036 h:.2/0/.9 p6:88x22:lanceolate:t:c.4
 Ekebergia capensis: pinnate 270x170 s s blocks #7d7466 #3f6b2a h:.35/0/.7 p5:92x40:ovate:t:c.12
 Trichilia emetica: pinnate 290x220 s e smooth #6d655c #3f6c2a h:.3/0/.7 p4:112x50:obovate:t
 Trichilia dregeana: pinnate 360x240 s e smooth #75706a #3a6b2b h:.3/0/.7 p4:145x55:obovate:t
@@ -13,7 +13,7 @@ Schotia brachypetala: pinnate 170x105 s s blocks #7a6a5b #47712f h:.3/.2/.3 p5:5
 Schotia afra: pinnate 62x30 s e grey #857b6d #4d7038 h:.05/0/.3 p8:15x8:elliptic:n
 Schotia latifolia: pinnate 130x85 s e blocks #8a8072 #47702f h:.15/0/.3 p4:45x25:elliptic:n
 Bolusanthus speciosus: pinnate 260x135 s d furrow #4f463c #5a8a46 h:.6/0/.4 p6:72x16:lanceolate:t:c.35
-Virgilia oroboides: pinnate 160x48 s e smooth #8c8475 #63864a h:.2/.2/.2 p9:25x7:elliptic:t
+Virgilia oroboides: pinnate 160x48 s e smooth #8c8475 #658c4a h:.2/.2/.2 p9:25x7:elliptic:t
 Virgilia divaricata: pinnate 140x46 s e smooth #8c8475 #5f8447 h:.2/.2/.2 p7:24x9:elliptic:t
 Calpurnia aurea: pinnate 180x52 s s smooth #7d776a #648b48 h:.3/.1/.3 p9:27x13:elliptic:t
 Kigelia africana: pinnate 370x270 w d smooth #8f897a #44692b h:.3/0/.6 p4:135x72:elliptic:t
@@ -24,7 +24,7 @@ Melia azedarach: bipinnate 330x260 s d furrow #6f6258 #46762c h:.3/0/.8 y:3.4 b4
 Peltophorum africanum: bipinnate 140x105 s s furrow #6a6055 #6f8c50 h:.3/.2/.3 b6x14:7.5x2.4
 Peltophorum pterocarpum: bipinnate 320x210 s s smooth #8d8678 #47752f h:.3/.3/.5 b9x14:17x7
 Jacaranda mimosifolia: bipinnate 350x190 o d blocks #57473b #6a9447 h:.25/.3/.5 y:4.5 b17x18:10x3.4:jac
-Delonix regia: bipinnate 400x210 s d smooth #9b9484 #4a7030 h:.15/.8/.5 b16x25:9x3.6
+Delonix regia: bipinnate 400x210 s d smooth #9b9484 #4d7a34 h:.15/.8/.5 b16x25:9x3.6
 Gleditsia triacanthos: pinnate 165x62 s d scale #6f665b #739846 h:.25/.4/.2 p12:29x10:elliptic:n
 Robinia pseudoacacia: pinnate 210x88 s d oak #6e6152 #6a9148 h:.3/.3/.2 p8:42x21:elliptic:t
 Vachellia karroo: bipinnate 42x38 s s furrow #4b4037 #587c38 b3x11:4.6x1.4 y:7
@@ -100,8 +100,8 @@ Acer platanoides: maple 130x145 o d furrow #7b746a #4d7530 h:.3/.1/.4
 Acer pseudoplatanus: maple 140x150 o d scale #8d857a #47702e h:.3/.1/.4 l5:.45:1
 Acer saccharinum: maple 125x120 o d scale #8d877c #5d8745 h:.4/0/.3 l5:.66:1
 Acer rubrum: maple 95x92 o d scale #89847b #517c36 h:.3/0/.4 l3:.36:1
-Liquidambar styraciflua: maple 115x135 s d furrow #776e62 #4c7a32 h:.35/0/.4 l5:.62:.4
-Platanus acerifolia: maple 185x205 a d plane #b3ac93 #58803a h:.3/.2/.3 l5:.42:.7
+Liquidambar styraciflua: maple 115x135 s d furrow #776e62 #639443 h:.35/0/.4 l5:.62:.4
+Platanus acerifolia: maple 185x205 a d plane #b3ac93 #649044 h:.3/.2/.3 l5:.42:.7
 Platanus occidentalis: maple 175x200 a d plane #b3ac93 #58803a h:.3/.2/.3 l5:.28:.7
 Populus alba: maple 78x68 s d birch #cfcdc2 #6f8f55 h:.4/0/.2 l5:.28:0
 Ficus carica: maple 185x175 s d smooth #a8a399 #4f7a35 h:.2/0/.6 y:3.6 l5:.44:0
@@ -113,7 +113,7 @@ Liriodendron tulipifera: maple 130x135 s d furrow #857d70 #568636 h:.4/0/.2 l4:.
 Bauhinia variegata: maple 95x105 a s smooth #8a8274 #5d8a42 h:.25/.4/.1 l2:.3:0
 Bauhinia galpinii: maple 45x60 a s smooth #857a68 #5d8a42 h:.15/.4/.1 l2:.12:0
 Podocarpus henkelii: lanceolate 135x9 s e fibre #9c8b70 #41702c h:.8/0/.6
-Podocarpus latifolius: lanceolate 90x12 s e fibre #8b7d6b #56783a h:.10/0/.7 y:5
+Podocarpus latifolius: lanceolate 90x12 s e fibre #8b7d6b #4b7638 h:.10/0/.7 y:5
 Celtis africana: serrate 65x33 a d hackberry #a5a196 #568034 h:.3/.7/0
 Celtis sinensis: serrate 72x42 a d hackberry #9a968a #47752c h:.3/.7/0
 Celtis australis: serrate 100x40 a d hackberry #97938a #5a7f42 h:.4/.6/0
@@ -156,7 +156,7 @@ Protea nitida: elliptic 135x45 s e furrow #b5afa2 #8ba192 h:0/0/.8
 Protea caffra: elliptic 165x32 s e scale #3f3a35 #70906a h:.05/0/.9
 Protea eximia: ovate 85x52 s e smooth #7b675a #7f9a80 h:0/0/.5
 Leucospermum conocarpodendron: obovate 92x36 s e grey #6f665a #869a78 h:0/0/.6 y:4
-Leucospermum cordifolium: ovate 68x30 s e smooth #8a6a55 #6a8c4e h:0/0/.4
+Leucospermum cordifolium: ovate 68x30 s e smooth #8a6a55 #64864c h:0/0/.4
 Leucadendron argenteum: lanceolate 140x20 s e smooth #9a948b #9dadA0 h:0/0/.6
 Dais cotinifolia: obovate 70x40 o d smooth #8d8374 #5a8a48 h:.15/0/.4
 Heteropyxis natalensis: lanceolate 95x31 s s peel #d2c9b8 #467a2c h:.35/0/.2
@@ -180,7 +180,7 @@ Cinnamomum camphora: arc 85x42 s e camphor #8d7c6b #4d7a31 h:.35/0/.3
 Persea americana: elliptic 185x82 s e furrow #7a6e60 #3b692b h:.5/0/.6 y:5
 Mangifera indica: lanceolate 210x48 s e scale #665c51 #335f27 h:.65/0/.9 y:5.5
 Eriobotrya japonica: serrate 215x70 s e grey #857d72 #355c28 h:.15/0/.95 y:5
-Magnolia grandiflora: elliptic 185x82 s e smooth #8a877d #2f5a22 h:.08/0/.7
+Magnolia grandiflora: elliptic 185x82 s e smooth #8a877d #35622c h:.08/0/.7
 Magnolia soulangeana: obovate 145x82 s d smooth #a5a196 #568636 h:.2/0/.3
 Punica granatum: lanceolate 58x17 o d grey #8d8270 #5b8a33 h:.15/0/.4 y:4
 Morus alba: heart 115x88 a d furrow #97805f #568c30 h:.35/.3/0
