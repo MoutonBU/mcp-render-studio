@@ -132,7 +132,7 @@ Kigelia:.18 .5 2.4 2.4
 Adansonia:.42 .42 2 2.3 | trunk=.62,fork=1.1,main=8,eq=.8,a0=80,a1=30,wob=.42,clump=.25,sway=.012
 Diospyros:.15 .48 2.3 2.5
 Brabejum:.04 .5 2.3 2.7
-Quercus robur:.16 .45 2.4 2.5 17x15.5
+Quercus robur:.13 .42 2.3 2.3 16x20 | wild=.7,thru=.85
 Quercus palustris:.12 .24 1.32 2.8 | trunk=.92,n=30,a0=100,a1=46,bend=.05,lobes=70,lobe=.17
 Quercus phellos:.16 .34 1.7 2.5
 Quercus ilex:.14 .5 2.5 2.6
@@ -143,11 +143,11 @@ Jacaranda:.24 .52 2.3 1.9 | trunk=.28,fork=.75,main=5,wob=.4,clump=.55,lay=.5
 Tipuana:.24 .58 2.9 2.1
 Schinus molle:.1 .48 2.3 3.4 | weep=.34
 Schinus terebinthifolia:.16 .5 2.4 2.6 | weep=.03
-Liquidambar:.16 .3 1.3 2.7 | trunk=.95,n=34,a0=72,a1=38,dome=.10
+Liquidambar:.16 .3 1.3 2.7 | trunk=.95,n=34,a0=72,a1=38,dome=.03
 Populus nigra:.1 .46 1.9 2.4
 Populus simonii:.15 .42 1.6 2.3
 Populus:.16 .48 2 2.2
-Betula pendula:.14 .36 1.35 2.2 | clump=.5,airy=.82,dome=.22,weep=.2
+Betula pendula:.14 .36 1.35 2.2 | clump=.5,airy=.82,dome=.06,weep=.14
 Betula:.14 .36 1.35 2.2 | clump=.45,airy=.8,dome=.2
 Acer palmatum:.17 .54 2.4 2 4.5x5.6 | trunk=.16,fork=.8,main=6,lay=1,airy=.85,clump=.75,wob=.32
 Acer:.17 .46 2.2 2.3
@@ -155,7 +155,7 @@ Fraxinus:.18 .48 2.2 2.2
 Ulmus parvifolia:.2 .58 2.5 1.9
 Ulmus:.2 .6 2.4 1.7
 Zelkova:.2 .64 2.4 1.55
-Cinnamomum:.18 .5 2.5 2.4
+Cinnamomum:.16 .44 2.1 2.2 15x18 | clump=.45,lay=.55,airy=.55
 Magnolia grandiflora:.07 .34 1.45 2.7 11x8.5 | trunk=.9,n=24,a0=74,a1=40,dome=.13,clump=.2
 Magnolia:.1 .5 2.2 2.3
 Lagerstroemia:.22 .64 2.4 1.55 | trunk=.12,n=6,a0=32,a1=14
@@ -194,7 +194,7 @@ Allocasuarina:.18 .46 1.9 2.3
 Araucaria heterophylla:.05 .05 1.02 3.5 22x9.5
 Araucaria araucana:.12 .2 1.5 2.6
 Araucaria:.06 .1 1.1 3.2 
-Cedrus deodara:.06 .08 1.08 3.4 20x12 | n=54,a0=92,a1=64,bend=-.3
+Cedrus deodara:.06 .08 1.08 3.4 20x12 | n=74,a0=92,a1=64,bend=-.3,rag=.7
 Cedrus atlantica:.07 .13 1.2 3.2 18x11 | n=48
 Cedrus libani:.14 .5 3.2 3 18x18
 Picea,Abies,Pseudotsuga:.03 .06 1.02 3.4
@@ -243,7 +243,11 @@ const S=new Map;for(const r of T.split('\n')){const i=r.indexOf(':'),[a,f]=r.sli
 export const SILD={round:[.14,.48,2.2,2.3],spread:[.18,.48,2.6,2.6],oval:[.12,.42,1.9,2.3],vase:[.2,.64,2.4,1.55],column:[.04,.45,2.6,3.4],cone:[.05,.1,1.08,3],open:[.34,.57,2.3,1.8],weep:[.08,.47,2.4,3.1],flat:[.42,.66,3.3,1.6],bush:[.01,.42,2.1,2.5]};
 export const silK=k=>{const d=SILD[k]||SILD.round;return{b:d[0],m:d[1],u:d[2],l:d[3]}};
 export const measured=n=>U.get(n)||null;
+// How the wood of a plant is built. rad: a short stout stem that sends out limbs in every direction, from level to upright, the way oaks, figs and coral trees
+// stand in the open; the first number is where the stem ends, as a share of the height. The second number is how crooked the wood is: 0 straight, 1 like an oak.
+const WAY=new Map(`Quercus robur .42 .95|Quercus ilex .40 1|Quercus suber .42 1.15|Quercus palustris 0 .45|Quercus phellos 0 .5|Quercus .44 .85|Olea .36 1.2|Ficus benjamina .36 .7|Ficus carica 0 1.1|Ficus lyrata 0 .7|Ficus .38 .85|Cinnamomum .42 .85|Erythrina .37 1|Vachellia karroo .42 1.1|Vachellia erioloba .42 1.15|Vachellia nilotica .40 1.1|Vachellia robusta .44 .9|Vachellia 0 1|Senegalia 0 1|Schotia .36 1|Kigelia .42 .9|Mangifera .38 .7|Ceratonia .32 1.1|Castanea .44 .8|Juglans .42 .8|Celtis .44 .8|Platanus .52 .9|Aesculus .55 .6|Sclerocarya .46 .95|Trichilia .40 .8|Ekebergia .42 .8|Harpephyllum .42 .7|Syzygium cordatum .40 1|Acer palmatum 0 1.1|Acer pseudoplatanus .46 .6|Acer campestre .42 .8|Peltophorum .42 .8|Morus .34 1|Arbutus .30 1.25|Sideroxylon .32 1.15|Calodendrum .42 .7|Combretum .36 1|Tipuana .38 .8|Colophospermum .40 1|Berchemia .42 .9|Pappea .34 1.1|Samanea .40 .9|Persea .40 .8|Albizia 0 .9|Delonix 0 .9|Betula 0 .4|Fagus 0 .5|Populus 0 .35|Eucalyptus 0 .7|Corymbia 0 .7|Jacaranda 0 .9|Salix 0 .7|Tilia 0 .5|Liriodendron 0 .4|Liquidambar 0 .4|Zelkova 0 .55|Ulmus 0 .7|Fraxinus 0 .55|Pinus pinea 0 .9|Pinus 0 .5|Adansonia 0 .8|Cussonia 0 .8|Dombeya 0 1.1|Ziziphus 0 1.1|Prunus 0 .8|Malus 0 1.1|Punica 0 1|Robinia 0 1.1|Gleditsia 0 .8|Aloidendron 0 .5|Dracaena 0 .4`.split('|').map(r=>{const m=/^(.*) (\S+) (\S+)$/.exec(r);return[m[1],{t:+m[2],k:+m[3]}]}));
+export const wayOf=n=>{const w=WAY.get(n)||WAY.get(n.split(' ')[0]);return w?{crook:w.k,...(w.t?{rad:1,trunk:w.t,wild:.72,lop:.55}:{})}:null};
 // the outline for a plant; `own` tells whether the species or its genus is in the table
-export const silOf=(n,kind)=>{const s=S.get(n),g=S.get(n.split(' ')[0]),u=U.get(n),e=s||g;if(e)return{...e,H:s?.H,W:s?.W,own:s?2:1};const d=silK(kind);if(u)d.m=/cone|column/.test(kind)?d.m:u.m;return{...d,own:u?1:0}};
+export const silOf=(n,kind)=>{const s=S.get(n),g=S.get(n.split(' ')[0]),u=U.get(n),e=s||g;const w=wayOf(n);if(e)return{...e,...(w?{arch:{...w,...e.arch,...(w.rad&&!e.arch?.rad?{trunk:w.trunk}:{})}}:{}),H:s?.H,W:s?.W,own:s?2:1};const d=silK(kind);if(w)d.arch=w;if(u)d.m=/cone|column/.test(kind)?d.m:u.m;return{...d,own:u?1:0}};
 // half width at t, the height within the crown from 0 to 1; the widest point is 1
 export const silW=(s,t)=>{if(t<=0||t>=1)return 0;const x=t>s.m?(t-s.m)/(1-s.m):(s.m-t)/s.m,p=t>s.m?s.u:s.l;return Math.pow(Math.max(0,1-Math.pow(x,p)),1/p)};

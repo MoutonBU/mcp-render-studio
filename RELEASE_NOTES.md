@@ -1,5 +1,13 @@
 ## 1.1.035
 
+- New wood, leaves and light for all trees and shrubs. Next to full-size photos of real trees ours still looked drawn, for four reasons: limbs like smooth hoses, pale wood in the shade, crowns closed like a hedge, and leaves standing up in brushes. All four are changed.
+- Wood: oaks, figs, coral trees, sweet thorn, milkwood, olive and other spreading trees now have a short stout trunk that sends out limbs all round, from level to upright. Branches make corners where others leave and where a bud died. Hooks, loops and lone whips are gone, and heavy limbs flow out of the trunk instead of sitting on it.
+- Leaves turn level to the sky, in layers and heaps along the limbs, with sky between them. No two shoots are the same green.
+- Bark on rough trees has deep dark cracks, wood inside the crown is dark, and dry bark is a warm grey-brown.
+- Flowers have softer colours, some fresh and some fading, and those inside the bush are in its shade.
+- Old conifers are uneven, with thin sides and boughs that lag behind.
+- English oak is a grown tree in the open, 16 m high and 20 m wide.
+- New sliders under Shape: "Crooked branches" and "Limbs on the trunk". You can also type "crooked" or "krom".
 - Arum lily, delicious monster and the other plants with big leaves now have leaves on a real round stalk, with the blade hanging from its end. The arum leaf has its two lobes at the stalk, and the delicious monster leaf is really cut between the side veins, with small holes along the midrib. Leaves of every age fill the clump.
 - River red gum has wider, grey-green, hanging leaves that no longer look like needles from far away.
 - Num-num has round glossy leaves and white star flowers.

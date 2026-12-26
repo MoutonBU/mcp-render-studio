@@ -73,8 +73,8 @@ Tecoma stans: pinnate 200x150 o e smooth #8f8670 #5b8f3a h:.25/0/.2 p3:85x24:ser
 Podranea ricasoliana: pinnate 200x105 o e smooth #8b8068 #47772d h:.25/0/.2 p4:52x26:serrate:t
 Rosa chinensis: pinnate 105x82 s s smooth #6f7a4a #47702f h:.2/0/.1 y:3 p2:42x25:serrate:t
 Wisteria sinensis: pinnate 270x130 s d smooth #8a8070 #68943f h:.6/0/.3 p6:68x25:ovate:t
-Erythrina lysistemon: palmate 200x182 s d smooth #a39d86 #55803a h:.35/0/.6 y:2.8 f3:111x97:ovate
-Erythrina caffra: palmate 205x184 s d smooth #a39d86 #55803a h:.35/0/.6 y:3 f3:112x97:ovate
+Erythrina lysistemon: palmate 200x182 s d grey #948c7b #55803a h:.35/0/.6 y:2.8 f3:111x97:ovate
+Erythrina caffra: palmate 205x184 s d grey #948c7b #55803a h:.35/0/.6 y:3 f3:112x97:ovate
 Erythrina crista-galli: palmate 190x150 s d furrow #7a6d5e #588a3a h:.3/0/.4 f3:95x48:elliptic
 Searsia lancea: palmate 140x112 s e blocks #54483d #6e8748 h:.55/0/.1 y:4.4 f3:104x11:lanceolate
 Searsia pendulina: palmate 72x56 s e blocks #6a5e52 #5b853a h:.75/0/.1 f3:50x9:lanceolate
@@ -237,7 +237,7 @@ Abelia grandiflora: ovate 36x19 o e fibre #97836a #3f702b h:.15/0/.1 y:4.4
 Ligustrum lucidum: ovate 105x52 o e grey #8f8b82 #33672a h:.25/0/.1 y:5.5
 Ligustrum japonicum: ovate 68x38 o e smooth #8f8b82 #316327 h:.1/0/.1 y:5.5
 Metrosideros excelsa: elliptic 68x36 o e fibre #8a8073 #4c6a46 h:.05/0/.3 y:5
-Plumeria rubra: elliptic 290x88 s d smooth #aaa599 #4d8036 h:.25/0/1 y:2
+Plumeria rubra: elliptic 290x88 s d smooth #aaa599 #47693a h:.25/0/1 y:2
 Bougainvillea glabra: ovate 72x46 s e smooth #857b66 #4c8030 h:.3/0/0 y:4
 Laurus nobilis: elliptic 90x32 s e smooth #7a776a #3f662c h:.1/0/.1 y:5.5
 Arbutus unedo: serrate 88x30 s e fibre #8f5c42 #3f6e2b h:.1/0/.5 y:5

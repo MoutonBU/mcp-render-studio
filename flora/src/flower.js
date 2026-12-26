@@ -149,7 +149,7 @@ Plumeria|star|80|fbf6e8 fbf6e8 f3c83a|.2|0|up|0
 Lavandula stoechas|spike|60|6a4a9c 8a62b4 6a4a9c|.45|.20|up|1
 Lavandula|spike|70|7763b4 8f7cc6 5c4a94|.48|.24|up|1
 Salvia leucantha|spike|200|7a4a9c f0ecf4 7a4a9c|.40|.22|up|1
-Salvia rosmarinus|spike|42|7f8fd8 a8b4ea 7f8fd8|.05|0|up|1
+Salvia rosmarinus|spike|20|8f98cc b4bce0 8f98cc|.05|0|up|1
 Salvia|spike|150|4a55b8 6a74cc e8e8f4|.25|.16|up|1
 Leonotis|poker|230|ea7220 ea7220 d85a18|.12|.12|up|1
 Veronica|spike|90|8f7cc6 e2dcf0 8f7cc6|.35|0|up|1
