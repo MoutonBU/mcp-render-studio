@@ -141,7 +141,7 @@ Pentas|corymb|80|d8466a e2708a f0e0e0|.3|0|up|1
 Ixora|corymb|100|e2512a ea7040 f0b050|.3|0|up|1
 Lantana|corymb|45|e88a2a e2506a f3cf3a|.3|0|up|1
 Dombeya|corymb|80|faf4ea f6e8e2 e8b8a0|.35|0|out|0
-Carissa|star|50|faf8f2 faf8f2 efe6c0|.08|0|out|0
+Carissa|star|52|fbfaf5 fbfaf5 efe6c0|.05|0|out|1
 Murraya|star|30|faf8f0 faf8f0 e8dc90|.2|0|out|0
 Jasminum|star|32|fbf9f4 f0c8d4 e8dc90|.25|0|out|1
 Trachelospermum|star|28|fbf9f2 fbf9f2 e8dc90|.3|0|out|1

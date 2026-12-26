@@ -45,7 +45,7 @@ Olea europaea:.16 .5 2.3 2.3
 Olea:.15 .5 2.3 2.2
 Olea capensis:.15 .5 2.3 2.2 10x8
 Podocarpus:.1 .36 1.5 2.5 | trunk=.9,n=24,a0=74,a1=40
-Podocarpus latifolius:.12 .44 1.75 2.4 11x7.6 | trunk=.6,fork=.6,main=4,clump=.3,wob=.26
+Podocarpus latifolius:.14 .46 2 2.3 10x9 | trunk=.42,fork=.55,main=5,clump=.5,wob=.3,airy=.4
 Podocarpus henkelii:.06 .3 1.35 2.9 | trunk=.93,n=28,a0=84,a1=44
 Afrocarpus falcatus:.16 .5 2.1 2.3 16x11.5
 Harpephyllum caffrum:.2 .54 2.8 2.4 12x11 | trunk=.46,n=11,a0=60,a1=22,bend=.6,squash=1.3,up=.34,lobes=78,lobe=.165
@@ -143,7 +143,7 @@ Jacaranda:.24 .52 2.3 1.9 | trunk=.28,fork=.75,main=5,wob=.4,clump=.55,lay=.5
 Tipuana:.24 .58 2.9 2.1
 Schinus molle:.1 .48 2.3 3.4 | weep=.34
 Schinus terebinthifolia:.16 .5 2.4 2.6 | weep=.03
-Liquidambar:.12 .3 1.25 2.6 | trunk=.95,n=30,a0=78,a1=40,dome=.13
+Liquidambar:.16 .3 1.3 2.7 | trunk=.95,n=34,a0=72,a1=38,dome=.10
 Populus nigra:.1 .46 1.9 2.4
 Populus simonii:.15 .42 1.6 2.3
 Populus:.16 .48 2 2.2

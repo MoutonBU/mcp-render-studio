@@ -112,7 +112,7 @@ Liriodendron tulipifera: maple 130x135 s d furrow #857d70 #568636 h:.4/0/.2 l4:.
 Bauhinia variegata: maple 95x105 a s smooth #8a8274 #5d8a42 h:.25/.4/.1 l2:.3:0
 Bauhinia galpinii: maple 45x60 a s smooth #857a68 #5d8a42 h:.15/.4/.1 l2:.12:0
 Podocarpus henkelii: lanceolate 135x9 s e fibre #9c8b70 #41702c h:.8/0/.6
-Podocarpus latifolius: lanceolate 62x8 s e fibre #8b7d6b #486d31 h:.12/0/.55
+Podocarpus latifolius: lanceolate 90x12 s e fibre #8b7d6b #56783a h:.10/0/.7 y:5
 Celtis africana: serrate 65x33 a d hackberry #a5a196 #568034 h:.3/.7/0
 Celtis sinensis: serrate 72x42 a d hackberry #9a968a #47752c h:.3/.7/0
 Celtis australis: serrate 100x40 a d hackberry #97938a #5a7f42 h:.4/.6/0
@@ -142,7 +142,7 @@ Brachylaena discolor: elliptic 95x32 s e furrow #7f7769 #48702f h:.1/0/.3
 Tarchonanthus camphoratus: lanceolate 105x20 s e grey #857a6a #738a6c h:.12/0/.1
 Dodonaea viscosa: lanceolate 80x13 s e grey #857c6e #679040 h:.15/0/.1 y:4
 Grewia occidentalis: serrate 48x26 a s grey #857d72 #55843a h:.15/.5/0
-Carissa macrocarpa: ovate 46x33 o e smooth #7f8462 #2c5f23 h:0/0/.1 y:5
+Carissa macrocarpa: round 46x37 o e smooth #7f8462 #335f28 h:0/0/.1 y:4.6
 Carissa bispinosa: ovate 35x23 o e smooth #7f8462 #316425 h:0/0/.1 y:5
 Coprosma repens: elliptic 58x36 o e smooth #857d6d #3a7526 h:.05/0/.1 y:5
 Plumbago auriculata: obovate 46x17 s s smooth #8a8a5c #7a9f4d h:.15/0/.2 y:3.6
@@ -254,7 +254,7 @@ Paulownia tomentosa: heart 280x250 o d smooth #98938a #5f8c44 h:.4/0/.3 y:3.2
 Catalpa bignonioides: heart 240x190 w d scale #8d8375 #6a9a40 h:.45/0/.4 y:3.4
 Corymbia ficifolia: ovate 120x42 s e gumrough #75695b #3a642a h:.25/0/.6
 Corymbia citriodora: lanceolate 165x19 s e smooth #ddd5c8 #668a45 h:.9/0/.4
-Eucalyptus camaldulensis: lanceolate 170x18 s e peel #c6bda9 #647f4f h:.95/0/.3
+Eucalyptus camaldulensis: lanceolate 165x25 s e peel #c6bda9 #6f8166 h:.95/0/.3 y:3
 Eucalyptus cladocalyx: lanceolate 130x25 s e peel #c9b594 #4f7440 h:.6/0/.7
 Eucalyptus globulus: lanceolate 240x34 s e peel #bdb3a0 #56784a h:.95/0/.4
 Eucalyptus grandis: lanceolate 145x28 s e peel #d2ccc0 #4f7a3a h:.8/0/.3

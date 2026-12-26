@@ -1,3 +1,12 @@
+## 1.1.035
+
+- Arum lily, delicious monster and the other plants with big leaves now have leaves on a real round stalk, with the blade hanging from its end. The arum leaf has its two lobes at the stalk, and the delicious monster leaf is really cut between the side veins, with small holes along the midrib. Leaves of every age fill the clump.
+- River red gum has wider, grey-green, hanging leaves that no longer look like needles from far away.
+- Num-num has round glossy leaves and white star flowers.
+- Baobab: the trunk runs up into the limbs without a shoulder. All thick trunks narrow gently where their limbs leave.
+- Real yellowwood is a broad, rounded tree with strap leaves, and sweetgum lost its stray low limb.
+- New leaf shapes to choose from: arum lily, heart on a long stalk, delicious monster.
+
 ## 1.1.034
 
 - All 68 plants on the pick page were put next to photos of the real plant, about 28 photos of each, and the ones that differed were corrected.
