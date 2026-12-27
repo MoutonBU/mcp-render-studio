@@ -4,7 +4,8 @@ const make=(P,U,C,I)=>{const g=new THREE.BufferGeometry;g.setAttribute('position
 const at=(q,t)=>{let k=0;while(k<q.length-2&&q[k+1][0]<t)k++;const e=Math.min(1,Math.max(0,(t-q[k][0])/(q[k+1][0]-q[k][0])));return q[k][1]+(q[k+1][1]-q[k][1])*(e*e*(3-2*e)*.6+e*.4)};
 // gutter: how deep the upper side is hollowed, thick: flesh at the middle as a share of the width, teeth: pairs along the edge, size of a tooth, spine: the dark needle at the tip
 export const FAT={agave:{out:[[0,.80],[.05,.74],[.13,.60],[.26,.74],[.42,.95],[.55,1],[.70,.85],[.83,.55],[.92,.30],[.975,.12],[1,.06]],gutter:.62,thick:.46,teeth:27,size:.0105,spine:.030,mound:.9,tip:.95},
-  sword:{out:[[0,1],[.10,.98],[.30,.88],[.50,.73],[.70,.52],[.86,.28],[.96,.10],[1,.02]],gutter:.60,thick:.36,teeth:26,size:.0085,spine:0,mound:.25,tip:.96}};
+  sword:{out:[[0,1],[.10,.98],[.30,.88],[.50,.73],[.70,.52],[.86,.28],[.96,.10],[1,.02]],gutter:.60,thick:.36,teeth:26,size:.0085,spine:0,mound:.25,tip:.96},
+  spoon:{out:[[0,.40],[.12,.44],[.30,.62],[.55,.92],[.74,1],[.88,.86],[.95,.54],[.985,.22],[1,.05]],gutter:.40,thick:.34,teeth:0,size:.004,spine:0,mound:0,tip:.98}};
 export function fatGeo(kind,ratio,seed=1,{teeth=1,thorn=[.45,.17,.11],lite=0}={}){const F=FAT[kind],R=rng(seed*211+13),P=[],U=[],C=[],I=[],n=teeth?F.teeth:0,N=lite?14:Math.max(30,n*2),A=lite?2:8,B=lite?2:6,w0=ratio/2,v=(x,y,z,a,b,q)=>{P.push(x,y,z);U.push(a,b);C.push(...q);return P.length/3-1};
   // where the teeth stand: closer together towards the tip
   const T=[];for(let i=0;i<n;i++){const t=(i+.6)/n;T.push(.05+.88*(t*1.18-.18*t*t))}const near=(y,s)=>{let b=0;for(const t of T)b=Math.max(b,Math.exp(-(((y-t-s*.006)/.0085)**2)));return b};

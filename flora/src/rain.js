@@ -1,3 +1,4 @@
+import{PALMG}from'./garden.js';
 // The rainforest of the Amazon, from the giants above the canopy down to the forest floor.
 // Heights, crowns and leaves are of grown plants, from general botanical knowledge and forest surveys; the outlines are of trees as they stand in or at the edge of the forest.
 // layer | name | common name | family | kind | height x width in m | stem in cm | how it is built
@@ -26,7 +27,7 @@ c|Ficus insipida|Giant fig|Moraceae|tree|28x33|160
 c|Spondias mombin|Yellow mombin|Anacardiaceae|tree|19x18|75
 c|Ochroma pyramidale|Balsa|Malvaceae|tree|20x18|60
 c|Schizolobium parahyba|Parica|Fabaceae|tree|28x19|75
-c|Minquartia guianensis|Acariquara|Coulaceae|tree|24x14|65
+c|Minquartia guianensis|Acariquara|Coulaceae|tree|24x14|65|lumps=2
 c|Samanea saman|Rain tree|Fabaceae|tree|20x34|160
 c|Enterolobium cyclocarpum|Elephant ear tree|Fabaceae|tree|25x36|190
 c|Calycophyllum spruceanum|Mulateiro|Rubiaceae|tree|27x14|60
@@ -49,7 +50,7 @@ p|Oenocarpus bataua|Pataua palm|Arecaceae|palm|17x13|26
 p|Socratea exorrhiza|Walking palm|Arecaceae|palm|15x6.4|15
 p|Iriartea deltoidea|Stilt palm|Arecaceae|palm|22x9.6|30
 p|Mauritia flexuosa|Moriche palm|Arecaceae|palm|20x9|46
-p|Astrocaryum chambira|Chambira palm|Arecaceae|palm|18x12|28
+p|Astrocaryum chambira|Chambira palm|Arecaceae|palm|18x11|34
 p|Astrocaryum murumuru|Murumuru palm|Arecaceae|palm|8.5x10.5|22
 p|Attalea speciosa|Babassu palm|Arecaceae|palm|16x12|38
 p|Attalea maripa|Inaja palm|Arecaceae|palm|16x11|30
@@ -99,21 +100,21 @@ Oenocarpus bataua|24 85 .85 .01 .1 0 -.6 12|160 .16 .07||ring #7f776a
 Socratea exorrhiza|-22 60 1.2 .02 0 0 -.2 7|38 .25 .36 wedge|1.2 #7f9b74|ring #a39c8c
 Iriartea deltoidea|-24 60 1.3 .01 0 0 -.95 6|46 .23 .38 wedge|1.6 #86a19c|ring #a8a192|.55
 Mauritia flexuosa|-48 82 .7 .01 .04 .06 0 22|64 .5 .05||ring #8b8375
-Astrocaryum chambira|34 87 1 .01 .06 0 -.1 17|180 .15 .05||ring #4c4236
-Astrocaryum murumuru|18 85 1.1 .02 .05 0 -.1 17|170 .15 .055||boots #4f4538
+Astrocaryum chambira|34 88 .72 .01 .06 0 -.05 16|180 .15 .05||ring #4c4236
+Astrocaryum murumuru|40 88 .55 .02 .05 0 .02 14|170 .15 .055||boots #4f4538
 Attalea speciosa|26 88 1.1 .01 .1 0 .12 19|300 .125 .045||ring #8a8274
 Attalea maripa|16 87 1.05 .01 .08 0 -.25 17|280 .13 .04||ring #83796a
 Bactris gasipaes|-35 76 1.3 .02 .03 0 -.35 18|170 .15 .055||ring #5d5244
-Phytelephas macrocarpa|4 84 1.05 .05 0 0 -.1 22|160 .125 .055||boots #5b4e3f
+Phytelephas macrocarpa|14 87 .88 .05 0 0 -.05 24|160 .125 .055||boots #5b4e3f
 Manicaria saccifera|26 85 .8 0 0 0 .05 14|64 .17 .19||boots #4f4437
 Geonoma maxima|-8 74 1.1 .08 0 0 -.1 11|42 .30 .10||ring #8d9a63
 Chamaedorea pinnatifrons|-15 66 1.15 .08 0 0 0 6|14 .40 .28||ring #6f8a4a
-Lepidocaryum tenue|-6 70 .6 .1 0 0 0 14|10 .5 .13||ring #7d8458
+Lepidocaryum tenue|-6 70 .6 .1 0 0 0 14|9 .5 .04||ring #7d8458
 Carludovica palmata|34 87 .30 0 0 0 0 22|26 .5 .1||ring #6f8a4a
-Zamia ulei|6 78 .6 0 0 0 .2 8|28 .24 .30 elliptic||boots #5b4e3f
+Zamia ulei|22 82 .5 0 0 0 .2 5|13 .30 .30 elliptic||boots #5b4e3f
 Archontophoenix cunninghamiana|-30 74 1.1 0 .15 0 -.2 12|140 .20 .07|.9 #7f9a55|ring #9a9486
 Roystonea regia|-20 76 1.1 0 .1 0 -.4 17|240 .16 .045|1.7 #7f9a55|ring #b0aa9c|.25`;
-export const palmR=new Map(PM.split('\n').map(r=>{const[n,a,b,c,d,e]=r.split('|'),v=a.split(' ').map(Number),w=b.split(' '),s=c?c.split(' '):[],k=d?d.split(' '):[];return[n,{pal:{lo:v[0],hi:v[1],droop:v[2],bow:v[3],foot:v[4],dead:v[5],lift:v[6]},lnum:v[7],leaflets:+w[0],pinna:+w[1],ratio:+w[2],shape:w[3]||'pinna',shaft:+s[0]||0,shaftCol:s[1]||'#7f9a55',bark:k[0]||'ring',barkCol:k[1]||'#8d8779',belly:+e||0}]}));
+export const palmR=new Map((PM+'\n'+PALMG).split('\n').map(r=>{const[n,a,b,c,d,e]=r.split('|'),v=a.split(' ').map(Number),w=b.split(' '),s=c?c.split(' '):[],k=d?d.split(' '):[];return[n,{pal:{lo:v[0],hi:v[1],droop:v[2],bow:v[3],foot:v[4],dead:v[5],lift:v[6]},lnum:v[7],leaflets:+w[0],pinna:+w[1],ratio:+w[2],shape:w[3]||'pinna',shaft:+s[0]||0,shaftCol:s[1]||'#7f9a55',bark:k[0]||'ring',barkCol:k[1]||'#8d8779',belly:+e||0}]}));
 export const rainOf=new Map(RAIN.map(o=>[o.name,o]));
 // planks, stilts and ground roots: kind, how many, how high and how far out in m, thickness in cm
 const RT=`Ceiba pentandra plank 7 5.5 4.6 26|Dinizia excelsa plank 5 5 2.8 34|Hura crepitans plank 5 1.2 1.4 18|Cedrelinga cateniformis plank 5 1.8 2 22|Swietenia macrophylla plank 6 2.6 2 16|Parkia pendula plank 6 2.2 2.4 14|Dipteryx odorata plank 6 2.4 1.7 13|Couratari guianensis plank 7 4.6 3.2 18|Caryocar villosum plank 5 1.6 2 26|Goupia glabra plank 5 1.8 1.6 16|Hymenaea courbaril ground 7 .5 3 26|Virola surinamensis plank 6 1.9 1.7 12|Eschweilera coriacea plank 5 1.1 .9 11|Cedrela odorata plank 5 1.8 1.5 15|Ficus insipida plank 7 2.6 3.2 18|Spondias mombin plank 4 .8 .9 13|Ochroma pyramidale plank 5 1 1 12|Schizolobium parahyba plank 5 1.3 1.1 12|Carapa guianensis plank 5 1.1 1 13|Samanea saman ground 8 .6 4 30|Enterolobium cyclocarpum plank 6 1.3 2.6 28|Cecropia peltata stilt 9 1.1 .75 8|Cecropia sciadophylla stilt 11 1.7 1.2 9|Pourouma cecropiifolia stilt 9 .9 .7 7|Socratea exorrhiza stilt 15 2.6 1.15 6|Iriartea deltoidea stilt 26 1.35 .72 5.5|Euterpe precatoria stilt 26 .45 .32 2.4|Euterpe oleracea stilt 14 .32 .26 2.2|Ficus benghalensis prop 26 1 2 30|Ficus natalensis ground 8 .7 3.4 26|Ficus macrophylla plank 9 1.6 4.4 20|Terminalia arjuna plank 5 1.2 1.4 16`;
@@ -129,7 +130,7 @@ Parkia pendula: bipinnate 260x150 s s scale #93806d #568538 h:.1/.9/.4 y:3 b18x4
 Dipteryx odorata: pinnate 300x230 s e smooth #b5a88f #42772b h:.3/.2/.3 y:5.8 p4:140x58:elliptic:n
 Couratari guianensis: elliptic 130x62 s d furrow #7d6f60 #4f7e34 h:.2/.4/.3 y:4.6
 Hymenaea courbaril: palmate 105x95 s e smooth #9c978b #467a2e h:.25/.2/.3 y:4.6 f2:92x40:lanceolate:c.35
-Caryocar villosum: palmate 270x240 o d furrow #7f776a #4e8032 h:.25/.3/.4 y:3.6 f3:150x88:serrate
+Caryocar villosum: palmate 270x240 o d furrow #7f776a #4e8032 h:.25/.3/.8 y:3.6 f3:150x88:serrate
 Goupia glabra: elliptic 120x42 a e scale #857a6c #4b8032 h:.3/.6/.2 y:4
 Manilkara bidentata: obovate 190x72 s e oak #655648 #41712b h:.1/0/1 y:4.2
 Hevea brasiliensis: palmate 330x260 s d hackberry #958f82 #548b38 h:.5/0/.8 y:3.8 f3:170x62:elliptic
@@ -143,7 +144,7 @@ Ficus insipida: elliptic 185x62 s s smooth #b3ad9d #4e8732 h:.25/.1/.5 y:4.8
 Spondias mombin: pinnate 330x210 s d blocks #8d8373 #568d38 h:.35/0/.7 y:3.5 p6:105x44:elliptic:t
 Ochroma pyramidale: heart 380x320 s e smooth #aaa598 #53803c h:.45/0/.7 y:2.6
 Schizolobium parahyba: bipinnate 900x480 s d smooth #9da08c #56783c h:.2/.5/1 y:1.15 b20x17:22x8
-Minquartia guianensis: elliptic 140x58 a e smooth #8f887a #43782d h:.2/.4/.2 y:4.4
+Minquartia guianensis: elliptic 140x58 a e fibre #8a7b68 #43782d h:.2/.4/.2 y:4.8
 Samanea saman: bipinnate 270x230 s s furrow #5f554a #578b38 h:.1/.8/.3 y:3.6 b4x6:36x20:elliptic
 Enterolobium cyclocarpum: bipinnate 270x200 s d furrow #8b8274 #588e3c h:.2/.6/.3 y:2.8 b9x24:11x3
 Calycophyllum spruceanum: elliptic 140x64 o e smooth #7d5a38 #528733 h:.2/.1/.4 y:4.4
@@ -164,25 +165,25 @@ Palicourea tomentosa: elliptic 180x72 o e smooth #7d8458 #528b39 h:.25/.3/.2 y:3
 Palicourea guianensis: elliptic 230x105 o e smooth #83865f #4d8537 h:.3/.2/.2 y:3
 Piper aduncum: lanceolate 175x62 a e smooth #8a8a66 #60943c h:.3/.9/0 y:3
 Clidemia hirta: ovate 125x72 o e smooth #7c6448 #5f923c h:.25/.2/.1 y:3.2
-Paullinia cupana: pinnate 330x240 s e smooth #7b6e5c #46802f h:.4/.1/.2 y:3 p2:150x62:serrate:t`;
+Paullinia cupana: pinnate 350x240 s e smooth #7b6e5c #37692a h:.45/.1/.2 y:3.4 p2:150x62:elliptic:t`;
 // ---- outlines: where the crown starts, where it is widest, how it closes above and below, size, and how the limbs stand
 export const SHAPER=`Ceiba pentandra:.60 .50 3 2 45x40 | trunk=.62,fork=.95,main=7,a0=86,a1=40,lay=.9,clump=.5,airy=.6,g0=92,g1=70,g2=30,sway=.012,crook=.28
-Dinizia excelsa:.50 .50 2.3 2.9 60x34 | trunk=.62,fork=.95,main=5,a0=74,a1=26,lay=.6,clump=.95,airy=.55,sway=.012,crook=.28
+Dinizia excelsa:.50 .50 2.1 2.6 60x34 | trunk=.62,fork=.95,main=6,a0=66,a1=24,lay=.12,clump=1,airy=.34,sway=.012,crook=.28
 Bertholletia excelsa:.50 .46 2.3 3.1 45x30 | trunk=.64,fork=.95,main=6,a0=74,a1=24,clump=.6,airy=.3,sway=.012,crook=.28
 Hura crepitans:.36 .50 2.5 2.7 32x26 | trunk=.44,fork=.95,main=5,a0=80,a1=26,airy=.45,sway=.012,crook=.28,lay=.5,clump=.6
 Cedrelinga cateniformis:.46 .50 2.4 3 44x38 | trunk=.6,fork=.95,main=6,a0=80,a1=30,lay=.6,clump=.95,airy=.55,sway=.012,crook=.28
 Swietenia macrophylla:.38 .46 2.2 2.8 36x22 | trunk=.54,fork=.95,main=5,a0=66,a1=20,airy=.28,clump=.55,sway=.012,crook=.28
 Parkia pendula:.72 .50 3.2 3.6 36x42 | trunk=.62,fork=.98,main=9,a0=84,a1=56,lay=1,clump=.55,airy=.75,hem=.03,sway=.012,crook=.28
-Dipteryx odorata:.40 .46 2.3 3 32x25 | trunk=.56,fork=.95,main=5,a0=70,a1=22,airy=.22,sway=.012,crook=.28,clump=.5
+Dipteryx odorata:.40 .46 2.3 3 32x25 | trunk=.52,fork=.95,main=6,a0=78,a1=26,airy=.10,sway=.012,crook=.28,clump=.42
 Couratari guianensis:.50 .50 2.3 2.9 46x30 | trunk=.62,fork=.95,main=6,a0=74,a1=26,lay=.5,clump=.9,airy=.55,sway=.012,crook=.28
 Hymenaea courbaril:.34 .48 2.5 2.8 32x32 | trunk=.46,fork=.95,main=6,a0=80,a1=26,airy=.4,sway=.012,crook=.28,lay=.5,clump=.5
-Caryocar villosum:.40 .50 2.5 2.8 38x38 | trunk=.48,fork=.95,main=6,a0=80,a1=30,airy=.5,clump=.7,sway=.012,crook=.28
-Goupia glabra:.44 .48 2.3 2.8 38x28 | trunk=.58,fork=.95,main=5,a0=74,a1=24,lay=.8,airy=.5,sway=.012,crook=.28,clump=.8
+Caryocar villosum:.36 .50 2.5 2.8 38x40 | trunk=.44,fork=.95,main=7,a0=86,a1=32,airy=.5,clump=.85,sway=.012,crook=.28
+Goupia glabra:.44 .48 2.3 2.8 38x28 | trunk=.58,fork=.95,main=5,a0=74,a1=24,lay=.7,airy=.28,sway=.012,crook=.28,clump=.6
 Manilkara bidentata:.42 .46 2.4 2.9 36x27 | trunk=.56,fork=.95,main=5,a0=72,a1=24,lay=.6,clump=.5,airy=.28,sway=.012,crook=.28
 Hevea brasiliensis:.36 .46 2.1 2.6 27x16 | trunk=.5,fork=.95,main=4,a0=56,a1=18,airy=.4,sway=.012,crook=.28,clump=.6
 Carapa guianensis:.34 .44 2 2.8 27x17 | trunk=.6,fork=.95,main=4,a0=62,a1=20,airy=.25,dense=1,sway=.012,crook=.28
 Virola surinamensis:.34 .30 1.6 3 30x21 | trunk=.97,n=30,a0=88,a1=62,lay=1,airy=.5,g0=90,g1=84,g2=52,sway=.012,crook=.28
-Eschweilera coriacea:.36 .42 2 2.8 26x17 | trunk=.8,n=20,a0=66,a1=30,airy=.2,sway=.012,crook=.28
+Eschweilera coriacea:.34 .44 2.1 2.8 26x17 | trunk=.8,n=20,a0=66,a1=30,airy=.22,clump=.8,sway=.012,crook=.28
 Cedrela odorata:.36 .48 2.3 2.8 29x23 | trunk=.5,fork=.95,main=5,a0=72,a1=22,airy=.36,clump=.65,sway=.012,crook=.28
 Handroanthus serratifolius:.36 .52 2.4 2.5 22x18 | trunk=.44,fork=.95,main=4,a0=66,a1=20,airy=.55,clump=.6,sway=.012,crook=.28
 Couroupita guianensis:.30 .42 2 2.8 22x14 | trunk=.82,n=20,a0=66,a1=28,airy=.35,clump=.4,sway=.012,crook=.28
@@ -190,7 +191,7 @@ Ficus insipida:.24 .50 2.6 2.9 28x33 | trunk=.36,fork=.95,main=6,a0=80,a1=26,air
 Spondias mombin:.32 .50 2.4 2.7 19x18 | trunk=.42,fork=.95,main=5,a0=64,a1=26,airy=.36,sway=.012,crook=.28,clump=.6
 Ochroma pyramidale:.30 .46 2.1 2.8 20x18 | trunk=.6,fork=.95,main=4,a0=80,a1=26,airy=.6,dense=.55,sway=.012,crook=.28,clump=.7
 Schizolobium parahyba:.64 .50 2.8 2.8 28x19 | trunk=.68,fork=.98,main=6,a0=66,a1=28,airy=.8,dense=.30,lay=.5,sway=.012,crook=.28
-Minquartia guianensis:.38 .44 2 2.7 24x14 | trunk=.8,n=18,a0=66,a1=30,airy=.35,sway=.012,crook=.28
+Minquartia guianensis:.38 .44 2 2.7 24x14 | trunk=.8,n=18,a0=66,a1=30,airy=.16,clump=.45,sway=.012,crook=.28
 Samanea saman:.22 .52 3 2.4 20x34 | trunk=.24,fork=.95,main=8,a0=84,a1=30,lay=.7,airy=.3,clump=.3,sway=.012,crook=.28
 Enterolobium cyclocarpum:.24 .50 2.8 2.4 25x36 | trunk=.26,fork=.95,main=7,a0=84,a1=28,lay=.6,airy=.5,clump=.35,sway=.012,crook=.28
 Calycophyllum spruceanum:.46 .54 2.4 2.4 27x14 | trunk=.58,fork=.95,main=4,a0=52,a1=18,airy=.5,clump=.6,sway=.012,crook=.28

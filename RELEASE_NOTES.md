@@ -1,5 +1,16 @@
 ## 1.1.035
 
+- New group in the plant list: "Garden and veld", 179 plants with pictures in eight parts: trees, conifers and yellowwoods, palms, cycads and wild bananas, shrubs, flowers and bulbs, aloes and succulents, grasses, reeds and lawn, and water plants. 115 of them were missing from the list or stood in it with the wrong size or form, among them leadwood, apple-leaf, umzimbeet, quinine tree, Breede River yellowwood, lala palm, Kosi palm, golden cane, Bismarck palm, Mediterranean fan palm, Karoo cycad, traveller's palm, ponytail palm, dragon tree, star jasmine, blue-and-white daisy bush, clivia, wild garlic, red-hot poker, papyrus and rush-leaved strelitzia.
+- Conifers have real shapes. They were thin shelves on a pole; now the boughs hang and carry full plumes with an uneven edge: Himalayan cedar, Atlas cedar, spruce, silver fir, redwood, swamp cypress, Norfolk pine, hoop pine and white cedar. Wollemi pine grew as a leafy tree and is a conifer now.
+- Reeds, giant reed, sugar cane and maize stand as canes with leaves along the stem, in place of a tuft of grass. Couch, buffalo and kikuyu grow as lawn.
+- Tree houseleek, pig's ear, echeveria and jade plant have thick, fleshy leaves, and stand in rosettes where the real plant does. Gasteria and haworthia have thick leaves too.
+- Water plants grow as they do in a pond: water lilies and pondweed lie flat on the water, lotus leaves are round and stand on a stalk, arrowhead, water plantain and pickerel weed stand on long stalks.
+- Gingers grow as leafy canes, prickly pears and their relatives as pads, and three cycads that the records call shrubs grow as cycads.
+- Heaths, renosterbos and other shrubs with very small leaves show every small leaf, in place of tufts that were far too coarse.
+- The text box knows every plant on the picture pages by the name on its card, and more Afrikaans names: "lalapalm", "drakeboom", "papkuil", "fluitjiesriet", "waterlelie", "blombos", "mielie".
+- Clumping palms put up young shoots at the foot, with a slider for how many. New kinds of frond on the step "Leaves": papyrus mop, umbrella of leaves and bare rush.
+- Twelve rainforest plants were set next to better photos and corrected: red angelim, tonka bean, piquia, mata-mata, cupiuba, acariquara, chambira, murumuru, ivory palm, irapay palm, Amazon zamia and guarana.
+- Sword fern, leatherleaf, bracken, bird's nest and soft tree fern were set next to photos and corrected.
 - Ferns are real ferns now. Before, every ground fern in the list stood on a stem like a small palm. They now grow whole fronds from the ground, in the kinds that exist: sword, lace, bracken, two kinds of maidenhair, bird's nest and water clover, in a tuft or creeping, with old brown fronds underneath. That covers all 301 ferns in the list. Tree ferns carry wide, lacy fronds and a skirt of dead ones.
 - New group in the plant list: "Ferns", with sword fern, leatherleaf fern, maidenhair, bird's nest, bracken, king fern and soft tree fern. On the step "Leaves" you pick the kind of frond, how many side leaves, how long the bare stalk is and whether it creeps. You can also type "bracken" or "bird's nest fern".
 - Agaves and aloes have thick leaves with a hollow upper side, sharp edges, teeth and a needle at the tip, in place of a folded sheet of paper.
