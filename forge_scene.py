@@ -264,3 +264,13 @@ class Scene:
             self.objs.append(o)
             self.count[o.kind] = self.count.get(o.kind, 0) + 1
         self.sel = self.objs[-1] if self.objs else None
+
+
+def mtlx_names(path):
+    """the materials in a MaterialX document, without the 3D engine"""
+    import xml.etree.ElementTree as ET
+    root = ET.parse(path).getroot()
+    if root.tag != "materialx":
+        raise ValueError("not a MaterialX file")
+    r = [e.get("name") for e in root.iter("surfacematerial")]
+    return r or [e.get("name") for e in root if e.get("type") == "surfaceshader" and e.tag not in ("nodedef", "nodegraph", "output")]

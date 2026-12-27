@@ -13,7 +13,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
-from mot_fusion import maxmods, proc, usdtools, params          # noqa: E402
+from mot_fusion import maxmods, proc, usdtools, usdsave, mtlxtools, params          # noqa: E402
 
 OUT = sys.__stdout__
 
@@ -35,6 +35,14 @@ def wipe():
         for d in list(coll):
             if d.users == 0:
                 coll.remove(d)
+    for c in list(bpy.data.collections):                    # what an imported plant left behind: its hidden pattern leaves and their instancers
+        bpy.data.collections.remove(c)
+    for g in list(bpy.data.node_groups):
+        if g.users == 0 and g.name.startswith("Instances"):
+            bpy.data.node_groups.remove(g)
+    for c in list(getattr(bpy.data, "pointclouds", [])):
+        if c.users == 0:
+            bpy.data.pointclouds.remove(c)
 
 
 def set_attr(mod, spec, value):
@@ -294,6 +302,8 @@ def material_for(color, mat=None):
     mat = mat or {}
     key = "MOT_%02x%02x%02x_%s" % (int(color[0]), int(color[1]), int(color[2]), hashlib.md5(json.dumps(mat, sort_keys=True).encode()).hexdigest()[:8])
     m = bpy.data.materials.get(key)
+    if m is None and mat.get("mtlx") and os.path.exists(mat["mtlx"]):          # a material from a .mtlx file
+        return mtlxtools.load(mat["mtlx"], mat.get("mtlx_name") or None)
     if m is None:
         m = bpy.data.materials.new(key)
         m.use_nodes = True
@@ -332,6 +342,25 @@ def material_for(color, mat=None):
     return m
 
 
+def box_uv(ob):
+    """a shape without its own unwrapping gets one, laid on from the six sides, one repeat for each metre: pictures of MaterialX materials need it"""
+    me = ob.data
+    if ob.type != "MESH" or not len(me.polygons) or len(me.uv_layers):
+        return
+    n = len(me.loops)
+    vi, co, nr, tot = np.empty(n, np.int32), np.empty(len(me.vertices) * 3, np.float32), np.empty(len(me.polygons) * 3, np.float32), np.empty(len(me.polygons), np.int32)
+    me.loops.foreach_get("vertex_index", vi)
+    me.vertices.foreach_get("co", co)
+    me.polygons.foreach_get("normal", nr)
+    me.polygons.foreach_get("loop_total", tot)
+    p, nr = co.reshape(-1, 3)[vi], np.repeat(nr.reshape(-1, 3), tot, axis=0)
+    ax, r = np.abs(nr).argmax(1), np.arange(n)
+    sg = np.where(nr[r, ax] < 0, -1.0, 1.0)
+    u = np.where(ax == 0, p[:, 1] * sg, np.where(ax == 1, -p[:, 0] * sg, p[:, 0]))
+    w = np.where(ax == 2, p[:, 1] * sg, p[:, 2])
+    me.uv_layers.new(name="UVMap").data.foreach_set("uv", np.stack([u, w], 1).astype(np.float32).ravel())
+
+
 MODEL_EXT = (".obj", ".fbx", ".glb", ".gltf", ".stl", ".ply", ".usd", ".usda", ".usdc", ".usdz")
 
 
@@ -358,9 +387,14 @@ def import_model(path, name, up="Y"):
     return list(set(bpy.data.objects) - before)
 
 
+CLOUDS = {}                                                  # leaves, twigs and flowers of an imported plant: name of the cloud of copies -> name of the shape it belongs to
+MAX_TRIS = 1200000                                           # what the window shows of all copies together; a render always uses every one
+
+
 def build(specs, want_render=False):
     """Creates every shape of the request. Returns {name: object}. Positions are NOT applied for geometry requests: the window moves shapes itself."""
     wipe()
+    CLOUDS.clear()
     objs = {}
     for sp in specs:
         if sp.get("usd"):
@@ -374,7 +408,20 @@ def build(specs, want_render=False):
             for o in objs_in:                            # the importers put objects in the active collection; bring them into the scene
                 if o.name not in bpy.context.scene.collection.all_objects:
                     bpy.context.scene.collection.objects.link(o)
-            meshes = [o for o in objs_in if o.type == "MESH"]
+            pat = usdtools.patterns()
+            meshes = [o for o in objs_in if o.type == "MESH" and o not in pat]
+            clouds = [o for o in objs_in if o.type in ("POINTCLOUD", "CURVES") and o not in pat and o.modifiers]
+            if clouds and not meshes:                          # a plant without wood: an empty shape carries its leaves
+                host = bpy.data.objects.new(sp["name"], bpy.data.meshes.new(sp["name"]))
+                bpy.context.scene.collection.objects.link(host)
+                meshes = [host]
+            bpy.context.view_layer.update()
+            at = {o.name: o.matrix_world.copy() for o in clouds}
+            stand = {o.name: o.matrix_world.copy() for o in meshes}
+            for o in meshes:                                   # loose from the frame of the file (which may lie on its side: Y up), so that it turns round its own upright axis
+                o.parent = None
+            for o in meshes:
+                o.matrix_world = stand[o.name]
             if meshes:
                 for o in bpy.context.scene.objects:
                     o.select_set(False)
@@ -387,10 +434,21 @@ def build(specs, want_render=False):
                 bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
                 dims = max(ob.dimensions) if len(ob.dimensions) else 0
                 f = 0.001 if dims > 1000 else 1.0                  # a model saved in millimetres is brought to metres
-                ob.scale = [float(s) * f for s in sp.get("size", [1, 1, 1])]
+                size = [float(s) * f for s in sp.get("size", [1, 1, 1])]
+                ob.scale = size
                 bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
                 ob.name = sp["name"]
                 objs[sp["name"]] = ob
+                from mathutils import Matrix
+                S = Matrix.Diagonal((*size, 1.0))
+                if clouds and any(m.get("on", True) for m in sp.get("mods", [])):          # a bend or a twist has to take the leaves along: they become part of the shape
+                    _realise(ob, clouds, S, at)
+                    clouds = []
+                for c in clouds:
+                    c.parent = ob
+                    c.matrix_parent_inverse = Matrix.Identity(4)
+                    c.matrix_basis = S @ at[c.name]
+                    CLOUDS[c.name] = ob.name
     for sp in specs:
         ob = objs.get(sp["name"])
         if ob is not None and not sp.get("usd"):
@@ -400,10 +458,81 @@ def build(specs, want_render=False):
     return objs
 
 
+def _realise(ob, clouds, S, at):
+    """joins the copies (leaves, twigs, flowers) to the shape as real faces"""
+    parts = []
+    for c in clouds:
+        c.parent, c.matrix_world = None, S @ at[c.name]
+        g = bpy.data.node_groups.new("Instances_real", "GeometryNodeTree")
+        g.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+        i, r, o = g.nodes.new("GeometryNodeObjectInfo"), g.nodes.new("GeometryNodeRealizeInstances"), g.nodes.new("NodeGroupOutput")
+        i.transform_space = "RELATIVE"
+        i.inputs[0].default_value = c
+        g.links.new(i.outputs["Geometry"], r.inputs[0])
+        g.links.new(r.outputs[0], o.inputs[0])
+        h = bpy.data.objects.new("leaves", bpy.data.meshes.new("leaves"))
+        bpy.context.scene.collection.objects.link(h)
+        h.modifiers.new("real", "NODES").node_group = g
+        parts.append(h)
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
+    done = []
+    for h in parts:
+        me = bpy.data.meshes.new_from_object(h.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
+        q = bpy.data.objects.new("leaves_real", me)
+        bpy.context.scene.collection.objects.link(q)
+        done.append(q)
+    for x in parts + list(clouds):
+        bpy.data.objects.remove(x, do_unlink=True)
+    for o in bpy.context.scene.objects:
+        o.select_set(False)
+    for q in done + [ob]:
+        q.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.join()
+
+
+def _collect_clouds(mine, dg, V, T, E, P):
+    """the leaves, twigs and flowers of an imported plant, a fair share of them when there are very many"""
+    shapes, at = {}, {}
+    for inst in dg.object_instances:
+        if not inst.is_instance or inst.parent is None or inst.parent.original.name not in mine or inst.object.type != "MESH":
+            continue
+        k = inst.object.original.name
+        if k not in shapes:
+            me = inst.object.to_mesh()
+            me.calc_loop_triangles()
+            co = np.empty(len(me.vertices) * 3, np.float32)
+            me.vertices.foreach_get("co", co)
+            t = np.empty(len(me.loop_triangles) * 3, np.int32)
+            me.loop_triangles.foreach_get("vertices", t)
+            shapes[k] = (co.reshape(-1, 3), t.reshape(-1, 3))
+            inst.object.to_mesh_clear()
+            at[k] = []
+        at[k].append(np.array(inst.matrix_world, np.float64))
+    total = sum(len(at[k]) * len(shapes[k][1]) for k in at)
+    step = max(1, int(math.ceil(total / float(MAX_TRIS))))
+    base = 0
+    for k, ms in at.items():
+        co, t = shapes[k]
+        if not len(co) or not len(t):
+            continue
+        M = np.array(ms[::step])
+        n = len(M)
+        V.append((np.einsum("nij,vj->nvi", M[:, :3, :3], co) + M[:, None, :3, 3]).reshape(-1, 3).astype(np.float32))
+        T.append((t[None] + (np.arange(n) * len(co))[:, None, None]).reshape(-1, 3).astype(np.int32) + base)
+        P.append(np.arange(n * len(t), dtype=np.int32))
+        base += n * len(co)
+    return base
+
+
 def collect(ob, dg):
     """The finished geometry of one shape (modifiers and procedural copies included) as arrays in the shape's own space."""
     V, T, E, P = [], [], [], []
     base = 0
+    mine = {c for c, h in CLOUDS.items() if h == ob.name}
+    if mine:
+        base = _collect_clouds(mine, dg, V, T, E, P)
     for inst in dg.object_instances:
         host = inst.parent.original if inst.is_instance and inst.parent is not None else (inst.object.original if inst.object else None)
         if host is not ob:
@@ -464,19 +593,47 @@ def cmd_geometry(msg):
 
 # ------------------------------------------------------------------ USD
 def cmd_usd_export(msg):
-    objs = build(msg["specs"])
-    for o in bpy.data.objects:
-        o.select_set(False)
-    names = msg["names"]
+    names, place, path = msg["names"], bool(msg.get("place")), msg["path"]
+    want = [sp for sp in msg["specs"] if sp["name"] in names]
+    referred = [sp for sp in want if usdsave.can_refer(sp)]                   # plants that were only placed go in as they are
+    rest = [sp for sp in msg["specs"] if sp not in referred]
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    folder = os.path.join(os.path.dirname(os.path.abspath(path)), "textures")
+    before = set(os.listdir(folder)) if os.path.isdir(folder) else set()
+    if os.path.exists(path):
+        os.remove(path)
+    simple = {}
+    objs = build(rest) if any(sp["name"] in names for sp in rest) else {}
     sel = [objs[n] for n in names if n in objs]
-    if not sel:
+    if not sel and not referred:
         raise RuntimeError("Nothing to export")
-    for o in sel:
-        o.select_set(True)
-    bpy.context.view_layer.objects.active = sel[0]
-    os.makedirs(os.path.dirname(os.path.abspath(msg["path"])), exist_ok=True)
-    usdtools.export_selected(msg["path"])
-    return {"path": msg["path"], "exists": os.path.exists(msg["path"])}
+    if sel:
+        for o in bpy.data.objects:
+            o.select_set(False)
+        for sp in rest:
+            o = objs.get(sp["name"])
+            if o is None or "color" not in sp:
+                continue
+            box_uv(o)
+            if not sp.get("own_mats"):
+                m = material_for(sp["color"], sp.get("mat"))
+                o.data.materials.clear()
+                o.data.materials.append(m)
+                if not (sp.get("mat") or {}).get("mtlx"):
+                    simple[m.name] = (sp["color"], sp.get("mat") or {})
+            if place and "pos" in sp:
+                o.location = sp["pos"]
+                o.rotation_euler = (0, 0, math.radians(sp["rot"]))
+        for o in sel:
+            o.select_set(True)
+            for c in o.children:
+                c.select_set(True)
+        bpy.context.view_layer.objects.active = sel[0]
+        usdtools.export_selected(path)
+    origin = {m.name: (m["mtlx_usd"], m["mtlx_prim"]) for m in bpy.data.materials if m.get("mtlx_usd")}
+    files = {m.name: (m["mtlx_file"], m["mtlx_name"]) for m in bpy.data.materials if m.get("mtlx_file")}
+    usdsave.finish(path, referred, place, origin, simple, files, before)
+    return {"path": path, "exists": os.path.exists(path), "materialx": usdtools.has_materialx(path), "referred": len(referred)}
 
 
 # ------------------------------------------------------------------ scenes for MOT Flora: any model file, or the scene of the Forge window, as one GLB in metres
@@ -571,6 +728,8 @@ def cmd_scene_glb(msg):
         if not sp.get("own_mats"):
             ob.data.materials.clear()
             ob.data.materials.append(material_for(sp["color"], sp.get("mat")))
+            if (sp.get("mat") or {}).get("mtlx"):
+                box_uv(ob)
     bpy.context.view_layer.update()
     return _glb(msg["path"])
 
@@ -580,6 +739,41 @@ def look_at(ob, pos, target):
     from mathutils import Vector
     d = Vector(target) - Vector(pos)
     ob.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
+
+
+DEVICE = {}
+
+
+def pick_device(want="auto"):
+    """the graphics card if Cycles can use one (OptiX first, the fastest on RTX cards), otherwise the processor. Returns (kind, names)"""
+    if want == "cpu":
+        return "CPU", "processor"
+    if "auto" in DEVICE:
+        return DEVICE["auto"]
+    r = ("CPU", "processor")
+    try:
+        pr = bpy.context.preferences.addons["cycles"].preferences
+        for kind in ("OPTIX", "CUDA", "HIP", "ONEAPI"):
+            try:
+                pr.compute_device_type = kind
+            except TypeError:                                # this build of the engine does not know the kind
+                continue
+            try:
+                pr.refresh_devices()
+            except Exception:
+                pr.get_devices()
+            on = [d for d in pr.devices if d.type == kind]
+            if on:
+                for d in pr.devices:
+                    d.use = d.type == kind
+                r = (kind, ", ".join(sorted({d.name for d in on})))
+                break
+        else:
+            pr.compute_device_type = "NONE"
+    except Exception:
+        pass
+    DEVICE["auto"] = r
+    return r
 
 
 def cmd_render(msg):
@@ -594,9 +788,13 @@ def cmd_render(msg):
         ob.rotation_euler = (0, 0, math.radians(sp["rot"]))
         if not sp.get("visible", True):
             ob.hide_render = True
+            for c in ob.children:
+                c.hide_render = True
         if not sp.get("own_mats"):                       # an imported model keeps the surfaces it came with
             ob.data.materials.clear()
             ob.data.materials.append(material_for(sp["color"], sp.get("mat")))
+            if (sp.get("mat") or {}).get("mtlx"):
+                box_uv(ob)
     cam = None
     has_sun = False
     for lt in msg.get("lights", []):
@@ -652,12 +850,14 @@ def cmd_render(msg):
     sc.world = w
     r = sc.render
     r.engine = "CYCLES"
-    sc.cycles.device = "CPU"
+    kind, card = pick_device(msg.get("device", "auto"))
+    sc.cycles.device = "CPU" if kind == "CPU" else "GPU"
     sc.cycles.samples = int(msg.get("samples", 64))
-    try:
-        sc.cycles.use_denoising = True
-    except Exception:
-        pass
+    for k, v in (("use_denoising", True), ("denoising_use_gpu", kind != "CPU"), ("transparent_max_bounces", 24), ("transmission_bounces", 8)):
+        try:
+            setattr(sc.cycles, k, v)
+        except Exception:
+            pass
     r.resolution_x, r.resolution_y = int(msg["w"]), int(msg["h"])
     r.resolution_percentage = 100
     r.image_settings.file_format = "PNG"
@@ -666,8 +866,23 @@ def cmd_render(msg):
         sc.view_settings.view_transform = "Standard"
     except Exception:
         pass
-    bpy.ops.render.render(write_still=True)
-    return {"path": msg["path"], "exists": os.path.exists(msg["path"])}
+    if os.path.exists(msg["path"]):                       # so that an old picture cannot pass for a new one
+        try:
+            os.remove(msg["path"])
+        except OSError:
+            pass
+    try:
+        bpy.ops.render.render(write_still=True)
+        ok = os.path.exists(msg["path"])
+    except Exception:
+        if kind == "CPU":
+            raise
+        ok = False
+    if not ok and kind != "CPU":                           # too little memory on the card, or a driver that is too old: the processor always works
+        DEVICE["auto"] = kind, card = "CPU", "processor, because the graphics card could not render this scene"
+        sc.cycles.device = "CPU"
+        bpy.ops.render.render(write_still=True)
+    return {"path": msg["path"], "exists": os.path.exists(msg["path"]), "device": kind, "card": card}
 
 
 def handle(msg):

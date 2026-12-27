@@ -1,6 +1,10 @@
 """USD assets: make them from the selection, keep a library folder, place them, reload them when the file changes on disk."""
 import os
 import bpy
+try:
+    from . import mtlxtools
+except ImportError:                                     # loaded by itself, outside the add-on
+    import mtlxtools
 from bpy.props import StringProperty
 
 USD_EXT = (".usd", ".usda", ".usdc", ".usdz")
@@ -18,15 +22,32 @@ def list_assets(folder):
 
 
 def export_selected(path, y_up=True, meters=True):
-    """Writes the selected objects as USD with preview materials (reads in Houdini, Omniverse, Unreal, ArchiCAD tools)."""
+    """Writes the selected objects as USD. Every material goes in twice: as MaterialX for Karma, Arnold and RenderMan, and as the simple preview surface for viewports and programs without MaterialX."""
     kw = dict(filepath=path, selected_objects_only=True, export_materials=True, generate_preview_surface=True, export_textures_mode="NEW",
-              export_uvmaps=True, export_normals=True, use_instancing=True, evaluation_mode="RENDER", convert_scene_units="METERS" if meters else "CUSTOM")
-    try:
-        bpy.ops.wm.usd_export(**kw)
-    except TypeError:
-        kw.pop("convert_scene_units", None)
-        bpy.ops.wm.usd_export(**kw)
+              export_uvmaps=True, export_normals=True, use_instancing=True, evaluation_mode="RENDER", generate_materialx_network=True, convert_scene_units="METERS" if meters else "CUSTOM",
+              convert_orientation=bool(y_up), export_global_forward_selection="NEGATIVE_Z", export_global_up_selection="Y", relative_paths=True,
+              convert_world_material=False, export_lights=False, export_cameras=False)
+    known = bpy.ops.wm.usd_export.get_rna_type().properties.keys()          # names differ a little between versions of the engine
+    bpy.ops.wm.usd_export(**{k: v for k, v in kw.items() if k in known})
     return path
+
+
+def has_materialx(path):
+    """how many materials of a USD file carry a MaterialX network"""
+    try:
+        return len(mtlxtools.from_usd(path))
+    except Exception:
+        return 0
+
+
+def patterns():
+    """the objects that are copied by instancers (one leaf, one twig): they are never shown themselves"""
+    r = set()
+    for g in bpy.data.node_groups:
+        for n in g.nodes:
+            if n.bl_idname == "GeometryNodeCollectionInfo" and n.inputs[0].default_value is not None:
+                r |= set(n.inputs[0].default_value.all_objects)
+    return r
 
 
 def import_usd(path, collection_name=None):
@@ -38,9 +59,13 @@ def import_usd(path, collection_name=None):
     layer_col = bpy.context.view_layer.layer_collection.children.get(col.name)
     if layer_col is not None:
         bpy.context.view_layer.active_layer_collection = layer_col
-    before = set(bpy.data.objects)
+    before, mats = set(bpy.data.objects), set(bpy.data.materials)
     bpy.ops.wm.usd_import(filepath=path, support_scene_instancing=True, import_materials=True, import_usd_preview=True, create_collection=False)
+    col["mtlx"] = mtlxtools.dress_usd(path, list(set(bpy.data.materials) - mats))
+    keep = patterns()
     for ob in set(bpy.data.objects) - before:
+        if ob in keep:                                            # the pattern leaf of an instancer lives in a hidden collection and must stay there, or all its copies vanish
+            continue
         for c in list(ob.users_collection):
             if c is not col:
                 c.objects.unlink(ob)

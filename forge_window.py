@@ -13,7 +13,7 @@ from PySide6.QtGui import QSurfaceFormat, QColor, QIcon, QPainter, QPen, QBrush,
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (QMenuBar, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton, QToolButton, QTabBar, QTabWidget, QStackedWidget,
                                QSlider, QDoubleSpinBox, QSpinBox, QLineEdit, QColorDialog, QFrame, QSplitter, QStatusBar, QScrollArea, QGraphicsView, QGraphicsScene,
-                               QGraphicsObject, QGraphicsSimpleTextItem, QButtonGroup, QMessageBox, QMenu, QComboBox, QCheckBox, QFileDialog, QListWidget, QDialog,
+                               QGraphicsObject, QGraphicsSimpleTextItem, QButtonGroup, QMessageBox, QMenu, QComboBox, QCheckBox, QFileDialog, QInputDialog, QListWidget, QDialog,
                                QTableWidget, QTableWidgetItem, QProgressDialog, QAbstractItemView)
 
 import look
@@ -1202,7 +1202,7 @@ class ForgeWindow(QMainWindow):
                         a.setShortcut(it[2])
             return m
         add("&File", [("New scene", self.new_scene, "Ctrl+N"), ("Open scene...", self.open_scene, "Ctrl+O"), ("Save scene", self.save_scene, "Ctrl+S"), ("Save scene as...", lambda: self.save_scene(True)), None,
-                      ("Import model (ArchiCAD OBJ, FBX, glTF, USD)...", self.import_usd), ("Export USD...", self.export_usd), None, ("Close", self.close)])
+                      ("Import model (ArchiCAD OBJ, FBX, glTF, USD)...", self.import_usd), ("Export selected as USD...", self.export_usd), ("Export whole scene as USD (Houdini, Maya)...", self.export_usd_all), None, ("Close", self.close)])
         add("&Edit", [("Delete", self.delete_sel, "Del"), ("Duplicate", self.duplicate_sel, "Ctrl+D"), None, ("Select none", self.select_none, "Ctrl+Shift+A")])
         add("&Tools", [("Select", lambda: self.set_tool("select"), "Q"), ("Move", lambda: self.set_tool("move"), "W"), ("Rotate", lambda: self.set_tool("rotate"), "E"), ("Scale", lambda: self.set_tool("scale"), "R")])
         vm = add("&Views", [("Four views", lambda: self.set_layout("quad")), ("Perspective only", lambda: self.set_layout("one")), None, ("Reset views", self.reset_views, "Home"), None])
@@ -1219,7 +1219,7 @@ class ForgeWindow(QMainWindow):
         for n, (doc, _p) in PR.NODES.items():
             a = pm.addAction(n, lambda nn=n: self.add_mod("node", nn))
             a.setToolTip(doc)
-        add("&USD", [("Import USD...", self.import_usd), ("Export USD...", self.export_usd), ("Reload changed USD", self.reload_usd)])
+        add("&USD", [("Import USD...", self.import_usd), ("Export selected as USD...", self.export_usd), ("Export whole scene as USD (Houdini, Maya)...", self.export_usd_all), ("Reload changed USD", self.reload_usd)])
         add("&Rendering", [("Render picture...", self.render_dialog, "F9"), ("Live preview on / off", lambda: self.set_live(not self._pv["on"]), "F10")])
         add("&Help", [("How to start", self.show_help), None, ("Update the 3D engine...", self.update_engine), ("Licences", self.show_licences)])
 
@@ -1365,7 +1365,7 @@ class ForgeWindow(QMainWindow):
         self.shelf_stack.addWidget(strip([(k, ic, (lambda _=0, kk=k: self.add_shape(kk))) for k, ic in (("Box", "cube"), ("Sphere", "globe"), ("Cylinder", "layers"), ("Plane", "floor"), ("Torus", "compass"), ("Cone", "roof"))]))
         self.shelf_stack.addWidget(strip([(n, "layers", (lambda _=0, nn=n: self.add_mod("node", nn))) for n in ("Scatter", "Copy to Points", "PolyExtrude", "Subdivide", "Mountain", "Array")]))
         self.shelf_stack.addWidget(strip([(k, ic, (lambda _=0, kk=k: self.add_shape(kk))) for k, ic in (("Sun", "sun"), ("Light", "star"), ("Spot", "target"), ("Camera", "camera"))]))
-        self.shelf_stack.addWidget(strip([("Import USD", "import", self.import_usd), ("Export USD", "export", self.export_usd), ("Reload changed", "refresh", self.reload_usd)]))
+        self.shelf_stack.addWidget(strip([("Import USD", "import", self.import_usd), ("Export selected", "export", self.export_usd), ("Export scene", "export", self.export_usd_all), ("Reload changed", "refresh", self.reload_usd)]))
         tb.currentChanged.connect(self.shelf_stack.setCurrentIndex)
         h.addWidget(tb)
         h.addWidget(self.shelf_stack, 1)
@@ -1536,6 +1536,16 @@ class ForgeWindow(QMainWindow):
         r.addWidget(b)
         ml.addLayout(r)
         r = QHBoxLayout()
+        self.mat_mx_btn = QPushButton("MaterialX...")
+        self.mat_mx_btn.setToolTip("A material from a .mtlx file, made in Houdini, Maya or another program. It is translated for the render.")
+        self.mat_mx_btn.clicked.connect(self._mat_mtlx)
+        r.addWidget(self.mat_mx_btn, 1)
+        self.mat_mx_off = QPushButton("Remove")
+        self.mat_mx_off.setObjectName("small")
+        self.mat_mx_off.clicked.connect(lambda: self._mat_set("mtlx", ""))
+        r.addWidget(self.mat_mx_off)
+        ml.addLayout(r)
+        r = QHBoxLayout()
         l = QLabel("Picture size (m)")
         l.setObjectName("ttl")
         s = QDoubleSpinBox()
@@ -1578,6 +1588,11 @@ class ForgeWindow(QMainWindow):
         self.mat_tex_scale.setValue(float(o.mat.get("tex_scale", 1.0)))
         self.m_color.setEnabled(pr != "Own")
         self.mat_tex_btn.setText("Picture: " + os.path.basename(o.mat["tex"]) if o.mat.get("tex") else "Picture...")
+        mx = o.mat.get("mtlx")
+        self.mat_mx_btn.setText("MaterialX: " + os.path.basename(mx) if mx else "MaterialX...")
+        self.mat_mx_off.setVisible(bool(mx))
+        for s in self.mat_spins.values():
+            s.setEnabled(pr != "Own" and not mx)
 
     def _mat_preset(self, txt):
         o = self.sc.sel
@@ -1603,8 +1618,35 @@ class ForgeWindow(QMainWindow):
             self._syncing = True
             self._mat_sync()
             self._syncing = False
-        elif k == "tex":
+        elif k in ("tex", "mtlx"):
+            self._syncing = True
             self._mat_sync()
+            self._syncing = False
+
+    def _mat_mtlx(self):
+        o = self.sc.sel
+        if o is None:
+            return
+        fp, _ = QFileDialog.getOpenFileName(self, "MaterialX material", os.path.expanduser("~"), "MaterialX (*.mtlx)")
+        if not fp:
+            return
+        try:
+            names = FS.mtlx_names(fp)
+        except Exception as e:
+            QMessageBox.information(self, "MaterialX", "This file could not be read: %s" % e)
+            return
+        if not names:
+            QMessageBox.information(self, "MaterialX", "There is no material in this file.")
+            return
+        name = names[0]
+        if len(names) > 1:
+            name, ok = QInputDialog.getItem(self, "MaterialX", "The file holds several materials. Which one?", names, 0, False)
+            if not ok:
+                return
+        o.mat["mtlx_name"] = name
+        if o.mat.get("preset") == "Own":
+            o.mat["preset"] = "Custom"
+        self._mat_set("mtlx", fp)
 
     def _mat_tex(self):
         o = self.sc.sel
@@ -2240,7 +2282,8 @@ class ForgeWindow(QMainWindow):
         specs = {}
         for n in names:
             for r in self.sc.closure([n]):
-                specs[r.name] = r.spec()
+                specs[r.name] = dict(r.spec(), pos=[float(x) for x in r.pos], rot=float(r.rot), color=[r.color.red(), r.color.green(), r.color.blue()], mat=r.mat,
+                                     own_mats=r.mat.get("preset") == "Own")
         return list(specs.values())
 
     def make_asset(self):
@@ -2290,16 +2333,21 @@ class ForgeWindow(QMainWindow):
         self.refresh()
         self._geo_dirty()
 
-    def export_usd(self):
+    def export_usd_all(self):
+        self.export_usd(whole=True)
+
+    def export_usd(self, *_a, whole=False):
         o = self.sc.sel
-        names = [o.name] if o is not None and o.is_mesh else [x.name for x in self.sc.objs if x.is_mesh]
+        names = [o.name] if o is not None and o.is_mesh and not whole else [x.name for x in self.sc.objs if x.is_mesh and (x.rendered() or not whole)]
         if not names or not self._need_engine():
             return
-        fp, _ = QFileDialog.getSaveFileName(self, "Export USD", os.path.join(self.usd_lib.text() or os.path.expanduser("~"), names[0] + ".usdc"), "USD (*.usdc *.usda *.usd)")
+        fp, _ = QFileDialog.getSaveFileName(self, "Export USD", os.path.join(self.usd_lib.text() or os.path.expanduser("~"), ("scene" if whole else names[0]) + ".usdc"), "USD (*.usdc *.usda *.usd)")
         if not fp:
             return
-        self.engine.request({"cmd": "usd_export", "specs": self._specs_for(names), "names": names, "path": fp},
-                            lambda r: self.statusBar().showMessage(("Exported %s" % fp) if r.get("ok") else "Could not export: %s" % r.get("error", ""), 8000))
+        self.statusBar().showMessage("Writing the USD file...")
+        self.engine.request({"cmd": "usd_export", "specs": self._specs_for(names), "names": names, "path": fp, "place": whole or len(names) > 1},
+                            lambda r: self.statusBar().showMessage(("Exported %s, %d material%s with MaterialX. Keep the folders that were written next to it." % (fp, r.get("materialx", 0), "" if r.get("materialx") == 1 else "s"))
+                                                                   if r.get("ok") else "Could not export: %s" % r.get("error", ""), 9000))
 
     def reload_usd(self):
         n = 0
@@ -2365,6 +2413,13 @@ class ForgeWindow(QMainWindow):
         grid.addWidget(size, 0, 1)
         grid.addWidget(QLabel("Quality"), 1, 0)
         grid.addWidget(q, 1, 1)
+        dev = QComboBox()
+        for t, k in (("Graphics card (fast)", "auto"), ("Processor", "cpu")):
+            dev.addItem(t, k)
+        dev.setToolTip("An NVIDIA RTX card renders with OptiX. Without a suitable card the processor does the work by itself.")
+        dev.setCurrentIndex(1 if look.SETTINGS.get("forge_device") == "cpu" else 0)
+        grid.addWidget(QLabel("Render with"), 2, 0)
+        grid.addWidget(dev, 2, 1)
         lay.addLayout(grid)
         n = QLabel("It renders with real light paths (path tracing) from the Perspective view, or from the first Camera you added. With no light added, a soft sun is used.")
         n.setWordWrap(True)
@@ -2377,6 +2432,13 @@ class ForgeWindow(QMainWindow):
         if d.exec() != QDialog.DialogCode.Accepted or not self._need_engine():
             return
         w, h = size.currentData()
+        if look.SETTINGS.get("forge_device", "auto") != dev.currentData():
+            look.SETTINGS["forge_device"] = dev.currentData()
+            try:
+                import mot_studio_render
+                mot_studio_render.save_settings()
+            except Exception:
+                pass
         self._render(w, h, q.currentData())
 
     def _scene_parts(self, with_camera=True):
@@ -2398,7 +2460,7 @@ class ForgeWindow(QMainWindow):
         out_dir = os.path.join(os.path.expanduser("~"), "Pictures", "MOT Studio Render")
         os.makedirs(out_dir, exist_ok=True)
         path = os.path.join(out_dir, "Forge_%s.png" % time.strftime("%Y%m%d_%H%M%S"))
-        msg = {"cmd": "render", "specs": specs, "lights": lights, "view": {"eye": [float(x) for x in v.eye()], "ctr": [float(x) for x in v.ctr]}, "w": w, "h": h, "samples": samples, "path": path}
+        msg = {"cmd": "render", "specs": specs, "lights": lights, "view": {"eye": [float(x) for x in v.eye()], "ctr": [float(x) for x in v.ctr]}, "w": w, "h": h, "samples": samples, "path": path, "device": look.SETTINGS.get("forge_device", "auto")}
         pd = QProgressDialog("Rendering... this takes a little while.", "Cancel", 0, 0, self)
         pd.setWindowTitle("MOT Forge")
         pd.setWindowModality(Qt.WindowModality.WindowModal)
@@ -2411,12 +2473,14 @@ class ForgeWindow(QMainWindow):
         pd.canceled.connect(cancelled)
 
         def done(r):
+            pd.canceled.disconnect(cancelled)               # closing the box counts as Cancel for Qt; the picture is ready, so it must not
             pd.close()
             if state["cancelled"]:
                 return
             if not r.get("ok") or not r.get("exists"):
                 QMessageBox.warning(self, "MOT Forge", "The render did not finish: %s" % r.get("error", "no picture was made"))
                 return
+            self.statusBar().showMessage("Rendered with %s" % (r.get("card") or "the processor"), 9000)
             self._show_render(path)
         pd.show()
         self.engine.request(msg, done, key="render")
@@ -2556,7 +2620,7 @@ class ForgeWindow(QMainWindow):
         os.makedirs(d, exist_ok=True)
         path = os.path.join(d, "live_%d.png" % (n % 2))
         tan = (min(v.width(), v.height()) / 2.0) / (min(v.width(), v.height()) * 1.15)
-        msg = {"cmd": "render", "specs": specs, "lights": lights, "view": {"eye": [float(x) for x in v.eye()], "ctr": [float(x) for x in v.ctr], "tan": tan}, "w": w, "h": h, "samples": samples, "path": path}
+        msg = {"cmd": "render", "specs": specs, "lights": lights, "view": {"eye": [float(x) for x in v.eye()], "ctr": [float(x) for x in v.ctr], "tan": tan}, "w": w, "h": h, "samples": samples, "path": path, "device": look.SETTINGS.get("forge_device", "auto")}
         gen, sig = pv["gen"], pv["sig"]
         pv["busy"] = True
 
@@ -2567,7 +2631,7 @@ class ForgeWindow(QMainWindow):
             if r.get("ok") and r.get("exists"):
                 pm = QPixmap(path)
                 if not pm.isNull():
-                    v.preview_pix, v.preview_info = pm, "%d samples" % samples
+                    v.preview_pix, v.preview_info = pm, "%d samples, %s" % (samples, "graphics card" if r.get("device", "CPU") != "CPU" else "processor")
                     v.update()
                     pv["n"] = n + 1
                     pv["stable"] = 2
