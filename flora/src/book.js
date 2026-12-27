@@ -273,7 +273,7 @@ Helichrysum petiolare: round 26x23 s e smooth #b5b3a0 #8a9c88 h:.05/0/0
 Osteospermum moniliferum: serrate 52x28 s e smooth #857a68 #5c8740 h:.05/0/.3
 Leonotis leonurus: lanceolate 85x14 o s smooth #8a8a5c #648544 h:.2/0/0
 Salvia africana-lutea: obovate 32x20 o e smooth #8f8878 #7d8f78 h:.05/0/.2
-Portulacaria afra: round 15x12 o e smooth #8a5a46 #6a9142 h:.05/0/.1
+Portulacaria afra: round 15x12 o e smooth #8a5a46 #82ab50 h:.05/0/.1
 Berchemia zeyheri: elliptic 35x22 o s smooth #a8a090 #568a44 h:.2/.2/0
 Leucosidea sericea: pinnate 85x55 s e fibre #8a6f55 #6d8a4e h:.05/0/.8 y:4 p3:30x15:serrate:t
 Mackaya bella: elliptic 105x40 o e smooth #9a9480 #2f6325 h:.25/0/.1 y:4

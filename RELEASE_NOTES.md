@@ -1,3 +1,32 @@
+## 1.1.037
+
+MOT Flora, every plant in the library checked against photos of the real one
+- Tree ferns carry broad, lacy fronds on a bare stalk in a flat umbrella, over a trunk that does not flare. The common, forest, Cooper's and soft tree fern each have their own crown. The mountain hard fern has its short trunk.
+- Small ferns: palmiet fern with wide leathery side leaves, holly fern with broad sickle-shaped ones, golden polypody with its few long lobes coming up one by one, wavy hart's tongue, airy king fern and royal fern, western sword fern, and fresher greens.
+- Cycads hold their leaflets in a stiff flat row. Tongaland cycad, cardboard cycad and Eastern Cape blue cycad no longer look like shrubs, and the blue ones are blue.
+- Palms: queen palm, peach palm, royal palm and oil palm have leaflets in several rows, like a brush. Bismarck palm is full and silver, windmill palm has its fibre trunk, and the closed spears are slimmer.
+- Delicious monster, philodendron, elephant ear, taro, caladium and anthurium hang their leaves from the end of the stalk and show the face, with broader leaves. Peace lily and anthurium have their own flower.
+- Giant reed, common reed, sugar cane, wild cane, maize and sunflower are leafy and full. Bamboo has bare canes below its crown. Horsetail restio has its rings of branchlets.
+- Century plant is blue-grey, coral aloe pinkish grey, Cape watsonia pink, tree aloe dark green, rubber hedge full of green pencils.
+- New sliders: leaflets in several rows (palms), rings of branchlets (reeds).
+
+MOT Flora, joints
+- Every leaf, frond, palm rib and twig has a smooth, bell-shaped foot. It swells out of the wood it stands on, draws in to the stalk, and runs out thin under the blade. Leaves of maize and reeds are wrapped round the cane.
+
+MOT Flora, season and weather (step Season)
+- Season handle: a ball to drag in the view. Leaves near it turn first, through the colours of the species, and then fall. Also fresh leaves, drying out, falling off and flowers that open. Start it from the top, the sunny side, one side, below or everywhere, and set how far it has gone, how far it reaches and whether leaves in the light go first.
+- Weather: wet, drops on the leaves, snow, dust and thirst. Snow and drops are real shapes, so they go along into every export.
+- Wind by hand: drag an arrow on the ground for direction and strength. Gusts run through the crown, and branches next to each other swing together.
+
+MOT Flora, ground (step Roots)
+- Paving with slabs, bricks, cobbles or large concrete. Roots push it up slab by slab, and slabs that are lifted too sharply break. Weeds grow in the joints.
+- A bed of bark chips, wood chips, gravel or bare soil, and fallen leaves.
+
+MOT Flora, time
+- "Watch it grow" plays the plant from seedling to full size, smoothly. Stop anywhere and keep that size.
+- Export the growth as one USD with a time line for Houdini and Blender, or as a row of pictures.
+- See the plant at 1, 5, 10 and 20 years next to a person, take one, or export all of them. The heights are an estimate from how fast its kind grows.
+
 ## 1.1.036
 
 MOT Flora, fronds that behave like real ones

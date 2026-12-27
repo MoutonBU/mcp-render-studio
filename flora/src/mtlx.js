@@ -13,7 +13,7 @@ export function mtlxNodes(m){const N=[],n=(name,def,cat,type,...inp)=>{N.push({n
   const base=tint('mtlx_tint',thin?1/(1-TH):1),back=thin?tint('mtlx_through',SC.map(v=>v*(m.petal?1.15:.95)/TH)):null;
   let rough=m.rough;if(m.roughMap){const t=img('mtlx_rough_map',m.roughMap,'color3','raw'),g=n('mtlx_rough_g','ND_extract_color3','extract','float',['in','color3',t],['index','integer',1]);rough=n('mtlx_rough','ND_multiply_float','multiply','float',['in1','float',g],['in2','float',m.rough])}
   const nor=m.normal?n('mtlx_normal','ND_normalmap','normalmap','vector3',['in','vector3',img('mtlx_normal_map',m.normal,'vector3','raw')],['scale','float',m.ns??1]):null,op=m.opacity?img('mtlx_opacity',m.opacity,'color3','raw'):null;
-  n('mtlx_surface','ND_standard_surface_surfaceshader','standard_surface','surfaceshader',['base','float',1],['base_color','color3',base],['specular','float',m.spec??1],['specular_roughness','float',rough],['specular_IOR','float',1.5],
+  n('mtlx_surface','ND_standard_surface_surfaceshader','standard_surface','surfaceshader',['base','float',m.glass?0:1],['base_color','color3',base],['specular','float',m.spec??1],['specular_roughness','float',rough],['specular_IOR','float',m.glass?1.33:1.5],...(m.glass?[['transmission','float',1]]:[]),
     ...(thin?[['subsurface','float',TH],['subsurface_color','color3',back],['thin_walled','boolean',true]]:[]),...(op?[['opacity','color3',op]]:[]),...(nor?[['normal','vector3',nor]]:[]));return N}
 // as shaders inside a USD material. S: the path of the material
 export function mtlxUsd(nodes,S,I){const val=(t,v,sp)=>v&&v.c?null:t==='filename'?`@${v}@ (colorSpace = "${sp}")`:t==='string'?`"${v}"`:t==='boolean'?(v?1:0):Array.isArray(v)?`(${v.map(f).join(', ')})`:f(v);

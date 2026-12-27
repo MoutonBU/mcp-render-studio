@@ -80,10 +80,12 @@ Olea:#b0a03a .3
 Coccoloba:#a4381c 1`);
 // how waxy the upper face is: 0 felt, 1 polished
 const WAX=tab(`Zantedeschia:.62
-Anthurium,Philodendron,Spathiphyllum,Clivia,Ravenala,Heliconia,Nymphaea,Ligustrum,Viburnum,Aucuba,Fatsia,Kalanchoe,Crassula:.8
+Philodendron,Alocasia,Xanthosoma,Colocasia,Thaumatophyllum:.46
+Caladium:.34
+Anthurium,Spathiphyllum,Clivia,Ravenala,Heliconia,Nymphaea,Ligustrum,Viburnum,Aucuba,Fatsia,Kalanchoe,Crassula:.8
 Jacaranda,Vachellia,Senegalia,Delonix,Peltophorum,Albizia,Tipuana,Gleditsia,Robinia,Acer,Platanus,Fraxinus,Melia,Bolusanthus:.32
 Monstera,Strelitzia:.7
-Hibiscus,Canna,Musa,Ensete,Hydrangea,Agapanthus,Alocasia,Bougainvillea,Phormium,Dietes,Calathea:.64
+Hibiscus,Canna,Musa,Ensete,Hydrangea,Agapanthus,Bougainvillea,Phormium,Dietes,Calathea:.64
 Ficus,Magnolia,Citrus,Camellia,Coprosma,Trichilia,Harpephyllum,Cryptocarya,Ilex,Coccoloba,Schefflera,Clusia,Mangifera,Xymalos,Prunus laurocerasus,Prunus africana,Hedera,Rothmannia,Gardenia,Carissa,Apodytes,Pittosporum,Griselinia:.85
 Sideroxylon,Syzygium,Mimusops,Manilkara,Elaeodendron,Cassine,Euclea,Diospyros,Ekebergia,Photinia,Rhododendron,Buxus,Halleria,Quercus suber,Quercus ilex,Podocarpus,Afrocarpus,Searsia lucida,Searsia,Olinia,Curtisia,Rapanea,Ilex mitis,Cunonia:.68
 Buddleja,Tarchonanthus,Brachylaena,Leucadendron argenteum,Kiggelaria,Celtis,Ulmus,Artemisia,Lavandula,Salvia,Helichrysum,Dombeya,Ficus carica,Trema,Tilia,Vitis,Dodonaea angustifolia:.2`);

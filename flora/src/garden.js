@@ -50,10 +50,11 @@ Elaeis guineensis|African oil palm|Arecaceae|palm|11x9.6|62|ll=5600,lw=900
 Phoenix roebelenii|Pygmy date palm|Arecaceae|palm|2.4x2.2|9|ll=1250,lw=280
 Howea forsteriana|Kentia palm|Arecaceae|palm|9x5.6|14|ll=3300,lw=900
 Dypsis lutescens|Golden cane palm|Arecaceae|palm|5x4.4|7|ll=2100,lw=620,stems=22,lean=9,suck=.55
+Trachycarpus fortunei|Windmill palm|Arecaceae|palm|7x2.8|25|ll=1500,lw=900
 Livistona chinensis|Chinese fan palm|Arecaceae|palm|9x4.6|27|ll=2500,lw=1200
 Raphia australis|Kosi palm|Arecaceae|palm|15x15|60|ll=9600,lw=1300
 Hyphaene coriacea|Lala palm|Arecaceae|palm|4.2x4.4|19|ll=1700,lw=800,stems=5,lean=16,suck=.7,leafCol=#8c9f86
-Bismarckia nobilis|Bismarck palm|Arecaceae|palm|6.5x6.6|42|ll=3400,lw=1800,leafCol=#a6bab6
+Bismarckia nobilis|Bismarck palm|Arecaceae|palm|6.5x6.6|42|ll=3400,lw=1800,leafCol=#8ea4a6
 Chamaerops humilis|Mediterranean fan palm|Arecaceae|palm|1.6x2.6|14|ll=1200,lw=600,stems=9,lean=26,suck=.5
 Rhapis excelsa|Lady palm|Arecaceae|palm|2.2x2|2.4|ll=1050,lw=560,stems=26,lean=8,suck=.45
 Cycas circinalis|Queen sago|Cycadaceae|palm|4|22|ll=2100,lw=360
@@ -61,14 +62,14 @@ Encephalartos ferox|Tongaland cycad|Zamiaceae|palm|1.2x2.3|28|ll=1350,lw=300
 Encephalartos lehmannii|Karoo cycad|Zamiaceae|palm|1.7x1.9|32|ll=1150,lw=250,leafCol=#87a199
 Encephalartos transvenosus|Modjadji cycad|Zamiaceae|palm|6x4.4|44|ll=2200,lw=360
 Encephalartos natalensis|Natal giant cycad|Zamiaceae|palm|3.4x4|40|ll=2100,lw=360
-Encephalartos woodii|Wood's cycad|Zamiaceae|palm|4.4x4.6|50|ll=2300,lw=360
+Encephalartos woodii|Wood's cycad|Zamiaceae|palm|5.2x5|54|ll=2300,lw=360
 Encephalartos longifolius|Suurberg cycad|Zamiaceae|palm|2.9x2.9|36|ll=1600,lw=320
-Encephalartos horridus|Eastern Cape blue cycad|Zamiaceae|palm|.85x1.5|26|ll=850,lw=200,leafCol=#8da4a3
-Encephalartos friderici-guilielmi|White-haired cycad|Zamiaceae|palm|2.4x2.2|42|ll=1250,lw=260,leafCol=#7d9384
+Encephalartos horridus|Eastern Cape blue cycad|Zamiaceae|palm|.85x1.5|26|ll=850,lw=200,leafCol=#728a94
+Encephalartos friderici-guilielmi|White-haired cycad|Zamiaceae|palm|2.4x2.2|42|ll=1250,lw=260,leafCol=#6f8a70
 Encephalartos villosus|Poor man's cycad|Zamiaceae|palm|1.7x3.6|26|ll=2200,lw=380
 Cyathea dregei|Common tree fern|Cyatheaceae|fern|3x3.2|34
 Cyathea capensis|Forest tree fern|Cyatheaceae|fern|3.2x3.1|13
-Blechnum tabulare|Mountain hard fern|Blechnaceae|fern|.95x1.4
+Blechnum tabulare|Mountain hard fern|Blechnaceae|fern|1.25x1.7|14
 Blechnum capense|Palmiet fern|Blechnaceae|fern|1.1x1.3
 Blechnum australe|Southern hard fern|Blechnaceae|fern|.4x.6
 Dryopteris inaequalis|Common wood fern|Dryopteridaceae|fern|.8x1.2
@@ -87,9 +88,9 @@ Ravenala madagascariensis|Traveller's palm|Strelitziaceae|herb|9x7|28|ll=3800,lw
 Ensete ventricosum|Ethiopian banana|Musaceae|herb|5.2x5.6|42|ll=3000,lw=720,length=3200,ratio=.24,lnum=13,stems=1
 Beaucarnea recurvata|Ponytail palm|Asparagaceae|rosette|3|72|ll=1250,lw=17,lnum=190,stems=1,shape=blade,ratio=.014,foot=1
 Aloe vera|True aloe|Asphodelaceae|rosette|.62x.72||ll=540,lw=78,lnum=18,leafCol=#7f9a72
-Aloe striata|Coral aloe|Asphodelaceae|rosette|.42x.8||ll=440,lw=140,lnum=22,leafCol=#93a79c
+Aloe striata|Coral aloe|Asphodelaceae|rosette|.42x.8||ll=440,lw=140,lnum=20,leafCol=#b0aaa0
 Aloe thraskii|Dune aloe|Asphodelaceae|rosette|3x2.2|17|ll=1300,lw=180,lnum=34
-Gasteria acinacifolia|Dune gasteria|Asphodelaceae|rosette|.4x.62||ll=400,lw=62,lnum=16
+Gasteria acinacifolia|Dune gasteria|Asphodelaceae|rosette|.4x.66||ll=400,lw=84,lnum=16
 Haworthiopsis attenuata|Zebra haworthia|Asphodelaceae|rosette|.13x.17||ll=100,lw=17,lnum=38
 Echeveria elegans|Mexican snowball|Crassulaceae|rosette|.09x.16||ll=62,lw=31,lnum=46,leafCol=#a7bfb2
 Kalanchoe thyrsiflora|Flapjack plant|Crassulaceae|rosette|.24x.44||ll=170,lw=108,lnum=14,leafCol=#9db08c
@@ -110,16 +111,16 @@ Cotyledon orbiculata|Pig's ear|Crassulaceae|rosette|.5x.6|1.5|ll=105,lw=60,lnum=
 Cordyline australis|Cabbage tree|Asparagaceae|rosette|5x3.4|16|splay=1,ll=880,lw=52,lnum=95,stems=4,bark=fibre,barkCol=#8f8270
 Yucca gloriosa|Spanish dagger|Asparagaceae|rosette|2.4x1.9|12|splay=1,ll=640,lw=55,lnum=80,stems=4,bark=fibre,barkCol=#85786a
 Lilium candidum|Madonna lily|Liliaceae|rosette|1.2x.4|1.2|ll=150,lw=22,lnum=40,stems=3,shape=lanceolate,ratio=.15
-Phragmites australis|Common reed|Poaceae|grass|2.6x1.6|1.1|splay=1,ll=430,lw=24,lnum=15,stems=28,shape=blade,ratio=.056
-Arundo donax|Giant reed|Poaceae|grass|4.5x2.6|2.2|splay=1,ll=680,lw=52,lnum=24,stems=16,shape=blade,ratio=.08
-Zea mays|Maize|Poaceae|grass|2.2x1.1|2.6|splay=1,ll=820,lw=88,lnum=14,stems=1,shape=blade,ratio=.105
-Saccharum officinarum|Sugar cane|Poaceae|grass|3.2x2.2|3|splay=1,ll=1250,lw=48,lnum=12,stems=12,shape=blade,ratio=.04
+Phragmites australis|Common reed|Poaceae|grass|2.6x1.6|1.1|splay=1,ll=480,lw=30,lnum=17,stems=52,shape=blade,ratio=.056
+Arundo donax|Giant reed|Poaceae|grass|4.5x2.6|2.2|splay=1,ll=820,lw=66,lnum=26,stems=32,shape=blade,ratio=.08
+Zea mays|Maize|Poaceae|grass|2.2x1.1|2.6|splay=1,ll=980,lw=104,lnum=15,stems=1,shape=blade,ratio=.105
+Saccharum officinarum|Sugar cane|Poaceae|grass|3.2x2.2|3|splay=1,ll=1300,lw=56,lnum=14,stems=22,shape=blade,ratio=.04
 Nymphaea nouchali|Blue water lily|Nymphaeaceae|grass|.05x1.8||ll=230,lw=210,lnum=26
 Nelumbo nucifera|Sacred lotus|Nelumbonaceae|herb|1.2x1.9||ll=1100,lw=600,lnum=24
 Cynodon dactylon|Couch grass, lawn|Poaceae|grass|.07x1.3||ll=60,lw=2.4,lnum=4200
 Stenotaphrum secundatum|Buffalo grass, lawn|Poaceae|grass|.10x1.3||ll=80,lw=7,lnum=2400
 Cenchrus clandestinus|Kikuyu, lawn|Poaceae|grass|.08x1.3||ll=75,lw=3.6,lnum=3600
-Helianthus annuus|Sunflower|Asteraceae|rosette|1.9x.6|2.6|splay=1,ll=310,lw=240,lnum=20,stems=1,shape=heart,ratio=.8
+Helianthus annuus|Sunflower|Asteraceae|rosette|1.9x.95|3|splay=1,ll=520,lw=330,lnum=26,stems=1,shape=heart,ratio=.8
 Clivia miniata|Bush lily|Amaryllidaceae|grass|.5x.85||ll=560,lw=48
 Crinum macowanii|River lily|Amaryllidaceae|grass|.8x1.3||ll=850,lw=95
 Kniphofia praecox|Red-hot poker|Asphodelaceae|grass|1.1x1.4||ll=1150,lw=32
@@ -147,7 +148,7 @@ export const groupG=o=>o.form==='fern'?'f':/^(Nymphaea|Nelumbo|Cyperus|Typha)/.t
 // well-known plants that were in the records already, shown on the same page
 const MORE=`t:Schinus molle,Ceratonia siliqua,Erythrina caffra,Schotia brachypetala,Kigelia africana,Ziziphus mucronata,Calodendrum capense,Spathodea campanulata,Ceiba speciosa,Brachychiton acerifolius=Illawarra flame tree,Ficus elastica,Metrosideros excelsa,Corymbia ficifolia,Cinnamomum camphora,Lagerstroemia indica,Citrus limon,Aesculus hippocastanum
 c:Araucaria heterophylla,Araucaria cunninghamii,Cedrus deodara=Himalayan cedar,Cedrus atlantica,Cupressus macrocarpa,Pinus radiata,Taxodium distichum,Sequoia sempervirens,Picea abies,Abies alba,Thuja occidentalis=White cedar
-p:Syagrus romanzoffiana,Phoenix dactylifera,Trachycarpus fortunei=Windmill palm,Livistona australis,Butia capitata
+p:Syagrus romanzoffiana,Phoenix dactylifera,Livistona australis,Butia capitata
 f:Dicksonia antarctica=Soft tree fern,Cyathea australis=Rough tree fern,Rumohra adiantiformis=Seven weeks fern,Nephrolepis cordifolia=Sword fern,Pteridium aquilinum=Bracken,Adiantum capillus-veneris=Maidenhair fern,Asplenium australasicum=Bird's nest fern,Asplenium bulbiferum=Mother fern,Cyrtomium falcatum=Holly fern,Todea barbara=King fern,Phlebodium aureum=Golden polypody,Davallia solida=Hare's foot fern,Pellaea rotundifolia=Button fern
 s:Metalasia muricata=Blombos,Eriocephalus africanus=Wild rosemary,Coleonema pulchellum=Confetti bush,Leonotis leonurus,Salvia leucantha=Mexican bush sage,Felicia amelloides,Polygala myrtifolia,Osteospermum moniliferum,Hibiscus rosa-sinensis=Garden hibiscus,Tarchonanthus camphoratus,Searsia crenata,Helichrysum petiolare,Leucadendron argenteum,Leucadendron salignum,Protea repens
 b:Watsonia borbonica=Cape watsonia,Chasmanthe floribunda=Cobra lily,Hemerocallis fulva=Day lily,Canna indica=Canna,Iris germanica=Bearded iris
@@ -159,23 +160,24 @@ export const PALMG=`Elaeis guineensis|-38 82 1.05 .02 .1 .05 -.05 42|240 .15 .05
 Phoenix roebelenii|-38 74 1.3 0 .05 0 0 44|90 .17 .05||boots #6b5a48
 Howea forsteriana|-30 72 1.35 .02 .05 0 -.5 20|140 .22 .07||ring #7f8a68
 Dypsis lutescens|2 78 1.2 .02 .1 0 -.25 8|96 .22 .055|.7 #b3a54c|ring #8f9a58
+Trachycarpus fortunei|-46 82 .5 .01 .02 .14 0 40|44 .5 .052||fibre #5a4636
 Livistona chinensis|-55 78 .9 0 .05 .08 0 48|58 .5 .06||ring #84796a
 Raphia australis|38 88 .75 .01 .06 0 .1 19|280 .14 .035||boots #5a4a3a
 Hyphaene coriacea|-48 80 .8 0 .05 .1 0 26|46 .5 .055||boots #6b5c4a
-Bismarckia nobilis|-34 84 .3 0 .05 .03 0 24|50 .5 .085||ring #8a8074
+Bismarckia nobilis|-42 84 .22 0 .05 .02 0 32|54 .5 .10||ring #8a8074
 Chamaerops humilis|-38 84 .4 0 .05 .1 0 26|30 .5 .05||fibre #6b5844
-Rhapis excelsa|-2 76 .5 0 0 0 0 9|8 .5 .040||fibre #5f5040
+Rhapis excelsa|2 78 .25 0 0 0 0 10|9 .5 .055||fibre #5f5040
 Cycas circinalis|-22 78 .85 .03 0 0 0 44|150 .14 .04||boots #5b4e3f
-Encephalartos ferox|2 80 .6 0 0 0 .15 34|42 .15 .36 elliptic||boots #5b4e3f
-Encephalartos lehmannii|12 82 .3 0 0 0 .4 54|60 .15 .13||boots #6b5c4a
-Encephalartos transvenosus|-8 80 .6 .01 0 .04 .2 60|150 .11 .15||boots #5b4e3f
-Encephalartos natalensis|-6 80 .55 .02 0 .04 .15 58|140 .11 .16||boots #5b4e3f
+Encephalartos ferox|4 80 .6 0 0 0 .12 36|58 .14 .36 elliptic||boots #5b4e3f
+Encephalartos lehmannii|20 82 .4 0 0 0 .4 54|60 .15 .13||boots #6b5c4a
+Encephalartos transvenosus|-16 80 .7 .01 0 .015 .15 64|150 .11 .15||boots #5b4e3f
+Encephalartos natalensis|-4 80 .6 .02 0 .02 .15 60|140 .11 .16||boots #5b4e3f
 Encephalartos woodii|-24 80 .95 0 .05 .03 .05 64|140 .11 .20||boots #5b4e3f
 Encephalartos longifolius|-4 80 .55 .02 0 .05 .3 56|120 .12 .14||boots #6b5c4a
-Encephalartos horridus|14 80 .55 0 0 0 .35 34|40 .13 .30 elliptic||boots #6b5c4a
-Encephalartos friderici-guilielmi|8 84 .3 0 0 .03 .42 80|170 .11 .055||boots #7a7064
+Encephalartos horridus|10 80 .75 0 0 0 .35 38|46 .13 .30 elliptic||boots #6b5c4a
+Encephalartos friderici-guilielmi|-2 82 .5 0 0 .02 .35 84|190 .10 .055||fibre #5b5046
 Encephalartos villosus|12 82 .75 0 0 0 .1 24|130 .11 .13||boots #5b4e3f
-Zamia furfuracea|2 78 .6 0 0 0 .1 36|26 .20 .44 elliptic||boots #6b5c4a
+Zamia furfuracea|4 78 .7 0 0 0 .1 32|28 .20 .44 elliptic||boots #6b5c4a
 Stangeria eriopus|16 80 .9 .02 0 0 0 9|18 .30 .26 elliptic||boots #5b4e3f`;
 export const BOOKG=`Rosmarinus officinalis: needle 25x2.7 o e fibre #857763 #66805f h:0/0/.1 y:7
 Salvia rosmarinus: needle 25x2.7 o e fibre #857763 #66805f h:0/0/.1 y:7
@@ -187,7 +189,7 @@ Wollemia nobilis: lanceolate 62x7 a e scale #5f4a3c #5a7b35 h:.15/.9/0 y:7
 Araucaria heterophylla: needle 12x1.7 s e ring #7b7369 #4b6730 h:.05/.4/.5 y:10
 Thuja occidentalis: needle 15x2.6 o e fibre #805f49 #5d7c37 h:.1/.4/0 y:9
 Thuja plicata: needle 17x2.8 o e fibre #7f5a45 #516f33 h:.3/.4/0 y:9
-Euphorbia tirucalli: needle 95x6.5 w e smooth #8c8a72 #71915a h:0/0/.8 y:2.8
+Euphorbia tirucalli: needle 120x5.4 w e smooth #75814e #7d9c52 h:0/0/.8 y:4.4
 Nandina domestica: pinnate 300x190 s e fibre #7d705c #5a7939 h:.3/.1/.4 y:4 p4:62x20:elliptic:t
 Crassula ovata: spoon 44x27 o e smooth #a89a7c #7ea05c h:0/0/.7 y:4
 Psoralea pinnata: needle 38x1.5 s e smooth #6f604c #5d7e3d h:.25/0/.3 y:4.6
@@ -287,7 +289,9 @@ Lilium|lily|190|f6f4ea c9d0a0 d8d68a|1|.2|up|1
 Nymphaea|vygie|120|7f92dc a8b8ec f4d84c|.022|.6|up|1
 Nelumbo|tulip|190|f0b8c8 f8dce4 f0d060|3|1.1|up|1
 Phragmites|plume|240|a88a6a c0a888 a88a6a|1|.2|up|1
-Helianthus annuus|daisy|290|f4b81c f0a81c 3f2412|1|.12|out|1
+Helianthus annuus|daisy|400|f4b81c f0a81c 3f2412|1|.24|out|1
+Zea mays|seed|340|c8b080 a89060 c8b080|1|.26|up|1
+Arundo donax|plume|520|cbbf9c e2d8ba cbbf9c|1|.16|up|1
 Psoralea|pea|15|6a78c8 8a98dc f0f0f8|.30|0|out|1
 Erica cerinthoides|bells|60|e0481e e8602e f0b090|.35|0|up|1
 Dimorphotheca|daisy|62|faf8f6 faf8f6 4a5a9c|.14|.10|up|1
@@ -315,8 +319,8 @@ Agapanthus inapertus|umbel|130|4a48a8 6462c0 a8a8e0|7|1.9|up|1
 Aristea|spike|300|3a52b8 5068c8 f0d048|5|1.2|up|1
 Bulbine|raceme|90|f0c428 f0d048 f0e070|10|1.5|up|1
 Melinis|seed|130|c8707c d898a0 c8707c|40|1.1|up|1
-Spathiphyllum|spathe|95|fafaf4 fafaf4 e8e4b8|6|1.15|up|1
-Anthurium|spathe|110|d42820 d42820 f0d060|5|1|up|1
+Spathiphyllum|flag|120|fafaf4 fafaf4 e8e4b8|6|1.15|up|1
+Anthurium|flag|120|d42820 d42820 f0d060|5|1|up|1
 Gasteria|raceme|260|e08878 e8a898 a8c078|2|1.6|up|1
 Haworthiopsis|raceme|120|e8e0dc e8e0dc c8a898|0|1|up|0
 Echeveria|raceme|90|e8887c f0b060 e8887c|2|1.8|up|1

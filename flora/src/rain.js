@@ -88,24 +88,24 @@ f|Guzmania lingulata|Scarlet star|Bromeliaceae|herb|.38x.55||ll=330,lw=32,length
 f|Asplenium serratum|Wild bird's-nest fern|Aspleniaceae|herb|.8x1.2||ll=880,lw=95,length=900,ratio=.12,lnum=22,leafCol=#6f9342
 f|Adiantum latifolium|Broadleaf maidenhair|Pteridaceae|fern|.55x.6|
 f|Guadua angustifolia|Giant thorny bamboo|Poaceae|grass|18x11|
-f|Gynerium sagittatum|Wild cane|Poaceae|herb|6x3.4||ll=1500,lw=62,lnum=18,stems=24,along=.40,barkCol=#a39a5c,shape=blade,ratio=.045,length=1600`;
+f|Gynerium sagittatum|Wild cane|Poaceae|herb|6x3.4||ll=1700,lw=74,lnum=26,stems=40,along=.40,barkCol=#a39a5c,shape=blade,ratio=.045,length=1600`;
 const LF=n=>/Oenocarpus|Attalea|Manicaria|Phytelephas/.test(n)?700:/Astrocaryum/.test(n)?640:/Mauritia/.test(n)?760:/Carludovica/.test(n)?1000:/Zamia/.test(n)?640:560;
 export const RAIN=T.split('\n').map(r=>{const[layer,name,common,family,form,s,d,x]=r.split('|'),[h,w]=s.split('x').map(Number),o={layer,name,common,family,form,eh:h,ew:w,...(d?{ed:+d}:{}),rain:layer,...(form==='palm'?{ll:Math.round(w*LF(name)),lw:Math.round(w*LF(name)*.17),comp:1}:{}),...(form==='fern'?{lsrc:''}:{})};
   if(x){o.set={};for(const e of x.split(',')){const[k,v]=e.split('='),q=isNaN(+v)?v:+v;if(k==='ll'||k==='lw')o[k]=q;else o.set[k]=q}}return o});
 // palms, one line each: lowest and highest frond above level, how far they arch, bow of the stem, swollen foot, dead fronds, leaflets hang or stand, fronds
 // | leaflets, their length against the frond, their width against their length, outline | green sheath below the crown in m, its colour | bark, colour | belly of the stem
-const PM=`Euterpe oleracea|-30 70 1.15 .05 .15 0 -1 13|128 .20 .062|1 #7f9a55|ring #8d8779
-Euterpe precatoria|-38 60 1.2 .02 .15 0 -1.3 14|150 .20 .05|1.1 #8aa25a|ring #a09a8c
+const PM=`Euterpe oleracea|-22 74 1.05 .05 .15 0 -1 13|128 .20 .062|1 #7f9a55|ring #8d8779
+Euterpe precatoria|-26 68 1.05 .02 .15 0 -1.3 14|150 .20 .05|1.1 #8aa25a|ring #a09a8c
 Oenocarpus bataua|24 85 .85 .01 .1 0 -.6 12|160 .16 .07||ring #7f776a
-Socratea exorrhiza|-22 60 1.2 .02 0 0 -.2 7|38 .25 .36 wedge|1.2 #7f9b74|ring #a39c8c
-Iriartea deltoidea|-24 60 1.3 .01 0 0 -.95 6|46 .23 .38 wedge|1.6 #86a19c|ring #a8a192|.55
+Socratea exorrhiza|-14 66 1.0 .02 0 0 -.2 7|38 .25 .36 wedge|1.2 #7f9b74|ring #a39c8c
+Iriartea deltoidea|-14 66 1.1 .01 0 0 -.95 6|46 .23 .38 wedge|1.6 #86a19c|ring #a8a192|.55
 Mauritia flexuosa|-48 82 .7 .01 .04 .06 0 22|64 .5 .05||ring #8b8375
 Astrocaryum chambira|34 88 .72 .01 .06 0 -.05 16|180 .15 .05||ring #4c4236
 Astrocaryum murumuru|40 88 .55 .02 .05 0 .02 14|170 .15 .055||boots #4f4538
-Attalea speciosa|26 88 1.1 .01 .1 0 .12 19|300 .125 .045||ring #8a8274
-Attalea maripa|16 87 1.05 .01 .08 0 -.25 17|280 .13 .04||ring #83796a
+Attalea speciosa|22 88 1.15 .01 .1 0 .12 19|300 .125 .045||ring #8a8274
+Attalea maripa|4 87 1.0 .01 .08 0 -.25 17|280 .13 .04||ring #83796a
 Bactris gasipaes|-35 76 1.3 .02 .03 0 -.35 18|170 .15 .055||ring #5d5244
-Phytelephas macrocarpa|14 87 .88 .05 0 0 -.05 24|160 .125 .055||boots #5b4e3f
+Phytelephas macrocarpa|18 88 .62 .05 0 .05 -.05 30|160 .125 .055||boots #5b4e3f
 Manicaria saccifera|26 85 .8 0 0 0 .05 14|64 .17 .19||boots #4f4437
 Geonoma maxima|-8 74 1.1 .08 0 0 -.1 11|42 .30 .10||ring #8d9a63
 Chamaedorea pinnatifrons|-15 66 1.15 .08 0 0 0 6|14 .40 .28||ring #6f8a4a
@@ -149,8 +149,8 @@ Samanea saman: bipinnate 270x230 s s furrow #5f554a #648939 h:.1/.8/.3 y:3.6 b4x
 Enterolobium cyclocarpum: bipinnate 270x200 s d furrow #8b8274 #668b3d h:.2/.6/.3 y:2.8 b9x24:11x3
 Calycophyllum spruceanum: elliptic 140x64 o e smooth #7d5a38 #618433 h:.2/.1/.4 y:4.4
 Triplaris americana: lanceolate 290x100 s e plane #a59a83 #628637 h:.4/0/.4 y:3.6
-Cecropia peltata: maple 430x430 s e smooth #b4b0a3 #5c7c41 h:.3/.2/1 y:1.3 l9:.62:0
-Cecropia sciadophylla: palmate 620x620 s e smooth #aaa698 #5c7c3f h:.35/.2/1 y:1.3 f13:300x70:obovate
+Cecropia peltata: maple 540x540 s e smooth #b4b0a3 #5c7c41 h:.3/.2/1 y:1.3 l9:.62:0
+Cecropia sciadophylla: palmate 820x820 s e smooth #aaa698 #5c7c3f h:.35/.2/1 y:1.3 f13:300x70:obovate
 Pourouma cecropiifolia: palmate 420x420 s e smooth #9f9a8c #668a3d h:.4/.1/.9 y:3.2 f9:200x56:obovate
 Inga edulis: pinnate 330x260 s e smooth #9d978a #608433 h:.3/.3/.3 y:3.8 p5:140x62:elliptic:n
 Theobroma cacao: elliptic 300x100 s e scale #6b5a4a #587a2f h:.8/.1/.4 y:5
