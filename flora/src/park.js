@@ -56,15 +56,15 @@ export function park({ren,scene,cam,U}){
   function pass(sun,sd,se,b){const i=n,far=Math.max(60,b.r*2.4),keep={i:sun.intensity,c:sun.color.clone(),e:scene.environmentIntensity,p:sun.position.clone(),t:sun.target.position.clone(),h:b.hemi.intensity,bias:sun.shadow.bias};
     // the sun is a disc behind thin haze
     V.set(...sd);Vx.set(V.z,0,-V.x).normalize();Vy.crossVectors(V,Vx);const a=hal(i+1,2)*6.28319,r=Math.sqrt(hal(i+1,3))*.0095;V.addScaledVector(Vx,Math.cos(a)*r).addScaledVector(Vy,Math.sin(a)*r).normalize();aim(sun,[V.x,V.y,V.z],b.c,b.r,far);sun.shadow.bias=sk.shadow.bias=-.00035;
-    const p=piece(i),low=p.d[1]<0?.75:1;aim(sk,p.d,b.c,b.r,far);sk.color.setRGB(...p.e.map(v=>v*low*b.k));sk.intensity=1;sk.shadow.needsUpdate=true;sk.shadow.normalBias=sun.shadow.normalBias*.7;U.uS2.value.set(...p.d);U.uSt.value=1;scene.environmentIntensity=keep.e*.10;b.hemi.intensity=0;
+    const p=piece(i),low=p.d[1]<0?.75:1;aim(sk,p.d,b.c,b.r,far);sk.color.setRGB(...p.e.map(v=>v*low*b.k));sk.intensity=1;sk.shadow.needsUpdate=sun.shadow.needsUpdate=true;api.lit=true;sk.shadow.normalBias=sun.shadow.normalBias*.7;U.uS2.value.set(...p.d);U.uSt.value=1;scene.environmentIntensity=keep.e*.10;b.hemi.intensity=0;
     cam.setViewOffset(sw,sh,hal(i+1,2)-.5,hal(i+1,3)-.5,sw,sh);ren.setClearColor(0,plain?0:1);ren.setRenderTarget(ms);ren.render(scene,cam);cam.clearViewOffset();
     if(!n){ren.setRenderTarget(A);ren.setClearColor(0,0);ren.clear()}mAdd.uniforms.a.value=A.texture;mAdd.uniforms.b.value=ms.texture;full(mAdd,B);[A,B]=[B,A];n++;
     U.uSt.value=0;sk.intensity=0;sun.intensity=keep.i;sun.color.copy(keep.c);sun.position.copy(keep.p);sun.target.position.copy(keep.t);sun.target.updateMatrixWorld();sun.shadow.bias=keep.bias;scene.environmentIntensity=keep.e;b.hemi.intensity=keep.h}
   let plain=false;const show=(t,k)=>{mOut.uniforms.a.value=t;mOut.uniforms.uN.value=k;full(mOut,null)};
-  return{u,dome,gm,sk,grass,lawn,env,reset,get n(){return n},max:256,size,show:()=>show(A.texture,Math.max(1,n)),live(){size();ren.setClearColor(0,plain?0:1);ren.setRenderTarget(ms);ren.render(scene,cam);show(ms.texture,1)},
+  const api={lit:false,u,dome,gm,sk,grass,lawn,env,reset,get n(){return n},max:256,size,show:()=>show(A.texture,Math.max(1,n)),live(){size();ren.setClearColor(0,plain?0:1);ren.setRenderTarget(ms);ren.render(scene,cam);show(ms.texture,1)},
     // null for the park, or a colour as [r,g,b] of 0 to 1
     plain(c){plain=!!c;mAdd.uniforms.uPl.value=mOut.uniforms.uPl.value=c?1:0;if(c)mOut.uniforms.uBg.value.set(...c);reset()},back(c){mOut.uniforms.uBg.value.set(...c)},pass,
     wait:180,min:6,
   // as many passes in one frame as the graphics card can take without making the program slow
   step(sun,sd,b){const now=performance.now(),dt=now-(this.t0||0);this.t0=now;this.k=Math.max(1,Math.min(8,(this.k||1)*(dt<24?1.25:dt>45?.6:1)));for(let q=0;q<Math.floor(this.k)&&n<this.max;q++)pass(sun,sd,null,b)},
-  changed(s){if(s===sig)return false;sig=s;reset();return true},since:()=>performance.now()-at}}
+  changed(s){if(s===sig)return false;sig=s;reset();return true},since:()=>performance.now()-at};return api}

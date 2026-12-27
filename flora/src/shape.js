@@ -241,6 +241,7 @@ Lophostemon:.2 .48 2.1 2.5
 Rosa,Salvia:.01 .56 2.4 2.1
 Lavandula:.01 .34 2.05 2.8 | full=1,a0=44,a1=8
 Salvia rosmarinus:.01 .42 2.1 2.4 | full=1,a0=40,a1=8,airy=.45
+Rosmarinus officinalis:.01 .42 2.1 2.4 | full=1,a0=40,a1=8,airy=.45
 Westringia,Coleonema,Metalasia,Phylica,Erica:.01 .46 2.1 2.2 | full=1`;
 const S=new Map;for(const r of(T+'\n'+SHAPER+'\n'+SHAPEG).split('\n')){const i=r.indexOf(':'),[a,f]=r.slice(i+1).split('|'),w=a.trim().split(/\s+/),e={b:+w[0],m:+w[1],u:+w[2],l:+w[3]};if(w[4]){const[h,c]=w[4].split('x').map(Number);e.H=h;e.W=c}if(f)e.arch=Object.fromEntries(f.trim().split(',').map(s=>{const[k,v]=s.split('=');return[k,+v]}));for(const n of r.slice(0,i).split(','))S.set(n.trim(),e)}
 // by crown kind, for every other plant

@@ -72,7 +72,7 @@ Murraya paniculata: pinnate 105x82 s e smooth #b0a68f #2f5e25 h:.1/0/.2 y:5.5 p3
 Tecoma capensis: pinnate 130x78 o e smooth #8b8068 #3f7029 h:.15/0/.1 p4:36x23:serrate:t
 Tecoma stans: pinnate 200x150 o e smooth #8f8670 #5b8f3a h:.25/0/.2 p3:85x24:serrate:t
 Podranea ricasoliana: pinnate 200x105 o e smooth #8b8068 #47772d h:.25/0/.2 p4:52x26:serrate:t
-Rosa chinensis: pinnate 105x82 s s smooth #6f7a4a #47702f h:.2/0/.1 y:3 p2:42x25:serrate:t
+Rosa chinensis: pinnate 112x80 s s smooth #6f7a4a #47702f h:.2/0/.1 y:3 p2:35x19:serrate:t
 Wisteria sinensis: pinnate 270x130 s d smooth #8a8070 #68943f h:.6/0/.3 p6:68x25:ovate:t
 Erythrina lysistemon: palmate 200x182 s d grey #948c7b #55803a h:.35/0/.6 y:2.8 f3:111x97:ovate
 Erythrina caffra: palmate 205x184 s d grey #948c7b #55803a h:.35/0/.6 y:3 f3:112x97:ovate

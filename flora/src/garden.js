@@ -59,6 +59,28 @@ Rhapis excelsa|Lady palm|Arecaceae|palm|2.2x2|2.4|ll=1050,lw=560,stems=26,lean=8
 Cycas circinalis|Queen sago|Cycadaceae|palm|4|22|ll=2100,lw=360
 Encephalartos ferox|Tongaland cycad|Zamiaceae|palm|1.2x2.3|28|ll=1350,lw=300
 Encephalartos lehmannii|Karoo cycad|Zamiaceae|palm|1.7x1.9|32|ll=1150,lw=250,leafCol=#87a199
+Encephalartos transvenosus|Modjadji cycad|Zamiaceae|palm|6x4.4|44|ll=2200,lw=360
+Encephalartos natalensis|Natal giant cycad|Zamiaceae|palm|3.4x4|40|ll=2100,lw=360
+Encephalartos woodii|Wood's cycad|Zamiaceae|palm|4.4x4.6|50|ll=2300,lw=360
+Encephalartos longifolius|Suurberg cycad|Zamiaceae|palm|2.9x2.9|36|ll=1600,lw=320
+Encephalartos horridus|Eastern Cape blue cycad|Zamiaceae|palm|.85x1.5|26|ll=850,lw=200,leafCol=#8da4a3
+Encephalartos friderici-guilielmi|White-haired cycad|Zamiaceae|palm|2.4x2.2|42|ll=1250,lw=260,leafCol=#7d9384
+Encephalartos villosus|Poor man's cycad|Zamiaceae|palm|1.7x3.6|26|ll=2200,lw=380
+Cyathea dregei|Common tree fern|Cyatheaceae|fern|3x3.2|34
+Cyathea capensis|Forest tree fern|Cyatheaceae|fern|3.2x3.1|13
+Blechnum tabulare|Mountain hard fern|Blechnaceae|fern|.95x1.4
+Blechnum capense|Palmiet fern|Blechnaceae|fern|1.1x1.3
+Blechnum australe|Southern hard fern|Blechnaceae|fern|.4x.6
+Dryopteris inaequalis|Common wood fern|Dryopteridaceae|fern|.8x1.2
+Dryopteris filix-mas|Male fern|Dryopteridaceae|fern|.95x1.3
+Athyrium filix-femina|Lady fern|Athyriaceae|fern|.85x1.1
+Matteuccia struthiopteris|Ostrich fern|Onocleaceae|fern|1.2x1.1
+Osmunda regalis|Royal fern|Osmundaceae|fern|1.3x1.5
+Polystichum munitum|Western sword fern|Dryopteridaceae|fern|.95x1.4
+Polystichum setiferum|Soft shield fern|Dryopteridaceae|fern|.75x1.2
+Nephrolepis exaltata|Boston fern|Nephrolepidaceae|fern|.6x1
+Adiantum raddianum|Delta maidenhair|Pteridaceae|fern|.38x.55
+Asplenium scolopendrium|Hart's tongue fern|Aspleniaceae|fern|.4x.6
 Zamia furfuracea|Cardboard palm|Zamiaceae|palm|.95x1.7|12|ll=1000,lw=260
 Stangeria eriopus|Natal grass cycad|Stangeriaceae|palm|.55x.9|6|ll=620,lw=230
 Ravenala madagascariensis|Traveller's palm|Strelitziaceae|herb|9x7|28|ll=3800,lw=640,length=4000,ratio=.16,lnum=24,stems=1,arr=distichous,bark=ring,barkCol=#8a8672
@@ -120,12 +142,13 @@ Alocasia macrorrhizos|Giant taro|Araceae|herb|2.3x2.4|
 Anthurium andraeanum|Flamingo flower|Araceae|herb|.5x.6|`;
 export const GARDEN=T.split('\n').map(r=>{const[name,common,family,form,s,d,x]=r.split('|'),[h,w]=s.split('x').map(Number),o={name,common,family,form,eh:h,...(w?{ew:w}:{}),...(d?{ed:+d}:{}),rain:'a',...(form==='palm'?{comp:1}:{}),...(form==='fern'?{lsrc:''}:{}),...(/Widdringtonia|Wollemia|Podocarpus|Cycas|Encephalartos|Zamia|Stangeria/.test(name)?{gym:1}:{})};if(x){o.set={};for(const e of x.split(',')){const[k,v]=e.split('='),q=isNaN(+v)?v:+v;if(k==='ll'||k==='lw')o[k]=q;else o.set[k]=q}}return o});
 // how the garden list is laid out for the person who picks from it
-export const GROUPS_G=[['t','Trees'],['c','Conifers and yellowwoods'],['p','Palms, cycads and wild bananas'],['s','Shrubs'],['b','Flowers and bulbs'],['a','Aloes, yuccas and succulents'],['g','Grasses, reeds and lawn'],['w','Water plants']];
-export const groupG=o=>/^(Nymphaea|Nelumbo|Cyperus|Typha)/.test(o.name)?'w':o.form==='palm'||/^(Ravenala|Ensete)/.test(o.name)?'p':o.gym?'c':o.family==='Poaceae'?'g':/^(Asphodelaceae|Crassulaceae)$/.test(o.family)&&!/^(Kniphofia|Bulbine)/.test(o.name)||/^(Agave|Yucca|Beaucarnea|Cordyline|Dracaena|Euphorbia)/.test(o.name)?'a':o.form==='tree'?'t':o.form==='shrub'?'s':'b';
+export const GROUPS_G=[['t','Trees'],['c','Conifers and yellowwoods'],['p','Palms, cycads and wild bananas'],['f','Ferns and tree ferns'],['s','Shrubs'],['b','Flowers and bulbs'],['a','Aloes, yuccas and succulents'],['g','Grasses, reeds and lawn'],['w','Water plants']];
+export const groupG=o=>o.form==='fern'?'f':/^(Nymphaea|Nelumbo|Cyperus|Typha)/.test(o.name)?'w':o.form==='palm'||/^(Ravenala|Ensete)/.test(o.name)?'p':o.gym?'c':o.family==='Poaceae'?'g':/^(Asphodelaceae|Crassulaceae)$/.test(o.family)&&!/^(Kniphofia|Bulbine)/.test(o.name)||/^(Agave|Yucca|Beaucarnea|Cordyline|Dracaena|Euphorbia)/.test(o.name)?'a':o.form==='tree'?'t':o.form==='shrub'?'s':'b';
 // well-known plants that were in the records already, shown on the same page
 const MORE=`t:Schinus molle,Ceratonia siliqua,Erythrina caffra,Schotia brachypetala,Kigelia africana,Ziziphus mucronata,Calodendrum capense,Spathodea campanulata,Ceiba speciosa,Brachychiton acerifolius=Illawarra flame tree,Ficus elastica,Metrosideros excelsa,Corymbia ficifolia,Cinnamomum camphora,Lagerstroemia indica,Citrus limon,Aesculus hippocastanum
 c:Araucaria heterophylla,Araucaria cunninghamii,Cedrus deodara=Himalayan cedar,Cedrus atlantica,Cupressus macrocarpa,Pinus radiata,Taxodium distichum,Sequoia sempervirens,Picea abies,Abies alba,Thuja occidentalis=White cedar
 p:Syagrus romanzoffiana,Phoenix dactylifera,Trachycarpus fortunei=Windmill palm,Livistona australis,Butia capitata
+f:Dicksonia antarctica=Soft tree fern,Cyathea australis=Rough tree fern,Rumohra adiantiformis=Seven weeks fern,Nephrolepis cordifolia=Sword fern,Pteridium aquilinum=Bracken,Adiantum capillus-veneris=Maidenhair fern,Asplenium australasicum=Bird's nest fern,Asplenium bulbiferum=Mother fern,Cyrtomium falcatum=Holly fern,Todea barbara=King fern,Phlebodium aureum=Golden polypody,Davallia solida=Hare's foot fern,Pellaea rotundifolia=Button fern
 s:Metalasia muricata=Blombos,Eriocephalus africanus=Wild rosemary,Coleonema pulchellum=Confetti bush,Leonotis leonurus,Salvia leucantha=Mexican bush sage,Felicia amelloides,Polygala myrtifolia,Osteospermum moniliferum,Hibiscus rosa-sinensis=Garden hibiscus,Tarchonanthus camphoratus,Searsia crenata,Helichrysum petiolare,Leucadendron argenteum,Leucadendron salignum,Protea repens
 b:Watsonia borbonica=Cape watsonia,Chasmanthe floribunda=Cobra lily,Hemerocallis fulva=Day lily,Canna indica=Canna,Iris germanica=Bearded iris
 a:Opuntia ficus-indica=Prickly pear,Aloe marlothii,Aloe maculata=Soap aloe
@@ -145,9 +168,22 @@ Rhapis excelsa|-2 76 .5 0 0 0 0 9|8 .5 .040||fibre #5f5040
 Cycas circinalis|-22 78 .85 .03 0 0 0 44|150 .14 .04||boots #5b4e3f
 Encephalartos ferox|2 80 .6 0 0 0 .15 34|42 .15 .36 elliptic||boots #5b4e3f
 Encephalartos lehmannii|12 82 .3 0 0 0 .4 54|60 .15 .13||boots #6b5c4a
+Encephalartos transvenosus|-8 80 .6 .01 0 .04 .2 60|150 .11 .15||boots #5b4e3f
+Encephalartos natalensis|-6 80 .55 .02 0 .04 .15 58|140 .11 .16||boots #5b4e3f
+Encephalartos woodii|-24 80 .95 0 .05 .03 .05 64|140 .11 .20||boots #5b4e3f
+Encephalartos longifolius|-4 80 .55 .02 0 .05 .3 56|120 .12 .14||boots #6b5c4a
+Encephalartos horridus|14 80 .55 0 0 0 .35 34|40 .13 .30 elliptic||boots #6b5c4a
+Encephalartos friderici-guilielmi|8 84 .3 0 0 .03 .42 80|170 .11 .055||boots #7a7064
+Encephalartos villosus|12 82 .75 0 0 0 .1 24|130 .11 .13||boots #5b4e3f
 Zamia furfuracea|2 78 .6 0 0 0 .1 36|26 .20 .44 elliptic||boots #6b5c4a
 Stangeria eriopus|16 80 .9 .02 0 0 0 9|18 .30 .26 elliptic||boots #5b4e3f`;
-export const BOOKG=`Wollemia nobilis: lanceolate 62x7 a e scale #5f4a3c #5a7b35 h:.15/.9/0 y:7
+export const BOOKG=`Rosmarinus officinalis: needle 25x2.7 o e fibre #857763 #66805f h:0/0/.1 y:7
+Salvia rosmarinus: needle 25x2.7 o e fibre #857763 #66805f h:0/0/.1 y:7
+Lavandula angustifolia: needle 40x4 o e fibre #857a6a #8b9c80 h:0/0/.3 y:6
+Lavandula stoechas: needle 24x3 o e fibre #857a6a #8d9d84 h:0/0/.3 y:6
+Lavandula dentata: needle 30x4.6 o e fibre #857a6a #87997c h:0/0/.3 y:6
+Westringia fruticosa: needle 21x2.4 w e smooth #857a6a #7f9080 h:0/0/.1 y:7
+Wollemia nobilis: lanceolate 62x7 a e scale #5f4a3c #5a7b35 h:.15/.9/0 y:7
 Araucaria heterophylla: needle 12x1.7 s e ring #7b7369 #4b6730 h:.05/.4/.5 y:10
 Thuja occidentalis: needle 15x2.6 o e fibre #805f49 #5d7c37 h:.1/.4/0 y:9
 Thuja plicata: needle 17x2.8 o e fibre #7f5a45 #516f33 h:.3/.4/0 y:9

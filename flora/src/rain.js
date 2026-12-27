@@ -155,7 +155,7 @@ Pourouma cecropiifolia: palmate 420x420 s e smooth #9f9a8c #668a3d h:.4/.1/.9 y:
 Inga edulis: pinnate 330x260 s e smooth #9d978a #608433 h:.3/.3/.3 y:3.8 p5:140x62:elliptic:n
 Theobroma cacao: elliptic 300x100 s e scale #6b5a4a #587a2f h:.8/.1/.4 y:5
 Theobroma grandiflorum: obovate 340x110 s e scale #71604f #5c7e32 h:.7/.3/.3 y:3.2
-Genipa americana: obovate 300x120 o s smooth #8f8a7e #5a7d2f h:.2/0/1 y:3
+Genipa americana: obovate 300x120 o s smooth #8f8a7e #647536 h:.2/0/1 y:3
 Bixa orellana: heart 190x115 s e smooth #8a7d6c #6c923d h:.4/.1/.2 y:4
 Brownea grandiceps: pinnate 480x260 s e smooth #857b6c #56782f h:.7/.1/.3 y:4 p8:150x44:lanceolate:n
 Miconia calvescens: ovate 520x250 o e smooth #7f7261 #567737 h:.35/.3/.4 y:5

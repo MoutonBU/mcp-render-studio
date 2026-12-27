@@ -1,3 +1,39 @@
+## 1.1.036
+
+MOT Flora, fronds that behave like real ones
+- Every frond carries its own weight. One that stands up hardly bends, one that points outward bends far, stiff at the foot and soft at the tip, and low ones lie down on the ground. This holds for ferns, tree ferns, palms, cycads, bananas, wild bananas and long soft leaves such as clivia and agapanthus.
+- Side leaves hang from the rib, left and right are never the same, and the frond turns a little on its rib. The leaflets of a palm stand square at the foot and point forward at the tip.
+- Young ferns come up rolled, palms carry closed spears in the heart, and old fronds shrivel, brown and hang.
+- The wind runs from the foot of the frond out to the tip, each frond in its own time, and the side leaves tremble on it.
+- New sliders on the step Leaves, "How the fronds hang": bend under their own weight, side leaves hang, both halves raised, left and right differ, young ones still rolled up; for palms also where the lowest and the top fronds point, and the dead skirt.
+- 22 new plants, many of them South African: common and forest tree fern, mountain hard fern, palmiet fern, southern hard fern, wood fern, lady fern, ostrich fern, royal fern, shield ferns, Boston fern, hart's tongue, delta maidenhair, and seven cycads: Modjadji, Natal giant, Wood's, Suurberg, Eastern Cape blue, white-haired and poor man's cycad. The page Ferns shows them all.
+
+MOT Flora, plants
+- Leaves no longer look like cut paper. They have the shine of real leaves, a round section with a soft channel at the midrib in place of a sharp fold, a calmer edge, and colours that were set under full daylight. White petals keep their shading.
+- Fronds are rebuilt after photos. Side leaves stand in even rows, sword ferns have many narrow fronds that arch to the ground, tree ferns have lacy fronds two metres and longer on a thicker stem, leatherleaf and maidenhair have their own leaflets.
+- Big leaves no longer sit in round pompons at the ends of the twigs. Plane, maple, oak and others carry a few leaves on each shoot, well apart, and every shoot ends in leaves.
+- Clivia, agapanthus, daylily, crinum, hen-and-chickens and other strap-leaved plants grow as fans whose older leaves arch over to the ground, in place of a vase.
+- Grasses arch over as real tussocks do. Silver grass has its open silky fan.
+- New flower heads: lavender in rings, wild dagga in tiers, silver grass.
+- Rose, rosemary, lavender and silver tree have their right leaves. The candelabra tree has a dome of forked, corky limbs. Cacti are no longer perfectly even.
+
+MOT Flora, faster
+- Trunks and branches are made on all cores of the processor while the view stays free. An oak froze the screen for most of its building time before; now only the last part does.
+- While you turn the view, the shadow is not drawn again for every picture, and a slow graphics card draws fewer leaves that are a little larger. As soon as the view stands still every leaf is back.
+- Twigs and thin branches use far fewer triangles in the view. Files for other programs keep their full detail.
+
+MOT Flora, new
+- My plants: press "Keep this plant" on the step Plant, and it stands there with its picture for next time.
+- Export for Houdini: the USD file carries MaterialX on every part, one leaf material for the whole plant, and a .mtlx file beside it. Reference it in Solaris and render with Karma.
+- One GLB can have a limit, "at most so many thousand triangles", for ArchiCAD, Twinmotion and other programs that get slow.
+
+MOT Forge
+- MaterialX: put a material from a .mtlx file on any shape, and open USD files from Houdini, Maya and MOT Flora with their MaterialX look.
+- Export whole scene as USD (Houdini, Maya). Every surface carries MaterialX, and plants that were only placed go in as their own file, so the scene stays light.
+- Renders with the graphics card when there is an NVIDIA RTX, AMD or Intel card that can do it, and with the processor when not. Choose it in the render box.
+- Plants from MOT Flora show and render with their leaves and flowers. Before, only the wood came in.
+- When a render was ready, its picture did not open. Fixed.
+
 ## 1.1.035
 
 - Leaves no longer look like flat plastic. Every leaf, on trees, shrubs, ferns and small plants, has its own curl, twist and fold, small bumps in the surface and an uneven rim, and no two neighbours are the same. Two new sliders set how strong that is: "Small bumps in the leaf" and "Uneven rim".
