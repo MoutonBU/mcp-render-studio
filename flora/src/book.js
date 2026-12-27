@@ -79,7 +79,7 @@ Erythrina caffra: palmate 205x184 s d grey #948c7b #55803a h:.35/0/.6 y:3 f3:112
 Erythrina crista-galli: palmate 190x150 s d furrow #7a6d5e #588a3a h:.3/0/.4 f3:95x48:elliptic
 Searsia lancea: palmate 140x112 s e blocks #54483d #6e8748 h:.55/0/.1 y:4.4 f3:104x11:lanceolate
 Searsia pendulina: palmate 72x56 s e blocks #6a5e52 #5b853a h:.75/0/.1 f3:50x9:lanceolate
-Searsia crenata: palmate 27x28 s e grey #5f554a #3f642b h:.05/0/.2 y:5 f3:22x11:obovate
+Searsia crenata: palmate 27x28 s e grey #6f655a #55762f h:.05/0/.2 y:5 f3:22x11:obovate
 Searsia glauca: palmate 33x36 s e grey #5f554a #58764b h:.05/0/.2 y:4.4 f3:24x16:obovate
 Searsia lucida: palmate 58x56 s e grey #5f554a #46702d h:.05/0/.2 y:4.4 f3:44x18:obovate
 Searsia laevigata: palmate 75x68 s e grey #665b4f #47702f h:.15/0/.2 f3:52x20:obovate

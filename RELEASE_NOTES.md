@@ -1,5 +1,13 @@
 ## 1.1.035
 
+- Leaves no longer look like flat plastic. Every leaf, on trees, shrubs, ferns and small plants, has its own curl, twist and fold, small bumps in the surface and an uneven rim, and no two neighbours are the same. Two new sliders set how strong that is: "Small bumps in the leaf" and "Uneven rim".
+- Leaves have real veins, a swollen blade between them, dry tips, spots, and a shine that is worn in places. The painted-in gloss of the old leaf pictures is gone. Light that comes through a leaf shows its veins.
+- Ferns, grasses, palms, aloes, bananas and other big leaves have their own surface, painted at high sharpness, four different leaves for each kind. The side leaves of a fern lift, twist and curl one by one.
+- Aloes were washed out and flat. They are fixed, the soap aloe has its pale spots, haworthia its white ridges, and mother-in-law's tongue its dark bands and yellow edge.
+- Greens on ferns, palms, aloes and strappy plants were too blue and are natural now.
+- Fir, spruce, cedar, redwood and Norfolk pine end in a slender point in place of a blunt top, and the Norfolk pine shows clear layers.
+- Petals have veins, folds and a soft edge. New flower heads: lily (daylily, madonna lily) and canna, and a looser, silkier pampas plume.
+- Water lily pads lie flat on the water. The stems of houseleek, pig's ear and yucca are no longer black.
 - New group in the plant list: "Garden and veld", 179 plants with pictures in eight parts: trees, conifers and yellowwoods, palms, cycads and wild bananas, shrubs, flowers and bulbs, aloes and succulents, grasses, reeds and lawn, and water plants. 115 of them were missing from the list or stood in it with the wrong size or form, among them leadwood, apple-leaf, umzimbeet, quinine tree, Breede River yellowwood, lala palm, Kosi palm, golden cane, Bismarck palm, Mediterranean fan palm, Karoo cycad, traveller's palm, ponytail palm, dragon tree, star jasmine, blue-and-white daisy bush, clivia, wild garlic, red-hot poker, papyrus and rush-leaved strelitzia.
 - Conifers have real shapes. They were thin shelves on a pole; now the boughs hang and carry full plumes with an uneven edge: Himalayan cedar, Atlas cedar, spruce, silver fir, redwood, swamp cypress, Norfolk pine, hoop pine and white cedar. Wollemi pine grew as a leafy tree and is a conifer now.
 - Reeds, giant reed, sugar cane and maize stand as canes with leaves along the stem, in place of a tuft of grass. Couch, buffalo and kikuyu grow as lawn.

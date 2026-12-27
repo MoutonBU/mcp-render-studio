@@ -71,9 +71,10 @@ Gasteria acinacifolia|Dune gasteria|Asphodelaceae|rosette|.4x.62||ll=400,lw=62,l
 Haworthiopsis attenuata|Zebra haworthia|Asphodelaceae|rosette|.13x.17||ll=100,lw=17,lnum=38
 Echeveria elegans|Mexican snowball|Crassulaceae|rosette|.09x.16||ll=62,lw=31,lnum=46,leafCol=#a7bfb2
 Kalanchoe thyrsiflora|Flapjack plant|Crassulaceae|rosette|.24x.44||ll=170,lw=108,lnum=14,leafCol=#9db08c
+Dracaena trifasciata|Mother-in-law's tongue|Asparagaceae|rosette|.85x.42||ll=820,lw=66,lnum=17,leafCol=#6c8a5a
 Agave attenuata|Fox tail agave|Asparagaceae|rosette|1.1x1.3|9|ll=650,lw=145,lnum=34,leafCol=#93aa88
 Yucca filamentosa|Adam's needle|Asparagaceae|rosette|.75x1.1||ll=640,lw=32,lnum=60,low=1,stems=1
-Spathiphyllum wallisii|Peace lily|Araceae|rosette|.6x.8||ll=560,lw=95,lnum=26,leafCol=#3f7232,shape=paddle,ratio=.2
+Spathiphyllum wallisii|Peace lily|Araceae|rosette|.6x.8||ll=560,lw=95,lnum=26,leafCol=#506f32,shape=paddle,ratio=.2
 Leptospermum laevigatum|Coast tea tree|Myrtaceae|tree|4.2x4.8|24
 Euphorbia tirucalli|Rubber hedge|Euphorbiaceae|tree|5x4|18
 Nandina domestica|Heavenly bamboo|Berberidaceae|shrub|1.8x1.2|2
@@ -82,7 +83,7 @@ Pelargonium peltatum|Ivy-leaved pelargonium|Geraniaceae|shrub|.4x1.1|.8
 Arctotis stoechadifolia|White arctotis|Asteraceae|shrub|.28x.9|.7
 Dimorphotheca fruticosa|Rain daisy|Asteraceae|shrub|.3x1.1|.8
 Salvia africana-lutea|Beach salvia|Lamiaceae|shrub|1.4x1.4|2.4
-Aeonium arboreum|Tree houseleek|Crassulaceae|rosette|.75x.85|1.9|ll=105,lw=34,lnum=66,stems=12,splay=1,leafCol=#6f9a4c
+Aeonium arboreum|Tree houseleek|Crassulaceae|rosette|.75x.85|1.9|ll=105,lw=34,lnum=66,stems=12,splay=1,leafCol=#73994e
 Cotyledon orbiculata|Pig's ear|Crassulaceae|rosette|.5x.6|1.5|ll=105,lw=60,lnum=14,stems=13,splay=1,leafCol=#a3b5a4
 Cordyline australis|Cabbage tree|Asparagaceae|rosette|5x3.4|16|splay=1,ll=880,lw=52,lnum=95,stems=4,bark=fibre,barkCol=#8f8270
 Yucca gloriosa|Spanish dagger|Asparagaceae|rosette|2.4x1.9|12|splay=1,ll=640,lw=55,lnum=80,stems=4,bark=fibre,barkCol=#85786a
@@ -127,7 +128,7 @@ c:Araucaria heterophylla,Araucaria cunninghamii,Cedrus deodara=Himalayan cedar,C
 p:Syagrus romanzoffiana,Phoenix dactylifera,Trachycarpus fortunei=Windmill palm,Livistona australis,Butia capitata
 s:Metalasia muricata=Blombos,Eriocephalus africanus=Wild rosemary,Coleonema pulchellum=Confetti bush,Leonotis leonurus,Salvia leucantha=Mexican bush sage,Felicia amelloides,Polygala myrtifolia,Osteospermum moniliferum,Hibiscus rosa-sinensis=Garden hibiscus,Tarchonanthus camphoratus,Searsia crenata,Helichrysum petiolare,Leucadendron argenteum,Leucadendron salignum,Protea repens
 b:Watsonia borbonica=Cape watsonia,Chasmanthe floribunda=Cobra lily,Hemerocallis fulva=Day lily,Canna indica=Canna,Iris germanica=Bearded iris
-a:Opuntia ficus-indica=Prickly pear,Aloe marlothii,Aloe maculata=Soap aloe,Dracaena trifasciata=Mother-in-law's tongue
+a:Opuntia ficus-indica=Prickly pear,Aloe marlothii,Aloe maculata=Soap aloe
 g:Eragrostis curvula,Cortaderia selloana,Elegia capensis=Horsetail restio,Thamnochortus insignis=Thatching reed,Bambusa balcooa=Clumping bamboo,Phyllostachys aurea=Golden bamboo`;
 export const SHOW=[...GARDEN.map(o=>[o.name,groupG(o)]),...MORE.split('\n').flatMap(l=>l.slice(2).split(',').map(n=>[n.split('=')[0],l[0],n.split('=')[1]]))];
 // palms and cycads: see rain.js for the columns
@@ -146,53 +147,53 @@ Encephalartos ferox|2 80 .6 0 0 0 .15 34|42 .15 .36 elliptic||boots #5b4e3f
 Encephalartos lehmannii|12 82 .3 0 0 0 .4 54|60 .15 .13||boots #6b5c4a
 Zamia furfuracea|2 78 .6 0 0 0 .1 36|26 .20 .44 elliptic||boots #6b5c4a
 Stangeria eriopus|16 80 .9 .02 0 0 0 9|18 .30 .26 elliptic||boots #5b4e3f`;
-export const BOOKG=`Wollemia nobilis: lanceolate 62x7 a e scale #5f4a3c #4f7d34 h:.15/.9/0 y:7
-Araucaria heterophylla: needle 12x1.7 s e ring #7b7369 #41692f h:.05/.4/.5 y:10
-Thuja occidentalis: needle 15x2.6 o e fibre #805f49 #5a7d36 h:.1/.4/0 y:9
-Thuja plicata: needle 17x2.8 o e fibre #7f5a45 #4a7032 h:.3/.4/0 y:9
+export const BOOKG=`Wollemia nobilis: lanceolate 62x7 a e scale #5f4a3c #5a7b35 h:.15/.9/0 y:7
+Araucaria heterophylla: needle 12x1.7 s e ring #7b7369 #4b6730 h:.05/.4/.5 y:10
+Thuja occidentalis: needle 15x2.6 o e fibre #805f49 #5d7c37 h:.1/.4/0 y:9
+Thuja plicata: needle 17x2.8 o e fibre #7f5a45 #516f33 h:.3/.4/0 y:9
 Euphorbia tirucalli: needle 95x6.5 w e smooth #8c8a72 #71915a h:0/0/.8 y:2.8
-Nandina domestica: pinnate 300x190 s e fibre #7d705c #557a38 h:.3/.1/.4 y:4 p4:62x20:elliptic:t
-Crassula ovata: spoon 44x27 o e smooth #a89a7c #4f7a48 h:0/0/.7 y:4
-Psoralea pinnata: needle 38x1.5 s e smooth #6f604c #55803c h:.25/0/.3 y:4.6
+Nandina domestica: pinnate 300x190 s e fibre #7d705c #5a7939 h:.3/.1/.4 y:4 p4:62x20:elliptic:t
+Crassula ovata: spoon 44x27 o e smooth #a89a7c #7ea05c h:0/0/.7 y:4
+Psoralea pinnata: needle 38x1.5 s e smooth #6f604c #5d7e3d h:.25/0/.3 y:4.6
 Arctotis stoechadifolia: obovate 95x32 s e smooth #8f957c #9cac94 h:0/0/.6 y:3
-Pelargonium peltatum: round 42x48 s e smooth #8f8a68 #5f8f4a h:.2/0/.2 y:3
+Pelargonium peltatum: round 42x48 s e smooth #8f8a68 #698d4b h:.2/0/.2 y:3
 Dracaena draco: lanceolate 480x34 s e smooth #a59c8e #7f9a72 h:0/0/1 y:11
 Combretum imberbe: elliptic 55x24 o s blocks #a8a39a #879580 h:.2/.1/.3 y:2.6
 Philenoptera violacea: pinnate 240x190 s s peel #a59c8c #7f9468 h:.2/.1/.4 y:2.8 p2:110x60:ovate:t
-Millettia grandis: pinnate 230x150 s s smooth #8a7f70 #4a7a34 h:.4/.1/.3 y:4 p6:75x24:lanceolate:t
-Strychnos spinosa: elliptic 60x42 o s scale #8f8370 #5a8440 h:.15/0/.3 y:3
-Rauvolfia caffra: lanceolate 240x55 w e blocks #b0a68f #528a38 h:.4/0/.8 y:4.4
-Bridelia micrantha: elliptic 120x55 s s scale #7d7264 #4f7f36 h:.25/.6/.2 y:4.4
-Moringa oleifera: bipinnate 420x300 s s smooth #b5ab98 #6f9a50 h:.35/.1/.6 y:2.4 b6x8:17x11
-Pterocelastrus tricuspidatus: obovate 55x32 s e smooth #857b6c #47742f h:.1/0/.4 y:5
-Maurocenia frangula: round 62x54 o e smooth #7a7164 #3d6a2c h:.05/0/.3 y:6.4
+Millettia grandis: pinnate 230x150 s s smooth #8a7f70 #577834 h:.4/.1/.3 y:4 p6:75x24:lanceolate:t
+Strychnos spinosa: elliptic 60x42 o s scale #8f8370 #618341 h:.15/0/.3 y:3
+Rauvolfia caffra: lanceolate 240x55 w e blocks #b0a68f #638738 h:.4/0/.8 y:4.4
+Bridelia micrantha: elliptic 120x55 s s scale #7d7264 #5b7d37 h:.25/.6/.2 y:4.4
+Moringa oleifera: bipinnate 420x300 s s smooth #b5ab98 #739952 h:.35/.1/.6 y:2.4 b6x8:17x11
+Pterocelastrus tricuspidatus: obovate 55x32 s e smooth #857b6c #53722f h:.1/0/.4 y:5
+Maurocenia frangula: round 62x54 o e smooth #7a7164 #4b682c h:.05/0/.3 y:6.4
 Heeria argentea: elliptic 78x40 s e scale #8b8274 #587648 h:.1/0/.5 y:5.6
-Citrus sinensis: elliptic 105x55 s e smooth #7d7568 #3f7430 h:.25/0/.3 y:5.4
-Ficus burtt-davyi: elliptic 62x30 s e smooth #a59f92 #457a34 h:.15/0/.4 y:4.4
-Zanthoxylum capense: pinnate 110x60 s s smooth #8f8779 #528438 h:.15/0/.6 y:3.4 p5:32x15:elliptic:t
-Macaranga capensis: heart 240x190 s e smooth #9a917f #5a8a3e h:.5/0/.8 y:3.2
-Catha edulis: elliptic 80x36 o e blocks #8f867a #4f7d38 h:.5/0/.2 y:4.4
-Galpinia transvaalica: elliptic 60x34 o e peel #a39788 #4c7c34 h:.15/.1/.2 y:4.8
-Gardenia thunbergia: elliptic 125x60 w e smooth #a8a294 #457a32 h:.1/0/.9 y:3
+Citrus sinensis: elliptic 105x55 s e smooth #7d7568 #517130 h:.25/0/.3 y:5.4
+Ficus burtt-davyi: elliptic 62x30 s e smooth #a59f92 #567734 h:.15/0/.4 y:4.4
+Zanthoxylum capense: pinnate 110x60 s s smooth #8f8779 #5f8239 h:.15/0/.6 y:3.4 p5:32x15:elliptic:t
+Macaranga capensis: heart 240x190 s e smooth #9a917f #64883f h:.5/0/.8 y:3.2
+Catha edulis: elliptic 80x36 o e blocks #8f867a #5a7b39 h:.5/0/.2 y:4.4
+Galpinia transvaalica: elliptic 60x34 o e peel #a39788 #597a34 h:.15/.1/.2 y:4.8
+Gardenia thunbergia: elliptic 125x60 w e smooth #a8a294 #567732 h:.1/0/.9 y:3
 Podalyria calyptrata: elliptic 42x20 s e smooth #857b6a #7f9a74 h:.05/0/.2 y:4
-Barleria obtusa: elliptic 48x25 o e smooth #7f7a58 #5a8a42 h:.1/0/.1 y:3.4
-Scutia myrtina: elliptic 38x24 o e scale #7a7062 #44762f h:.05/0/.2 y:4.4
-Putterlickia pyracantha: obovate 40x18 s e smooth #857c6c #4d7c36 h:.05/0/.5 y:3.8
-Agathosma ovata: ovate 13x8 o e smooth #857b6a #5b8a40 h:0/0/.1 y:4
+Barleria obtusa: elliptic 48x25 o e smooth #7f7a58 #648843 h:.1/0/.1 y:3.4
+Scutia myrtina: elliptic 38x24 o e scale #7a7062 #53732f h:.05/0/.2 y:4.4
+Putterlickia pyracantha: obovate 40x18 s e smooth #857c6c #597a37 h:.05/0/.5 y:3.8
+Agathosma ovata: ovate 13x8 o e smooth #857b6a #658841 h:0/0/.1 y:4
 Dicerothamnus rhinocerotis: needle 6x1.2 s e fibre #7f7566 #8c9a80 h:0/0/.2 y:3.6
-Felicia filifolia: needle 16x1.2 s e smooth #857b6a #668f48 h:0/0/.4 y:3
-Erica cerinthoides: needle 13x1.6 w e smooth #7f7262 #5f8644 h:0/0/.1 y:3.4
-Philadelphus coronarius: ovate 75x40 o d peel #a08a70 #5a8a3c h:.2/0/.1 y:3.6
-Forsythia suspensa: ovate 80x42 o d smooth #a89a6c #5c8c3e h:.2/0/.1 y:3
-Jasminum multipartitum: ovate 34x20 o e smooth #7f8a58 #44782f h:.1/0/.1 y:4
-Trachelospermum jasminoides: elliptic 60x28 o e smooth #7a6a56 #3c6f2c h:.1/0/.1 y:5
+Felicia filifolia: needle 16x1.2 s e smooth #857b6a #6a8e4a h:0/0/.4 y:3
+Erica cerinthoides: needle 13x1.6 w e smooth #7f7262 #638545 h:0/0/.1 y:3.4
+Philadelphus coronarius: ovate 75x40 o d peel #a08a70 #64883d h:.2/0/.1 y:3.6
+Forsythia suspensa: ovate 80x42 o d smooth #a89a6c #668a3f h:.2/0/.1 y:3
+Jasminum multipartitum: ovate 34x20 o e smooth #7f8a58 #55752f h:.1/0/.1 y:4
+Trachelospermum jasminoides: elliptic 60x28 o e smooth #7a6a56 #4d6c2c h:.1/0/.1 y:5
 Coleus neochilus: ovate 34x24 o e smooth #8a9a6c #84a06c h:0/0/.3 y:4
-Pelargonium cucullatum: round 65x72 s e smooth #8f8a68 #6f9a58 h:.15/0/.4 y:3.4
-Dimorphotheca ecklonis: obovate 62x22 s e smooth #8a8f68 #5f8a48 h:0/0/.4 y:3.4
+Pelargonium cucullatum: round 65x72 s e smooth #8f8a68 #73995a h:.15/0/.4 y:3.4
+Dimorphotheca ecklonis: obovate 62x22 s e smooth #8a8f68 #668949 h:0/0/.4 y:3.4
 Leucadendron xanthoconus: lanceolate 58x7 s e smooth #857b6a #7d9a58 h:0/0/.2 y:3.8
 Protea compacta: elliptic 105x42 s e smooth #857b6a #7a9868 h:0/0/.2 y:3
 Protea magnifica: elliptic 150x55 s e smooth #857b6a #86a07c h:0/0/.3 y:3
-Mimetes cucullatus: elliptic 42x15 s e smooth #857b6a #65904c h:0/0/.2 y:4
+Mimetes cucullatus: elliptic 42x15 s e smooth #857b6a #6b8f4e h:0/0/.2 y:4
 Phylica ericoides: needle 8x1.6 s e smooth #7f7566 #6d8a56 h:0/0/.1 y:4
 Geranium incanum: palmate 48x52 o e smooth #8a8f68 #7a9a62 h:.1/0/.2 y:3 f7:26x2.6:lanceolate
 Santolina chamaecyparissus: needle 24x2.6 s e smooth #a5a590 #a3ae9a h:0/0/.3 y:4
@@ -226,17 +227,17 @@ Schotia brachypetala:.12 .50 2.4 2.8 9x11.5 | trunk=.18,fork=.85,main=6,a0=78,a1
 Ceiba speciosa:.24 .50 2.5 2.8 13x14.5 | trunk=.32,fork=.9,main=6,a0=76,a1=30,airy=.45,clump=.6
 Brachychiton acerifolius:.20 .42 1.9 2.6 14x8 | trunk=.9,airy=.22,clump=.5
 Ziziphus mucronata:.10 .50 2.5 2.7 6.5x8.4 | trunk=.18,fork=.85,main=6,a0=78,a1=30,airy=.36,clump=.5
-Picea:.03 .10 1.25 2.7 22x8.6 | plane=0,rag=.42
-Picea pungens:.02 .08 1.2 2.8 14x6.4 | plane=0,rag=.3
-Picea abies:.02 .12 1.36 2.6 21x9.6 | plane=0,rag=.45
-Abies:.03 .10 1.25 2.8 | plane=0,rag=.34
-Abies alba,Abies nordmanniana:.02 .12 1.34 2.7 22x8.6 | plane=0,rag=.36
+Picea:.03 .10 1.25 2.7 22x8.6 | plane=0,rag=.25
+Picea pungens:.02 .08 1.2 2.8 14x6.4 | plane=0,rag=.2
+Picea abies:.02 .12 1.36 2.6 21x9.6 | plane=0,rag=.24
+Abies:.03 .10 1.25 2.8 | plane=0,rag=.28
+Abies alba,Abies nordmanniana:.02 .12 1.34 2.7 22x8.6 | plane=0,rag=.3
 Pseudotsuga,Pseudotsuga menziesii:.05 .12 1.3 2.7 26x10 | plane=0,rag=.5
-Cedrus deodara:.05 .12 1.34 2.8 20x12 | n=105,plane=0,rag=.6,g0=96,g1=78,g2=34
-Cedrus atlantica:.07 .16 1.5 2.9 18x11.5 | n=74,rag=.6
+Cedrus deodara:.05 .12 1.34 2.8 20x12 | n=105,plane=0,rag=.42,g0=96,g1=78,g2=34
+Cedrus atlantica:.07 .16 1.5 2.9 18x11.5 | n=74,rag=.5,spire=.5
 Taxodium distichum,Metasequoia glyptostroboides,Taxodium,Metasequoia:.07 .14 1.38 2.8 20x8.4 | n=125,plane=0,rag=.42
 Sequoia sempervirens,Sequoiadendron giganteum,Sequoia,Sequoiadendron:.08 .14 1.45 2.8 28x10.5 | n=84,plane=0,rag=.5
-Araucaria heterophylla:.04 .14 1.36 2.8 22x10 | dense=1.3,tier=.95,rag=.08
+Araucaria heterophylla:.04 .14 1.36 2.8 22x10 | dense=1.2,tier=1.3,rag=.08
 Araucaria cunninghamii:.10 .3 1.7 2.4 24x10 | plane=0,rag=.5,n=6
 Wollemia nobilis:.03 .14 1.4 2.9 16x5 | rag=.3
 Thuja occidentalis,Thuja:.01 .16 1.45 3 9x3.8
@@ -246,7 +247,7 @@ Dracaena draco:.44 .34 2.5 5 5.2x6.6 | trunk=.30,n=9,a0=60,a1=26,sub=5,lobes=80,
 // flower heads: see flower.js for the columns
 export const FLOWG=`Salvia africana-lutea|claw|34|b87830 a8602a 8a4a20|.18|0|out|1
 Chasmanthe|claw|300|e8641c f08a34 e8a83c|7|1.25|up|1
-Lilium|trumpets|150|fbfaf4 fbfaf4 f0c040|1|.2|up|1
+Lilium|lily|190|f6f4ea c9d0a0 d8d68a|1|.2|up|1
 Nymphaea|vygie|120|7f92dc a8b8ec f4d84c|.022|.6|up|1
 Nelumbo|tulip|190|f0b8c8 f8dce4 f0d060|3|1.1|up|1
 Phragmites|plume|240|a88a6a c0a888 a88a6a|1|.2|up|1

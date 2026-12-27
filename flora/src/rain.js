@@ -84,8 +84,8 @@ f|Xanthosoma sagittifolium|Arrowleaf elephant ear|Araceae|herb|1.8x1.9|
 f|Carludovica palmata|Panama hat plant|Cyclanthaceae|palm|2.4x2.6|3
 f|Zamia ulei|Amazon zamia|Zamiaceae|palm|1.5x2|5
 f|Aechmea chantinii|Amazon zebra plant|Bromeliaceae|herb|.7x.9||ll=560,lw=70,length=620,ratio=.12,lnum=20,leafCol=#6f8463
-f|Guzmania lingulata|Scarlet star|Bromeliaceae|herb|.38x.55||ll=330,lw=32,length=360,ratio=.095,lnum=30,leafCol=#5f8f3c
-f|Asplenium serratum|Wild bird's-nest fern|Aspleniaceae|herb|.8x1.2||ll=880,lw=95,length=900,ratio=.12,lnum=22,leafCol=#6b9440
+f|Guzmania lingulata|Scarlet star|Bromeliaceae|herb|.38x.55||ll=330,lw=32,length=360,ratio=.095,lnum=30,leafCol=#698d3d
+f|Asplenium serratum|Wild bird's-nest fern|Aspleniaceae|herb|.8x1.2||ll=880,lw=95,length=900,ratio=.12,lnum=22,leafCol=#6f9342
 f|Adiantum latifolium|Broadleaf maidenhair|Pteridaceae|fern|.55x.6|
 f|Guadua angustifolia|Giant thorny bamboo|Poaceae|grass|18x11|
 f|Gynerium sagittatum|Wild cane|Poaceae|herb|6x3.4||ll=1500,lw=62,lnum=18,stems=24,along=.40,barkCol=#a39a5c,shape=blade,ratio=.045,length=1600`;
@@ -120,52 +120,52 @@ export const rainOf=new Map(RAIN.map(o=>[o.name,o]));
 const RT=`Ceiba pentandra plank 7 5.5 4.6 26|Dinizia excelsa plank 5 5 2.8 34|Hura crepitans plank 5 1.2 1.4 18|Cedrelinga cateniformis plank 5 1.8 2 22|Swietenia macrophylla plank 6 2.6 2 16|Parkia pendula plank 6 2.2 2.4 14|Dipteryx odorata plank 6 2.4 1.7 13|Couratari guianensis plank 7 4.6 3.2 18|Caryocar villosum plank 5 1.6 2 26|Goupia glabra plank 5 1.8 1.6 16|Hymenaea courbaril ground 7 .5 3 26|Virola surinamensis plank 6 1.9 1.7 12|Eschweilera coriacea plank 5 1.1 .9 11|Cedrela odorata plank 5 1.8 1.5 15|Ficus insipida plank 7 2.6 3.2 18|Spondias mombin plank 4 .8 .9 13|Ochroma pyramidale plank 5 1 1 12|Schizolobium parahyba plank 5 1.3 1.1 12|Carapa guianensis plank 5 1.1 1 13|Samanea saman ground 8 .6 4 30|Enterolobium cyclocarpum plank 6 1.3 2.6 28|Cecropia peltata stilt 9 1.1 .75 8|Cecropia sciadophylla stilt 11 1.7 1.2 9|Pourouma cecropiifolia stilt 9 .9 .7 7|Socratea exorrhiza stilt 15 2.6 1.15 6|Iriartea deltoidea stilt 26 1.35 .72 5.5|Euterpe precatoria stilt 26 .45 .32 2.4|Euterpe oleracea stilt 14 .32 .26 2.2|Ficus benghalensis prop 26 1 2 30|Ficus natalensis ground 8 .7 3.4 26|Ficus macrophylla plank 9 1.6 4.4 20|Terminalia arjuna plank 5 1.2 1.4 16`;
 export const rootsOf=new Map(RT.split('|').map(r=>{const v=r.split(' '),n=v.slice(0,2).join(' '),[rk,rn,rh,rl,rt]=v.slice(2);return[n,{rk,rn:+rn,rh:+rh,rl:+rl,rt:+rt}]}));
 // ---- leaves, bark and colours, in the notation of book.js
-export const BOOKR=`Ceiba pentandra: palmate 260x250 s d smooth #a39e90 #568b38 h:.35/0/.8 y:4.6 f7:150x40:lanceolate
-Dinizia excelsa: bipinnate 190x130 s s scale #8b5a42 #5f8a3f h:.1/.6/.4 y:6 b9x12:12x5
-Bertholletia excelsa: elliptic 300x105 s s furrow #6d6054 #46792f h:.35/.2/.4 y:5.2
-Hura crepitans: heart 210x130 s s smooth #8a8272 #588e39 h:.5/0/.4 y:3.8
-Cedrelinga cateniformis: bipinnate 330x260 s s furrow #7b6a59 #528234 h:.3/.2/.4 y:6 b3x4:110x58:ovate
-Swietenia macrophylla: pinnate 340x240 s s scale #78685a #467b2f h:.35/0/.5 y:5.6 p5:130x46:lanceolate:n:c.25
-Parkia pendula: bipinnate 260x150 s s scale #93806d #568538 h:.1/.9/.4 y:3 b18x40:7x1.7
-Dipteryx odorata: pinnate 300x230 s e smooth #b5a88f #42772b h:.3/.2/.3 y:5.8 p4:140x58:elliptic:n
-Couratari guianensis: elliptic 130x62 s d furrow #7d6f60 #4f7e34 h:.2/.4/.3 y:4.6
-Hymenaea courbaril: palmate 105x95 s e smooth #9c978b #467a2e h:.25/.2/.3 y:4.6 f2:92x40:lanceolate:c.35
-Caryocar villosum: palmate 270x240 o d furrow #7f776a #4e8032 h:.25/.3/.8 y:3.6 f3:150x88:serrate
-Goupia glabra: elliptic 120x42 a e scale #857a6c #4b8032 h:.3/.6/.2 y:4
-Manilkara bidentata: obovate 190x72 s e oak #655648 #41712b h:.1/0/1 y:4.2
-Hevea brasiliensis: palmate 330x260 s d hackberry #958f82 #548b38 h:.5/0/.8 y:3.8 f3:170x62:elliptic
-Carapa guianensis: pinnate 620x420 s e scale #8b7f6f #3d722d h:.35/0/.9 y:4.4 p8:220x72:elliptic:n
-Virola surinamensis: lanceolate 175x46 a e fibre #7e6350 #4b8032 h:.15/1/.1 y:7
-Eschweilera coriacea: elliptic 190x78 a e fibre #77695a #3e712b h:.2/.4/.2 y:4.8
-Cedrela odorata: pinnate 480x260 s d furrow #7c6b5a #528b38 h:.45/0/.8 y:3.7 p9:125x38:lanceolate:n:c.3
-Handroanthus serratifolius: palmate 250x230 o d furrow #7d7363 #538536 h:.3/0/.4 y:3.4 f5:130x54:elliptic
-Couroupita guianensis: obovate 230x82 s s fibre #7f7365 #47802f h:.2/0/1 y:4.2
-Ficus insipida: elliptic 185x62 s s smooth #b3ad9d #4e8732 h:.25/.1/.5 y:4.8
-Spondias mombin: pinnate 330x210 s d blocks #8d8373 #568d38 h:.35/0/.7 y:3.5 p6:105x44:elliptic:t
-Ochroma pyramidale: heart 380x320 s e smooth #aaa598 #53803c h:.45/0/.7 y:2.6
-Schizolobium parahyba: bipinnate 900x480 s d smooth #9da08c #56783c h:.2/.5/1 y:1.15 b20x17:22x8
-Minquartia guianensis: elliptic 140x58 a e fibre #8a7b68 #43782d h:.2/.4/.2 y:4.8
-Samanea saman: bipinnate 270x230 s s furrow #5f554a #578b38 h:.1/.8/.3 y:3.6 b4x6:36x20:elliptic
-Enterolobium cyclocarpum: bipinnate 270x200 s d furrow #8b8274 #588e3c h:.2/.6/.3 y:2.8 b9x24:11x3
-Calycophyllum spruceanum: elliptic 140x64 o e smooth #7d5a38 #528733 h:.2/.1/.4 y:4.4
-Triplaris americana: lanceolate 290x100 s e plane #a59a83 #528937 h:.4/0/.4 y:3.6
-Cecropia peltata: maple 430x430 s e smooth #b4b0a3 #587d40 h:.3/.2/1 y:1.3 l9:.62:0
-Cecropia sciadophylla: palmate 620x620 s e smooth #aaa698 #557d3e h:.35/.2/1 y:1.3 f13:300x70:obovate
-Pourouma cecropiifolia: palmate 420x420 s e smooth #9f9a8c #588d3c h:.4/.1/.9 y:3.2 f9:200x56:obovate
-Inga edulis: pinnate 330x260 s e smooth #9d978a #508733 h:.3/.3/.3 y:3.8 p5:140x62:elliptic:n
-Theobroma cacao: elliptic 300x100 s e scale #6b5a4a #467d2f h:.8/.1/.4 y:5
-Theobroma grandiflorum: obovate 340x110 s e scale #71604f #4b8132 h:.7/.3/.3 y:3.2
-Genipa americana: obovate 300x120 o s smooth #8f8a7e #47802f h:.2/0/1 y:3
-Bixa orellana: heart 190x115 s e smooth #8a7d6c #60943c h:.4/.1/.2 y:4
-Brownea grandiceps: pinnate 480x260 s e smooth #857b6c #447b2f h:.7/.1/.3 y:4 p8:150x44:lanceolate:n
-Miconia calvescens: ovate 520x250 o e smooth #7f7261 #437a37 h:.35/.3/.4 y:5
-Warszewiczia coccinea: elliptic 340x150 o e smooth #8b8070 #4b8234 h:.4/.1/.3 y:3
-Pouteria caimito: lanceolate 180x58 s e scale #7c6d5d #467b2e h:.1/0/.7 y:4
-Palicourea tomentosa: elliptic 180x72 o e smooth #7d8458 #528b39 h:.25/.3/.2 y:3
-Palicourea guianensis: elliptic 230x105 o e smooth #83865f #4d8537 h:.3/.2/.2 y:3
-Piper aduncum: lanceolate 175x62 a e smooth #8a8a66 #60943c h:.3/.9/0 y:3
-Clidemia hirta: ovate 125x72 o e smooth #7c6448 #5f923c h:.25/.2/.1 y:3.2
-Paullinia cupana: pinnate 350x240 s e smooth #7b6e5c #37692a h:.45/.1/.2 y:3.4 p2:150x62:elliptic:t`;
+export const BOOKR=`Ceiba pentandra: palmate 260x250 s d smooth #a39e90 #648839 h:.35/0/.8 y:4.6 f7:150x40:lanceolate
+Dinizia excelsa: bipinnate 190x130 s s scale #8b5a42 #668940 h:.1/.6/.4 y:6 b9x12:12x5
+Bertholletia excelsa: elliptic 300x105 s s furrow #6d6054 #56762f h:.35/.2/.4 y:5.2
+Hura crepitans: heart 210x130 s s smooth #8a8272 #668b3a h:.5/0/.4 y:3.8
+Cedrelinga cateniformis: bipinnate 330x260 s s furrow #7b6a59 #5e8035 h:.3/.2/.4 y:6 b3x4:110x58:ovate
+Swietenia macrophylla: pinnate 340x240 s s scale #78685a #57782f h:.35/0/.5 y:5.6 p5:130x46:lanceolate:n:c.25
+Parkia pendula: bipinnate 260x150 s s scale #93806d #618339 h:.1/.9/.4 y:3 b18x40:7x1.7
+Dipteryx odorata: pinnate 300x230 s e smooth #b5a88f #54742b h:.3/.2/.3 y:5.8 p4:140x58:elliptic:n
+Couratari guianensis: elliptic 130x62 s d furrow #7d6f60 #5b7c35 h:.2/.4/.3 y:4.6
+Hymenaea courbaril: palmate 105x95 s e smooth #9c978b #56772e h:.25/.2/.3 y:4.6 f2:92x40:lanceolate:c.35
+Caryocar villosum: palmate 270x240 o d furrow #7f776a #5c7e32 h:.25/.3/.8 y:3.6 f3:150x88:serrate
+Goupia glabra: elliptic 120x42 a e scale #857a6c #5b7d32 h:.3/.6/.2 y:4
+Manilkara bidentata: obovate 190x72 s e oak #655648 #506e2b h:.1/0/1 y:4.2
+Hevea brasiliensis: palmate 330x260 s d hackberry #958f82 #648838 h:.5/0/.8 y:3.8 f3:170x62:elliptic
+Carapa guianensis: pinnate 620x420 s e scale #8b7f6f #506f2d h:.35/0/.9 y:4.4 p8:220x72:elliptic:n
+Virola surinamensis: lanceolate 175x46 a e fibre #7e6350 #5b7d32 h:.15/1/.1 y:7
+Eschweilera coriacea: elliptic 190x78 a e fibre #77695a #4f6e2b h:.2/.4/.2 y:4.8
+Cedrela odorata: pinnate 480x260 s d furrow #7c6b5a #638838 h:.45/0/.8 y:3.7 p9:125x38:lanceolate:n:c.3
+Handroanthus serratifolius: palmate 250x230 o d furrow #7d7363 #608337 h:.3/0/.4 y:3.4 f5:130x54:elliptic
+Couroupita guianensis: obovate 230x82 s s fibre #7f7365 #5a7d2f h:.2/0/1 y:4.2
+Ficus insipida: elliptic 185x62 s s smooth #b3ad9d #608432 h:.25/.1/.5 y:4.8
+Spondias mombin: pinnate 330x210 s d blocks #8d8373 #658a38 h:.35/0/.7 y:3.5 p6:105x44:elliptic:t
+Ochroma pyramidale: heart 380x320 s e smooth #aaa598 #5d7e3d h:.45/0/.7 y:2.6
+Schizolobium parahyba: bipinnate 900x480 s d smooth #9da08c #59773d h:.2/.5/1 y:1.15 b20x17:22x8
+Minquartia guianensis: elliptic 140x58 a e fibre #8a7b68 #54752d h:.2/.4/.2 y:4.8
+Samanea saman: bipinnate 270x230 s s furrow #5f554a #648939 h:.1/.8/.3 y:3.6 b4x6:36x20:elliptic
+Enterolobium cyclocarpum: bipinnate 270x200 s d furrow #8b8274 #668b3d h:.2/.6/.3 y:2.8 b9x24:11x3
+Calycophyllum spruceanum: elliptic 140x64 o e smooth #7d5a38 #618433 h:.2/.1/.4 y:4.4
+Triplaris americana: lanceolate 290x100 s e plane #a59a83 #628637 h:.4/0/.4 y:3.6
+Cecropia peltata: maple 430x430 s e smooth #b4b0a3 #5c7c41 h:.3/.2/1 y:1.3 l9:.62:0
+Cecropia sciadophylla: palmate 620x620 s e smooth #aaa698 #5c7c3f h:.35/.2/1 y:1.3 f13:300x70:obovate
+Pourouma cecropiifolia: palmate 420x420 s e smooth #9f9a8c #668a3d h:.4/.1/.9 y:3.2 f9:200x56:obovate
+Inga edulis: pinnate 330x260 s e smooth #9d978a #608433 h:.3/.3/.3 y:3.8 p5:140x62:elliptic:n
+Theobroma cacao: elliptic 300x100 s e scale #6b5a4a #587a2f h:.8/.1/.4 y:5
+Theobroma grandiflorum: obovate 340x110 s e scale #71604f #5c7e32 h:.7/.3/.3 y:3.2
+Genipa americana: obovate 300x120 o s smooth #8f8a7e #5a7d2f h:.2/0/1 y:3
+Bixa orellana: heart 190x115 s e smooth #8a7d6c #6c923d h:.4/.1/.2 y:4
+Brownea grandiceps: pinnate 480x260 s e smooth #857b6c #56782f h:.7/.1/.3 y:4 p8:150x44:lanceolate:n
+Miconia calvescens: ovate 520x250 o e smooth #7f7261 #567737 h:.35/.3/.4 y:5
+Warszewiczia coccinea: elliptic 340x150 o e smooth #8b8070 #5c7f34 h:.4/.1/.3 y:3
+Pouteria caimito: lanceolate 180x58 s e scale #7c6d5d #57782e h:.1/0/.7 y:4
+Palicourea tomentosa: elliptic 180x72 o e smooth #7d8458 #638839 h:.25/.3/.2 y:3
+Palicourea guianensis: elliptic 230x105 o e smooth #83865f #5e8237 h:.3/.2/.2 y:3
+Piper aduncum: lanceolate 175x62 a e smooth #8a8a66 #6c923d h:.3/.9/0 y:3
+Clidemia hirta: ovate 125x72 o e smooth #7c6448 #6a903d h:.25/.2/.1 y:3.2
+Paullinia cupana: pinnate 350x240 s e smooth #7b6e5c #49662a h:.45/.1/.2 y:3.4 p2:150x62:elliptic:t`;
 // ---- outlines: where the crown starts, where it is widest, how it closes above and below, size, and how the limbs stand
 export const SHAPER=`Ceiba pentandra:.60 .50 3 2 45x40 | trunk=.62,fork=.95,main=7,a0=86,a1=40,lay=.9,clump=.5,airy=.6,g0=92,g1=70,g2=30,sway=.012,crook=.28
 Dinizia excelsa:.50 .50 2.1 2.6 60x34 | trunk=.62,fork=.95,main=6,a0=66,a1=24,lay=.12,clump=1,airy=.34,sway=.012,crook=.28

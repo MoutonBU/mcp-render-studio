@@ -30,17 +30,17 @@ export function potGeo(e,W,H){const{d,h}=potSize(e,W,H),r=d/2,t=Math.max(.008,d*
 export const CACTI=`Carnegiea gigantea|Saguaro cactus|Cactaceae|6|saguaro|18|230|4|#5f7a45|#cfc6ae|28|.22
 Pachycereus pringlei|Cardon cactus|Cactaceae|6.5|saguaro|13|260|7|#6a8460|#b8b09c|24|.3
 Cereus repandus|Peruvian apple cactus|Cactaceae|4.5|clump|8|75|7|#5b7d5c|#8a7a5c|14|.45
-Echinopsis pachanoi|San Pedro cactus|Cactaceae|3|clump|7|55|8|#5f8a4c|#b0a070|7|.32
-Pachycereus marginatus|Mexican fence post cactus|Cactaceae|3|clump|6|50|9|#3f6640|#e8e4d8|5|.34
+Echinopsis pachanoi|San Pedro cactus|Cactaceae|3|clump|7|55|8|#66894d|#b0a070|7|.32
+Pachycereus marginatus|Mexican fence post cactus|Cactaceae|3|clump|6|50|9|#496441|#e8e4d8|5|.34
 Cleistocactus strausii|Silver torch cactus|Cactaceae|1.8|clump|25|32|9|#7d9474|#f2f0ea|17|.14
 Pilosocereus pachycladus|Blue torch cactus|Cactaceae|3.2|clump|9|52|7|#5f93a6|#d8b45c|12|.36
 Echinocactus grusonii|Golden barrel cactus|Cactaceae|.6|barrel|32|330|1|#5c7f45|#ecd272|42|.2
 Ferocactus wislizeni|Fishhook barrel cactus|Cactaceae|.9|barrel|22|260|1|#5d7a4a|#c4705c|42|.24
-Euphorbia ingens|Candelabra tree|Euphorbiaceae|7|candelabra|4|58|70|#5a7d3e|#4a4034|4|.58
-Euphorbia candelabrum|Candelabra euphorbia|Euphorbiaceae|8|candelabra|4|62|85|#56783c|#4a4034|4|.56
+Euphorbia ingens|Candelabra tree|Euphorbiaceae|7|candelabra|4|58|70|#5d7c3f|#4a4034|4|.58
+Euphorbia candelabrum|Candelabra euphorbia|Euphorbiaceae|8|candelabra|4|62|85|#59773d|#4a4034|4|.56
 Euphorbia cooperi|Bushveld candelabra tree|Euphorbiaceae|4.5|candelabra|5|70|34|#6a8a48|#6b6258|7|.62
 Euphorbia triangularis|River euphorbia|Euphorbiaceae|9|candelabra|3|48|60|#668a42|#5a5040|5|.62
-Euphorbia trigona|African milk tree|Euphorbiaceae|2|clump|3|36|12|#3f7038|#7a5040|5|.6
+Euphorbia trigona|African milk tree|Euphorbiaceae|2|clump|3|36|12|#4f6d38|#7a5040|5|.6
 Euphorbia virosa|Gifboom|Euphorbiaceae|1.8|clump|6|52|18|#8a9a68|#b0a898|11|.4
 Euphorbia avasmontana|Slender candelabra euphorbia|Euphorbiaceae|1.6|clump|6|34|24|#9aa66a|#8a8272|9|.4
 Hoodia gordonii|Hoodia|Apocynaceae|.7|clump|13|26|22|#7a8a60|#a88a64|8|.26

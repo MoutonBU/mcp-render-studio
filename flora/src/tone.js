@@ -56,17 +56,17 @@ Euclea,Diospyros,Maytenus,Gymnosporia:#8f8a3e .4
 Rapanea,Myrsine,Olinia:#8c5a38 .35
 Agathis:#a7b06a .5
 Podocarpus,Afrocarpus:#93a85a .28
-Ficus:#a2924e .5
+Ficus:#93a64a .45
 Rosa,Nandina:#8b3a26 .7
 Acer palmatum:#9a7a34 .35
-Quercus robur:#93903e .35
+Quercus robur:#8a9a42 .3
 Searsia,Rhus:#93763a .45
 Sideroxylon:#8c8a45 .35
-Magnolia:#9a8b52 .5
+Magnolia:#8f9a4c .4
 Leucospermum,Leucadendron,Protea:#a4685a .45
 Combretum,Terminalia:#a39a48 .5
 Schefflera:#8f9a42 .45
-Camellia:#84803a .4
+Camellia:#8a9a44 .4
 Jacaranda:#7a8a3a .3`);
 // single old leaves that turn before they drop: colour, and how many in a hundred
 const OLD=tab(`Harpephyllum:#a02214 .45
@@ -126,7 +126,7 @@ export function toneOf(latin,decid,kind,tree){const l=latin||'',u=get(UNDER,l),f
 // the colour of one leaf from where it grows. c is changed in place: [r,g,b] in light values.
 // li: light it gets, tip: 1 at the end of its shoot, bush and twig: random fields for the bough and the twig, sp: how strongly the season makes new leaves
 export function tint(c,t,{li,tip,bush,twig,R,sp,vary}){const s=Math.min(1,Math.max(0,li*1.25)),y=(bush-.5)*.9+(twig-.5)*.5,v=(1+(bush-.5)*.30+(twig-.5)*.34)*(.90+.16*s)*(1+(R()-.5)*vary);
-  c[0]*=v*(1+y*.34)*(.91+.13*s);c[1]*=v*(1+y*.08)*(.96+.07*s);c[2]*=v*(1-y*.34)*(1.12-.20*s);
+  c[0]*=v*(1+y*.26)*(.91+.13*s);c[1]*=v*(1+y*.06)*(.96+.07*s);c[2]*=v*(1-y*.28)*(1.12-.20*s);
   // new leaves stand at the ends of shoots in the light, a few shoots at a time
-  const n=Math.max(0,Math.min(1,(twig*.7+bush*.45+s*.35-1.05+sp*.75)*2.2))*Math.max(0,(tip-.35)/.65);if(n>0){const k=n*t.fresh,m=t.flush||[c[0]*1.75+.012,c[1]*1.5+.012,c[2]*.95];for(let i=0;i<3;i++)c[i]+=(m[i]*(t.flush?.75+.5*R():1)-c[i])*Math.min(.92,k*(t.flush?1.15:1.35))}
+  const n=Math.max(0,Math.min(1,(twig*.7+bush*.45+s*.35-1.17+sp*.80)*2.2))*Math.max(0,(tip-.35)/.65);if(n>0){const k=n*t.fresh,m=t.flush||[c[0]*1.55+.010,c[1]*1.36+.010,c[2]*.95];for(let i=0;i<3;i++)c[i]+=(m[i]*(t.flush?.75+.5*R():1)-c[i])*Math.min(.92,k*(t.flush?1.15:1.35))}
   return c}
