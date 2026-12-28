@@ -143,7 +143,7 @@ u|Juniperus horizontalis|Creeping juniper|Cupressaceae|shrub|.35x1.9|3
 u|Cotoneaster dammeri|Bearberry cotoneaster|Rosaceae|shrub|.35x1.6|1
 u|Thymus serpyllum|Creeping thyme|Lamiaceae|shrub|.09x.5|.2
 u|Erigeron karvinskianus|Santa Barbara daisy|Asteraceae|herb|.3x.7|
-h|Triticum aestivum|Wheat|Poaceae|grass|.85x.3||ll=640,lw=11
+h|Triticum aestivum|Wheat|Poaceae|grass|.85x.32||ll=300,lw=13
 h|Oryza sativa|Rice|Poaceae|grass|.95x.55||ll=760,lw=11
 h|Ammophila arenaria|Marram grass|Poaceae|grass|.95x1||ll=820,lw=5
 h|Nassella tenuissima|Mexican feather grass|Poaceae|grass|.6x.65|
@@ -167,7 +167,7 @@ Pseudotsuga menziesii: needle 27x1.4 s e furrow #6d5f50 #4f6f3c h:.15/.4/0 y:6
 Tsuga heterophylla: needle 15x1.6 a e furrow #75604f #4f7038 h:.35/.7/0 y:6
 Larix decidua: needle 30x1 s d pine #85705c #7f9f4c h:.35/.1/.8 y:3.2
 Abies nordmanniana: needle 27x2.2 a e grey #7f7a72 #3f6236 h:.05/.5/0 y:8
-Picea pungens: needle 24x1.6 s e scale #857a70 #86a0a0 h:.05/.2/0 y:7
+Picea pungens: needle 24x1.6 s e scale #857a70 #6f8c8e h:.05/.2/0 y:7
 Sequoiadendron giganteum: needle 9x1.8 s e redwood #9a5a3c #5f7f52 h:.1/.1/.5 y:7
 Metasequoia glyptostroboides: needle 16x1.6 o d redwood #8f6650 #7fa04a h:.2/.8/0 y:4.4
 Cryptomeria japonica: needle 12x1.8 s e redwood #85563f #55753c h:.2/.1/.3 y:6.4
@@ -299,13 +299,8 @@ Pinus ponderosa:.34 .36 1.7 2.4 28x9 | trunk=.95,n=46,a0=95,a1=40,clump=.75,airy
 Pinus patula:.24 .34 1.6 2.6 22x9.5 | trunk=.93,n=40,a0=80,a1=40,clump=.5,airy=.5
 Pinus halepensis:.32 .56 2.5 2 14x11.5 | trunk=.5,fork=.6,n=18,a0=72,a1=26,clump=.75,airy=.65,wob=.35
 Pinus pinaster:.42 .52 2.2 1.9 20x10.5 | trunk=.85,n=26,a0=80,a1=35,clump=.75,airy=.55
-Pseudotsuga menziesii:.14 .16 1.2 3 32x10.5 | n=92,a0=100,a1=48,lay=.4
-Tsuga heterophylla:.10 .18 1.25 3 28x9.5 | n=88,a0=98,a1=52,lay=.55
-Larix decidua:.12 .18 1.3 2.8 24x9.5 | n=70,a0=100,a1=55,airy=.7
-Abies nordmanniana:.03 .10 1.1 3.4 20x7.6 | n=96,a0=94,a1=55,lay=.8
-Picea pungens:.02 .09 1.05 3.6 15x5.8 | n=92,a0=96,a1=55,lay=.6
-Sequoiadendron giganteum:.26 .22 1.45 2.6 40x13 | n=80,a0=108,a1=45,clump=.6
-Metasequoia glyptostroboides:.08 .12 1.15 3.2 24x8.4 | n=84,a0=72,a1=50
+Tsuga heterophylla:.05 .14 1.36 2.7 28x9.8 | plane=0,rag=.42
+Larix decidua:.10 .14 1.40 2.7 24x9.5 | plane=0,rag=.55
 Cryptomeria japonica:.12 .20 1.5 3 22x7.4 | n=80,a0=90,a1=50,clump=.5
 Chamaecyparis lawsoniana:.02 .18 1.5 3.2 18x5.4 | n=96,a0=72,a1=42
 Juniperus communis:.0 .36 2.1 3 3.4x1.5 | full=1,a0=26,a1=8
@@ -442,9 +437,9 @@ Erigeron|daisy|20|faf4f4 eec8d4 f0c42a|.4|.3|up|1
 Larrea|star|20|f4d020 f4d020 d8a818|.2|0|out|1
 Tamarix|spike|70|e8b4c4 f0c8d4 d890a8|.4|0|up|0
 Yucca brevifolia|panicle|420|f2f0d8 ece8c8 d8d4a0|.35|0|up|0
-Triticum|foxtail|98|d6ba74 dcc488 c8a860|46|1.02|up|1
+Triticum|wheat|98|cfae62 d8bc78 b89850|62|1.02|up|1
 Oryza|seed|210|d8bf78 ceb468 b89c58|34|1.0|up|1
-Ammophila|foxtail|190|d8c890 cfbd84 c0ab70|18|1.05|up|1
+Ammophila|ear|170|d8c890 cfbd84 c0ab70|18|1.05|up|1
 Nassella|silk|230|dccfa8 e6dbb8 c8b888|70|.95|up|1
 Panicum|seed|330|b89a74 a8866a 9a7a5c|45|1.1|up|1
 Schoenoplectus|scales|48|7a5434 8f6a44 6a4628|70|1|up|1

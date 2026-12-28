@@ -1,3 +1,19 @@
+## 1.1.043
+
+MOT Flora, tropical plants
+- Banana, Ethiopian banana, strelitzia, traveller's palm and heliconia have new leaves, each built by itself: a channelled stalk, a midrib that tapers, side veins, and tears along those veins with strips that hang by their own weight. Old leaves hang dead round the stem, and the next leaf stands rolled up in the middle.
+- Every big leaf grows out of the stem: its foot is a sheath that wraps the stem and turns out into the stalk without a break. A banana stem is made of these sheaths.
+
+MOT Flora, roots
+- Trunk and roots are one skin. Every tree widens into its roots at the ground, and planks such as those of a kapok melt into the stem.
+
+MOT Flora, Extras for the species
+- The menu shows what really lives on that tree, and says why: bromeliads only on American trees, ivy only where it grows, nothing on bark that peels off. One tick shows everything again.
+- Hanging moss and beard lichen, with number and length. Rainforest giants come with some moss, bromeliads, orchids and ferns.
+
+MOT Flora, plants
+- Douglas fir, Nordmann fir, blue spruce, hemlock, larch and sequoia have layers of branches again. Wheat has ears with beards, marram grass straight ears.
+
 ## 1.1.042
 
 MOT Flora, the flashing

@@ -85,7 +85,7 @@ Asplenium scolopendrium|Hart's tongue fern|Aspleniaceae|fern|.4x.6
 Zamia furfuracea|Cardboard palm|Zamiaceae|palm|.95x1.7|12|ll=1000,lw=260
 Stangeria eriopus|Natal grass cycad|Stangeriaceae|palm|.55x.9|6|ll=620,lw=230
 Ravenala madagascariensis|Traveller's palm|Strelitziaceae|herb|9x7|28|ll=3800,lw=640,length=4000,ratio=.16,lnum=24,stems=1,arr=distichous,bark=ring,barkCol=#8a8672
-Ensete ventricosum|Ethiopian banana|Musaceae|herb|5.2x5.6|42|ll=3000,lw=720,length=3200,ratio=.24,lnum=13,stems=1
+Ensete ventricosum|Ethiopian banana|Musaceae|herb|5.2x5.6|42|ll=3000,lw=720,length=3200,ratio=.24,lnum=19,stems=1
 Beaucarnea recurvata|Ponytail palm|Asparagaceae|rosette|3|72|ll=1250,lw=17,lnum=190,stems=1,shape=blade,ratio=.014,foot=1
 Aloe vera|True aloe|Asphodelaceae|rosette|.62x.72||ll=540,lw=78,lnum=18,leafCol=#7f9a72
 Aloe striata|Coral aloe|Asphodelaceae|rosette|.42x.8||ll=440,lw=140,lnum=20,leafCol=#b0aaa0
