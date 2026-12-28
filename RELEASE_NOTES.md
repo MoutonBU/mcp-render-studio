@@ -1,7 +1,7 @@
 ## 1.1.038
 
 MOT Flora, real leaves
-- 44 sets of leaves photographed from life, worn by more than a hundred genera: citrus, milkwoods, mango, litchi, guava, coffee, figs, magnolia, mulberry, hibiscus, rose, willow, plane, beech, alder, elm, bushwillow, oleander, frangipani, num-num, bougainvillea and many more. A plant without photographs of its own takes the leaf of its nearest look-alike.
+- 46 sets of leaves photographed from life, worn by more than a hundred genera: citrus, milkwoods, mango, litchi, guava, coffee, figs, magnolia, mulberry, hibiscus, rose, willow, plane, beech, alder, elm, bushwillow, oleander, frangipani, num-num, bougainvillea and many more. A plant without photographs of its own takes the leaf of its nearest look-alike.
 - On the step Leaves you can pick any of these leaves yourself, or go back to a drawn shape.
 - Three new barks from photographs: blue gum, flaking maple and Washingtonia palm.
 
