@@ -1,3 +1,9 @@
+## 1.1.040
+
+MOT Flora
+- Growing a tree from your own trunk model no longer stops with "Could not build this tree" when the model or the bark has a plain colour instead of a picture.
+- A trunk model with several materials keeps the picture and colour of each one, in the view and in the exports.
+
 ## 1.1.039
 
 MOT Flora, its own look

@@ -1,5 +1,5 @@
 // User assets: images and meshes. Kept in this browser (IndexedDB) and embedded in saved tree files.
-import * as THREE from 'three';
+import{asPic}from'./scan.js';import * as THREE from 'three';
 import{GLTFLoader}from'three/addons/loaders/GLTFLoader.js';
 import{OBJLoader}from'three/addons/loaders/OBJLoader.js';
 import{FBXLoader}from'three/addons/loaders/FBXLoader.js';
@@ -26,8 +26,10 @@ async function parseMesh(a){
   root.updateMatrixWorld(true);const by=new Map;root.traverse(o=>{if(!o.isMesh)return;const ms=[].concat(o.material),g=o.geometry,P=g.attributes.position;if(!P)return;const all=g.index?g.index.count:P.count;
     for(const r of ms.length>1&&g.groups.length?g.groups:[{start:0,count:all,materialIndex:0}]){const m=ms[r.materialIndex]||ms[0],k=m?.uuid||'x';if(!by.has(k))by.set(k,{m,l:[]});by.get(k).l.push(flat(g,o.matrixWorld,r.start,Math.min(r.count,all-r.start)))}});
   if(!by.size)throw Error(a.name+' has no mesh in it');
-  a.raw=mergeGeometries([...by.values()].map(v=>v.l.length>1?mergeGeometries(v.l):v.l[0]),true);a.mats=[...by.values()].map(v=>v.m);
+  a.raw=mergeGeometries([...by.values()].map(v=>v.l.length>1?mergeGeometries(v.l):v.l[0]),true);a.mats=[...by.values()].map(v=>v.m);await sound(a.mats);
   a.tris=a.raw.index.count/3;a.raw.computeBoundingBox();const s=a.raw.boundingBox.getSize(new THREE.Vector3);if(!(s.length()>0))throw Error(a.name+' has no size');a.info=a.tris.toLocaleString('en-ZA')+' triangles'}
+// waits for the pictures inside a model, turns raw ones into canvases, and leaves out those that are missing
+async function sound(ms){for(const m of ms)for(const k in m||{}){const t=m[k];if(!t?.isTexture)continue;for(let i=0;i<40&&!t.image;i++)await new Promise(r=>setTimeout(r,50));if(t.image instanceof HTMLImageElement)await t.image.decode().catch(()=>0);const p=asPic(t.image);if(!p){m[k]=null;m.needsUpdate=true}else if(p!==t.image){const n=new THREE.CanvasTexture(p);for(const q of['wrapS','wrapT','colorSpace','flipY','channel'])n[q]=t[q];n.repeat.copy(t.repeat);n.offset.copy(t.offset);n.rotation=t.rotation;m[k]=n;m.needsUpdate=true}}}
 function flat(g,M,start,count){const P=g.attributes.position,N=g.attributes.normal,U=g.attributes.uv,map=new Map,p=[],n=[],u=[],ix=[],v=new THREE.Vector3,nm=new THREE.Matrix3().getNormalMatrix(M);
   for(let i=start;i<start+count;i++){const s=g.index?g.index.getX(i):i;let d=map.get(s);if(d===undefined){d=p.length/3;map.set(s,d);v.fromBufferAttribute(P,s).applyMatrix4(M);p.push(v.x,v.y,v.z);if(N){v.fromBufferAttribute(N,s).applyMatrix3(nm).normalize();n.push(v.x,v.y,v.z)}u.push(U?U.getX(s):0,U?U.getY(s):0)}ix.push(d)}
   if(M.determinant()<0)for(let i=0;i<ix.length;i+=3)[ix[i],ix[i+1]]=[ix[i+1],ix[i]];
