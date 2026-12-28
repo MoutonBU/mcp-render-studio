@@ -1,3 +1,27 @@
+## 1.1.041
+
+MOT Flora, no more flashing
+- The window no longer goes white for a moment while you turn or zoom.
+- No white and black dots in the grass and the leaves while the view moves.
+- Trees keep their whole crown while you move. On a slow card some lost the leaves in the top half.
+- Zooming asks much less of the graphics card. If the card is reset, MOT Flora starts again by itself with your last plant.
+- A second tree in a group has the same light in its crown as the first, and follows the season.
+
+MOT Flora, new tools
+- Draw a vine, on the step Extras: click from place to place on the trunk, a branch, a second tree, the ground or your own model. It hangs between them by its own length, or lies on the bark. Monkey rope, leafy creeper, ivy, hanging curtain, wisteria, bougainvillea and Spanish moss. Drag the white dots to move a place.
+- Which way the leaves face, on the step Leaves: turn to the sky, face outward, turned on the stalk, hang, angle and curl. Each one can happen more at the top or low down on the tree, along the limb, the branch or the twig, or by your own curve. Vine leaves can turn to the sky too.
+- Not like in nature: MOT Flora measures every tree, also one that you build yourself, and says in plain words what could not stand in nature, with a button that corrects it.
+- Generation on every node: how many limbs, branches, twigs, leaves, flowers and fruit.
+- Focus: work on one trunk, limb or twig alone. Button Focus, key F or double click. Esc leaves it.
+- Hollows, burls, saw cuts, torn bark and long cracks are groups with their own node. One setting works on the whole group, first and last height included, and each one can be dragged.
+- You can turn the view until you look at the plant from below, through the ground.
+
+MOT Flora, plants
+- 153 plants from around the world: northern forests, Mediterranean, deserts, mangroves with stilt roots and pegs, tropics, Australia and New Zealand, flower beds, ground covers, fields, bamboo and water plants. All are under Around the world.
+- Ferns, orchids, bromeliads, shelf fungi and ivy on the tree are modelled anew and grow where they do in nature.
+- Thorn tree flowers are small balls in clusters. Pears, figs, cypress cones, winged seeds and pods have better shapes. Flowers and fruit are finer close by and lighter when there are thousands.
+- Growing a tree from nodes no longer tears the bark.
+
 ## 1.1.040
 
 MOT Flora

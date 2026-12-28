@@ -4,13 +4,13 @@
 import{levelOf}from'./angle.js';
 const cl=(v,a,b)=>v<a?a:v>b?b:v,hyp=Math.hypot,PI2=Math.PI*2;
 export const CL=[['all','Whole tree'],['trunk','Trunk'],['boughs','Limbs'],['branches','Branches'],['small','Small branches'],['twigs','Twigs'],['leaf','Leaves']];
-export const CW={grav:['Gravity','Lifts','Hangs'],ang:['Angle','Steeper','Wider'],len:['Length','Shorter','Longer'],thk:['Thickness','Thinner','Thicker'],zig:['Zigzag','Straighter','More corners'],curl:['Curl','Rolls up','Rolls under'],twi:['Twist','To the left','To the right'],num:['How many','Fewer','More']};
-const WH={all:['grav','ang','len','thk','zig','curl','twi','num'],trunk:['grav','ang','thk','zig','curl','twi'],boughs:['grav','ang','len','thk','zig','curl','twi','num'],twigs:['grav','ang','len','zig','curl','num'],leaf:['grav','ang','len','curl','num']};WH.branches=WH.small=WH.boughs;
+export const CW={grav:['Gravity','Lifts','Hangs'],ang:['Angle','Steeper','Wider'],len:['Length','Shorter','Longer'],thk:['Thickness','Thinner','Thicker'],zig:['Zigzag','Straighter','More corners'],curl:['Curl','Rolls up','Rolls under'],twi:['Twist','To the left','To the right'],num:['How many','Fewer','More'],sky:['To the sky','Edge up, like gum leaves','Face to the sky'],out:['Outward','Faces inward','Faces outward']};
+const WH={all:['grav','ang','len','thk','zig','curl','twi','num'],trunk:['grav','ang','thk','zig','curl','twi'],boughs:['grav','ang','len','thk','zig','curl','twi','num'],twigs:['grav','ang','len','zig','curl','num'],leaf:['grav','ang','len','curl','twi','sky','out','num']};WH.branches=WH.small=WH.boughs;
 export const whats=(k,tree)=>tree?WH[k]:k==='leaf'?['grav','ang','len','curl','num']:k==='trunk'?['ang','thk','curl']:['grav','ang','len','curl','num'];
 // which places a thing can follow. h: the plant from the ground up, p: what it stands on, s l c: the trunk, the limb and the branch further back
 // that carry it (the parent's parent and so on), t: the twig, b: itself. Each has its own curve and they work together
 export const AXS='hslcptb',PAR='pcls';
-export const axesOf=(k,w,tree)=>k==='trunk'?'b':k==='leaf'?(w==='curl'?'b':(tree?'hplst':'p')+(w==='grav'?'b':'')):'h'+(tree?{branches:'ps',small:'pls',twigs:'cls'}[k]||'p':'p')+(w==='ang'||w==='num'?'':'b');
+export const axesOf=(k,w,tree)=>k==='trunk'?'b':k==='leaf'?(tree?'hplst':w==='curl'?'':'p')+(w==='grav'||w==='curl'?'b':''):'h'+(tree?{branches:'ps',small:'pls',twigs:'cls'}[k]||'p':'p')+(w==='ang'||w==='num'?'':'b');
 const okc=c=>Array.isArray(c)&&c.length>1&&c.length<13&&c.every((p,i)=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&(!i||p[0]>=c[i-1][0]));
 export const EVEN=[[0,1],[1,1]],isEven=c=>!c||c.every(p=>Math.abs(p[1]-1)<.004);
 export function cleanCur(j){const q={};if(j&&typeof j==='object')for(const[k]of CL){const l=j[k];if(!l||typeof l!=='object')continue;for(const w of WH[k]){const e=l[w];if(!e||typeof e!=='object')continue;const o={v:cl(+e.v||0,-1,1),r:cl(+e.r||0,0,1)};if(Math.abs(o.v)<.004&&o.r<.004)continue;for(const a of AXS)if(okc(e[a])&&!isEven(e[a])){const c=e[a].map(p=>[cl(p[0],0,1),cl(p[1],-1,1)]);c[0][0]=0;c.at(-1)[0]=1;o[a]=c}if(typeof e.m==='string'){const m=[...PAR].filter(a=>e.m.includes(a)&&o[a]).join('');if(m)o.m=m}if(e.u===true&&[...AXS].filter(a=>o[a]).length>1)o.u=true;(q[k]??={})[w]=o}}if(j&&j.nat===false&&Object.keys(q).length)q.nat=false;return q}
@@ -27,7 +27,7 @@ const crs=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],d
 const mul=(a,b)=>[a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3],a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]],turn=(q,v)=>{const a=q[1]*v[2]-q[2]*v[1],b=q[2]*v[0]-q[0]*v[2],c=q[0]*v[1]-q[1]*v[0],x=2*a,y=2*b,z=2*c;return[v[0]+q[3]*x+q[1]*z-q[2]*y,v[1]+q[3]*y+q[2]*x-q[0]*z,v[2]+q[3]*z+q[0]*y-q[1]*x]},about=(a,t)=>{const s=Math.sin(t/2);return[a[0]*s,a[1]*s,a[2]*s,Math.cos(t/2)]};
 // a chance either way; longer and thicker counts for less than shorter and thinner, so the average stays as it was
 const luck=(r,R,big)=>{const x=r*(2*R-1);return big&&x>0?x*.62:x};
-const PI_=['grav','ang','len','thk','zig','curl','twi','num'];
+const PI_=['grav','ang','len','thk','zig','curl','twi','num','sky','out'];
 // where every branch stands: on the trunk, on the limb, on the branch and on whatever it grows from. Raw places run from the foot of the parent to
 // its tip; measured ones (the usual way) from the first branch of that kind on the parent to the last, so a bare stem does not eat up half the curve
 export function places(T,u){const n=T.n,st=u.st,lv=u.lv,raw={s:new Float32Array(n).fill(-1),l:new Float32Array(n).fill(-1),c:new Float32Array(n).fill(-1),p:new Float32Array(n).fill(-1)},kind=new Uint8Array(n),R=[new Map,new Map];
@@ -81,7 +81,11 @@ const avgS=t=>{if(!t)return 1;let s=0;for(let i=0;i<=N;i++)s+=t[i];return s/(N+1
 // one shoot is one shape used many times: this is what differs along it, at five places; the rest is done shoot by shoot
 export function shootCur(cu){const L=cu?.leaf;if(!L)return null;const o={};for(const w of['grav','ang','len','num']){const e=comp(L[w]);if(!e?.t)continue;const m=avgS(e.t),k=avgS(e.h)*avgS(e.p)*avgS(e.l)*avgS(e.s);o[w]=[0,1,2,3,4].map(i=>+(e.v*k*(at(e.t,i/4)-(w==='num'&&e.v<0?0:m))).toFixed(4))}return Object.keys(o).length?o:null}
 // how far the blade itself has bent at nine places along it, in degrees
-export function bladeCur(cu){const g=comp(cu?.leaf?.grav),c=comp(cu?.leaf?.curl);if(!g&&!c)return null;const o=[0],k=g?avgS(g.h)*avgS(g.p)*avgS(g.l)*avgS(g.s)*avgS(g.t):0;let s=0;for(let i=0;i<8;i++){const u=(i+.5)/8;if(g)s+=g.v*k*(g.b?85/Math.max(.24,avg(g.b)):50)*at(g.b,u)/8;if(c)s+=c.v*320*at(c.b,u)/Math.max(.24,avg(c.b))/8;o.push(+s.toFixed(2))}return o.some(v=>Math.abs(v)>.5)?o:null}
+// m: the strength of the curl of these leaves when it differs from place to place on the tree
+export const curlBy=cu=>{const e=cu?.leaf?.curl;return!!e&&(e.r>.004||[...'hplst'].some(a=>e[a]&&!isEven(e[a])))};
+// how far the leaves of a whole shoot turn to the sky, on average
+export const skyMean=cu=>{const e=comp(cu?.leaf?.sky);return e?cl(e.v*avgS(e.h)*avgS(e.p)*avgS(e.l)*avgS(e.s)*avgS(e.t),-1,1):0};
+export function bladeCur(cu,m){const g=comp(cu?.leaf?.grav),c=comp(cu?.leaf?.curl);if(!g&&!c)return null;const o=[0],k=g?avgS(g.h)*avgS(g.p)*avgS(g.l)*avgS(g.s)*avgS(g.t):0;let s=0;for(let i=0;i<8;i++){const u=(i+.5)/8;if(g)s+=g.v*k*(g.b?85/Math.max(.24,avg(g.b)):50)*at(g.b,u)/8;if(c)s+=(m??c.v*avgS(c.h)*avgS(c.p)*avgS(c.l)*avgS(c.s)*avgS(c.t))*320*at(c.b,u)/Math.max(.24,avg(c.b))/8;o.push(+s.toFixed(2))}return o.some(v=>Math.abs(v)>.5)?o:null}
 // plants without wood: every leaf or blade stands on its own. p runs from the outside of the plant to its middle
 export function curveLeaves(D,cu,seed=1){const L=cu?.leaf;if(!L||!D?.length)return D;const C={};for(const w in L)C[w]=comp(L[w]);const up=D.map(e=>e.d[1]/(hyp(...e.d)||1)),lo=Math.min(...up),hi=Math.max(...up),f=(w,p,i)=>{const e=C[w];return e?(e.v+(e.r?luck(e.r,hash(i,PI_.indexOf(w)+1,seed),w==='len'):0))*at(e.p,p):0};
   return D.flatMap((e,i)=>{const p=(up[i]-lo)/(hi-lo||1),k=f('num',p,i);if(k<0&&hash(i,91,seed)>1+k)return[];let d=nrm(e.d),n=e.n||[0,1,0];const a=f('ang',p,i)*66*Math.PI/180,g=f('grav',p,i)*48*Math.PI/180,w=a+g;if(w){let x=crs([0,1,0],d);if(hyp(...x)<.02)x=side0(i);const t=Math.acos(cl(d[1],-1,1)),q=about(nrm(x),cl(t+w,.02,2.75)-t);d=turn(q,d);n=turn(q,n)}const l=f('len',p,i);return[{...e,d,n,s:e.s*(l>=0?1+1.5*l:1+.92*Math.max(-1,l))}]})}

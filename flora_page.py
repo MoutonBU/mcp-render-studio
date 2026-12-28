@@ -8,10 +8,12 @@ import os
 import sys
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QThread, Qt, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import QFileDialog, QLabel, QPushButton, QVBoxLayout, QWidget
 
-GPU_FLAGS = ("--ignore-gpu-blocklist", "--enable-gpu-rasterization", "--force_high_performance_gpu")
+# the last two: the page has a window of its own on Windows, and Chromium must not think that it is covered and stop drawing it for a moment
+GPU_FLAGS = ("--ignore-gpu-blocklist", "--enable-gpu-rasterization", "--force_high_performance_gpu",
+             "--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows")
 BRIDGE = """
 (function(){
   var n=0,wait={};
@@ -418,6 +420,7 @@ class FloraPage(QWidget):
         self.profile.setCachePath(os.path.join(self.data_dir, "cache"))
         self.profile.downloadRequested.connect(self._save)
         self.web = Page(self.profile, self)
+        self.web.setBackgroundColor(QColor("#0e1113"))      # white by default, which shows as a flash when a frame comes late
         opt, attr = self.web.settings(), QWebEngineSettings.WebAttribute
         opt.setAttribute(attr.WebGLEnabled, True)
         opt.setAttribute(attr.Accelerated2dCanvasEnabled, True)
@@ -437,6 +440,7 @@ class FloraPage(QWidget):
             self.web.setWebChannel(self.channel)
         self.web.renderProcessTerminated.connect(self._stopped)
         self.view = QWebEngineView(self)
+        self.view.setStyleSheet("background:#0e1113")
         self.view.setPage(self.web)
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         self._attach()
