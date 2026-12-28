@@ -82,8 +82,13 @@ class Denoiser:
         self.cuda = load(os.environ.get("MOT_CUDA_LIB") or "nvcuda.dll")
         self.lib = load(path)
         self.cu("cuInit", U(0))
-        device = C.c_int()
-        self.cu("cuDeviceGet", C.byref(device), C.c_int(0))
+        device, cards = C.c_int(), C.c_int(1)
+        try:
+            self.cu("cuDeviceGetCount", C.byref(cards))
+        except (AttributeError, RuntimeError):
+            pass
+        # with two cards the second one cleans, so that the first stays free for the view
+        self.cu("cuDeviceGet", C.byref(device), C.c_int(1 if cards.value > 1 else 0))
         self.ctx = P()
         self.cu("cuDevicePrimaryCtxRetain", C.byref(self.ctx), device)
         self.cu("cuCtxPushCurrent_v2", self.ctx)

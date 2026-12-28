@@ -12,6 +12,7 @@ import re
 import sys
 
 
+SECOND_CARD = True       # and as MOT Flora on the second graphics card
 OPTIX_HELPER = True      # this start-up file can run as the small OptiX denoiser process of MOT Flora
 
 
@@ -135,6 +136,10 @@ def run():
         _start_overlay()
         import optix_denoise
         return optix_denoise.serve()
+    if "--second-card" in sys.argv:                # MOT Flora on the second graphics card: a hidden page, no program
+        _start_overlay()
+        import second_card
+        return second_card.serve()
     if sys.platform == "win32":
         try:
             import ctypes

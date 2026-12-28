@@ -7,6 +7,8 @@ import json
 import os
 import sys
 
+import second_card
+
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QThread, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import QFileDialog, QLabel, QPushButton, QVBoxLayout, QWidget
@@ -27,11 +29,13 @@ BRIDGE = """
       function b64(a){return new Promise(function(y){var r=new FileReader();r.onload=function(){y(r.result.split(',')[1]||'')};r.readAsDataURL(new Blob([a]))})}
       function denoise(w,tall,color,albedo,normal){return Promise.all([b64(color),b64(albedo),b64(normal)]).then(function(l){return new Promise(function(y,no){
         var id=++n;wait[id]=[y,no];l.forEach(function(t,k){for(var i=0;i<t.length;i+=3e6)h.put(id,k,t.slice(i,i+3e6))});h.denoise(id,w,tall)})})}
-      var got=[],api={scenePick:function(){h.scene_pick()},sceneLink:function(w){h.scene_link(w)},toForge:function(name,bytes){return b64(bytes).then(function(t){for(var i=0;i<t.length;i+=3e6)h.keep(t.slice(i,i+3e6));h.to_forge(name)})},toWork:function(name,bytes){return b64(bytes).then(function(t){for(var i=0;i<t.length;i+=3e6)h.keep(t.slice(i,i+3e6));h.to_work(name)})}};
+      var got=[],api={scenePick:function(){h.scene_pick()},sceneLink:function(w){h.scene_link(w)},toForge:function(name,bytes){return b64(bytes).then(function(t){for(var i=0;i<t.length;i+=3e6)h.keep(t.slice(i,i+3e6));h.to_forge(name)})},toWork:function(name,bytes){return b64(bytes).then(function(t){for(var i=0;i<t.length;i+=3e6)h.keep(t.slice(i,i+3e6));h.to_work(name)})},toPics:function(run,name,bytes){return b64(bytes).then(function(t){return new Promise(function(y,no){for(var i=0;i<t.length;i+=3e6)h.keep(t.slice(i,i+3e6));h.to_pics(run,name,function(p){if(p.charAt(0)==='!')no(new Error(p.slice(1)));else y(p)})})})}};
       h.scene_piece.connect(function(t){if(t==='')got=[];else got.push(t)});
       h.scene_ready.connect(function(name,link){var l=got;got=[];var n=0,u=l.map(function(t){var s=atob(t),a=new Uint8Array(s.length);for(var i=0;i<s.length;i++)a[i]=s.charCodeAt(i);n+=a.length;return a}),o=new Uint8Array(n),k=0;u.forEach(function(a){o.set(a,k);k+=a.length});if(api.onScene)api.onScene(name,o,link)});
       h.scene_say.connect(function(t){if(api.onSceneSay)api.onSceneSay(t)});
-      h.optix(function(can){h.writer(function(name){ok(Object.assign(api,{writer:name,optix:can,denoise:denoise,ask:function(q,jpeg){return new Promise(function(y,no){var id=++n;wait[id]=[y,no];h.ask(id,q,jpeg)})}}))})});
+      var part=[];h.second_piece.connect(function(t){part.push(t)});h.second_said.connect(function(kind,text){var p=part,a=null;part=[];if(p.length){var s=atob(p.join(''));a=new Uint8Array(s.length);for(var i=0;i<s.length;i++)a[i]=s.charCodeAt(i)}if(api.onSecond)api.onSecond(kind,JSON.parse(text),a)});
+      api.cards=function(){return new Promise(function(y){h.cards(y)})};
+      h.has_second(function(two){if(two)api.second=function(kind,o){h.second(kind,JSON.stringify(o))};h.optix(function(can){h.writer(function(name){ok(Object.assign(api,{writer:name,optix:can,denoise:denoise,ask:function(q,jpeg){return new Promise(function(y,no){var id=++n;wait[id]=[y,no];h.ask(id,q,jpeg)})}}))})})});
     });
   });
 })();
@@ -45,6 +49,22 @@ def program_file():
         if folder and os.path.isfile(os.path.join(folder, "MOT-Flora.html")):
             return os.path.join(folder, "MOT-Flora.html")
     return ""
+
+
+def save_picture(folder, run, name, text):
+    """One file of "Test and make pictures". Returns its path, or ! and the reason."""
+    def clean(t):
+        return "".join(c for c in t if c.isalnum() or c in "._- ").strip(". ")
+    try:
+        folder = os.path.join(folder, "pictures", clean(run) or "run")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, clean(name) or "picture.jpg")
+        with open(path, "wb") as f:
+            for t in text:
+                f.write(base64.b64decode(t))
+        return path
+    except (OSError, ValueError) as e:
+        return "!%s" % e
 
 
 def gpu_flags():
@@ -241,6 +261,9 @@ class Host(QObject):
     scene_piece = Signal(str)
     scene_ready = Signal(str, str)
     scene_say = Signal(str)
+    second_piece = Signal(str)
+    second_said = Signal(str, str)
+    _heard = Signal(str, str, bytes)
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -252,6 +275,10 @@ class Host(QObject):
         self.link.ready.connect(self.scene_ready)
         self.link.say.connect(self.scene_say)
         self.kept = []
+        self.other, self.scene, self.held = None, 0, None
+        self.rest = QTimer(self)                          # five quiet minutes: the second card gets its memory back
+        self.rest.setSingleShot(True)
+        self.rest.timeout.connect(self.second_stop)
 
     @Slot()
     def scene_pick(self):
@@ -295,6 +322,59 @@ class Host(QObject):
             for t in text:
                 f.write(base64.b64decode(t))
         return path
+
+    @Slot(str, str, result=str)
+    def to_pics(self, run, name):
+        """a picture or the report of "Test and make pictures", in a folder of its own per run. Returns the path, or ! and the reason"""
+        text, self.kept = self.kept, []
+        return save_picture(self.parent().data_dir, run, name, text)
+
+    @Slot(result=bool)
+    def has_second(self):
+        return second_card.other() is not None
+
+    @Slot(result=str)
+    def cards(self):
+        return second_card.busy()
+
+    @Slot(str, str)
+    def second(self, kind, text):
+        """to MOT Flora on the second graphics card"""
+        self.rest.start(300000)
+        if kind == "start":
+            if self.other is None:
+                self.other = second_card.Second(self.parent().data_dir, lambda k, t, d: self._heard.emit(k, t, d))
+                self._heard.connect(self._hear)
+            self.other.start()
+        elif self.other is not None:
+            if kind == "go":                              # the picture waits until the file with the scene is written
+                o = json.loads(text)
+                path = os.path.join(self.parent().data_dir, "second", "mot2-scene-%d.bin" % o["id"])
+                if o["id"] != self.scene:
+                    self.held = (kind, text)
+                    return
+                o["file"] = QUrl.fromLocalFile(path).toString()
+                text = json.dumps(o)
+            elif kind in ("stop", "rest"):
+                self.held = None
+            self.other.say(kind, text)
+
+    def scene_written(self, n):
+        self.scene, held, self.held = n, self.held, None
+        if held:
+            self.second(*held)
+
+    @Slot(str, str, bytes)
+    def _hear(self, kind, text, data):
+        self.rest.start(300000)
+        t = base64.b64encode(data).decode()
+        for i in range(0, len(t), 3000000):
+            self.second_piece.emit(t[i:i + 3000000])
+        self.second_said.emit(kind, text)
+
+    def second_stop(self):
+        if self.other is not None:
+            self.other.stop()
 
     @Slot(str)
     def to_forge(self, name):
@@ -499,6 +579,20 @@ class FloraPage(QWidget):
         self._place()
 
     def _save(self, item):
+        name = item.downloadFileName()
+        if name.startswith("mot2-scene-") and name.endswith(".bin") and name[11:-4].isdigit():        # for the second graphics card, not for the user
+            folder = os.path.join(self.data_dir, "second")
+            os.makedirs(folder, exist_ok=True)
+            for old in os.listdir(folder):
+                try:
+                    os.remove(os.path.join(folder, old))
+                except OSError:
+                    pass
+            item.setDownloadDirectory(folder)
+            item.setDownloadFileName(name)
+            item.stateChanged.connect(lambda s, n=int(name[11:-4]): self.host.scene_written(n) if s == type(item).DownloadState.DownloadCompleted else None)
+            item.accept()
+            return
         start = self._folder()
         path, _ = QFileDialog.getSaveFileName(self, "Save from MOT Flora", os.path.join(start, item.downloadFileName()))
         if not path:
@@ -553,6 +647,7 @@ class FloraPage(QWidget):
                 for job in list(self.host.jobs):
                     job.wait(3000)
                 self.host.helper.stop()
+                self.host.second_stop()
                 self.host.link.stop()
             if self.top is not None:
                 self.top.removeEventFilter(self)

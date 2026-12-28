@@ -1,3 +1,24 @@
+## 1.1.042
+
+MOT Flora, the flashing
+- Blocks of the window went missing for one picture while a big plant was turned or stood still: white in older versions, dark in 1.1.041. The graphics card now finishes every picture before the window is put together.
+- On a plain background the shadow on the ground came and went from picture to picture. It stays now.
+- While you move, a plant keeps at least six in ten of its leaves, and the flowers go down with them. Before, white flowers and sky shone through and the plant flashed bright.
+- When nothing changes, nothing is drawn again, so the card rests.
+
+MOT Flora, the view
+- On a plain background too you now look up through the ground and see the whole plant from below, with the light through its leaves.
+- The shadow of a wide crown is no longer cut off straight.
+- Text in the menus no longer turns blue when you drag over it.
+
+MOT Flora on both graphics cards
+- With two graphics cards, the second one helps by itself. MOT Flora starts a second, hidden copy on it that collects light for the Real light picture. The button Both graphics cards, next to the quality, turns it off and on.
+- The noise remover works on the second card, so the first stays free for the view.
+- The second card gets its memory back after five quiet minutes. If it cannot start, the picture is made on one card as before, and the program says why.
+
+MOT Flora, Test and make pictures
+- Under Export: MOT Flora grows every plant of a list, draws it from far and from close by, and checks it. With two cards they share the list. You can keep working in the other tabs. The pictures and a report are kept in MOT_Studio_Render, flora, pictures.
+
 ## 1.1.041
 
 MOT Flora, no more flashing
