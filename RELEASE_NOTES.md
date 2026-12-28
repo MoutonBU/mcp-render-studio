@@ -1,3 +1,23 @@
+## 1.1.038
+
+MOT Flora, real leaves
+- 44 sets of leaves photographed from life, worn by more than a hundred genera: citrus, milkwoods, mango, litchi, guava, coffee, figs, magnolia, mulberry, hibiscus, rose, willow, plane, beech, alder, elm, bushwillow, oleander, frangipani, num-num, bougainvillea and many more. A plant without photographs of its own takes the leaf of its nearest look-alike.
+- On the step Leaves you can pick any of these leaves yourself, or go back to a drawn shape.
+- Three new barks from photographs: blue gum, flaking maple and Washingtonia palm.
+
+MOT Flora, nothing is perfect
+- Leaves with tunnels of leaf miners, burnt rims, tears, bites and holes, and here and there one that is folded shut or crumpled. One slider: "Spots, bites, tears and folds".
+- On the step Bark: lichen in round grey, white and yellow crusts, long dark water stains, and a green film where it is damp.
+- On the step Season: mud that the rain throws up against the lowest leaves and the foot of the trunk.
+- All of it shows in the live view and in Real light, and goes along into the exported files.
+
+MOT Flora, from close by
+- Leaves have a real thickness at their edge.
+- Fine hairs on plants that have them, buds in the leaf corners, scars where leaves have fallen, and pores on the twigs. Twigs and thin branches become properly round. This is made only near the camera, so large trees stay fast. What is there when you export goes along.
+- Side twigs of oak, beech and others with level sprays no longer lie in stiff parallel rows.
+
+Leaf photographs: Folio by S. Pudaruth (doi.org/10.24432/C5TW3F), A Database of Leaf Images by S. S. Chouhan and others (doi.org/10.17632/hb74ynkjcn.1) and Medicinal Leaf Dataset by Roopashree S and others (doi.org/10.17632/nnytj2v3n5.1), all CC BY 4.0 and edited for MOT Flora, and ambientCG (CC0).
+
 ## 1.1.037
 
 MOT Flora, every plant in the library checked against photos of the real one

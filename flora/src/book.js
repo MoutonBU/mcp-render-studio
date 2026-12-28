@@ -62,7 +62,7 @@ Toona ciliata: pinnate 400x240 s d scale #7a6d5f #47762d h:.5/0/.9 p7:125x40:lan
 Ailanthus altissima: pinnate 400x200 s d smooth #8a857b #47762c h:.45/0/.9 p11:105x33:lanceolate:t
 Juglans regia: pinnate 310x250 s d furrow #9b958a #5f8a3a h:.35/0/.6 p3:125x62:elliptic:t
 Carya illinoinensis: pinnate 390x230 s d scale #8d8375 #4f7d30 h:.55/0/.5 p6:125x34:lanceolate:t:c.4
-Acer campestre: maple 78x85 o d furrow #7b746a #4d7530 h:.25/.1/.4 l5:.42:0
+Acer campestre: maple 78x85 o d maplebark #7b746a #4d7530 h:.25/.1/.4 l5:.42:0
 Nandina domestica: bipinnate 270x220 s e fibre #8a7d68 #55823a h:.25/0/.9 y:3.6 b4x2:52x15:lanceolate
 Acer negundo: pinnate 190x175 o d furrow #7b746a #679644 h:.35/0/.3 p2:88x46:serrate:t
 Ceratonia siliqua: pinnate 170x112 s e scale #75695b #3a6229 h:.1/0/.3 y:4.8 p4:54x38:round:n
@@ -97,8 +97,8 @@ Ceiba speciosa: palmate 220x210 s d smooth #8f9a78 #4f7f32 h:.25/0/.6 f6:115x32:
 Colophospermum mopane: palmate 78x92 a s furrow #5f554a #6b8b45 h:.4/0/.2 f2:72x36:ovate
 Acer palmatum: maple 72x78 o d smooth #77705f #628c3a h:.2/.5/.1 l7:.68:1
 Acer platanoides: maple 130x145 o d furrow #7b746a #4d7530 h:.3/.1/.4
-Acer pseudoplatanus: maple 140x150 o d scale #8d857a #47702e h:.3/.1/.4 l5:.45:1
-Acer saccharinum: maple 125x120 o d scale #8d877c #5d8745 h:.4/0/.3 l5:.66:1
+Acer pseudoplatanus: maple 140x150 o d maplebark #8d857a #47702e h:.3/.1/.4 l5:.45:1
+Acer saccharinum: maple 125x120 o d maplebark #8d877c #5d8745 h:.4/0/.3 l5:.66:1
 Acer rubrum: maple 95x92 o d scale #89847b #517c36 h:.3/0/.4 l3:.36:1
 Liquidambar styraciflua: maple 115x135 s d furrow #776e62 #639443 h:.35/0/.4 l5:.62:.4
 Platanus acerifolia: maple 185x205 a d plane #b3ac93 #649044 h:.3/.2/.3 l5:.42:.7
@@ -256,8 +256,8 @@ Catalpa bignonioides: heart 240x190 w d scale #8d8375 #6a9a40 h:.45/0/.4 y:3.4
 Corymbia ficifolia: ovate 120x42 s e gumrough #75695b #3a642a h:.25/0/.6
 Corymbia citriodora: lanceolate 165x19 s e smooth #ddd5c8 #668a45 h:.9/0/.4
 Eucalyptus camaldulensis: lanceolate 165x25 s e peel #c6bda9 #6f8166 h:.95/0/.3 y:3
-Eucalyptus cladocalyx: lanceolate 130x25 s e peel #c9b594 #4f7440 h:.6/0/.7
-Eucalyptus globulus: lanceolate 240x34 s e peel #bdb3a0 #56784a h:.95/0/.4
+Eucalyptus cladocalyx: lanceolate 130x25 s e bluegum #c9b594 #4f7440 h:.6/0/.7
+Eucalyptus globulus: lanceolate 240x34 s e bluegum #bdb3a0 #56784a h:.95/0/.4
 Eucalyptus grandis: lanceolate 145x28 s e peel #d2ccc0 #4f7a3a h:.8/0/.3
 Eucalyptus sideroxylon: lanceolate 115x16 s e furrow #3f3630 #7b8d76 h:.9/0/.3
 Acacia melanoxylon: lanceolate 105x17 s e furrow #5f564c #4f6f3f h:.25/0/.1 y:5
