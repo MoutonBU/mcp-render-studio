@@ -1,3 +1,31 @@
+## 1.1.039
+
+MOT Flora, its own look
+- MOT Flora now wears the MOT mark: graphite, lime, square docked panels and flat value bars, in line with the Graphite look of the rest of the program.
+
+MOT Flora, build your own plant from nodes
+- Step Plant, "Build a new plant from nodes": start with only a trunk, or with a ready chain for a broadleaf tree, a conifer or a shrub.
+- Press the + on a node to grow limbs, branches, twigs with leaves, your own model or roots on it. Drag a node onto another one to move it there. Copy, paste, duplicate and delete with the keyboard.
+- All shape settings of the trunk, wood and leaves are real ones: metres, millimetres, degrees, or a percentage of a real size. Wood settings also have a random plus or minus in the same unit and a curve along the parent that shows the real values.
+- New random for one node or for the whole plant. A node that you add to a tree from the library now also works in metres, millimetres and degrees.
+
+MOT Flora, shape and leaves
+- Young leaves at the ends of the branches are lighter and smaller, set by species: birch, poplar and thorn trees show it most, oak and ash least, lilly pilly with copper tips. On the step Leaves: "Lighter", "Smaller" and "Shoots in full flush".
+- Heavy limbs come out of the trunk without a step or an edge, on every tree.
+- Saplings in the growth film have leaves and side shoots right up to the tip.
+
+MOT Flora, new tools
+- Click a branch on the step Shape or Branches. Drag its tip for length and direction, its middle to bend it, the square at its foot for thickness. For this branch only, or for all like it.
+- "Copy it round the tree": one branch becomes the pattern for the others. Change the first one and all copies follow.
+- Time line: growing, season, wind and time of day, each with its own curve. The leaves inside, between and outside start and finish at their own time. Goes out as pictures or as one animated USD with growth and colour. The wind is not in the USD.
+- Turning leaves roll up, shrink and hang.
+- Throw it on, on the step Extras: moss, lichen, snow, small ferns or dead leaves. They stick to the side you are looking from and hold on in the cracks. It also works on your own model.
+- Wounds on the step Bark: old and fresh saw cuts, hollows, torn bark, long cracks and burls, with a callus that grows over them. Click to place, drag to move, or by chance.
+- Grow from a scanned trunk, on the step Bark: use the scanned stump that comes with the program, or your own scan as GLB, OBJ or FBX. The grown bark takes over its outline and colour.
+- Colour check: a colour chart with a grey and a mirror ball next to the plant, the bare colours without light, and how bright leaves and bark are against real ones.
+
+Stump scan: Tree Stump 01 by Rob Tuytel, Poly Haven, CC0. Typeface: Barlow, SIL Open Font License.
+
 ## 1.1.038
 
 MOT Flora, real leaves

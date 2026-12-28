@@ -7,5 +7,10 @@ Leaves, cut out, set upright, evened out in light and colour, and turned into re
 - LeafSet and Leaf scans from ambientCG, https://ambientcg.com, CC0
 
 Bark, ground and light: Poly Haven, https://polyhaven.com, and ambientCG, CC0
+Stump: Tree Stump 01 by Rob Tuytel, Poly Haven, CC0
 
 Licence of the CC BY pictures: https://creativecommons.org/licenses/by/4.0/
+
+## Typeface
+
+Barlow and Barlow Semi Condensed, Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow), SIL Open Font License 1.1: https://openfontlicense.org

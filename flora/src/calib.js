@@ -1,0 +1,13 @@
+// The colour check. Plants for film must hold the colour that the real surface has, without any light in it: too dark or too bright, and they fall out of the scene in every renderer.
+// Two views: the bare colours, and the same with what cannot be real marked. And a chart with grey, white and black patches and a grey and a mirror ball, standing next to the plant in the same light.
+import*as THREE from'three';
+// the 24 patches of the usual photographer's chart, in sRGB
+const P24=['#735244','#c29682','#627a9d','#576c43','#8580b1','#67bdaa','#d67e2c','#505ba6','#c15a63','#5e3c6c','#9dbc40','#e0a32e','#383d96','#469449','#af363c','#e7c71f','#bb5695','#0885a1','#f3f3f2','#c8c8c8','#a0a0a0','#7a7a79','#555555','#343434'];
+export function chart(){const g=new THREE.Group,m=(c,r=.95)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:0}),bd=new THREE.Mesh(new THREE.BoxGeometry(1.0,.70,.02),m('#18191b'));bd.position.y=1.25;g.add(bd);P24.forEach((c,i)=>{const p=new THREE.Mesh(new THREE.PlaneGeometry(.142,.142),m(c));p.position.set(-.395+(i%6)*.158,1.25+.237-Math.floor(i/6)*.158,.0115);g.add(p)});
+  for(const[x,c,r,k]of[[-.28,'#777777',.95,0],[.28,'#f4f4f4',.03,1]]){const b=new THREE.Mesh(new THREE.SphereGeometry(.17,40,26),new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:k}));b.position.set(x,1.83,0);g.add(b)}
+  const st=new THREE.Mesh(new THREE.CylinderGeometry(.018,.018,1.66,10),m('#2a2c2f'));st.position.y=.83;st.position.z=-.03;g.add(st);const ba=new THREE.Mesh(new THREE.CylinderGeometry(.02,.24,.04,20),m('#2a2c2f'));ba.position.y=.02;g.add(ba);g.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;o.frustumCulled=false}});g.visible=false;return g}
+// what real surfaces give back, as the share of the light: [lowest, highest] of the middle green, measured on leaves and bark
+export const RANGE={leaves:[.04,.19,'Leaves reflect'],wood:[.03,.40,'Bark reflects'],flowers:[.05,.85,'Flowers reflect']};
+const LO=.012,HI=.80;
+export function flatOf(m,mark){const f=new THREE.MeshBasicMaterial({map:m.map||null,color:m.color?m.color.clone():'#fff',vertexColors:m.vertexColors,alphaTest:m.alphaTest,side:THREE.DoubleSide,toneMapped:false,fog:false});if(m.map&&!m.alphaTest&&m.userData?.lt)f.alphaTest=.35;f.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`${mark?`{float y=dot(outgoingLight,vec3(.2126,.7152,.0722));float st=step(.5,fract((gl_FragCoord.x+gl_FragCoord.y)/7.));if(y<${LO})outgoingLight=mix(vec3(.05,.20,.9),vec3(.0,.03,.25),st);else if(y>${HI})outgoingLight=mix(vec3(.95,.06,.05),vec3(.3,0.,0.),st);else outgoingLight=vec3(y);}`:''}
+#include <opaque_fragment>`)};f.customProgramCacheKey=()=>'flat'+(mark?1:0);return f}

@@ -19,4 +19,4 @@ export function chains(T,want,kids){const n=T.n??T.X.length,out=[],seen=new Uint
 // a point on a chain: position, axis, a sideways direction at the given azimuth, wood radius
 export function pointOn(T,ch,u,az){const s=u*ch.len;let k=0;while(k<ch.c.length-1&&ch.l[k+1]<s)k++;const i=ch.c[k],p=T.par[i],w=Math.min(1,Math.max(0,(s-ch.l[k])/Math.max(1e-9,ch.l[k+1]-ch.l[k])));let a=[T.X[i]-T.X[p],T.Y[i]-T.Y[p],T.Z[i]-T.Z[p]],m=Math.hypot(...a)||1;a=a.map(v=>v/m);
   let e=Math.abs(a[1])<.95?[a[2],0,-a[0]]:[1,0,0];m=e[0]*a[0]+e[1]*a[1]+e[2]*a[2];e=[e[0]-a[0]*m,e[1]-a[1]*m,e[2]-a[2]*m];m=Math.hypot(...e)||1;e=e.map(v=>v/m);const f=[a[1]*e[2]-a[2]*e[1],a[2]*e[0]-a[0]*e[2],a[0]*e[1]-a[1]*e[0]],c=Math.cos(az),d=Math.sin(az);
-  return{i,at:[T.X[p]+(T.X[i]-T.X[p])*w,T.Y[p]+(T.Y[i]-T.Y[p])*w,T.Z[p]+(T.Z[i]-T.Z[p])*w],ax:a,out:[e[0]*c+f[0]*d,e[1]*c+f[1]*d,e[2]*c+f[2]*d],r:T.rad[p]*(1-w)+T.rad[i]*w,light:T.light[i]}}
+  return{i,u,at:[T.X[p]+(T.X[i]-T.X[p])*w,T.Y[p]+(T.Y[i]-T.Y[p])*w,T.Z[p]+(T.Z[i]-T.Z[p])*w],ax:a,out:[e[0]*c+f[0]*d,e[1]*c+f[1]*d,e[2]*c+f[2]*d],r:T.rad[p]*(1-w)+T.rad[i]*w,light:T.light[i]}}

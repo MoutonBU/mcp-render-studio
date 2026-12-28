@@ -127,9 +127,45 @@ Erythrina,Delonix:1.15
 Jacaranda:1.05
 Liquidambar,Betula,Magnolia grandiflora,Alnus:.55
 Robinia,Populus deltoides,Podocarpus:.62`);
+// The leaves at the end of a shoot are the last to open. How much lighter they are than the full-grown ones behind them, and how much of the full size is still missing at the
+// very end: [lighter, smaller], 0 to 1. Trees that go on growing all summer (birch, poplar, thorn tree) show it most; those that open one set of leaves in spring (oak, ash, chestnut) least
+const TIPS=tab(`Betula,Alnus:.55 .55
+Populus,Salix:.55 .52
+Ulmus,Celtis,Zelkova,Trema:.52 .50
+Platanus:.55 .62
+Liquidambar,Liriodendron:.52 .50
+Quercus ilex,Quercus suber:.50 .35
+Quercus,Castanea:.38 .28
+Fagus,Carpinus,Corylus:.42 .34
+Fraxinus,Aesculus,Juglans,Carya:.28 .20
+Acer palmatum:.45 .30
+Acer:.45 .45
+Tilia:.45 .38
+Robinia,Gleditsia,Tipuana,Peltophorum,Schotia,Cassia,Senna:.36 .48
+Vachellia,Senegalia,Acacia,Albizia,Faidherbia:.34 .48
+Jacaranda,Delonix,Caesalpinia,Melia:.26 .45
+Eucalyptus,Corymbia,Angophora:.42 .35
+Callistemon,Melaleuca,Leptospermum:.55 .35
+Syzygium,Photinia,Eugenia:.62 .42
+Mangifera,Cinnamomum,Persea,Litchi,Brachystegia,Syncarpia:.70 .35
+Ficus benjamina,Ficus microcarpa:.55 .38
+Ficus:.45 .32
+Olea,Phillyrea:.35 .48
+Buxus,Ligustrum,Duranta,Murraya,Myrtus,Abelia:.70 .42
+Citrus:.62 .38
+Magnolia,Camellia:.40 .30
+Rosa,Hydrangea,Hibiscus:.50 .50
+Podocarpus,Afrocarpus,Taxus:.60 .38
+Picea,Abies,Tsuga,Pseudotsuga:.60 .40
+Pinus,Cedrus,Larix:.38 .35
+Juniperus,Cupressus,Thuja,Chamaecyparis,Cupressocyparis,Hesperocyparis:.45 .22
+Harpephyllum,Trichilia,Ekebergia,Kigelia:.60 .35
+Mimusops,Sideroxylon,Manilkara,Milletia:.42 .35
+Adansonia,Bombax,Ceiba,Erythrina,Spathodea:.40 .38
+Searsia,Schinus,Pistacia:.48 .45`);
 export const openW=l=>+(get(OPEN,l||'')||[0])[0];
 // everything for one plant; `kind` is its leaf, `tree` whether it is a tree or shrub
-export function toneOf(latin,decid,kind,tree){const l=latin||'',u=get(UNDER,l),f=get(FLUSH,l),o=get(OLD,l),w=get(WAX,l),t=get(THORN,l),nd=kind==='needle';return{under:u?C(u[0]):null,ua:u?+u[1]:nd?.12:.42,flush:f?C(f[0]):null,fresh:f?+f[1]:nd?.35:.45,old:C(o?.[0]||(decid?'#b59a2c':'#a88f2e')),olds:!tree||nd?0:o?+o[1]/100:decid?.0015:.003,wax:w?+w[0]:nd?.45:.5,thorn:t?{kind:t[0],mm:+t[1]}:null}}
+export function toneOf(latin,decid,kind,tree){const l=latin||'',u=get(UNDER,l),f=get(FLUSH,l),o=get(OLD,l),w=get(WAX,l),t=get(THORN,l),nd=kind==='needle';return{under:u?C(u[0]):null,ua:u?+u[1]:nd?.12:.42,flush:f?C(f[0]):null,fresh:f?+f[1]:nd?.35:.45,old:C(o?.[0]||(decid?'#b59a2c':'#a88f2e')),olds:!tree||nd?0:o?+o[1]/100:decid?.0015:.003,wax:w?+w[0]:nd?.45:.5,tip:(p=>p?[+p[0],+p[1]]:nd?[.42,.30]:decid?[.48,.45]:[.46,.38])(get(TIPS,l)),thorn:t?{kind:t[0],mm:+t[1]}:null}}
 // the colour of one leaf from where it grows. c is changed in place: [r,g,b] in light values.
 // li: light it gets, tip: 1 at the end of its shoot, bush and twig: random fields for the bough and the twig, sp: how strongly the season makes new leaves
 export function tint(c,t,{li,tip,bush,twig,R,sp,vary}){const s=Math.min(1,Math.max(0,li*1.25)),y=(bush-.5)*.9+(twig-.5)*.5,v=(1+(bush-.5)*.30+(twig-.5)*.34)*(.90+.16*s)*(1+(R()-.5)*vary);
@@ -137,3 +173,10 @@ export function tint(c,t,{li,tip,bush,twig,R,sp,vary}){const s=Math.min(1,Math.m
   // new leaves stand at the ends of shoots in the light, a few shoots at a time
   const n=Math.max(0,Math.min(1,(twig*.7+bush*.45+s*.35-1.17+sp*.80)*2.2))*Math.max(0,(tip-.35)/.65);if(n>0){const k=n*t.fresh,m=t.flush||[c[0]*1.55+.010,c[1]*1.36+.010,c[2]*.95];for(let i=0;i<3;i++)c[i]+=(m[i]*(t.flush?.75+.5*R():1)-c[i])*Math.min(.92,k*(t.flush?1.15:1.35))}
   return c}
+
+// 0 along the shoot, rising to 1 at its end
+export const endOf=u=>{const x=Math.min(1,Math.max(0,(u-.38)/.62));return x*x*(1.6-.6*x)};
+// how much lighter: the colour of a full-grown leaf times this. flush: the colour of new leaves where it is not simply a lighter green
+export function tipMul(l,flush,col){const g=[3.7,2.95,1.45];return[0,1,2].map(i=>{let m=g[i];if(flush&&col){const q=Math.min(2.8,Math.max(.4,flush[i]/Math.max(.004,col[i])));m=m*.25+q*.75}return 1+(m-1)*l})}
+// colours the end of a leafy shoot that is one piece: y runs along it, `len` is its length
+export function tipTint(g,len,m){if(!g||!m)return g;const p=g.attributes.position,c=g.attributes.color,o=new Float32Array(p.count*3);for(let i=0;i<p.count;i++){const k=endOf(p.getY(i)/len);for(let j=0;j<3;j++)o[i*3+j]=(c?c.array[i*3+j]:1)*(1+(m[j]-1)*k)}g.setAttribute('color',new THREE.BufferAttribute(o,3));return g}
