@@ -98,8 +98,40 @@ t|Acalypha wilkesiana|Copperleaf|Euphorbiaceae|shrub|2x2.2|3
 t|Allamanda cathartica|Golden trumpet|Apocynaceae|shrub|2.2x2.4|2.4
 t|Mussaenda erythrophylla|Ashanti blood|Rubiaceae|shrub|2.4x2.2|3
 t|Euphorbia pulcherrima|Poinsettia|Euphorbiaceae|shrub|2.4x2.2|4
+t|Monstera adansonii|Five-hole monstera|Araceae|herb|.65x.8|
+t|Thaumatophyllum xanadu|Xanadu philodendron|Araceae|herb|.8x1.1|
+t|Philodendron hederaceum|Heart-leaf philodendron|Araceae|herb|.28x.5|
+t|Philodendron gloriosum|Velvet philodendron|Araceae|herb|.6x.9|
+t|Philodendron erubescens|Blushing philodendron|Araceae|herb|.65x.9|
+t|Alocasia odora|Upright elephant ear|Araceae|herb|1.8x1.7|
+t|Alocasia amazonica|African mask|Araceae|herb|.65x.8|
+t|Alocasia zebrina|Zebra alocasia|Araceae|herb|1x.8|
+t|Alocasia cucullata|Hooded elephant ear|Araceae|herb|.6x.6|
+t|Colocasia esculenta|Taro, elephant ear|Araceae|herb|1.3x1.4|
+t|Colocasia gigantea|Giant elephant ear|Araceae|herb|2.2x2.2|
+t|Syngonium podophyllum|Arrowhead vine|Araceae|herb|.38x.5|
+t|Anthurium clarinervium|Velvet cardboard anthurium|Araceae|herb|.45x.6|
+t|Anthurium crystallinum|Crystal anthurium|Araceae|herb|.6x.8|
+t|Epipremnum aureum|Pothos, devil's ivy|Araceae|herb|.3x.5|
+t|Scindapsus pictus|Satin pothos|Araceae|herb|.24x.42|
+t|Aglaonema commutatum|Chinese evergreen|Araceae|herb|.65x.6|
+t|Aspidistra elatior|Cast-iron plant|Asparagaceae|herb|.6x.7|
+t|Goeppertia orbifolia|Round-leaf calathea|Marantaceae|herb|.6x.8|
+t|Goeppertia makoyana|Peacock plant|Marantaceae|herb|.5x.6|
+t|Goeppertia insignis|Rattlesnake calathea|Marantaceae|herb|.6x.55|
+t|Goeppertia ornata|Pin-stripe calathea|Marantaceae|herb|.5x.6|
+t|Goeppertia zebrina|Zebra plant|Marantaceae|herb|.8x.8|
+t|Cordyline fruticosa|Ti plant|Asparagaceae|rosette|1.9x1.2|2.6|ll=470,lw=95,lnum=24,stems=5,splay=1,leafCol=#8a3044,trunkRef=26,bark=ring,barkCol=#8d8170
+t|Ananas comosus|Pineapple|Bromeliaceae|rosette|.95x1.4||ll=880,lw=48,lnum=44,leafCol=#7f9470,shape=agave,ratio=.055,low=1
+t|Carica papaya|Papaya, pawpaw|Caricaceae|shrub|4.2x3|14|
+t|Pandanus tectorius|Screw pine|Pandanaceae|rosette|5x5|14|ll=1300,lw=62,length=1300,ratio=.046,shape=strap,stems=11,bushy=1,lnum=40,bark=ring,barkCol=#a89c88,height=3.9,crownRef=5,splay=1,arr=spiral
+t|Maranta leuconeura|Prayer plant|Marantaceae|herb|.24x.42|
+t|Stromanthe thalia|Stromanthe|Marantaceae|herb|.75x.7|
+t|Ctenanthe oppenheimiana|Never-never plant|Marantaceae|herb|.8x.8|
+t|Tacca chantrieri|Bat flower|Dioscoreaceae|herb|.75x1|
+t|Curculigo capitulata|Palm grass|Hypoxidaceae|herb|1x1.3|
 t|Areca catechu|Betel palm|Arecaceae|palm|15x4|15|ll=1900,lw=900
-t|Roystonea regia|Royal palm|Arecaceae|palm|20x7|48|ll=3800,lw=1500
+t|Roystonea regia|Royal palm|Arecaceae|palm|20x7.6|48|ll=4100,lw=1500
 t|Archontophoenix cunninghamiana|Bangalow palm|Arecaceae|palm|15x6|24
 k|Rhizophora mangle|Red mangrove|Rhizophoraceae|tree|9x9|22
 k|Avicennia marina|Grey mangrove|Acanthaceae|tree|7x7.5|35
@@ -158,9 +190,9 @@ w|Schoenoplectus lacustris|Common club-rush|Cyperaceae|grass|1.8x.8||ll=1750,lw=
 export const WORLD=T.split('\n').map(r=>{const[bio,name,common,family,form,s,d,x]=r.split('|'),[h,w]=s.split('x').map(Number),o={bio,name,common,family,form,eh:h,ew:w,...(+d?{ed:+d}:{}),rain:'a',...(form==='palm'?{comp:1}:{}),...(/^(Pinaceae|Cupressaceae|Taxaceae|Ginkgoaceae|Araucariaceae|Podocarpaceae)$/.test(family)?{gym:1}:{})};if(x==='*'){o.as=1;return o}if(x){o.set={};for(const e of x.split(',')){const[k,v]=e.split('=');if(k==='ll'||k==='lw')o[k]=+v;else o.set[k]=isNaN(+v)?v:+v}}return o});
 // leaf, bark and season: see book.js for the columns
 export const BOOKW=`Pinus sylvestris: needle 55x1.6 s e pinered #a0643f #5f7f5a h:.1/0/.6 y:3
-Pinus strobus: needle 95x1 s e pine #6f665c #5f8a5c h:.3/.1/.6 y:3.4
+Pinus strobus: needle 95x1 s e pine #6f665c #5f8a5c h:.2/.1/.95 y:3.4
 Pinus ponderosa: needle 190x1.5 s e pinered #a86a42 #6d8a44 h:.2/0/.9 y:3
-Pinus patula: needle 230x1 s e pine #7d5a44 #7a9c48 h:1/0/.7 y:3.6
+Pinus patula: needle 230x1 s e pine #7d5a44 #7a9c48 h:1/0/.95 y:3.6
 Pinus halepensis: needle 90x1 s e pine #8a7566 #7f9f4a h:.1/0/.6 y:2.6
 Pinus pinaster: needle 180x2 s e pinered #7a5344 #6f8f3e h:.15/0/.8 y:3
 Pseudotsuga menziesii: needle 27x1.4 s e furrow #6d5f50 #4f6f3c h:.15/.4/0 y:6
@@ -217,7 +249,7 @@ Myrtus communis: ovate 36x15 o e peel #96745c #456c2c h:.05/0/.1 y:5
 Cistus ladanifer: lanceolate 82x15 o e peel #7a5847 #5a7c44 h:.05/0/.3 y:3.2
 Spartium junceum: needle 24x3 s s smooth #5d7f3c #5f8a40 h:0/0/0 y:1.2
 Euphorbia characias: lanceolate 98x11 s e smooth #8f9a6a #7f9f84 h:.05/0/.6 y:4
-Yucca brevifolia: lanceolate 270x17 s e fibre #7f7058 #7f9368 h:0/0/1 y:5
+Yucca brevifolia: lanceolate 330x26 s e fibre #7f7058 #7f9368 h:0/0/1 y:5
 Prosopis glandulosa: bipinnate 135x95 s d furrow #6b5c4c #7a9a4a h:.55/0/.2 y:2 b1x12:36x3.4
 Parkinsonia florida: bipinnate 34x26 s d smooth #8fa35a #8fae6c h:.1/0/0 y:1.1 b1x3:7x4
 Larrea tridentata: elliptic 11x7 o e ring #6a625a #6f8a3c h:0/0/0 y:2
@@ -271,7 +303,7 @@ Acacia baileyana: bipinnate 38x34 s e smooth #96897a #9ab0ac h:.1/.1/.1 y:4 b4x1
 Brachychiton rupestris: lanceolate 95x12 s e furrow #7f7868 #5f8538 h:.4/0/.3 y:4
 Brachychiton populneus: ovate 78x36 s e furrow #857c6c #4c7a2c h:.9/0/.2 y:4.6
 Agathis australis: elliptic 34x11 o e plane #a59c8c #5a7d3a h:.05/0/.5 y:4.4
-Araucaria araucana: lanceolate 42x18 s e ring #7f776c #355a26 h:0/0/0 y:8
+Araucaria araucana: lanceolate 52x24 s e ring #7f776c #355a26 h:0/0/0 y:8
 Nothofagus cunninghamii: round 13x11 s e scale #7a6f64 #3f6a2c h:.05/.4/0 y:6
 Leptospermum scoparium: needle 11x2.6 s e peel #8a7462 #5a7a42 h:0/0/0 y:4
 Lophostemon confertus: elliptic 130x42 w e peel #a0705a #427029 h:.15/0/1 y:4.8
@@ -294,9 +326,9 @@ Cotoneaster dammeri: elliptic 25x13 a e smooth #7a6250 #3c6628 h:0/.5/0 y:4
 Thymus serpyllum: elliptic 7x3 o e smooth #8f6a5a #5a8040 h:0/0/0 y:4`;
 // the outline of the crown: see shape.js for the columns
 export const SHAPEW=`Pinus sylvestris:.42 .62 2.6 1.7 20x9.5 | trunk=.8,fork=.35,n=20,a0=88,a1=36,airy=.62,clump=.85,wob=.3,wild=.7
-Pinus strobus:.24 .34 1.5 2.4 24x11 | trunk=.95,n=44,a0=88,a1=55,lay=.85,clump=.7,airy=.6
-Pinus ponderosa:.34 .36 1.7 2.4 28x9 | trunk=.95,n=46,a0=95,a1=40,clump=.75,airy=.5
-Pinus patula:.24 .34 1.6 2.6 22x9.5 | trunk=.93,n=40,a0=80,a1=40,clump=.5,airy=.5
+Pinus strobus:.18 .22 1.15 3 24x11 | trunk=.97,n=30,a0=92,a1=48,tier=.75,rag=.34,lay=.9,clump=.5,airy=.7,dense=.75
+Pinus ponderosa:.32 .34 1.3 2.8 28x9 | trunk=.96,n=34,a0=100,a1=40,tier=.5,rag=.30,clump=.75,airy=.7,dense=.7
+Pinus patula:.20 .24 1.2 2.9 22x9.5 | trunk=.95,n=30,a0=84,a1=40,tier=.6,rag=.32,clump=.5,airy=.65,dense=.8
 Pinus halepensis:.32 .56 2.5 2 14x11.5 | trunk=.5,fork=.6,n=18,a0=72,a1=26,clump=.75,airy=.65,wob=.35
 Pinus pinaster:.42 .52 2.2 1.9 20x10.5 | trunk=.85,n=26,a0=80,a1=35,clump=.75,airy=.55
 Tsuga heterophylla:.05 .14 1.36 2.7 28x9.8 | plane=0,rag=.42
@@ -336,7 +368,7 @@ Vinca minor,Hypericum calycinum,Cotoneaster dammeri,Thymus serpyllum,Juniperus h
 Cytisus scoparius,Spartium junceum:.0 .66 2.4 1.6 | full=1,a0=34,a1=6
 Pistacia lentiscus,Myrtus communis:.0 .42 2.2 2.7 | airy=.1
 Cupressus arizonica:.03 .22 1.5 3 13x5.6 | n=84,a0=52,a1=26
-Yucca brevifolia:.32 .62 2.6 1.8 7x5.6 | trunk=.36,fork=1,main=4,eq=1,a0=62,a1=22,dense=.03,wob=.4,skin=.9
+Yucca brevifolia:.32 .62 2.6 1.8 7x5.6 | trunk=.40,fork=1,main=4,eq=1,a0=62,a1=22,sub=3,lobes=26,lobe=.26,gap=1.3,dense=.075,wob=.4,skin=.9
 Prosopis glandulosa:.14 .56 2.5 2.2 7x9 | trunk=.16,fork=.85,main=5,a0=70,a1=26,airy=.55,wob=.4
 Parkinsonia florida:.12 .56 2.4 2.1 7x8 | trunk=.16,fork=.85,main=5,a0=64,a1=22,airy=.65,wob=.3
 Tamarix aphylla:.08 .5 2.3 2.5 11x9.5 | trunk=.2,fork=.85,main=6,a0=62,a1=22,airy=.45
@@ -381,7 +413,7 @@ Acacia baileyana:.08 .5 2.5 2.5 6x7.4 | trunk=.14,fork=.85,main=6,airy=.3,clump=
 Brachychiton rupestris:.4 .48 2.3 2.6 12x10.4 | trunk=.44,fork=.9,main=7,a0=70,a1=24,airy=.15,clump=.4,skin=.6
 Brachychiton populneus:.22 .42 1.9 2.7 11x7.6 | trunk=.5,fork=.7,main=6,airy=.12,clump=.35
 Agathis australis:.42 .58 2.4 1.9 30x17 | trunk=.5,fork=1,main=8,a0=62,a1=18,airy=.4,clump=.65
-Araucaria araucana:.36 .50 1.9 2.7 17x9.6 | n=46,a0=104,a1=52,airy=.45,clump=.15
+Araucaria araucana:.42 .54 1.7 2.4 17x9.6 | trunk=.97,n=24,a0=98,a1=48,tier=1.0,rag=.12,airy=.85,clump=.1,dense=.75
 Nothofagus cunninghamii:.2 .46 2.2 2.5 22x14.5 | trunk=.4,fork=.8,main=6,airy=.25,lay=.6,clump=.5
 Lophostemon confertus:.24 .46 2.1 2.6 17x12.5 | trunk=.36,fork=.8,main=6,airy=.15,clump=.4
 Podocarpus totara:.18 .44 2 2.7 18x10.4 | trunk=.6,n=26,airy=.2,clump=.45`;
@@ -397,7 +429,10 @@ Echinacea|daisy|92|d678a8 dc8cb6 a8481c|.24|.7|up|1
 Rudbeckia|daisy|76|f4b820 f4b820 3a2016|.28|.6|up|1
 Papaver|tulip|72|d8281c dc3420 241a18|.22|.75|up|1
 Dahlia|double|105|c8285a d84a78 f0c050|.18|.5|up|1
-Hedychium|raceme|290|f4c83c f6d668 d8401c|.9|.35|up|1
+Hedychium|raceme|300|f4c83c f6d668 d8401c|.12|.35|up|1
+Anthurium clarinervium|cyl|90|8f9a55 a3ad68 b8b878|3|1.1|up|0
+Anthurium crystallinum|cyl|100|8f9a55 a3ad68 b8b878|3|1.1|up|0
+Ananas|cyl|190|b8842c c89a3c 8a7a2c|1|.62|up|1
 Cornus|bract|92|fbf7ec f6efe0 a8b060|.5|0|up|0
 Sorbus|corymb|105|faf6ea faf6ea e8dca0|.3|0|up|0
 Sambucus|corymb|170|faf5e2 f8f2dc e8dca0|.26|0|up|1

@@ -1,3 +1,23 @@
+## 1.1.044
+
+MOT Flora, Megascans from Fab
+- Live link: click Export in Fab in the Epic Games Launcher and the leaves, bark or models appear in MOT Flora. Leaves are cut out and meshed, bark goes on the wood, and plants can grow on rocks and logs. Set Export Target to Custom (socket port), port 31337, once.
+- Every plant has buttons to its own scans in the Megascans library, and one for bark.
+- Scanned leaves bend, hang and tear like the real leaf of that plant. The green direction of a normal map is read from the height map.
+- Zips and folders of Megascans can be opened too, or picked up from the Downloads folder.
+
+MOT Flora, tropical plants
+- 40 plants of the tropical floor have leaves of their own: monstera, philodendron, alocasia, taro, caladium, anthurium, calathea, maranta, dieffenbachia, aglaonema and more, each with its true outline, slits, veins, pattern, stalk and height.
+- Corrected after a pass through the whole library: white, ponderosa and patula pine, monkey puzzle, Joshua tree, Cecropia, ginger lily and the way calatheas hold their leaves. Ti plant and pineapple are in the library.
+- New: papaya with its fruit, screw pine on stilt roots, and climbers that trail such as pothos.
+- Palm fronds grow out of the stem in one sweep, with brown cloth on a coconut and a smooth green shaft on a royal palm.
+
+MOT Flora, all plants
+- Conifers are built needle by needle: pines carry brushes of 2, 3 or 5 needles, firs and yews flat rows, spruces round shoots, cedars and larches rosettes, cypress and thuja sprays of scales.
+- Every leaf, blade and frond of palms, cycads, grasses, bulbs and big-leaf plants has its own tone, yellows with age from the tip, and some tips are dry.
+- Greens, stalks and stems are warmer, nearer to photographs. Grey and silver plants stay grey. Low shrubs are no longer all pale at the tips.
+- Tree ferns have finer fronds. All 553 pictures in the library are new.
+
 ## 1.1.043
 
 MOT Flora, tropical plants

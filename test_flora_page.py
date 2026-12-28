@@ -96,7 +96,19 @@ class FloraPageTests(unittest.TestCase):
     def test_never_opens_a_browser(self):
         main = (HERE / "mot_studio_render.py").read_text(encoding="utf-8")
         self.assertNotIn("MOT-Flora.html", main)
-        self.assertNotIn("openUrl", (HERE / "flora_page.py").read_text(encoding="utf-8"))
+        # MOT Flora itself never does. The one address it may open there is the Fab website, when the user clicks a button for scans
+        page = (HERE / "flora_page.py").read_text(encoding="utf-8")
+        self.assertEqual(page.count("openUrl"), 1)
+        from unittest import mock
+        import flora_page
+        host = flora_page.Host.fab
+        for word in ("", "swiss cheese plant", "x&seller=evil#/../", "https://example.com"):
+            with mock.patch("PySide6.QtGui.QDesktopServices.openUrl") as go:
+                host(mock.Mock(), "web", word)
+                url = go.call_args[0][0]
+                self.assertEqual((url.scheme(), url.host()), ("https", "www.fab.com"))
+                self.assertTrue(bytes(url.toEncoded()).endswith(b"Quixel%20Megascans"), url)
+                self.assertNotIn("evil&", url.query())
 
     def test_engine_is_in_the_installer(self):
         spec = (HERE / "mot_studio_render.spec").read_text(encoding="utf-8")

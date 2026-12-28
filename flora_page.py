@@ -32,6 +32,7 @@ BRIDGE = """
       var got=[],api={scenePick:function(){h.scene_pick()},sceneLink:function(w){h.scene_link(w)},toForge:function(name,bytes){return b64(bytes).then(function(t){for(var i=0;i<t.length;i+=3e6)h.keep(t.slice(i,i+3e6));h.to_forge(name)})},toWork:function(name,bytes){return b64(bytes).then(function(t){for(var i=0;i<t.length;i+=3e6)h.keep(t.slice(i,i+3e6));h.to_work(name)})},toPics:function(run,name,bytes){return b64(bytes).then(function(t){return new Promise(function(y,no){for(var i=0;i<t.length;i+=3e6)h.keep(t.slice(i,i+3e6));h.to_pics(run,name,function(p){if(p.charAt(0)==='!')no(new Error(p.slice(1)));else y(p)})})})}};
       h.scene_piece.connect(function(t){if(t==='')got=[];else got.push(t)});
       h.scene_ready.connect(function(name,link){var l=got;got=[];var n=0,u=l.map(function(t){var s=atob(t),a=new Uint8Array(s.length);for(var i=0;i<s.length;i++)a[i]=s.charCodeAt(i);n+=a.length;return a}),o=new Uint8Array(n),k=0;u.forEach(function(a){o.set(a,k);k+=a.length});if(api.onScene)api.onScene(name,o,link)});
+      api.fab=function(what,arg){h.fab(what,String(arg||''))};h.fab_got.connect(function(t){if(api.onFab)api.onFab(JSON.parse(t))});h.fab_state.connect(function(t){if(api.onFabState)api.onFabState(JSON.parse(t))});h.fab_say.connect(function(t){if(api.onFabSay)api.onFabSay(t)});
       h.scene_say.connect(function(t){if(api.onSceneSay)api.onSceneSay(t)});
       var part=[];h.second_piece.connect(function(t){part.push(t)});h.second_said.connect(function(kind,text){var p=part,a=null;part=[];if(p.length){var s=atob(p.join(''));a=new Uint8Array(s.length);for(var i=0;i<s.length;i++)a[i]=s.charCodeAt(i)}if(api.onSecond)api.onSecond(kind,JSON.parse(text),a)});
       api.cards=function(){return new Promise(function(y){h.cards(y)})};
@@ -65,6 +66,14 @@ def save_picture(folder, run, name, text):
         return path
     except (OSError, ValueError) as e:
         return "!%s" % e
+
+
+def program_version():
+    try:
+        with open(os.path.join(getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(__file__)), "version.txt"), encoding="utf-8") as f:
+            return f.read().strip() or "1"
+    except OSError:
+        return "1"
 
 
 def gpu_flags():
@@ -264,6 +273,10 @@ class Host(QObject):
     second_piece = Signal(str)
     second_said = Signal(str, str)
     _heard = Signal(str, str, bytes)
+    fab_got = Signal(str)
+    fab_state = Signal(str)
+    fab_say = Signal(str)
+    _fab_in = Signal(object)
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -276,9 +289,91 @@ class Host(QObject):
         self.link.say.connect(self.scene_say)
         self.kept = []
         self.other, self.scene, self.held = None, 0, None
+        self.shelf = None                                 # Megascans, made when the page asks for it the first time
         self.rest = QTimer(self)                          # five quiet minutes: the second card gets its memory back
         self.rest.setSingleShot(True)
         self.rest.timeout.connect(self.second_stop)
+
+    # ---- Megascans from Fab
+    def _shelf(self):
+        if self.shelf is None:
+            import fab_link
+            folder = os.path.join(self.parent().data_dir, "megascans")
+            self.shelf = fab_link.Link(os.path.join(folder, "files"), self._fab_in.emit, self.fab_say.emit, program_version())
+            self.fab_file, self.fab_keep = os.path.join(folder, "list.json"), {"on": False, "watch": False, "list": []}
+            try:
+                with open(self.fab_file, encoding="utf-8") as f:
+                    self.fab_keep.update(json.load(f))
+            except (OSError, ValueError):
+                pass
+            self._fab_in.connect(self._fab_arrived)
+            if self.fab_keep["on"]:
+                self.shelf.start()
+            self.shelf.watch(self.fab_keep["watch"])
+        return self.shelf
+
+    def _fab_page(self, a):
+        """an asset with addresses the page can read"""
+        url = lambda p: QUrl.fromLocalFile(p).toString(QUrl.ComponentFormattingOption.FullyEncoded)
+        return dict(a, maps=[dict(m, url=url(m["path"])) for m in a["maps"]], meshes=[{"name": os.path.basename(p), "url": url(p)} for p in a["meshes"]])
+
+    def _fab_tell(self):
+        s, k = self._shelf(), self.fab_keep
+        here = [a for a in k["list"] if any(os.path.isfile(m["path"]) for m in a["maps"]) or any(os.path.isfile(p) for p in a["meshes"])]
+        self.fab_state.emit(json.dumps({"on": bool(k["on"]), "watch": bool(k["watch"]), "ports": s.ports, "list": [self._fab_page(a) for a in here]}))
+
+    def _fab_write(self):
+        try:
+            os.makedirs(os.path.dirname(self.fab_file), exist_ok=True)
+            with open(self.fab_file + ".new", "w", encoding="utf-8") as f:
+                json.dump(self.fab_keep, f)
+            os.replace(self.fab_file + ".new", self.fab_file)
+        except OSError:
+            pass
+
+    @Slot(object)
+    def _fab_arrived(self, a):
+        first = [m["path"] for m in a["maps"]] + a["meshes"]
+        self.fab_keep["list"] = ([a] + [b for b in self.fab_keep["list"] if [m["path"] for m in b["maps"]] + b["meshes"] != first])[:80]
+        self._fab_write()
+        self._fab_tell()
+        self.fab_got.emit(json.dumps(self._fab_page(a)))
+
+    @Slot(str, str)
+    def fab(self, what, arg):
+        s, page = self._shelf(), self.parent()
+        if what == "on":
+            self.fab_keep["on"] = bool(s.start())
+            if not self.fab_keep["on"]:
+                self.fab_say.emit("The ports of Fab are in use by another program. Close it and try again.")
+        elif what == "off":
+            s.stop()
+            self.fab_keep["on"] = False
+            s.watch(self.fab_keep["watch"])
+        elif what in ("watch", "unwatch"):
+            self.fab_keep["watch"] = what == "watch"
+            s.watch(what == "watch")
+        elif what == "del":
+            self.fab_keep["list"] = [a for a in self.fab_keep["list"] if a["id"] != arg]      # only off the list; the files stay
+        elif what == "web":
+            from PySide6.QtGui import QDesktopServices
+            from urllib.parse import quote
+            page_at = "https://www.fab.com/search?q=%s&seller=Quixel%%20Megascans" % quote(arg[:80]) if arg else "https://www.fab.com/sellers/Quixel%20Megascans"
+            QDesktopServices.openUrl(QUrl(page_at, QUrl.ParsingMode.StrictMode))
+            return
+        elif what in ("zip", "folder"):
+            start = page._folder(kind="megascans_from")
+            if what == "zip":
+                path, _ = QFileDialog.getOpenFileName(page, "Open a Megascans zip", start, "Zip files (*.zip)")
+            else:
+                path = QFileDialog.getExistingDirectory(page, "Open the folder of a Megascans asset", start)
+            if path:
+                page._folder(os.path.dirname(path), "megascans_from")
+                s.open(path)
+            return
+        if what != "state":
+            self._fab_write()
+        self._fab_tell()
 
     @Slot()
     def scene_pick(self):
@@ -649,6 +744,8 @@ class FloraPage(QWidget):
                 self.host.helper.stop()
                 self.host.second_stop()
                 self.host.link.stop()
+                if self.host.shelf is not None:
+                    self.host.shelf.stop()
             if self.top is not None:
                 self.top.removeEventFilter(self)
             self.view.setPage(None)

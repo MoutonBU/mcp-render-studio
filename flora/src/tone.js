@@ -168,10 +168,11 @@ export const openW=l=>+(get(OPEN,l||'')||[0])[0];
 export function toneOf(latin,decid,kind,tree){const l=latin||'',u=get(UNDER,l),f=get(FLUSH,l),o=get(OLD,l),w=get(WAX,l),t=get(THORN,l),nd=kind==='needle';return{under:u?C(u[0]):null,ua:u?+u[1]:nd?.12:.42,flush:f?C(f[0]):null,fresh:f?+f[1]:nd?.35:.45,old:C(o?.[0]||(decid?'#b59a2c':'#a88f2e')),olds:!tree||nd?0:o?+o[1]/100:decid?.0015:.003,wax:w?+w[0]:nd?.45:.5,tip:(p=>p?[+p[0],+p[1]]:nd?[.42,.30]:decid?[.48,.45]:[.46,.38])(get(TIPS,l)),thorn:t?{kind:t[0],mm:+t[1]}:null}}
 // the colour of one leaf from where it grows. c is changed in place: [r,g,b] in light values.
 // li: light it gets, tip: 1 at the end of its shoot, bush and twig: random fields for the bough and the twig, sp: how strongly the season makes new leaves
-export function tint(c,t,{li,tip,bush,twig,R,sp,vary}){const s=Math.min(1,Math.max(0,li*1.25)),y=(bush-.5)*.9+(twig-.5)*.5,v=(1+(bush-.5)*.30+(twig-.5)*.34)*(.90+.16*s)*(1+(R()-.5)*vary);
+export function tint(c,t,{li,tip,bush,twig,R,sp,vary}){const gr=Math.min(.8,Math.max(0,(c[2]/Math.max(.001,c[1])-.52)*6)),c0=gr?[...c]:null;/* felted grey leaves stay grey, also when new */const s=Math.min(1,Math.max(0,li*1.25)),y=(bush-.5)*.9+(twig-.5)*.5,v=(1+(bush-.5)*.30+(twig-.5)*.34)*(.90+.16*s)*(1+(R()-.5)*vary);
   c[0]*=v*(1+y*.26)*(.91+.13*s);c[1]*=v*(1+y*.06)*(.96+.07*s);c[2]*=v*(1-y*.28)*(1.12-.20*s);
   // new leaves stand at the ends of shoots in the light, a few shoots at a time
   const n=Math.max(0,Math.min(1,(twig*.7+bush*.45+s*.35-1.17+sp*.80)*2.2))*Math.max(0,(tip-.35)/.65);if(n>0){const k=n*t.fresh,m=t.flush||[c[0]*1.55+.010,c[1]*1.36+.010,c[2]*.95];for(let i=0;i<3;i++)c[i]+=(m[i]*(t.flush?.75+.5*R():1)-c[i])*Math.min(.92,k*(t.flush?1.15:1.35))}
+  if(gr)for(let i=0;i<3;i++)c[i]+=(c0[i]*(.8+.4*s)-c[i])*gr;
   return c}
 
 // 0 along the shoot, rising to 1 at its end
