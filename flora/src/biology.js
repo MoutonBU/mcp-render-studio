@@ -1,0 +1,45 @@
+// How a kind of plant lives: how fast it grows and when it slows down, in how many bursts a year, how its limbs settle, when its crown lifts, how long a leaf lasts, and what the wind does to it.
+// Height over the years follows the Chapman-Richards curve used in forestry. The years are our estimates per genus from what is generally known of their growth; an oak fitted to forest data needs well over a century (Zenodo 10277365).
+const cl=(v,a,b)=>v<a?a:v>b?b:v,ss=x=>{x=cl(x,0,1);return x*x*(3-2*x)};
+const G=s=>new RegExp('^('+s+')( |$)');
+// years to near full height for a tree of the size named, shape of the curve (1.1 quick from the start, 1.9 a slow start in the shade), flushes a year (0: never stops)
+const RATE=[
+ [G('Ochroma|Cecropia|Trema|Macaranga|Paulownia|Leucaena|Schizolobium|Carica|Moringa|Sesbania|Musanga'),12,1.1,0],
+ [G('Eucalyptus|Corymbia|Casuarina|Albizia|Gmelina|Melia|Virgilia|Acacia mearnsii|Acacia saligna|Acacia dealbata|Allocasuarina'),24,1.15,0],
+ [G('Populus|Salix|Alnus|Acacia|Grevillea|Delonix|Tipuana|Jacaranda|Spathodea|Erythrina|Kiggelaria|Searsia|Buddleja|Senna|Melaleuca|Bauhinia|Senegalia|Vachellia xanthophloea|Combretum erythrophyllum'),32,1.2,2],
+ [G('Betula|Robinia|Liriodendron|Platanus|Pinus radiata|Pinus patula|Pinus elliottii|Cupressus|Hesperocyparis|Metasequoia|Ceiba|Bombax|Enterolobium|Samanea|Terminalia|Celtis africana|Trichilia|Ekebergia|Harpephyllum|Rauvolfia'),42,1.25,2],
+ [G('Vachellia|Faidherbia|Philenoptera|Combretum|Ficus|Mangifera|Litchi|Swietenia|Khaya|Cedrela|Pinus|Larix|Pseudotsuga|Acer|Fraxinus|Ulmus|Prunus|Liquidambar|Calodendrum|Syzygium|Brachychiton|Schotia|Peltophorum|Dombeya|Kigelia'),58,1.35,1],
+ [G('Picea|Abies|Cedrus|Araucaria|Agathis|Sequoia|Sequoiadendron|Tilia|Aesculus|Castanea|Juglans|Carya|Magnolia|Celtis|Sclerocarya|Shorea|Dipterocarpus|Dipteryx|Hymenaea|Parkia|Ocotea|Podocarpus|Afrocarpus|Widdringtonia|Nothofagus'),90,1.6,1],
+ [G('Quercus'),110,1.4,2],[G('Fagus|Carpinus|Ilex|Diospyros|Curtisia|Olea|Olinia|Sideroxylon|Mimusops|Colophospermum|Boscia|Spirostachys|Bertholletia|Dinizia|Manilkara|Taxodium|Tsuga'),120,1.75,1],
+ [G('Taxus|Buxus|Adansonia|Juniperus'),190,1.5,1]];
+// years that leaves last; 0: they fall every winter or dry season
+const LEAFY=[[G('Pinus|Casuarina|Allocasuarina'),3],[G('Picea|Abies|Taxus|Araucaria|Podocarpus|Afrocarpus|Tsuga|Agathis'),6],[G('Eucalyptus|Corymbia|Olea|Ficus|Mangifera|Ilex|Quercus ilex|Quercus suber|Laurus'),1.6]];
+// how the limbs settle: they leave the stem steeply when young and come down under their own growing weight, in degrees
+const SAG=[[G('Populus nigra|Cupressus sempervirens|Taxus'),4],[G('Picea|Abies|Cedrus|Tsuga|Pseudotsuga|Larix|Araucaria|Metasequoia|Sequoiadendron'),38],[G('Pinus|Podocarpus|Afrocarpus'),32],[G('Vachellia|Senegalia|Delonix|Albizia|Samanea'),26],[G('Salix|Betula'),30],[G('Eucalyptus|Corymbia|Acacia'),20]];
+// green wood: stiffness in GPa and weight in kg per cubic metre, round figures from wood handbooks
+const WOOD=[[G('Pinus|Picea|Abies|Cedrus|Cupressus|Thuja|Tsuga|Sequoia|Araucaria|Larix|Pseudotsuga|Podocarpus|Afrocarpus'),8,850],[G('Eucalyptus|Corymbia|Casuarina'),12.5,1080],[G('Vachellia|Senegalia|Acacia|Olea|Combretum|Dipteryx|Hymenaea|Manilkara|Dinizia|Colophospermum|Sideroxylon'),13,1150],[G('Quercus|Fagus|Fraxinus|Carya|Robinia'),9.8,1020],[G('Populus|Salix|Tilia|Paulownia|Aesculus|Ceiba|Bombax|Ochroma|Erythrina|Delonix|Schizolobium|Cecropia|Adansonia'),5.6,800],[G('Acer|Platanus|Ulmus|Betula|Jacaranda|Celtis|Ficus|Magnolia|Prunus'),8.4,900]];
+// leaves in the wind: how they shake, 1 is an ordinary leaf. A flat stalk makes poplar and peepal leaves tremble in a breath of air; stiff leather and needles hardly move by themselves
+const FLUT=[[G('Populus|Ficus religiosa'),2.3],[G('Betula|Bauhinia|Celtis|Tilia|Moringa'),1.45],[G('Pinus|Picea|Abies|Cedrus|Cupressus|Taxus|Araucaria|Juniperus'),.25],[G('Olea|Ficus|Magnolia|Quercus ilex|Podocarpus|Afrocarpus|Sideroxylon|Mimusops|Ilex|Banksia|Protea'),.6],[G('Eucalyptus|Corymbia|Salix|Acacia'),1.2]];
+const pick=(L,n)=>L.find(e=>e[0].test(n));
+export function bioOf(latin,form,H,{decid=false,clear=0}={}){const n=latin||'',r=pick(RATE,n),conifer=/^(Pinus|Picea|Abies|Cedrus|Larix|Tsuga|Pseudotsuga|Cupressus|Hesperocyparis|Araucaria|Agathis|Sequoia|Sequoiadendron|Metasequoia|Cryptomeria|Thuja|Taxodium|Juniperus|Chamaecyparis)/.test(n),annual=/^(Zea|Helianthus|Sorghum|Triticum|Oryza|Tagetes|Petunia|Cosmos|Zinnia|Avena|Hordeum)/.test(n),cane=/^(Bambusa|Phyllostachys|Dendrocalamus|Fargesia|Pseudosasa|Guadua|Arundo|Phragmites|Saccharum|Oxytenanthera|Thamnocalamus)/.test(n);
+  let A,c,fl,kind='tree';const big=/tree|conifer|mallee/.test(form)||H>6&&form!=='palm'&&!cane;
+  if(annual){A=.38;c=2.4;fl=0;kind='annual'}else if(cane){A=cl(5+H*.45,5,14);c=1.1;fl=1;kind='cane'}
+  else if(form==='palm'){/* first years without a stem, then a steady climb */A=cl(6+H/(/^(Cocos|Archontophoenix|Syagrus|Washingtonia|Euterpe|Socratea|Iriartea|Roystonea|Elaeis)/.test(n)?.55:/^(Encephalartos|Cycas|Dioon|Macrozamia|Zamia)/.test(n)?.045:.26),5,90);c=1;fl=0;kind='palm'}
+  else if(form==='cactus'){A=cl(12+H*7,12,90);c=1.5;fl=1;kind='cactus'}
+  else if(big){const k=r?.[1]??55;A=k*cl(Math.pow(H/16,.45),.45,1.5);c=r?.[2]??1.35;fl=r?.[3]??1}
+  else if(form==='shrub'){A=cl((r?r[1]*.2:9)*cl(Math.pow(H/2.5,.5),.4,1.6),2.5,28);c=1.15;fl=r?.[3]??2;kind='shrub'}
+  else{A=/^(Encephalartos|Cycas|Dioon|Aloe|Agave|Yucca|Dasylirion|Xanthorrhoea|Puya)/.test(n)?cl(5+H*7,4,45):form==='grass'?cl(1.6+H*.9,1.2,5):H>2?6:3.2;c=1.2;fl=0;kind=form==='grass'?'grass':'herb'}
+  const kc=kind==='palm'?.35:2.7,z=Math.pow(1-Math.exp(-kc),c),hAt=y=>y<=0?0:y>=A?1:Math.pow(1-Math.exp(-kc*y/A),c)/z,yAt=h=>h<=0?0:h>=1?A:-A/kc*Math.log(1-Math.pow(h*z,1/c)),dec=!!decid&&kind!=='palm',leaf=dec?0:pick(LEAFY,n)?.[1]??(kind==='grass'?.4:1.2),wd=pick(WOOD,n),
+    // the share of this year's growth that is done at a moment of the year, spring is 0
+    burst=q=>{if(!fl)return dec?ss(q/.62):q;const w=fl===1?[[.02,.20]]:fl===2?[[.02,.15],[.34,.47]]:[[.02,.13],[.27,.38],[.52,.63]];let s=0;for(const[a,b]of w)s+=ss((q-a)/(b-a))/w.length;return s},
+    // how much of its leaves the plant carries at a moment of the year
+    canopy=q=>dec?q<.02?0:q<.60?1:cl((.78-q)/.18,0,1):1;
+  return{name:n,kind,A,c,fl,dec,leaf,conifer,annual,cane,hAt,yAt,burst,canopy,sag:(pick(SAG,n)?.[1]??22)*Math.PI/180,E:wd?.[1]??9,rho:wd?.[2]??950,flutter:pick(FLUT,n)?.[1]??1,
+    // drag grows with less than the square of the wind, because leaves fold and roll up: soft leaves more, needles and leather less
+    vogel:conifer?.75:pick(FLUT,n)?.[1]<.8?.62:.95,
+    stiff:Math.sqrt((wd?.[1]??9)/(wd?.[2]??950)/(8/850)),
+    // young plants are narrow against their height; the crown widens later
+    widen:conifer?1.05:kind==='shrub'?1.0:1.35,
+    height:y=>{/* by the year, with the pauses in it */const i=Math.floor(y),a=hAt(i),b=hAt(Math.min(A,i+1));return i+1>A?hAt(y):a+(b-a)*burst(y-i)},
+    stage(y){const u=y/A;return kind==='palm'?(u<.16?'no stem yet':u<.5?'young palm':'grown palm'):kind==='tree'?(u<.03?'seedling':u<.12?'sapling':u<.35?'young tree':u<.8?'grown tree':'old tree'):u<.12?'seedling':u<.5?'young plant':'grown plant'},
+    say(){return`${kind==='annual'?'It lives for one season.':`About ${A<10?Math.round(A*2)/2:Math.round(A)} years to this size.`} ${fl===0?(kind==='palm'?'It adds leaf after leaf from one bud.':'It grows whenever it is warm and wet enough.'):fl===1?'It grows in one burst in spring.':`It grows in ${fl===2?'two':'three'} bursts a year.`} ${kind==='grass'||kind==='palm'||annual?'':dec?'It stands bare for part of the year.':`A leaf lasts about ${leaf<1?'half a year':leaf<2?'a year and a half':Math.round(leaf)+' years'}.`}`}}}

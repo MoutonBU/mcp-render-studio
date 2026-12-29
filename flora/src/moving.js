@@ -4,7 +4,7 @@
 import*as THREE from'three';
 import{storm,tearGeo,splinters}from'./storm.js';
 const cl=(v,a,b)=>v<a?a:v>b?b:v,rnd=s=>{let a=(s*2654435761)>>>0||1;return()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}};
-export const freqOf=(D,H,W=0)=>{const f=.0948+3.4317*D*100/(H*H),b=cl(W/H*1.4,.1,1);return cl(f*(1-.5*b),.12,H>1.5?1.25-.35*b:3)};
+export const freqOf=(D,H,W=0,stiff=1)=>{const f=.0948+3.4317*cl(stiff,.7,1.4)*D*100/(H*H),b=cl(W/H*1.4,.1,1);return cl(f*(1-.5*b),.12,H>1.5?1.25-.35*b:3)};
 
 // the wood cut in limbs, each with a few bones; thin side shoots ride on the limb that carries them
 export function bonesOf(T,max=170,hard=false){const n=T.n,kid=new Int32Array(n).fill(-1),L=new Float32Array(n),{X,Y,Z,par,rad}=T,d=i=>Math.hypot(X[i]-X[par[i]],Y[i]-Y[par[i]],Z[i]-Z[par[i]]);
@@ -28,13 +28,13 @@ export function bonesPlain(H,R,D){const bones=[],k=4;for(let i=0;i<k;i++)bones.p
   return{bones,H,plain:(x,y,z)=>{const r=Math.hypot(x,z);if(r<Math.max(D*.7,R*.1)){const u=cl(y/(H*.8)*k-.5,0,k-1),i=Math.floor(u);return[i,Math.min(k-1,i+1),1-(u-i),u-i]}let b=0,m=9e9;for(const i of ring){const q=bones[i],d=(x-q.e[0])**2+(y-q.e[1])**2+(z-q.e[2])**2;if(d<m){m=d;b=i}}const w=cl(r/(R*.45),0,1);return[b,bones[b].par,w,1-w]}}}
 
 // how every bone turns, frame by frame
-export function motion(B,{wind=.4,gust:gu=.5,dir=[1,0,0],secs=8,fps=30,D=.3,R:Rc=0,seed=1}){const R=rnd(seed+91),N=Math.round(secs*fps),U=2+13*wind,K=Math.min(Math.floor(secs*4.5),N/2-1),w=new THREE.Vector3(...dir).setY(0).normalize(),side=new THREE.Vector3(-w.z,0,w.x),f0=freqOf(D,B.H,Rc*2),H=B.H,gust=[];
+export function motion(B,{wind=.4,gust:gu=.5,dir=[1,0,0],secs=8,fps=30,D=.3,R:Rc=0,seed=1,bio,leafy=true}){const R=rnd(seed+91),ex=2-.6*(bio?.vogel??.75),st=cl(bio?.stiff??1,.75,1.35),N=Math.round(secs*fps),U=2+13*wind,K=Math.min(Math.floor(secs*4.5),N/2-1),w=new THREE.Vector3(...dir).setY(0).normalize(),side=new THREE.Vector3(-w.z,0,w.x),f0=freqOf(D,B.H,Rc*2,st)*(leafy?1:1.19),H=B.H,gust=[];
   // gusts, stronger when slow: the well known fall of wind energy by the power 5/3
   let s2=0;for(let k=1;k<=K;k++){const f=k/secs,a=Math.sqrt(1/(1+(f*H*2.2/U+f*3)**(5/3)))*(f<.45?.55+.9*gu:1.25-.5*gu);gust.push([f,a,R()*6.283,R()*6.283,R()*6.283]);s2+=a*a/2}const g0=.34/Math.sqrt(s2);
   // limbs that hang next to each other swing at nearly the same time, so they do not cut through each other: what is by chance changes slowly from place to place
-  const at0=k=>(x,y,z)=>{const q=2.4/Math.max(.5,H);return Math.sin(x*q*1.9+k)*Math.sin(z*q*2.1+k*2.3)*.6+Math.sin(y*q*2.7+k*1.7+x*q)*.4},n1=at0(R()*6.283),n2=at0(R()*6.283);const tr=[],lim=.9;B.bones.forEach((b,i)=>{const v=new THREE.Vector3(b.e[0]-b.p[0],b.e[1]-b.p[1],b.e[2]-b.p[2]).normalize(),rel=cl(b.len/H,.02,1),f=b.trunk?f0:cl(f0*(1/rel)**.62*(1+.10*n1(...b.e)),f0*1.05,4.2),z=b.trunk?.07:.11,
+  const at0=k=>(x,y,z)=>{const q=2.4/Math.max(.5,H);return Math.sin(x*q*1.9+k)*Math.sin(z*q*2.1+k*2.3)*.6+Math.sin(y*q*2.7+k*1.7+x*q)*.4},n1=at0(R()*6.283),n2=at0(R()*6.283);const tr=[],lim=.9;B.bones.forEach((b,i)=>{const v=new THREE.Vector3(b.e[0]-b.p[0],b.e[1]-b.p[1],b.e[2]-b.p[2]).normalize(),rel=cl(b.len/H,.02,1),f=b.trunk?f0:cl(f0*(1/rel)**.62*(1+.10*n1(...b.e)),f0*1.05,4.2),z=(b.trunk?.045:.065)+(leafy?.045:0),
       // the turn at full wind: the end of a limb gives most, thick wood least
-      soft=b.trunk?.012*(.5+b.at)*cl(H/D/26,.1,1.5):(.055+.05*(1-rel))*(.55+.9*b.at)*2/b.n*cl(Math.pow(.05/Math.max(.004,b.r),.22),.55,1.5),amp=soft*(U/8)**1.55,ax1=new THREE.Vector3().crossVectors(v,w),fl=ax1.length();ax1.addScaledVector(side,-.25).normalize();
+      soft=b.trunk?.012*(.5+b.at)*cl(H/D/26,.1,1.5):(.055+.05*(1-rel))*(.55+.9*b.at)*2/b.n*cl(Math.pow(.05/Math.max(.004,b.r),.22),.55,1.5),amp=soft/st*(U/8)**ex,ax1=new THREE.Vector3().crossVectors(v,w),fl=ax1.length();ax1.addScaledVector(side,-.25).normalize();
     const lag=(b.e[0]*w.x+b.e[2]*w.z)/U,own=n2(...b.e)*1.5,up=new THREE.Vector3().crossVectors(v,new THREE.Vector3(0,1,0));if(up.length()<.2)up.copy(side);up.normalize();
     const q=new Float32Array(N*4+4),e=new THREE.Quaternion,r=new THREE.Vector3;const res=gust.map(([fr,a,p1,p2,p3],k)=>{const x=fr/f,re=1-x*x,im=2*z*x,m=1/Math.sqrt(re*re+im*im),ph=Math.atan2(im,re);return[fr,a*g0*Math.min(m,b.trunk?5:4),p1-ph-6.283*fr*lag,p2-ph+own*(b.trunk?0:1),p3-ph+own*2]});
     const drag=.35+.65*fl;for(let t=0;t<=N;t++){const T=t/fps;let a=.55,c=0,d=0;for(const[fr,m,p1,p2,p3]of res){const o=6.28318530718*fr*T;a+=m*1.3*Math.sin(o+p1);c+=m*.55*Math.sin(o+p2);d+=m*.6*Math.sin(o+p3)}r.set(0,0,0).addScaledVector(ax1,cl(a*amp*drag,-lim,lim)*(b.trunk?1:1)).addScaledVector(b.trunk?w:up,cl(c*amp*(b.trunk?.45:.7),-lim,lim)).addScaledVector(v,b.trunk?0:d*amp*.5);const an=r.length();e.setFromAxisAngle(an>1e-9?r.divideScalar(an):r.set(0,1,0),an);e.toArray(q,t*4)}
