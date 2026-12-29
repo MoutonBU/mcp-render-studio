@@ -1,5 +1,8 @@
 ## 1.1.050
 - MOT Flora, growing: a new growth simulation that follows how each kind of plant lives. Its own number of years and growth curve, bursts of growth, young crowns that are shed as the crown rises, limbs that settle under their weight, wood that thickens with age, palms that first build a crown and then a stem, bamboo culms that shoot up in one season, tufts that widen from the rim.
+- MOT Flora, growing: the years now come from measured trees where there are any, of the species or its genus: 14 487 street and park trees of the USDA Urban Tree Database, savanna saplings in Hluhluwe-iMfolozi, camelthorns in the Kalahari, South African pine plantations and UK yield tables. The bar's tooltip names the source, or says it is an estimate.
+- MOT Flora, growing: young shoots and settling limbs stop at walls. Trees growing together each grow at their own age, keep out of each other's crown and lose their low branches sooner. They also grow in the exported film.
+- MOT Flora, growing: seedlings carry a few small leaves.
 - MOT Flora, growing: choose the whole life, the first five years, or one year of the full-grown plant with leaf-out, autumn colour and bare branches. The bar shows the year, the height and the stage.
 - MOT Flora, wind: a new wind simulation. Trunk and limbs are springs that answer gusts passing through the crown, by the size, wood and leaves of the kind. The same goes into the wind exports and storms.
 - MOT Flora, roots: several root systems on one tree, each with its own settings. Props grow out of the long level limbs that need them and join them; vines climb props, stilts and planks.

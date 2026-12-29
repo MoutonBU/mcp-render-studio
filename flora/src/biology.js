@@ -1,5 +1,6 @@
 // How a kind of plant lives: how fast it grows and when it slows down, in how many bursts a year, how its limbs settle, when its crown lifts, how long a leaf lasts, and what the wind does to it.
-// Height over the years follows the Chapman-Richards curve used in forestry. The years are our estimates per genus from what is generally known of their growth; an oak fitted to forest data needs well over a century (Zenodo 10277365).
+// Height over the years follows the Chapman-Richards curve used in forestry. The years come from measured trees where there are any (measured.js), of the species or else of its genus. For the rest they are our estimates per genus from what is generally known of their growth.
+import{measured,SOURCE}from'./measured.js';
 const cl=(v,a,b)=>v<a?a:v>b?b:v,ss=x=>{x=cl(x,0,1);return x*x*(3-2*x)};
 const G=s=>new RegExp('^('+s+')( |$)');
 // years to near full height for a tree of the size named, shape of the curve (1.1 quick from the start, 1.9 a slow start in the shade), flushes a year (0: never stops)
@@ -29,7 +30,8 @@ export function bioOf(latin,form,H,{decid=false,clear=0}={}){const n=latin||'',r
   else if(big){const k=r?.[1]??55;A=k*cl(Math.pow(H/16,.45),.45,1.5);c=r?.[2]??1.35;fl=r?.[3]??1}
   else if(form==='shrub'){A=cl((r?r[1]*.2:9)*cl(Math.pow(H/2.5,.5),.4,1.6),2.5,28);c=1.15;fl=r?.[3]??2;kind='shrub'}
   else{A=/^(Encephalartos|Cycas|Dioon|Aloe|Agave|Yucca|Dasylirion|Xanthorrhoea|Puya)/.test(n)?cl(5+H*7,4,45):form==='grass'?cl(1.6+H*.9,1.2,5):H>2?6:3.2;c=1.2;fl=0;kind=form==='grass'?'grass':'herb'}
-  const kc=kind==='palm'?.35:2.7,z=Math.pow(1-Math.exp(-kc),c),hAt=y=>y<=0?0:y>=A?1:Math.pow(1-Math.exp(-kc*y/A),c)/z,yAt=h=>h<=0?0:h>=1?A:-A/kc*Math.log(1-Math.pow(h*z,1/c)),dec=!!decid&&kind!=='palm',leaf=dec?0:pick(LEAFY,n)?.[1]??(kind==='grass'?.4:1.2),wd=pick(WOOD,n),
+  let kc=kind==='palm'?.35:2.7;const mt=(big||kind==='shrub'||kind==='palm')?measured(n):null;/* measured trees: the age at which they reach this height. One that is taller than nearly all of them stood on better ground, and took as long */if(mt){const top=kind==='palm'?.80:.93,u=Math.min(top,Math.max(.12,H/mt.a)),y=-Math.log(1-Math.pow(u,1/mt.c))/mt.k;A=cl(y,3,320);c=mt.c;kc=mt.k*A}
+  const z=Math.pow(1-Math.exp(-kc),c),hAt=y=>y<=0?0:y>=A?1:Math.pow(1-Math.exp(-kc*y/A),c)/z,yAt=h=>h<=0?0:h>=1?A:-A/kc*Math.log(1-Math.pow(h*z,1/c)),dec=!!decid&&kind!=='palm',leaf=dec?0:pick(LEAFY,n)?.[1]??(kind==='grass'?.4:1.2),wd=pick(WOOD,n),
     // the share of this year's growth that is done at a moment of the year, spring is 0
     burst=q=>{if(!fl)return dec?ss(q/.62):q;const w=fl===1?[[.02,.20]]:fl===2?[[.02,.15],[.34,.47]]:[[.02,.13],[.27,.38],[.52,.63]];let s=0;for(const[a,b]of w)s+=ss((q-a)/(b-a))/w.length;return s},
     // how much of its leaves the plant carries at a moment of the year
@@ -42,4 +44,4 @@ export function bioOf(latin,form,H,{decid=false,clear=0}={}){const n=latin||'',r
     widen:conifer?1.05:kind==='shrub'?1.0:1.35,
     height:y=>{/* by the year, with the pauses in it */const i=Math.floor(y),a=hAt(i),b=hAt(Math.min(A,i+1));return i+1>A?hAt(y):a+(b-a)*burst(y-i)},
     stage(y){const u=y/A;return kind==='palm'?(u<.16?'no stem yet':u<.5?'young palm':'grown palm'):kind==='tree'?(u<.03?'seedling':u<.12?'sapling':u<.35?'young tree':u<.8?'grown tree':'old tree'):u<.12?'seedling':u<.5?'young plant':'grown plant'},
-    say(){return`${kind==='annual'?'It lives for one season.':`About ${A<10?Math.round(A*2)/2:Math.round(A)} years to this size.`} ${fl===0?(kind==='palm'?'It adds leaf after leaf from one bud.':'It grows whenever it is warm and wet enough.'):fl===1?'It grows in one burst in spring.':`It grows in ${fl===2?'two':'three'} bursts a year.`} ${kind==='grass'||kind==='palm'||annual?'':dec?'It stands bare for part of the year.':`A leaf lasts about ${leaf<1?'half a year':leaf<2?'a year and a half':Math.round(leaf)+' years'}.`}`}}}
+    mt,say(){return`${kind==='annual'?'It lives for one season.':`About ${A<10?Math.round(A*2)/2:Math.round(A)} years to this size${mt?`, from ${mt.m?mt.m+' ':''}${mt.own?'':'related '}${SOURCE[mt.q]}`:', our estimate'}.`} ${fl===0?(kind==='palm'?'It adds leaf after leaf from one bud.':'It grows whenever it is warm and wet enough.'):fl===1?'It grows in one burst in spring.':`It grows in ${fl===2?'two':'three'} bursts a year.`} ${kind==='grass'||kind==='palm'||annual?'':dec?'It stands bare for part of the year.':`A leaf lasts about ${leaf<1?'half a year':leaf<2?'a year and a half':Math.round(leaf)+' years'}.`}`}}}

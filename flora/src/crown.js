@@ -13,7 +13,7 @@ export function maxHalf(p){let m=0;for(let k=0;k<=60;k++){const y=p.clear+(p.hei
 export const growCrowns=list=>list.map((p,i)=>one(p,list,i));
 // an exact number of small branches is found by growing, counting and correcting
 // the building beside the plant, as a block of filled cells
-const avoidAt=(av,site)=>{const n=av.n,b=new Uint8Array(n*n*n);for(let i=0;i<av.b.length;i++){const v=parseInt(av.b[i],16);for(let e=0;e<4;e++)b[i*4+e]=v>>(3-e)&1}return(x,y,z)=>{const i=Math.floor((x+site[0]-av.o[0])/av.s),j=Math.floor((y-av.o[1])/av.s),q=Math.floor((z+site[1]-av.o[2])/av.s);return i<0||j<1||q<0||i>=n||j>=n||q>=n?0:b[i+n*(j+n*q)]}};
+export const avoidAt=(av,site)=>{const n=av.n,b=new Uint8Array(n*n*n);for(let i=0;i<av.b.length;i++){const v=parseInt(av.b[i],16);for(let e=0;e<4;e++)b[i*4+e]=v>>(3-e)&1}return(x,y,z)=>{const i=Math.floor((x+site[0]-av.o[0])/av.s),j=Math.floor((y-av.o[1])/av.s),q=Math.floor((z+site[1]-av.o[2])/av.s);return i<0||j<1||q<0||i>=n||j>=n||q>=n?0:b[i+n*(j+n*q)]}};
 // a value at the foot, the middle and the top of the crown
 export const curve3=(a,b,c)=>u=>{u=cl(u,0,1);return u<.5?a+(b-a)*u*2:b+(c-b)*(u*2-1)};
 function one(p,list,self){const want=p.num?.fine;if(!want)return build(p,list,self,0);let k=want*3.6,T;for(let i=0;i<4;i++){T=build(p,list,self,k);const c=T.cnt.small||1;if(Math.abs(c/want-1)<.05)break;k=Math.min(42000,Math.max(60,k*Math.pow(want/c,.95)))}return T}
