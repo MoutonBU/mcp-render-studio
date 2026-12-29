@@ -4,6 +4,9 @@ const C=h=>new THREE.Color(h).toArray(),tab=s=>{const m=new Map;for(const r of s
 // colour of the leaf back, and how far it hides the green
 const UNDER=tab(`Olea europaea:#b4b9a0 .8
 Olea capensis,Olea woodiana:#8f9c62 .5
+Musa,Ensete:#7f9a70 .34
+Miconia calvescens:#4a1a3c .72
+Strelitzia,Ravenala,Heliconia,Phenakospermum:#7f9a70 .3
 Populus alba,Tilia tomentosa,Banksia integrifolia,Banksia marginata:#dfe2d8 .9
 Populus canescens:#c3c8b6 .75
 Populus:#a3b184 .55

@@ -1,3 +1,17 @@
+## 1.1.048
+
+MOT Flora
+- Light through the leaves: a slider for every plant, in the view, the path tracer and the USD export.
+- Life on the tree, one click: Bare, A little, Old tree or Rainforest. It sets moss, ferns, bromeliads, orchids and vines together, to the size of the tree.
+- Vines all over the tree now have kinds: heart-leaf philodendron, golden pothos, Swiss cheese vine, arrowhead, satin pothos, blushing philodendron, thick lianas, or a rainforest mix. Each has its true leaves.
+- Ferns, bromeliads and orchids hold up close by: finer shapes, veins, teeth along the rim, and light through the leaves. No two are the same green.
+- New life for the bark and the crown: oyster, honey and porcelain mushrooms, pink rainforest cups, wood ears, lion's mane, bonnets, scarlet bracket; cushion moss, leafy and cup lichen, creeping fern; mistletoe cactus, orchid cactus, button vine, tassel fern, ant plant, nest anthurium, pitcher plant; termite, woven and twig nests. All have a kind to choose and a number.
+- Hanging moss has fine strands, curls and natural noise, with a slider from combed to wild.
+- Banana: taller, with a new leaf skin, fibres on the stem and leaves that grow out of their sheaths.
+- The big trees of the tropics have their deep, cool green instead of olive, and the mango its dense dome.
+- Moss and vine leaves stay light on screen, also on the largest trees; exports keep every strand.
+- The stalks of Monstera, philodendron, elephant ear and their kin leave the stem in a smooth sheath.
+
 ## 1.1.047
 
 MOT Flora

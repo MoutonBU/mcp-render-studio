@@ -168,7 +168,7 @@ Prunus serrulata:.22 .64 2.5 1.6 | trunk=.24,n=7,a0=48,a1=26
 Prunus:.18 .52 2.3 2.2
 Citrus:.12 .5 2.5 2.6
 Eriobotrya:.18 .52 2.5 2.5 | trunk=.3,n=8,a0=58,a1=26
-Mangifera:.12 .46 2.5 2.9
+Mangifera:.12 .46 2.5 2.9 | airy=.16,clump=.22,dense=1.35
 Persea:.14 .48 2.2 2.5
 Eucalyptus globulus:.34 .55 1.9 1.8
 Eucalyptus camaldulensis:.18 .50 2.3 2.7 22x21 | trunk=.32,fork=.7,main=5,a0=78,a1=32,airy=.8,clump=.9,dense=.8,wild=1.4,wob=.4,weep=.06

@@ -3,14 +3,14 @@
 const f=v=>+(+v).toFixed(4),esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
 const UT={color3:'color3f',float:'float',vector2:'float2',vector3:'float3',filename:'asset',string:'string',boolean:'bool',integer:'int',surfaceshader:'token'};
 /* a leaf is so thin that a good part of the light comes out on the other side, yellower than it went in: TH is that part, SC its colour */
-const TH=.42,SC=[.72,.84,.34];
+const TH0=.42;let TR=1;/* the slider of the plant: 1 as in nature, 0 none */export const setThrough=v=>{TR=v};const SC=[.72,.84,.34];
 // m: {color:[r,g,b], map, opacity, normal, ns, rough, roughMap, spec, leaf, petal, vc}. The files are paths. Returns the nodes, the last one being the surface
 export function mtlxNodes(m){const N=[],n=(name,def,cat,type,...inp)=>{N.push({name,def,cat,type,in:inp});return{c:name}};
   const uv=m.map||m.normal||m.roughMap||m.opacity?n('mtlx_uv','ND_geompropvalue_vector2','geompropvalue','vector2',['geomprop','string','st']):null;
   const img=(name,file,type,space)=>n(name,'ND_image_'+type,'image',type,['file','filename',file,space],['texcoord','vector2',uv],...(m.opacity?[['uaddressmode','string','clamp'],['vaddressmode','string','clamp']]:[]));
   let col=m.map?img('mtlx_color',m.map,'color3','srgb_texture'):null;if(m.vc){const v=n('mtlx_shade','ND_geompropvalue_color3','geompropvalue','color3',['geomprop','string','displayColor'],['default','color3',[1,1,1]]);col=col?n('mtlx_shaded','ND_multiply_color3','multiply','color3',['in1','color3',col],['in2','color3',v]):v}
-  const thin=m.leaf||m.petal,tint=(name,k)=>{const c=m.color.map((v,i)=>v*(Array.isArray(k)?k[i]:k));return col?n(name,'ND_multiply_color3','multiply','color3',['in1','color3',col],['in2','color3',c]):c};
-  const base=tint('mtlx_tint',thin?1/(1-TH):1),back=thin?tint('mtlx_through',SC.map(v=>v*(m.petal?1.15:.95)/TH)):null;
+  const thin=(m.leaf||m.petal)&&TR>.01,TH=Math.min(.8,TH0*TR),tint=(name,k)=>{const c=m.color.map((v,i)=>v*(Array.isArray(k)?k[i]:k));return col?n(name,'ND_multiply_color3','multiply','color3',['in1','color3',col],['in2','color3',c]):c};
+  const base=tint('mtlx_tint',thin?1/(1-TH):1),back=thin?tint('mtlx_through',SC.map(v=>v*(m.petal?1.15:.95)*Math.min(TR,1.9)/TH)):null;
   let rough=m.rough;if(m.roughMap){const t=img('mtlx_rough_map',m.roughMap,'color3','raw'),g=n('mtlx_rough_g','ND_extract_color3','extract','float',['in','color3',t],['index','integer',1]);rough=n('mtlx_rough','ND_multiply_float','multiply','float',['in1','float',g],['in2','float',m.rough])}
   const nor=m.normal?n('mtlx_normal','ND_normalmap','normalmap','vector3',['in','vector3',img('mtlx_normal_map',m.normal,'vector3','raw')],['scale','float',m.ns??1]):null,op=m.opacity?img('mtlx_opacity',m.opacity,'color3','raw'):null;
   n('mtlx_surface','ND_standard_surface_surfaceshader','standard_surface','surfaceshader',['base','float',m.glass?0:1],['base_color','color3',base],['specular','float',m.spec??1],['specular_roughness','float',rough],['specular_IOR','float',m.glass?1.33:1.5],...(m.glass?[['transmission','float',1]]:[]),

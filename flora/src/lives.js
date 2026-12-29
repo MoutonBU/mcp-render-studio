@@ -12,7 +12,7 @@ const PEEL=re('Eucalyptus|Corymbia|Angophora|Platanus|Betula|Psidium|Calycophyll
  MED=re('Quercus ilex|Quercus suber|Olea europaea|Pinus pinea|Pinus halepensis|Pinus pinaster|Cupressus|Ceratonia|Pistacia|Arbutus|Laurus|Myrtus|Cercis|Ficus carica|Punica|Citrus|Prunus dulcis|Nerium'),
  MANG=re('Rhizophora|Avicennia|Bruguiera|Sonneratia|Laguncularia|Ceriops');
 const rain=new Set(RAIN.map(o=>o.name)),bio=new Map(WORLD.map(o=>[o.name,o.bio]));
-const N=(why,o)=>({why,gb:0,gf:0,go:0,gm:0,gs:0,ivy:0,vine:0,rp:[],throw:[],...o});
+const N=(why,o)=>{const r={why,gb:0,gf:0,go:0,gm:0,gs:0,ivy:0,vine:0,rp:[],throw:[],...o};/* mushrooms wherever wood is damp enough to rot, moss and lichen wherever bark holds, plants of the crown only where ferns and orchids live */r.gu=r.gm;r.gc=r.throw.includes('lichen')?1:0;r.ga=r.go&&r.gf?1:0;r.gn=r.gm;return r};
 export function livesOn(l,form){const wood=!form||form==='tree'||form==='shrub'||form==='mallee';if(!l)return null;if(!wood)return N('',{throw:form==='palm'?['moss','lichen','fern','litter']:['snow','litter']});
   const big=form!=='shrub';
   if(PEEL.test(l))return N('Its bark peels off, so hardly anything can hold on to it.',{gm:big?1:0,throw:['lichen','snow','litter']});
