@@ -193,7 +193,7 @@ Euphorbia tirucalli: needle 120x5.4 w e smooth #75814e #7d9c52 h:0/0/.8 y:4.4
 Nandina domestica: pinnate 300x190 s e fibre #7d705c #5a7939 h:.3/.1/.4 y:4 p4:62x20:elliptic:t
 Crassula ovata: spoon 44x27 o e smooth #a89a7c #7ea05c h:0/0/.7 y:4
 Psoralea pinnata: needle 38x1.5 s e smooth #6f604c #5d7e3d h:.25/0/.3 y:4.6
-Arctotis stoechadifolia: obovate 95x32 s e smooth #8f957c #9cac94 h:0/0/.6 y:3
+Arctotis stoechadifolia: obovate 95x32 s e smooth #8f957c #7d9078 h:0/0/.6 y:3
 Pelargonium peltatum: round 42x48 s e smooth #8f8a68 #698d4b h:.2/0/.2 y:3
 Dracaena draco: lanceolate 480x34 s e smooth #a59c8e #7f9a72 h:0/0/1 y:11
 Combretum imberbe: elliptic 55x24 o s blocks #a8a39a #879580 h:.2/.1/.3 y:2.6

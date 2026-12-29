@@ -37,7 +37,7 @@ Alocasia cucullata|heart|.92|.56|40|16|.22|7|60|.6|.10|.72|#3d6f24|#9fbd68 .4|24
 Colocasia esculenta|taro|.76|.66|108|18|.12|7|58|.45|.20|.16|#446c30|#9ab36e .55|460|14|bloom=1,fat=1.4
 Colocasia gigantea|taro|.86|.62|96|20|.16|9|60|.5|.34|.20|#6d9650|#c5d8a4 .6|900|10|bloom=1,up=0.75,fat=2
 Xanthosoma sagittifolium|arrow|.80|.60|98|18|.16|8|58|.5|.16|.22|#4a7c30|#adc684 .6|640|12|bloom=1,fat=1.6
-Caladium bicolor|calad|.70|.60|92|20|.12|7|58|.3|.14|.24|#4a7a34|#c02848 1|270|22|t=calad
+Caladium bicolor|calad|.70|.60|92|20|.12|7|58|.55|.2|.2|#4a7a34|#c02848 1|270|22|t=calad
 Syngonium podophyllum|arrow|.66|.56|92|18|.14|6|56|.35|.10|.34|#4f8038|#e2ecc8 .6|170|34|t=syng
 Anthurium andraeanum|anth|.58|.54|92|22|.14|7|60|.35|.06|.88|#2f5e20|#8dab58 .5|280|22|
 Anthurium clarinervium|heart|.88|.52|88|18|.12|6|56|.35|.04|.08|#24432a|#eef3e0 1.3|240|11|white=1,net=1
@@ -49,7 +49,7 @@ Aglaonema commutatum|lance|.34|.34|44|32|.14|10|56|.25|.08|.50|#33622c|#8aa870 .
 Spathiphyllum wallisii|lance|.30|.44|38|52|.16|14|52|.6|.18|.74|#2f5c1e|#6f9446 .3|300|34|up=0.62
 Aspidistra elatior|slim|.20|.24|10|26|.20|3|14|.25|.04|.52|#34601f|#6f9446 .2|480|26|up=0.42
 Goeppertia orbifolia|orb|.96|.60|64|20|.08|11|66|.4|.14|.34|#4c7a3a|#b8cfae .3|260|20|t=orb,up=0.75
-Goeppertia makoyana|ell|.60|0.5|74|22|.10|9|62|.15|.08|.36|#33602c|#2c5626 .6|260|20|t=mako,u=#4c1928,up=0.55
+Goeppertia makoyana|ell|.60|0.5|74|22|.10|9|62|.36|.12|.27|#2f5628|#2c5626 .6|260|20|t=mako,u=#4c1928,up=0.55
 Goeppertia insignis|slim|.20|.34|34|20|.18|13|58|.2|.75|.36|#7f9a52|#5a7f30 .2|380|26|t=lanci,u=#461729,up=0.55
 Goeppertia ornata|ell|.42|0.46|70|22|.12|10|58|.15|.06|.42|#22452a|#e8c0c4 .1|290|20|t=orna,u=#4c192e,up=0.6
 Goeppertia zebrina|ell|.40|0.46|70|26|.14|13|66|.2|.10|.06|#6d8f52|#a9c470 .4|380|20|t=zebri,u=#40182e,up=0.62
@@ -94,7 +94,7 @@ export function tropSkin(S,normalFrom){const N=net(S),W=1024,H=1024,cv=()=>{cons
   /* between the side veins the blade is a shade lighter, towards the rim darker */if(!/^(calad|orb|mako|orna|zebri|mar)$/.test(t))both(sg=>{for(const[a,b]of gaps){band(x,a+(b-a)*.18,b-(b-a)*.18,sg,.05,.95,u=>Math.sin(Math.PI*cl(.08+.86*u)));x.filter='blur(7px)';x.fillStyle=rgb(col.map((v,i)=>v*1.12+[6,8,2][i]),.55);x.fill();x.filter='none'}});
   if(t==='calad'){x.filter='blur(16px)';core(x,.74);x.fillStyle=rgb([148,40,62],.92);x.fill();x.filter='none';for(let i=0;i<150;i++){const s=R(),q=.25+.7*R(),p=P(s,q,R()<.5?-1:1);blob(p[0],p[1],3+7*R()*R(),R()<.7?rgb([238,214,216],.9):rgb([210,70,100],.9))}rim(x,46,rgb(dk(.92),.9));rim(x,14,rgb(dk(.7),.9))}
   if(t==='orb')both(sg=>{for(const[a,b]of gaps){band(x,a,b,sg,0,1.0);x.fillStyle=rgb([146,176,138]);x.fill()}x.filter='blur(3px)';for(const v of V){band(x,v-.021,v+.021,sg,.02,.985,u=>.55+.45*Math.sin(Math.PI*u));x.fillStyle=rgb(dk(.82));x.fill()}x.filter='none';rim(x,10,rgb(dk(.8)))});
-  if(t==='mako'){x.fillStyle=rgb([196,205,150]);x.fillRect(0,0,W,H);both(sg=>{for(let k=0;k<S.n;k++){const long=k%2===0;x.filter='blur(1.5px)';band(x,V[k]-(long?.036:.022),V[k]+(long?.036:.022),sg,.05,long?.66:.40,u=>Math.pow(Math.sin(Math.PI*cl(.02+.96*Math.pow(u,1.25))),.8));x.fillStyle=rgb(dk(.80));x.fill();x.filter='none'}for(let i=0;i<150;i++){const s=(i+.5)/150;line(x,s,sg,.02,.93);x.strokeStyle=rgb(dk(1.0),.34);x.lineWidth=1.1;x.stroke()}});rim(x,30,rgb(dk(.95),.95))}
+  if(t==='mako'){x.fillStyle=rgb([158,174,108]);x.fillRect(0,0,W,H);both(sg=>{for(let k=0;k<S.n;k++){const long=k%2===0;x.filter='blur(1.5px)';band(x,V[k]-(long?.036:.022),V[k]+(long?.036:.022),sg,.05,long?.66:.40,u=>Math.pow(Math.sin(Math.PI*cl(.02+.96*Math.pow(u,1.25))),.8));x.fillStyle=rgb(dk(.80));x.fill();x.filter='none'}for(let i=0;i<150;i++){const s=(i+.5)/150;line(x,s,sg,.02,.93);x.strokeStyle=rgb(dk(1.0),.34);x.lineWidth=1.1;x.stroke()}});rim(x,30,rgb(dk(.95),.95))}
   if(t==='lanci'){both(sg=>{for(let k=0;k<S.n;k++){const long=(k+(sg>0?1:0))%2===0;x.filter='blur(2px)';band(x,V[k]-(long?.026:.017),V[k]+(long?.026:.017),sg,.06,long?.80:.50,u=>Math.pow(Math.sin(Math.PI*cl(.02+.96*u)),.7));x.fillStyle=rgb([40,72,34],.96);x.fill();x.filter='none'}});rim(x,9,rgb([58,92,40],.9))}
   if(t==='orna')both(sg=>{for(const v of V)for(const d of[-.010,.010]){line(x,v+d,sg,.06,.90);x.strokeStyle=rgb([232,178,190],.95);x.lineWidth=3.2;x.stroke()}});
   if(t==='zebri'){both(sg=>{x.filter='blur(5px)';for(const v of gaps){const m=(v[0]+v[1])/2,f=(v[1]-v[0])*.34;band(x,m-f,m+f,sg,.06,.97,u=>.75+.25*Math.sin(Math.PI*u));x.fillStyle=rgb([30,62,34],.96);x.fill()}x.filter='none'})}

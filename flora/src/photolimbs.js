@@ -1,0 +1,27 @@
+// Reads the wood out of a photo: which pixels are bark and which are leaves, the way the trunk and the limbs run, how thick they are, and where the sky shows through.
+const cl=(v,a,b)=>v<a?a:v>b?b:v;
+export function readTree(seg,M,NX=132,NY=132){const{m,w,h,d}=seg,N=w*h,H=M.H,bot=M.bot,W=new Float32Array(N),G=new Float32Array(N);
+  // how green a pixel is; the line between leaf and bark follows the tree itself, as a tree against the light is dull all over
+  const gi=i=>{const r=d[i*4],g=d[i*4+1],b=d[i*4+2];return(2*g-r-b)/(r+g+b+30)},all=[];for(let i=0;i<N;i+=5)if(m[i]&&(i/w|0)<bot-H*M.crownBase)all.push(gi(i));all.sort((a,b)=>a-b);const med=all[all.length>>1]||.1,cut=cl(med*.55,.018,.085),wide=Math.max(.012,cut*.5);
+  for(let i=0;i<N;i++){const r=d[i*4],g=d[i*4+1],b=d[i*4+2],l=(r+g+b)/3,sky=b>r+6&&b>=g-4&&l>95||l>236;if(sky)continue;const v=cl((cut+wide-gi(i))/(2*wide),0,1)*(l<16?.35:1);G[i]=v}
+  // a short blur along the grain of the noise
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;W[i]=m[i]||m[i-1]||m[i+1]||m[i-w]||m[i+w]?(G[i]*4+(G[i-1]+G[i+1]+G[i-w]+G[i+w])*2+G[i-w-1]+G[i-w+1]+G[i+w-1]+G[i+w+1])/16:0}
+  // half thickness: how far it is to the nearest pixel that is not wood
+  const T=new Float32Array(N);for(let i=0;i<N;i++)T[i]=W[i]>.5?1e4:0;const D=(i,j,c)=>{if(T[j]+c<T[i])T[i]=T[j]+c};for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;if(T[i]){D(i,i-1,1);D(i,i-w,1);D(i,i-w-1,1.414);D(i,i-w+1,1.414)}}for(let y=h-2;y>0;y--)for(let x=w-2;x>0;x--){const i=y*w+x;if(T[i]){D(i,i+1,1);D(i,i+w,1);D(i,i+w+1,1.414);D(i,i+w-1,1.414)}}
+  // the cheapest way from the foot of the tree to every point, where wood costs little and leaves cost much
+  const cost=new Float32Array(N).fill(1e9),from=new Int32Array(N).fill(-1),order=[],ok=i=>m[i]||W[i]>.4,B=[],put=(i,c)=>{const k=Math.floor(c*24);(B[k]||(B[k]=[])).push(i)};
+  let s0=-1;{const y0=Math.max(1,Math.round(bot-H*.015));let b=1e9;for(let y=y0;y>y0-H*.05;y--)for(let x=1;x<w-1;x++){const i=y*w+x,e=Math.abs(x-M.bx)+(y0-y)*.6-W[i]*H*.02-Math.min(T[i],H*.03);if(ok(i)&&e<b){b=e;s0=i}}}if(s0<0)return null;cost[s0]=0;put(s0,0);
+  const maxT=Math.max(3,H*.03);for(let k=0;k<B.length;k++){const q=B[k];if(!q)continue;for(let e=0;e<q.length;e++){const i=q[e];if(Math.floor(cost[i]*24)!==k||order.seen?.[i])continue;(order.seen||(order.seen=new Uint8Array(N)))[i]=1;order.push(i);const x=i%w,y=i/w|0;if(x<1||y<1||x>w-2||y>h-2)continue;for(let a=-1;a<2;a++)for(let b=-1;b<2;b++){if(!a&&!b)continue;const j=i+a*w+b;if(!ok(j)||order.seen[j])continue;const t=T[j]>0?cl(T[j]/maxT,0,1):0,c=cost[i]+(a&&b?1.414:1)*(.05+1.0*(1-W[j])**1.5+.10*(1-t)+(a>0?.05:0));if(c<cost[j]-1e-4){cost[j]=c;from[j]=i;put(j,c)}}}B[k]=null}
+  // the longest run of wood first, then every limb that leaves it
+  const used=new Uint8Array(N),len=new Float32Array(N),bare=new Float32Array(N),limbs=[],at=new Int32Array(N).fill(-1);used[s0]=1;
+  for(let r=0;r<34;r++){let bi=-1,bv=0;for(const i of order){if(used[i]){len[i]=bare[i]=0;continue}const p=from[i];if(p<0)continue;const s=Math.abs(i-p)===1||Math.abs(i-p)===w?1:1.414;len[i]=len[p]+s;bare[i]=bare[p]+s*(W[i]>.45?0:1);if(W[i]<.6)continue;const v=len[i]-3.2*bare[i];if(v>bv){bv=v;bi=i}}
+    if(bi<0||bv<H*(r?.055:.10))break;const px=[];let q=bi;while(q>=0&&!used[q]){px.push(q);q=from[q]}px.reverse();const L=px.length;/* thickness, without the bumps leaves make on it */const rad=px.map(i=>T[i]),R=rad.map((_,k)=>{const a=rad.slice(Math.max(0,k-7),k+8).filter(v=>v>0).sort((x,y)=>x-y);return a.length?a[a.length>>1]:.5});R[0]=Math.max(...R.slice(0,Math.max(2,Math.round(H*.05))));for(let k=1;k<L;k++)R[k]=Math.min(R[k],R[k-1]*1.02);
+    const host=q<0?-1:at[q],st=Math.max(2,H/70),pts=[];for(let k=0;k<L;k++){at[px[k]]=limbs.length;const g=Math.ceil(R[k]*1.7+H*.010),x=px[k]%w,y=px[k]/w|0;for(let a=-g;a<=g;a++)for(let b=-g;b<=g;b++){const j=(y+a)*w+x+b;if(j>=0&&j<N&&x+b>=0&&x+b<w&&a*a+b*b<=g*g&&!used[j]){used[j]=1;if(at[j]<0)at[j]=limbs.length;}}}
+    // smooth the steps of the pixels
+    const X=px.map(i=>i%w+.5),Y=px.map(i=>(i/w|0)+.5),sm=(A,k,n)=>{let s=0,c=0;for(let e=Math.max(0,k-n);e<=Math.min(L-1,k+n);e++){s+=A[e];c++}return s/c},n=Math.max(1,Math.round(H/90));for(let k=0;k<L;k+=st){const e=Math.min(L-1,Math.round(k)),z=Math.min(n,e,L-1-e);pts.push([(sm(X,e,z)-M.bx)/H,(bot+1-sm(Y,e,z))/H,Math.max(.6,sm(R,e,z))/H])}const e=L-1;pts.push([(X[e]-M.bx)/H,(bot+1-Y[e])/H,Math.max(.5,R[e])/H]);
+    limbs.push({on:host,p:pts.map(v=>v.map(c=>+c.toFixed(4)))})}
+  // leaves: how much of every small square is leaf. Sky and bare wood count as nothing
+  const g=new Uint8Array(NX*NY),half=M.half;let lf=0;for(let j=0;j<NY;j++)for(let i=0;i<NX;i++){const X0=M.bx+((i/NX)*2-1)*half*H,X1=M.bx+(((i+1)/NX)*2-1)*half*H,Y1=bot+1-j/NY*H,Y0=bot+1-(j+1)/NY*H;let n=0,a=0;for(let y=Math.floor(Y0);y<Math.max(Y0+1,Y1);y++)for(let x=Math.floor(X0);x<Math.max(X0+1,X1);x++){a++;if(x>=0&&x<w&&y>=0&&y<h&&m[y*w+x])n+=1-.85*W[y*w+x]*(T[y*w+x]>1.2||W[y*w+x]>.8?1:.4)}g[j*NX+i]=Math.round(9*n/a);lf+=n/a}
+  // the shade of the leaves from below to above, and of the bark
+  const mean=(f)=>{const a=[];for(let i=0;i<N;i+=3)if(f(i)){a.push([d[i*4],d[i*4+1],d[i*4+2]])}a.sort((x,y)=>x[0]+x[1]+x[2]-y[0]-y[1]-y[2]);const s=a.slice(a.length*.4|0,a.length*.8|0);return s.length>20?[0,1,2].map(k=>s.reduce((q,v)=>q+v[k],0)/s.length):null};
+  return{limbs,g:Array.from(g).join(''),nx:NX,ny:NY,half,leaf:mean(i=>m[i]&&W[i]<.2),bark:mean(i=>W[i]>.75&&T[i]>1.5),W,T}}

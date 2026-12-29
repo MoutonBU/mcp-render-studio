@@ -1,3 +1,11 @@
+## 1.1.045
+
+MOT Flora
+- Wind in real metres per second: breeze, fresh wind, gale, storm and hurricane. Limbs break when the wind is more than their wood can carry. What is torn off disappears; the splintered stubs and limbs that still hang stay on the plant.
+- Export it as USD for Houdini and Blender (skeleton for the wood, instances for the leaves) or as GLB, or look at it in the view first.
+- Tree from a photo: the outline of the crown follows the photo, and so do the trunk and the limbs that can be seen. You can say which kind of tree it is.
+- Rainforest trees each have a crown of their own. Better caladium, peacock plant and Arctotis.
+
 ## 1.1.044
 
 MOT Flora, Megascans from Fab
