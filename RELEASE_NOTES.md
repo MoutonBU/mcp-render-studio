@@ -1,3 +1,9 @@
+## 1.1.049
+- MOT Flora: ferns, mushrooms, shelf fungi and vines on the trees have much finer close-up detail: ribs, veins and spores on ferns, hairy stalks, fibres, gills and nibbled edges on mushrooms, knots, clinging roots and tendrils on vines.
+- Vines have more leaf shapes, with young bright and old yellowing leaves among them.
+- The root flare now blends into the trunk without a visible edge.
+- Trees with much growth on them draw fewer of the finest pieces from far away, for speed. Exports always hold everything.
+
 ## 1.1.048
 
 MOT Flora
