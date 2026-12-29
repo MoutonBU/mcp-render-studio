@@ -1,3 +1,14 @@
+## 1.1.047
+
+MOT Flora
+- The foot of every trunk flows into its roots, without a ring round the stem. A second or third trunk stands on roots of its own.
+- Plants that live on the tree sit on the real bark and are far finer: bromeliads, ferns, staghorn, bird's nest ferns.
+- Hanging moss: five kinds, up to 4,000 beards on a tree, longer and fuller.
+- Vines and ivy lie against the bark, with whole stems, and every leaf hangs on its own stalk.
+- Tropical plants: the banana leaf grows out of its sheath, Monstera has its broad heart shape, and mango, breadfruit, umbrella tree, trumpet tree, rubber fig and cocoa have their real colours and crowns.
+- USD export: moss, ferns and other small plants keep their colours in Houdini. The export is two to three times faster, and the geometry is a binary file that opens faster.
+- New tick box at the USD export: leaves as cards with alpha.
+
 ## 1.1.046
 
 MOT Flora

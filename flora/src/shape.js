@@ -28,7 +28,7 @@ Albizia julibrissin:.34 .78 3.4 1.6 7x9 | trunk=.32,n=6
 Spathodea campanulata:.24 .5 2 2.1 13x9 | trunk=.7,n=14
 Fraxinus velutina:.2 .52 2.1 2.1 11x9
 Carya illinoinensis:.18 .56 2.1 1.9 18x15 | trunk=.66,n=16
-Schefflera actinophylla:.34 .72 2.5 1.8 6x4 | trunk=.5,n=5
+Schefflera actinophylla:.24 .62 2.0 2.4 7x5.5 | trunk=.45,fork=.9,main=4,a0=62,a1=24,sub=3,lobes=17,lobe=.22,gap=1.5,airy=.9,dense=.10,clump=.2
 Ceiba speciosa:.3 .6 2.2 1.9 13x11 | trunk=.62,n=11
 Olinia ventosa:.2 .54 2.1 2.1 11x8
 Rothmannia globosa:.16 .5 1.9 2 5.5x3.4

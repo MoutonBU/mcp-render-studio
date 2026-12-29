@@ -1,0 +1,9 @@
+// the grain on the plants that live on trees: left half leaf, with fine veins and small stains, right half fibre. It only shades the colour of the plant itself.
+import*as THREE from'three';
+let T=null;export function guestSkin(){if(T)return T;const W=512,H=512,h=new Float32Array(W*H),c=document.createElement('canvas'),n=document.createElement('canvas');c.width=n.width=W;c.height=n.height=H;
+  const G=new Float32Array(4096);let s=7;for(let i=0;i<4096;i++){s=(s*16807)%2147483647;G[i]=s/2147483647}
+  const nz=(x,y,px,py)=>{const i=Math.floor(x),j=Math.floor(y),u=x-i,v=y-j,a=u*u*(3-2*u),b=v*v*(3-2*v),g=(p,q)=>G[((((q%py)+py)%py)*64+((p%px)+px)%px)&4095];return(g(i,j)*(1-a)+g(i+1,j)*a)*(1-b)+(g(i,j+1)*(1-a)+g(i+1,j+1)*a)*b};
+  const x=c.getContext('2d'),d=x.createImageData(W,H),y=n.getContext('2d'),e=y.createImageData(W,H);
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){const u=i/W,v=j/H,k=j*W+i;let l,z;if(u<.5){const q=Math.abs(u-.25)*4,vein=Math.pow(Math.abs(Math.sin((v*26-q*2.2)*Math.PI)),14),fine=nz(u*120,v*22,60,22),blot=nz(u*18,v*9,9,9);l=.90+.10*fine+.14*(blot-.5)+.07*vein;if(nz(u*70+9,v*34,35,34)>.93)l*=.72;z=.5+.35*vein-.12*fine}else{const f=nz(u*150,v*14,64,14),g=nz(u*40+f*2,v*40,20,40);l=.62+.55*f*g+.18*f;z=f*.8+g*.4}h[k]=z;const o=k*4,q=Math.max(0,Math.min(255,l*238));d.data[o]=q;d.data[o+1]=q;d.data[o+2]=q*.985;d.data[o+3]=255}
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){const a=h[j*W+(i+1)%W]-h[j*W+(i+W-1)%W],b=h[((j+1)%H)*W+i]-h[((j+H-1)%H)*W+i],o=(j*W+i)*4,l=Math.hypot(a*2,b*2,1);e.data[o]=127.5-a*2/l*127;e.data[o+1]=127.5+b*2/l*127;e.data[o+2]=127.5+127/l;e.data[o+3]=255}
+  x.putImageData(d,0,0);y.putImageData(e,0,0);const t=(q,srgb)=>{const m=new THREE.CanvasTexture(q);m.wrapS=m.wrapT=THREE.RepeatWrapping;m.anisotropy=8;if(srgb)m.colorSpace=THREE.SRGBColorSpace;return m};return T={map:t(c,true),normal:t(n)}}

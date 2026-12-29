@@ -45,9 +45,9 @@ Helichrysum,Salvia africana-lutea,Artemisia,Eriocephalus:#93a18a .3
 Metalasia:#8c9f70 .25
 Tarchonanthus,Brachylaena:#93a386 .3
 Buddleja:#8fa07c .3
-Cinnamomum:#9c5a34 .7
-Mangifera:#8f5138 .8
-Brachystegia:#a5361f .9
+Cinnamomum:#9c5a34 .25
+Mangifera:#8f5138 .14
+Brachystegia:#a5361f .35
 Harpephyllum:#98ad3c .85
 Trichilia:#8f9c3a .5
 Ekebergia:#8f7a34 .5
@@ -64,7 +64,8 @@ Searsia,Rhus:#93763a .45
 Sideroxylon:#8c8a45 .35
 Magnolia:#8f9a4c .4
 Leucospermum,Leucadendron,Protea:#a4685a .45
-Combretum,Terminalia:#a39a48 .5
+Combretum:#a39a48 .4
+Terminalia:#a39a48 .15
 Schefflera:#8f9a42 .45
 Camellia:#8a9a44 .4
 Jacaranda:#7a8a3a .3`);
@@ -147,7 +148,8 @@ Jacaranda,Delonix,Caesalpinia,Melia:.26 .45
 Eucalyptus,Corymbia,Angophora:.42 .35
 Callistemon,Melaleuca,Leptospermum:.55 .35
 Syzygium,Photinia,Eugenia:.62 .42
-Mangifera,Cinnamomum,Persea,Litchi,Brachystegia,Syncarpia:.70 .35
+Mangifera,Theobroma,Artocarpus,Schefflera,Ficus elastica:.20 .16
+Cinnamomum,Persea,Litchi,Brachystegia,Syncarpia:.45 .28
 Ficus benjamina,Ficus microcarpa:.55 .38
 Ficus:.45 .32
 Olea,Phillyrea:.35 .48

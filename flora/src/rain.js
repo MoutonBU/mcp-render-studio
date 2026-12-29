@@ -150,7 +150,7 @@ Samanea saman: bipinnate 270x230 s s furrow #5f554a #648939 h:.1/.8/.3 y:3.6 b4x
 Enterolobium cyclocarpum: bipinnate 270x200 s d furrow #8b8274 #668b3d h:.2/.6/.3 y:4.8 b9x24:11x3
 Calycophyllum spruceanum: elliptic 140x64 o e smooth #7d5a38 #618433 h:.2/.1/.4 y:4.4
 Triplaris americana: lanceolate 290x100 s e plane #a59a83 #628637 h:.4/0/.4 y:3.6
-Cecropia peltata: maple 620x620 s e smooth #b4b0a3 #5c7c41 h:.3/.2/1 y:1.3 l8:.52:0
+Cecropia peltata: maple 620x620 s e smooth #b4b0a3 #446b36 h:.3/.2/1 y:1.3 l8:.52:0
 Cecropia sciadophylla: palmate 820x820 s e smooth #aaa698 #5c7c3f h:.35/.2/1 y:1.3 f13:300x70:obovate
 Pourouma cecropiifolia: palmate 420x420 s e smooth #9f9a8c #668a3d h:.4/.1/.9 y:3.2 f9:200x56:obovate
 Inga edulis: pinnate 330x260 s e smooth #9d978a #608433 h:.3/.3/.3 y:3.8 p5:140x62:elliptic:n
@@ -197,7 +197,7 @@ Samanea saman:.30 .22 2.3 7 20x36 | trunk=.20,fork=.95,main=9,a0=88,a1=34,lay=.3
 Enterolobium cyclocarpum:.20 .30 2.1 5 25x37 | trunk=.18,fork=.95,main=8,a0=90,a1=26,lay=.45,airy=.30,clump=.6,dense=1.6,sway=.012,crook=.28
 Calycophyllum spruceanum:.54 .60 2.6 2.1 27x12 | trunk=.58,fork=.95,main=5,a0=40,a1=14,airy=.55,clump=.7,sway=.012,crook=.28
 Triplaris americana:.28 .44 1.8 2.3 18x6 | trunk=.95,n=26,a0=52,a1=24,airy=.4,sway=.012,crook=.28
-Cecropia peltata:.34 .52 2.3 2.4 12x10 | trunk=.5,fork=.9,main=4,a0=74,a1=26,sub=3,lobes=18,lobe=.22,gap=1.5,airy=.95,dense=.03,clump=0,wob=.1,g0=78,g1=60,g2=24,t0=8,t1=6,t2=4,sway=.012,crook=.28
+Cecropia peltata:.34 .52 2.3 2.4 12x10 | trunk=.5,fork=.9,main=4,a0=74,a1=26,sub=3,lobes=18,lobe=.22,gap=1.5,airy=.95,dense=.011,clump=0,wob=.1,g0=78,g1=60,g2=24,t0=8,t1=6,t2=4,sway=.012,crook=.28
 Cecropia sciadophylla:.44 .54 2.3 2.3 17x13 | trunk=.56,fork=.9,main=5,a0=72,a1=26,airy=.95,dense=.042,clump=0,wob=.1,g0=76,g1=58,g2=22,t0=8,t1=6,t2=4,sway=.012,crook=.28
 Pourouma cecropiifolia:.26 .50 2.2 2.6 12x11 | trunk=.4,fork=.9,main=4,a0=66,a1=26,airy=.6,dense=.42,sway=.012,crook=.28
 Inga edulis:.22 .50 3 3.4 13x17 | trunk=.16,fork=.9,main=6,a0=84,a1=36,lay=.8,airy=.35,clump=.4,sway=.012,crook=.28

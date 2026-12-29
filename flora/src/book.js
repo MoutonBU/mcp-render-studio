@@ -90,7 +90,7 @@ Cussonia spicata: palmate 400x390 s e furrow #8d8373 #5f7f52 h:.3/0/1 f8:190x58:
 Cussonia paniculata: palmate 400x390 s e furrow #877c6a #7f9584 h:.25/0/1 f8:195x52:lobed
 Adansonia digitata: palmate 220x210 s d smooth #a5988c #557b33 h:.15/0/.85 f5:115x46:elliptic
 Aesculus hippocastanum: palmate 290x280 o d scale #79705f #46732b h:.35/0/.85 f7:170x66:obovate
-Schefflera actinophylla: palmate 400x400 s e ring #9a9284 #3f702a h:.4/0/1 y:3 f12:190x66:elliptic
+Schefflera actinophylla: palmate 400x400 s e ring #9a9284 #3f702a h:.4/0/1 y:3 f12:205x50:elliptic
 Schefflera arboricola: palmate 210x190 s e smooth #9a9580 #37672a h:.25/0/.6 y:4.6 f8:105x38:obovate
 Vitex agnus-castus: palmate 140x140 o d fibre #8a7d6d #6d8a5c h:.2/0/.2 y:3.4 f5:92x15:lanceolate
 Ceiba speciosa: palmate 220x210 s d smooth #8f9a78 #4f7f32 h:.25/0/.6 f6:115x32:serrate
