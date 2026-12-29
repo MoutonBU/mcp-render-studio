@@ -5,7 +5,7 @@ import{PALMG}from'./garden.js';
 export const LAYERS_R=[['g','Giants above the canopy'],['c','Canopy trees'],['m','Under the canopy'],['p','Palms'],['f','Forest floor']];
 const T=`g|Ceiba pentandra|Kapok tree|Malvaceae|tree|45x40|230
 g|Dinizia excelsa|Red angelim|Fabaceae|tree|60x34|210
-g|Bertholletia excelsa|Brazil nut tree|Lecythidaceae|tree|45x30|170
+g|Bertholletia excelsa|Brazil nut tree|Lecythidaceae|tree|45x38|170
 g|Hura crepitans|Sandbox tree|Euphorbiaceae|tree|32x26|130
 g|Cedrelinga cateniformis|Tornillo|Fabaceae|tree|44x38|150
 g|Swietenia macrophylla|Big-leaf mahogany|Meliaceae|tree|36x22|125
@@ -147,7 +147,7 @@ Ochroma pyramidale: heart 380x320 s e smooth #aaa598 #5d7e3d h:.45/0/.7 y:2.6
 Schizolobium parahyba: bipinnate 900x480 s d smooth #9da08c #59773d h:.2/.5/1 y:1.15 b20x17:22x8
 Minquartia guianensis: elliptic 140x58 a e fibre #8a7b68 #54752d h:.2/.4/.2 y:4.8
 Samanea saman: bipinnate 270x230 s s furrow #5f554a #648939 h:.1/.8/.3 y:3.6 b4x6:36x20:elliptic
-Enterolobium cyclocarpum: bipinnate 270x200 s d furrow #8b8274 #668b3d h:.2/.6/.3 y:2.8 b9x24:11x3
+Enterolobium cyclocarpum: bipinnate 270x200 s d furrow #8b8274 #668b3d h:.2/.6/.3 y:4.8 b9x24:11x3
 Calycophyllum spruceanum: elliptic 140x64 o e smooth #7d5a38 #618433 h:.2/.1/.4 y:4.4
 Triplaris americana: lanceolate 290x100 s e plane #a59a83 #628637 h:.4/0/.4 y:3.6
 Cecropia peltata: maple 620x620 s e smooth #b4b0a3 #5c7c41 h:.3/.2/1 y:1.3 l8:.52:0
@@ -170,7 +170,7 @@ Paullinia cupana: pinnate 350x240 s e smooth #7b6e5c #49662a h:.45/.1/.2 y:3.4 p
 // ---- outlines: where the crown starts, where it is widest, how it closes above and below, size, and how the limbs stand
 export const SHAPER=`Ceiba pentandra:.60 .50 3 2 45x40 | trunk=.62,fork=.95,main=7,a0=86,a1=40,lay=.9,clump=.5,airy=.6,g0=92,g1=70,g2=30,sway=.012,crook=.28
 Dinizia excelsa:.50 .50 2.1 2.6 60x34 | trunk=.62,fork=.95,main=6,a0=66,a1=24,lay=.12,clump=1,airy=.34,sway=.012,crook=.28
-Bertholletia excelsa:.52 .50 2.6 3.2 45x30 | trunk=.62,fork=.95,main=7,a0=82,a1=22,clump=1,airy=.62,lay=.25,dense=.8,sway=.012,crook=.28
+Bertholletia excelsa:.48 .34 2.2 4 45x38 | trunk=.62,fork=.95,main=7,a0=82,a1=22,clump=1,airy=.62,lay=.25,dense=.8,sway=.012,crook=.28
 Hura crepitans:.30 .44 2.4 3.4 32x28 | trunk=.36,fork=.95,main=6,a0=88,a1=26,airy=.40,lay=.75,clump=.75,sway=.012,crook=.28
 Cedrelinga cateniformis:.50 .56 2.8 3.4 44x38 | trunk=.6,fork=.95,main=6,a0=84,a1=34,lay=.95,clump=1,airy=.70,dense=.85,sway=.012,crook=.28
 Swietenia macrophylla:.44 .40 1.9 3 36x20 | trunk=.6,fork=.95,main=4,a0=56,a1=16,airy=.18,clump=.75,dense=1.15,sway=.012,crook=.28
@@ -193,8 +193,8 @@ Spondias mombin:.40 .62 3.2 2.3 19x19 | trunk=.42,fork=.95,main=5,a0=62,a1=34,ai
 Ochroma pyramidale:.34 .56 2.3 2.6 20x15 | trunk=.55,fork=.95,main=4,a0=76,a1=34,airy=.92,dense=.38,clump=.35,sway=.012,crook=.28
 Schizolobium parahyba:.64 .50 2.8 2.8 28x19 | trunk=.68,fork=.98,main=6,a0=66,a1=28,airy=.8,dense=.30,lay=.5,sway=.012,crook=.28
 Minquartia guianensis:.44 .36 1.7 2.6 24x11 | trunk=.9,n=22,a0=70,a1=30,airy=.05,clump=.35,dense=1.25,sway=.012,crook=.28
-Samanea saman:.30 .22 2.3 7 20x36 | trunk=.20,fork=.95,main=9,a0=88,a1=34,lay=.35,airy=.10,clump=.30,dense=1.25,sway=.012,crook=.28
-Enterolobium cyclocarpum:.20 .30 2.1 5 25x37 | trunk=.18,fork=.95,main=8,a0=90,a1=26,lay=.45,airy=.30,clump=.6,dense=1.05,sway=.012,crook=.28
+Samanea saman:.30 .22 2.3 7 20x36 | trunk=.20,fork=.95,main=9,a0=88,a1=34,lay=.35,airy=.02,clump=.30,dense=2,sway=.012,crook=.28
+Enterolobium cyclocarpum:.20 .30 2.1 5 25x37 | trunk=.18,fork=.95,main=8,a0=90,a1=26,lay=.45,airy=.30,clump=.6,dense=1.6,sway=.012,crook=.28
 Calycophyllum spruceanum:.54 .60 2.6 2.1 27x12 | trunk=.58,fork=.95,main=5,a0=40,a1=14,airy=.55,clump=.7,sway=.012,crook=.28
 Triplaris americana:.28 .44 1.8 2.3 18x6 | trunk=.95,n=26,a0=52,a1=24,airy=.4,sway=.012,crook=.28
 Cecropia peltata:.34 .52 2.3 2.4 12x10 | trunk=.5,fork=.9,main=4,a0=74,a1=26,sub=3,lobes=18,lobe=.22,gap=1.5,airy=.95,dense=.03,clump=0,wob=.1,g0=78,g1=60,g2=24,t0=8,t1=6,t2=4,sway=.012,crook=.28

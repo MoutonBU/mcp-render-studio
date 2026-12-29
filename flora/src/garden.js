@@ -120,7 +120,7 @@ Nelumbo nucifera|Sacred lotus|Nelumbonaceae|herb|1.2x1.9||ll=1100,lw=600,lnum=24
 Cynodon dactylon|Couch grass, lawn|Poaceae|grass|.07x1.3||ll=60,lw=2.4,lnum=4200
 Stenotaphrum secundatum|Buffalo grass, lawn|Poaceae|grass|.10x1.3||ll=80,lw=7,lnum=2400
 Cenchrus clandestinus|Kikuyu, lawn|Poaceae|grass|.08x1.3||ll=75,lw=3.6,lnum=3600
-Helianthus annuus|Sunflower|Asteraceae|rosette|1.9x.95|3|splay=1,ll=520,lw=330,lnum=26,stems=1,shape=heart,ratio=.8
+Helianthus annuus|Sunflower|Asteraceae|rosette|1.9x.95|3|splay=1,ll=420,lw=300,lnum=26,stems=1,shape=heart,ratio=.78
 Clivia miniata|Bush lily|Amaryllidaceae|grass|.5x.85||ll=560,lw=48
 Crinum macowanii|River lily|Amaryllidaceae|grass|.8x1.3||ll=850,lw=95
 Kniphofia praecox|Red-hot poker|Asphodelaceae|grass|1.1x1.4||ll=1150,lw=32
@@ -189,11 +189,11 @@ Wollemia nobilis: lanceolate 62x7 a e scale #5f4a3c #5a7b35 h:.15/.9/0 y:7
 Araucaria heterophylla: needle 12x1.7 s e ring #7b7369 #4b6730 h:.05/.4/.5 y:10
 Thuja occidentalis: needle 15x2.6 o e fibre #805f49 #5d7c37 h:.1/.4/0 y:9
 Thuja plicata: needle 17x2.8 o e fibre #7f5a45 #516f33 h:.3/.4/0 y:9
-Euphorbia tirucalli: needle 120x5.4 w e smooth #75814e #7d9c52 h:0/0/.8 y:4.4
+Euphorbia tirucalli: needle 120x5.4 w e smooth #75814e #7d9c52 h:0/0/.8 y:12
 Nandina domestica: pinnate 300x190 s e fibre #7d705c #5a7939 h:.3/.1/.4 y:4 p4:62x20:elliptic:t
-Crassula ovata: spoon 44x27 o e smooth #a89a7c #7ea05c h:0/0/.7 y:4
+Crassula ovata: spoon 44x27 o e smooth #a89a7c #5c9a5a h:0/0/.7 y:4
 Psoralea pinnata: needle 38x1.5 s e smooth #6f604c #5d7e3d h:.25/0/.3 y:4.6
-Arctotis stoechadifolia: obovate 95x32 s e smooth #8f957c #7d9078 h:0/0/.6 y:3
+Arctotis stoechadifolia: obovate 95x32 s e smooth #8f957c #72876f h:0/0/.6 y:3
 Pelargonium peltatum: round 42x48 s e smooth #8f8a68 #698d4b h:.2/0/.2 y:3
 Dracaena draco: lanceolate 480x34 s e smooth #a59c8e #7f9a72 h:0/0/1 y:11
 Combretum imberbe: elliptic 55x24 o s blocks #a8a39a #879580 h:.2/.1/.3 y:2.6

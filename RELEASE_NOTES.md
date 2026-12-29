@@ -1,3 +1,11 @@
+## 1.1.046
+
+MOT Flora
+- Leaves have a softer sheen on every plant, less like varnish.
+- Nandina without white glare, sunflower with smooth leaves.
+- Rubber hedge has its real pencil-thick green sticks. Jade plant is jade green. Arctotis is grey-green.
+- Rain tree and elephant ear tree have a fuller, flatter dome, and the Brazil nut a wide open one.
+
 ## 1.1.045
 
 MOT Flora
