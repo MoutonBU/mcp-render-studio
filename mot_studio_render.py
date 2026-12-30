@@ -2999,6 +2999,26 @@ class MainWindow(QMainWindow):
         super().closeEvent(e)
 
 
+def crash_log():
+    """If the program dies without a message, the place where it stood is written to program_crash.log in its data folder. A start that is not followed
+    by an 'end' line was a crash or a forced close."""
+    try:
+        import atexit
+        import faulthandler
+        import update_core as UC
+        path = os.path.join(DATA_DIR, "program_crash.log")
+        if os.path.exists(path) and os.path.getsize(path) > 400000:
+            os.replace(path, path + ".old")
+        f = open(path, "a", encoding="utf-8")
+        f.write("\n=== start %s, version %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), UC.vtext(UC.app_version())))
+        f.flush()
+        faulthandler.enable(file=f, all_threads=True)
+        atexit.register(lambda: (f.write("=== end %s\n" % time.strftime("%Y-%m-%d %H:%M:%S")), f.flush()))
+        crash_log.file = f
+    except Exception:
+        pass
+
+
 def main():
     try:
         from PySide6.QtGui import QGuiApplication
@@ -3007,6 +3027,7 @@ def main():
         pass
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)      # MOT Flora's page needs it, and it only counts before the application exists
     app = QApplication.instance() or QApplication(sys.argv)
+    crash_log()
     load_settings()
     app.setWindowIcon(look.app_icon())
     try:

@@ -1,3 +1,16 @@
+## 1.1.060
+
+Crash fixed: MOT Flora opened the last plant again at every start. A very heavy scene (a 28 m fig, two trees, detail 2) asked the graphics card for 120 million triangles in every picture, and the program could stop, start again and stop again.
+- The live view now keeps to what a card can draw. Exports and final pictures keep every leaf.
+- If the program did not close normally, the next start shows your plant with fewer leaves; after several stops it starts with a new plant, and Undo brings yours back.
+- program_crash.log in the MOT_Studio_Render folder now says where the program stood if it ever stops by itself.
+
+MOT Flora, plant from a photo: the program now looks at its own result through the camera of the photo and corrects it.
+- Trees: more of the visible branches, crowns that fill the outline up to the top, as many leaves as it takes, light and colour from the photo cell by cell.
+- Palms: every frond gets its own direction, bend and length from the photo. Aloes: every leaf its own direction.
+- Hedges and bushes behind the tree are no longer taken for leaves.
+- A photo tree that is saved and opened again keeps all its branches (only the first 40 were kept).
+
 ## 1.1.059
 
 MOT Flora, plant from a photo:

@@ -35,6 +35,9 @@ def watch_crashes():
     try:
         import faulthandler
         import update_core
+        import mot_studio_render as M
+        if getattr(M.crash_log, "file", None):              # the program's own crash log already listens
+            return M.crash_log.file
         f = open(os.path.join(update_core._user_data_dir(), "photo_match_crash.log"), "a")
         f.write("\n=== %s\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
         f.flush()

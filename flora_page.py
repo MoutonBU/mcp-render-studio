@@ -724,6 +724,11 @@ class FloraPage(QWidget):
 
     def _stopped(self, how, code):
         self.lost = True
+        try:
+            with open(os.path.join(os.path.dirname(self.data_dir.rstrip("\\/")), "program_crash.log"), "a", encoding="utf-8") as f:
+                f.write("MOT Flora's page stopped: %s, code %s\n" % (how, code))
+        except OSError:
+            pass
         self.view.hide()
         self._say("MOT Flora stopped, most likely because the graphics card ran out of memory. Your last settings are kept.", True)
 
