@@ -17,7 +17,7 @@ function windOf(o,R){const[,mean,I]=WEATHER[o.weather]||WEATHER.gale,dt=1/60,pre
   const at=(k,t)=>{const x=cl((t+pre+6)/dt,0,n-2),i=Math.floor(x);return g[k][i]+(g[k][i+1]-g[k][i])*(x-i)};
   return{mean,along:(t,lag)=>Math.max(0,mean*env(t)*(1+I*(o.gust??.5)*2*at(0,t-lag))),side:(t,lag)=>mean*env(t)*I*.75*(o.gust??.5)*2*at(1,t-lag),pre}}
 
-export function storm(B,o){const R=rnd(o.seed+17),{secs,fps,D,H}={H:B.H,...o},N=Math.round(secs*fps),b=B.bones,nb=b.length,W=windOf(o,R),w=new V3(...o.dir).setY(0).normalize(),side=new V3(-w.z,0,w.x),st=cl(o.bio?.stiff??1,.75,1.35),EX=2-.6*(o.bio?.vogel??.75),leafy=o.leafy===false?0:1,f0=freqOf(D,B.H,(o.R||0)*2,st)*(leafy?1:1.19),sub=Math.max(2,Math.ceil(120/fps)),h=1/(fps*sub),mor=morOf(o.name),weak=o.weak??.4;
+export function storm(B,o){const R=rnd(o.seed+17),{secs,fps,D,H}={H:B.H,...o},N=Math.round(secs*fps),b=B.bones,nb=b.length,W=windOf(o,R),w=new V3(...o.dir).setY(0).normalize(),side=new V3(-w.z,0,w.x),st=cl(o.bio?.stiff??1,.75,1.35),EX=2-.6*(o.bio?.vogel??.75),leafy=o.leafy===false?0:1,f0=freqOf(D,B.H,(o.R||0)*2,st,o.bio?.slope)*(leafy?1:1.19),sub=Math.max(2,Math.ceil(120/fps)),h=1/(fps*sub),mor=morOf(o.name),weak=o.weak??.4;
   const kids=b.map(()=>[]);b.forEach((e,i)=>e.par>=0&&kids[e.par].push(i));const under=i=>{const s=new Set,q=[i];while(q.length){const k=q.pop();s.add(k);q.push(...kids[k])}return s};
   const at0=k=>(x,y,z)=>{const q=2.4/Math.max(.5,B.H);return Math.sin(x*q*1.9+k)*Math.sin(z*q*2.1+k*2.3)*.6+Math.sin(y*q*2.7+k*1.7+x*q)*.4},n1=at0(R()*6.283),n2=at0(R()*6.283);
   const crown=Math.PI/4*Math.max(.1,2*(o.R||.5))*B.H*.62,R0=Math.max(.004,D/2),LW=lawsOf(B,{D,R:o.R||0,bio:o.bio,leafy:!!leafy,f0}),ang=[],ax=[],give=[];

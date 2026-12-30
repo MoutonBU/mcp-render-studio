@@ -4,7 +4,8 @@
 import*as THREE from'three';
 import{next as nextWood}from'./bark.js';import{storm,tearGeo,splinters}from'./storm.js';import{lawsOf}from'./bend.js';import{leafSwing}from'./biology.js';
 const cl=(v,a,b)=>v<a?a:v>b?b:v,rnd=s=>{let a=(s*2654435761)>>>0||1;return()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}};
-export const freqOf=(D,H,W=0,stiff=1)=>{const f=.0948+3.4317*cl(stiff,.7,1.4)*D*100/(H*H),b=cl(W/H*1.4,.1,1);return cl(f*(1-.5*b),.12,H>1.5?1.25-.35*b:3)};
+// k: the slope measured on trees of this group itself (conifers, see SWAYS in biology.js). Then the wood is already in it, and only a crown wider than those of the measured trees slows it
+export const freqOf=(D,H,W=0,stiff=1,k=0)=>{if(k<0)return freqOf(D,H,W,stiff)*-k;if(k)return cl((.0948+k*D*100/(H*H))*(1-.5*cl((W/H-.3)*1.4,0,1)),.12,H>1.5?1.6:3);const f=.0948+3.4317*cl(stiff,.7,1.4)*D*100/(H*H),b=cl(W/H*1.4,.1,1),/* an umbrella crown carries its weight far out, and that slows it more */u=cl(1-.75*(W/H-.8),.55,1);return cl(f*(1-.5*b)*u,.12,H>1.5?1.25-.35*b:3)};
 
 // the wood cut in limbs, each with a few bones; thin side shoots ride on the limb that carries them
 export function bonesOf(T,max=170,hard=false){const n=T.n,kid=new Int32Array(n).fill(-1),L=new Float32Array(n),{X,Y,Z,par,rad}=T,d=i=>Math.hypot(X[i]-X[par[i]],Y[i]-Y[par[i]],Z[i]-Z[par[i]]);
@@ -28,7 +29,7 @@ export function bonesPlain(H,R,D){const bones=[],k=4;for(let i=0;i<k;i++)bones.p
   return{bones,H,plain:(x,y,z)=>{const r=Math.hypot(x,z);if(r<Math.max(D*.7,R*.1)){const u=cl(y/(H*.8)*k-.5,0,k-1),i=Math.floor(u);return[i,Math.min(k-1,i+1),1-(u-i),u-i]}let b=0,m=9e9;for(const i of ring){const q=bones[i],d=(x-q.e[0])**2+(y-q.e[1])**2+(z-q.e[2])**2;if(d<m){m=d;b=i}}const w=cl(r/(R*.45),0,1);return[b,bones[b].par,w,1-w]}}}
 
 // how every bone turns, frame by frame
-export function motion(B,{wind=.4,gust:gu=.5,dir=[1,0,0],secs=8,fps=30,D=.3,R:Rc=0,seed=1,bio,leafy=true}){const R=rnd(seed+91),ex=2-.6*(bio?.vogel??.75),st=cl(bio?.stiff??1,.75,1.35),N=Math.round(secs*fps),U=2+13*wind,K=Math.min(Math.floor(secs*4.5),N/2-1),w=new THREE.Vector3(...dir).setY(0).normalize(),side=new THREE.Vector3(-w.z,0,w.x),f0=freqOf(D,B.H,Rc*2,st)*(leafy?1:1.19),H=B.H,gust=[];
+export function motion(B,{wind=.4,gust:gu=.5,dir=[1,0,0],secs=8,fps=30,D=.3,R:Rc=0,seed=1,bio,leafy=true}){const R=rnd(seed+91),ex=2-.6*(bio?.vogel??.75),st=cl(bio?.stiff??1,.75,1.35),N=Math.round(secs*fps),U=2+13*wind,K=Math.min(Math.floor(secs*4.5),N/2-1),w=new THREE.Vector3(...dir).setY(0).normalize(),side=new THREE.Vector3(-w.z,0,w.x),f0=freqOf(D,B.H,Rc*2,st,bio?.slope)*(leafy?1:1.19),H=B.H,gust=[];
   // gusts, stronger when slow: the well known fall of wind energy by the power 5/3
   let s2=0;for(let k=1;k<=K;k++){const f=k/secs,a=Math.sqrt(1/(1+(f*H*2.2/U+f*3)**(5/3)))*(f<.45?.55+.9*gu:1.25-.5*gu);gust.push([f,a,R()*6.283,R()*6.283,R()*6.283]);s2+=a*a/2}const g0=.34/Math.sqrt(s2);
   // limbs that hang next to each other swing at nearly the same time, so they do not cut through each other: what is by chance changes slowly from place to place

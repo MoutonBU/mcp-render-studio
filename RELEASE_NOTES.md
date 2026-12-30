@@ -1,3 +1,11 @@
+## 1.1.053
+
+MOT Flora: tree sway from measured trees.
+- Pines, spruces, firs and other conifers sway by the rules found on 602 measured conifers, and pines have their own slower one.
+- The stiffness of green wood is the measured one for 13 species, among them Scots pine, Norway spruce, Douglas-fir, lime, red oak, red maple and sugar maple.
+- The flamboyant sways as measured trees do, and trees with wide umbrella crowns sway slower.
+- With the wind on, stop the mouse on the wind button to read whether the sway of this plant was measured or worked out.
+
 ## 1.1.052
 
 MOT Flora: wind for every kind of plant, and leaves that flutter in the exports.
