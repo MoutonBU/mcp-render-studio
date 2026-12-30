@@ -1,3 +1,14 @@
+## 1.1.054
+
+MOT Flora:
+- Lighter scenes: leaves, flowers, ferns and mushrooms that are far from the eye are drawn with fewer triangles, by themselves. An oak at normal distance needs about a tenth of the triangles for its leaves. Exports and the path tracer keep everything.
+- New: Export Alembic, under Weather, for Houdini, Maya and Cinema 4D. The wood moves as points, the leaves ride on their limbs. Colour pictures are in the pack.
+- Snow has weight: limbs sink under it, thin and long ones most. It shows in pictures and exports.
+- New: Rain. It falls in the view, drops hit the leaves and make them dip, the crown gets heavy and sinks, drops fall from the tips, and the limbs come up again when it stops. Press Wind to see it move. In the wind exports the limbs and leaves move with the rain; the falling drops are not in the files.
+- Trees and shrubs with large leaves have fewer and thicker twigs, as in nature, with their leaves at the ends. The bare thickets low in the crown are gone (velvet tree, rose of Venezuela, cacao, fiddle-leaf fig and others).
+- Thick lianas lean, swing and loop, and reach the ground. The bird's nest fern has its brown heart with rolled-up young fronds.
+- Mended: palms lost their fronds in a gale; now only a few go in a storm or a hurricane. Snow could stay behind after it was switched off.
+
 ## 1.1.053
 
 MOT Flora: tree sway from measured trees.

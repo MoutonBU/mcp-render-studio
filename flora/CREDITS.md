@@ -14,3 +14,7 @@ Licence of the CC BY pictures: https://creativecommons.org/licenses/by/4.0/
 ## Typeface
 
 Barlow and Barlow Semi Condensed, Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow), SIL Open Font License 1.1: https://openfontlicense.org
+
+## Lighter meshes
+
+meshoptimizer, Copyright (c) 2016-2026 Arseny Kapoulkine, MIT License: https://github.com/zeux/meshoptimizer

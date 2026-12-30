@@ -1,5 +1,5 @@
 // Weather on the plant: wet, drops, snow, dust and drought. Dust, wet and drought change the leaves that are drawn; snow and drops are real little shapes that lie on the leaves and branches, so they go along into every file.
-export const WE0={wet:0,dew:0,snow:0,dust:0,dry:0,low:0};
+export const WE0={rain:0,wet:0,dew:0,snow:0,dust:0,dry:0,low:0};
 const H=(i,k)=>((Math.imul(i*7+k*131+3,2654435761)^Math.imul(i+k*17,1597334677))>>>0)/4294967296,DUST=[.40,.30,.195],DRY=[.30,.215,.075],BRN=[.215,.125,.05];
 // list: as in season.js, after the season has been put on. The leaves wilt: they swing down round their foot and roll in
 export function leafWeather(list,w,{col,H:hg,needle}){const L=col||[.1,.2,.05];if(!(w.wet>0||w.dust>0||w.dry>0||w.low>0))return;const lim=(t,i)=>Math.min(30,t/Math.max(.004,L[i]));
