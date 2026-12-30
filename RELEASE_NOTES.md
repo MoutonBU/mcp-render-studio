@@ -1,3 +1,13 @@
+## 1.1.058
+
+MOT Flora, plant from a photo, more accurate:
+- Both edges of the trunk are followed one by one, so a trunk that is half in the sun and half in shade gets its full width, with its own foot.
+- Limbs in front of dark trees are now found: the program learns the colour of this tree's own wood from the photo. Treelines, lawns and trees behind are no longer taken for branches.
+- No more pinched trunks at the fork, false stubs, hooks or sawn-off limbs.
+- The leaves get the colour of the photo: the program compares its own picture with the photo and corrects the difference. The bark takes the tone of the photo too.
+- No leaves outside the outline of the photo, and none hanging in front of the bare trunk.
+- Palms, aloes, grasses and big-leaved plants: trees behind are cut away better, and the search for the right shape goes further.
+
 ## 1.1.057
 
 MOT Flora, plant from a photo, made again for accuracy:
