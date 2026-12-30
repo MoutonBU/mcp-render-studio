@@ -1,3 +1,13 @@
+## 1.1.052
+
+MOT Flora: wind for every kind of plant, and leaves that flutter in the exports.
+- Mended: limbs could swing too fast and too far in the wind, because each piece of a limb amplified the one before it. No limb tip outruns the wind any more, in the view and in the exports.
+- Palms: the trunk, every frond and the leaflets move by themselves.
+- Grasses, reeds, ferns and big leaves: every blade bows from its foot and swings at the beat of its own length. Grass follows field measurements: about once a second at 1 m, slower when taller.
+- Up to eight trees standing next to the plant now have limbs of their own that move, in the view and in the USD wind export.
+- Leaves in USD and GLB wind exports now flutter by themselves, by leaf kind and with the gusts.
+- Mended: in the USD wind export a piece of bark could still stretch between two limbs.
+
 ## 1.1.051
 
 MOT Flora: the wind by thickness of wood and by kind of leaf.

@@ -48,7 +48,17 @@ export function bioOf(latin,form,H,{decid=false,clear=0}={}){const n=latin||'',r
 
 // what the leaves do in the wind, by how they are built. tw: how often a leaf twists on its stalk (Hz), on: the wind that starts it (m/s), am: how far (radians), sw: how much it nods at its foot, st: how far it turns down the wind, roll: how far it rolls up in strong wind.
 // A leaf of 9 cm on a long stalk twists about 6 times a second (Tadrist et al. 2018); poplar canopies flicker 3 to 5 times a second; many broad leaves roll into a cone in strong wind, white oak leaves flutter hard instead (Vogel 1989). The other figures are our estimates.
-export function leafWind(latin,shape='',len=.09){const n=latin||'',f=cl(6*Math.pow(.09/Math.max(.008,len),.8),1.4,11),is=s=>G(s).test(n);
+// bl: for long blades, fronds and big leaves that bend as a whole. How often a blade of 1 m swings (Hz), how that falls with its length, how far it bends at 8 m/s (radians), and how much it twists.
+// Grass: wheat and oats of 1 m swing about once a second and maize of 2.5 m 0.7 times, damping about 10 per cent (Baker et al. 2014; Joseph et al.); barley ears about 0.5 times (honami study). The others are our estimates.
+const bladeWind=(n,shape,form)=>{if(form==='grass'||/^(Bambusa|Phyllostachys|Phragmites|Arundo|Typha|Cyperus|Juncus)/.test(n))return{bl:[1,.4,1.0,.35],say:'blades that bow with the gusts, about '+'once a second for a metre of length'};
+  if(/^(Agave|Aloe|Aloidendron|Aloiampelos|Yucca|Furcraea|Sansevieria|Dracaena trif|Haworthia|Gasteria|Crassula|Cotyledon|Kalanchoe|Echeveria|Aeonium|Sempervivum|Puya|Dasylirion|Encephalartos|Cycas|Dioon|Zamia|Macrozamia)/.test(n))return{bl:[3.2,.5,.045,.05],say:'thick stiff leaves that hardly move'};
+  if(/^(Strelitzia|Musa|Ensete|Ravenala|Heliconia)/.test(n)||/banana|paddle/.test(shape))return{bl:[.85,.5,.42,.55],say:'large blades that swing and twist slowly on a strong stalk'};
+  if(/frond/.test(shape))return{bl:[1.05,.5,.40,.30],say:'fronds that nod from the foot, with side leaves that tremble'};
+  if(/heart|arrow|cordate|monstera|trop/.test(shape))return{bl:[1.1,.5,.34,.60],say:'big blades that nod and turn on long stalks'};
+  return{bl:[1.5,.5,.36,.30],say:'long leaves that bend from the foot'}};
+export function leafWind(latin,shape='',len=.09,form='tree'){const n=latin||'',f=cl(6*Math.pow(.09/Math.max(.008,len),.8),1.4,11),is=s=>G(s).test(n);
+  if(form==='palm')return{tw:cl(5*Math.pow(.5/Math.max(.1,len),.5),2.5,8),on:1.2,am:.30,sw:.16,st:.32,roll:.10,say:'leaflets that rattle on fronds, each frond with its own swing'};
+  if(!/^(tree|shrub|mallee)$/.test(form)&&form!=='cactus'){const b=bladeWind(n,shape,form);return{tw:cl(b.bl[0]*2.2,1.5,7),on:1.5,am:b.bl[3]*.5,sw:0,st:.4,roll:0,...b}}
   if(shape==='needle'||/scale|awl/.test(shape)||is('Pinus|Picea|Abies|Cedrus|Cupressus|Hesperocyparis|Juniperus|Taxus|Araucaria|Casuarina|Allocasuarina|Larix|Tsuga|Pseudotsuga|Thuja|Sequoia|Sequoiadendron|Metasequoia|Taxodium|Cryptomeria|Tamarix'))return{tw:9,on:1.5,am:.05,sw:.05,st:.16,roll:0,say:'needles that hardly move by themselves'};
   if(is('Populus|Ficus religiosa'))return{tw:cl(f,3,5),on:.4,am:1.0,sw:.25,st:.6,roll:.35,say:'leaves on flat stalks that tremble in the lightest air'};
   if(/pinnate|bipinnate|fern/.test(shape)||is('Vachellia|Senegalia|Jacaranda|Delonix|Albizia|Tipuana|Peltophorum|Samanea|Schizolobium|Fraxinus|Juglans|Carya|Robinia|Gleditsia|Schinus|Melia|Khaya|Swietenia|Cedrela|Moringa|Enterolobium|Leucaena|Parkia'))return{tw:cl(f*.45,1.3,3.4),on:1.2,am:.20,sw:.30,st:.75,roll:.30,say:'feathered leaves that swing on their long rib'};
@@ -57,3 +67,7 @@ export function leafWind(latin,shape='',len=.09){const n=latin||'',f=cl(6*Math.p
   if(is('Quercus'))return{tw:f,on:1.6,am:.60,sw:.26,st:.55,roll:.12,say:'short-stalked lobed leaves that flutter hard'};
   if(is('Betula|Tilia|Celtis|Bauhinia|Cercis|Cercidiphyllum|Morus|Pyrus'))return{tw:f,on:.8,am:.65,sw:.32,st:.75,roll:.45,say:'thin leaves on slender stalks that flutter easily'};
   return{tw:f,on:1.3,am:.45,sw:.28,st:.70,roll:len>.1?.60:.45,say:'soft broad leaves that flutter, and roll up when it blows hard'}}
+
+// one leaf in the wind, for the exports: the same movement as in the live view. u: wind in m/s, t: seconds, ph: its own beat. Gives twist and nod in radians
+export function leafSwing(l,u,t,ph,len=1,whole=false){const T=6.28318530718,ss=(a,b,x)=>{x=cl((x-a)/(b-a),0,1);return x*x*(3-2*x)},fb=.5+.5*Math.sin(t*.9+ph*.37)*Math.sin(t*.53+ph*.21),own=.85+.3*(ph*.13-Math.floor(ph*.13));if(l.bl){const f=l.bl[0]*Math.pow(Math.max(.05,len),-l.bl[1])*own,g=Math.tanh(Math.pow(u/8,1.3));return[l.bl[3]*g*.5*Math.sin(T*f*1.6*t+ph*1.3)*fb,l.bl[2]*g*.45*(.35+.65*fb)*Math.sin(T*f*t+ph)]}
+  const on=ss(l.on,l.on*2+3,u),hard=ss(9,24,u),k=whole?.15:1;return[l.am*on*fb*(1-.6*hard*Math.min(1,l.roll*2))*Math.sin(T*l.tw*own*t+ph)*k,l.sw*Math.min(1.6,Math.pow(u/8,1.2))*(.35+.65*Math.sin(T*l.tw*.42*own*t+ph*1.7)*fb)*(whole?.35:1)]}
