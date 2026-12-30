@@ -149,7 +149,7 @@ Coprosma repens: elliptic 58x36 o e smooth #857d6d #3a7526 h:.05/0/.1 y:5
 Plumbago auriculata: obovate 46x17 s s smooth #8a8a5c #7a9f4d h:.15/0/.2 y:3.6
 Polygala myrtifolia: elliptic 36x11 s e smooth #857a68 #5f7f45 h:.05/0/.1 y:4
 Gymnosporia buxifolia: obovate 42x20 s e grey #6f665a #55783a h:.05/0/.5
-Protea repens: lanceolate 105x11 s e smooth #7b675a #5d8040 h:0/0/.6
+Protea repens: lanceolate 105x11 s e smooth #7b675a #5a7a48 h:0/0/.6
 Protea cynaroides: round 165x120 s e smooth #8f4a3c #4f7440 h:0/0/.7
 Protea neriifolia: lanceolate 145x26 s e smooth #7b675a #5f8245 h:0/0/.6
 Protea nitida: elliptic 135x45 s e furrow #b5afa2 #8ba192 h:0/0/.8
@@ -157,7 +157,7 @@ Protea caffra: elliptic 165x32 s e scale #3f3a35 #70906a h:.05/0/.9
 Protea eximia: ovate 85x52 s e smooth #7b675a #7f9a80 h:0/0/.5
 Leucospermum conocarpodendron: obovate 92x36 s e grey #6f665a #869a78 h:0/0/.6 y:4
 Leucospermum cordifolium: ovate 68x30 s e smooth #8a6a55 #64864c h:0/0/.4
-Leucadendron argenteum: lanceolate 140x20 s e smooth #9a948b #9dadA0 h:0/0/.6
+Leucadendron argenteum: lanceolate 140x20 s e smooth #9a948b #9db4b2 h:0/0/.6 y:5
 Dais cotinifolia: obovate 70x40 o d smooth #8d8374 #5a8a48 h:.15/0/.4
 Heteropyxis natalensis: lanceolate 95x31 s s peel #d2c9b8 #467a2c h:.35/0/.2
 Pappea capensis: elliptic 105x42 s s smooth #a8a297 #5e7c44 h:.15/0/.95

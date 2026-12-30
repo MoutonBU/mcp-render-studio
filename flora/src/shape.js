@@ -41,7 +41,7 @@ Paulownia tomentosa:.24 .56 2.2 2 11x10 | trunk=.44,n=9
 Catalpa bignonioides:.2 .52 2.3 2.1 10x10.5 | trunk=.4,n=9
 Berchemia zeyheri:.22 .56 2.2 2 7x6.5
 Leucosidea sericea:.08 .56 2 1.9 3.6x3.4 | wob=.3
-Sideroxylon inerme:.06 .5 2.6 2.7
+Sideroxylon inerme:.08 .48 2.9 2.5 7x10 | airy=.16,clump=.22,wob=.36,n=6,trunk=.22
 Olea europaea:.16 .5 2.3 2.3
 Olea:.15 .5 2.3 2.2
 Olea capensis:.15 .5 2.3 2.2 10x8
@@ -50,7 +50,7 @@ Podocarpus latifolius:.14 .46 2 2.3 10x9 | trunk=.42,fork=.55,main=5,clump=.5,wo
 Podocarpus henkelii:.06 .3 1.35 2.9 | trunk=.93,n=28,a0=84,a1=44
 Afrocarpus falcatus:.16 .5 2.1 2.3 16x11.5
 Harpephyllum caffrum:.15 .50 2.6 2.9 12x12 | airy=.12,clump=.55,trunk=.40,n=11,a0=60,a1=22,bend=.6,squash=1.3,up=.34,lobes=78,lobe=.165
-Ekebergia capensis:.17 .5 2.4 2.5 12x11.5
+Ekebergia capensis:.18 .52 2.7 2.6 12x11.5 | airy=.18
 Trichilia emetica:.14 .48 2.4 2.9 12x12
 Trichilia:.14 .47 2.4 2.9
 Celtis africana:.2 .52 2.3 2.2 12x12 | trunk=.42,n=12,a0=62,a1=28
@@ -72,7 +72,7 @@ Erythrina caffra:.2 .54 2.6 2.1 11x12.5 | trunk=.28,fork=.65,main=6,wob=.36,clum
 Erythrina lysistemon:.22 .56 2.4 2 8x8.5 | trunk=.28,fork=.65,main=5,wob=.36,clump=.45,airy=.6
 Erythrina:.22 .56 2.6 2
 Vachellia karroo:.16 .54 2.3 1.9 6.5x7.6 | trunk=.3,fork=.5,main=5,airy=.8,clump=.55,lay=.5,wob=.34,dense=.66
-Vachellia xanthophloea:.34 .50 2.6 2.7 14x15 | trunk=.30,fork=.7,main=7,airy=.8,clump=.8,lay=.95,dense=.72,wob=.3,a0=78,a1=34
+Vachellia xanthophloea:.40 .60 2.9 2.2 14x13 | trunk=.36,fork=.5,n=5,main=4,sub=5,airy=.8,clump=.8,lay=.95,dense=.72,wob=.3,a0=60,a1=30
 Vachellia tortilis:.78 .4 2.4 4 5.5x10 | trunk=.3,fork=.8,main=6,airy=.8,clump=.55,lay=1,dense=.7,wob=.3,hem=.03
 Vachellia erioloba:.24 .54 2.6 2.1 | bend=-.15
 Vachellia sieberiana:.6 .42 2.5 3 | trunk=.3,fork=.7,main=6,airy=.75,clump=.4,lay=1,dense=.8,wob=.3,hem=.08
@@ -94,7 +94,7 @@ Dodonaea:.02 .48 2.1 2.7
 Syzygium cordatum:.18 .5 2.5 2.5
 Syzygium paniculatum:.06 .38 1.7 2.9 9x5.5
 Syzygium:.12 .46 2.1 2.5
-Leucadendron argenteum:.12 .42 1.7 2.4 | trunk=.7,n=16,a0=44,a1=24
+Leucadendron argenteum:.16 .40 1.8 2.3 7x4.4 | trunk=.7,n=13,a0=46,a1=26,airy=.22,clump=.5
 Leucadendron:.02 .56 2.3 2.2
 Leucospermum conocarpodendron:.1 .5 2.8 2.8
 Leucospermum cordifolium:.02 .38 2.1 2.6 1.3x1.8

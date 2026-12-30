@@ -1,3 +1,12 @@
+## 1.1.055
+
+MOT Flora:
+- Tree from a photo: the cut-out step is new. It finds the trunk first and then the crown, so the hills and trees behind stay out. The new tree takes over the outline, the trunk line and thickness, the main limbs that show, and the gaps. Limbs that the photo does not show are grown towards the leaf masses at a natural angle, and taper to their tips.
+- Simple screen: the tabs and view buttons used most stay in sight, the others wait behind More. Long panels fold. From a photo is at the top. One click for Dry, Raining, After rain, Snow, Dusty or Drought.
+- USD with wind: Houdini no longer draws the bones as white wedges over the plant.
+- African trees: new outlines for fever tree, white milkwood, silver tree and Cape ash, silver leaves on the silver tree, and long hanging fruit on the sausage tree.
+- Mended: the word Growing could stay in view after a tree was grown from a photo.
+
 ## 1.1.054
 
 MOT Flora:
