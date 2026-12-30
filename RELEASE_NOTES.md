@@ -1,3 +1,12 @@
+## 1.1.059
+
+MOT Flora, plant from a photo:
+- A new way to find the trunk, made on real photos: everything that does not look like what stands beside it at the same height. The full width, the lean and the foot are right on patchy bark, in half sun and in front of dark trees.
+- A trunk no longer turns thin where it goes in among the leaves; it thins out little by little, and forks low down in the photo are kept.
+- The light tops of the leaf clumps and the dark hollows between them stand where they stand in the photo.
+- Branches that run from one crossing to the next are found too.
+- The bark is compared with the photo and corrected, as the leaves already were.
+
 ## 1.1.058
 
 MOT Flora, plant from a photo, more accurate:
