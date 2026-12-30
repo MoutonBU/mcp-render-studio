@@ -1,3 +1,13 @@
+## 1.1.057
+
+MOT Flora, plant from a photo, made again for accuracy:
+- Two photos of the same tree can be used: one with leaves for the outline, the gaps, the leaves and the colour, and one without leaves for the trunk and every branch that shows, with its thickness. One photo is enough.
+- What is measured stays as measured: the lean and thickness of the trunk, the place and the bends of the limbs. Seen from where the photo was taken, each branch stands where it stands in the photo.
+- The trunk is found at several widths and the clearest one is used, also when it is pale or half in the sun. A second stem from the same foot is taken over.
+- Any plant, not only trees: palms, grasses, aloes, ferns and big-leaved plants are looked up in the plant list, with their own leaves, and their height, spread, droop and number of leaves are fitted to the photo.
+- Flowers in the photo switch the flowers of the species on.
+- New: Draw limb, to add a branch that was missed; Erase takes one away. Stand where the photo was taken, and a slider that lays the photo over the tree.
+
 ## 1.1.056
 
 MOT Flora, tree from a photo:
