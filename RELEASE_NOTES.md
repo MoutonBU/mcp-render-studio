@@ -1,3 +1,14 @@
+## 1.1.051
+
+MOT Flora: the wind by thickness of wood and by kind of leaf.
+- Every main limb now moves by itself, by its own length, thickness and wood. A thick bough hardly bends and swings slowly. A long thin branch bends far. Twigs quiver fast.
+- A side branch rides on the branch that carries it, as in a real tree.
+- Leaves move by their kind: poplar leaves tremble on flat stalks, willow and gum leaves stream with the wind, feathered leaves swing on their rib, stiff leaves stay calm until it blows, needles only shiver, and soft broad leaves roll up in strong wind.
+- Stop the mouse on the Wind button to read how the leaves of this plant move.
+- Breeze, storm and hurricane exports use the same thickness rules. Leaves in an export move with their twig, without their own flutter.
+- Mended: where two limbs run close together, a piece of bark could stretch from one to the other in the wind. This is also mended in the exports.
+- Grasses, palms and the neighbouring trees keep the earlier wind.
+
 ## 1.1.050
 - MOT Flora, growing: a new growth simulation that follows how each kind of plant lives. Its own number of years and growth curve, bursts of growth, young crowns that are shed as the crown rises, limbs that settle under their weight, wood that thickens with age, palms that first build a crown and then a stem, bamboo culms that shoot up in one season, tufts that widen from the rim.
 - MOT Flora, growing: the years now come from measured trees where there are any, of the species or its genus: 14 487 street and park trees of the USDA Urban Tree Database, savanna saplings in Hluhluwe-iMfolozi, camelthorns in the Kalahari, South African pine plantations and UK yield tables. The bar's tooltip names the source, or says it is an estimate.

@@ -1,7 +1,7 @@
 // The wind in the live view. Not a set of sine waves laid over the plant, but the plant answering a real wind: gusts with the energy fall of measured wind pass through the crown from the windward side,
 // and the trunk and twenty-four groups of limbs (eight directions, three heights) are damped springs that are pushed by the air at their own place, and shaken by the trunk that carries them.
 // The trunk swings by the rule for its height, thickness and wood; leaves add damping (8.6 per cent in leaf against 3.9 bare, measured on trees by Jackson et al. 2019) and slow the swing by about a fifth.
-import{freqOf}from'./moving.js';
+import{freqOf}from'./moving.js';import{lawsOf}from'./bend.js';
 const cl=(v,a,b)=>v<a?a:v>b?b:v,TAU=6.28318530718,rnd=s=>{let a=(s*2654435761)>>>0||1;return()=>{a=(a+0x6D2B79F5)|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}};
 export const AZ=8,LV=3,speedOf=w=>w<=0?0:16*Math.pow(w,1.15);
 export function airflow(U){const K=44,R=rnd(41),W=[[],[]];for(const l of W)for(let k=0;k<K;k++){const f=.018*Math.pow(160,k/(K-1));l.push([f,R()*TAU,R()])}
@@ -20,11 +20,29 @@ export function airflow(U){const K=44,R=rnd(41),W=[[],[]];for(const l of W)for(l
         st.vx[i]+=(w*w*(fx-st.x[i])-2*z*w*st.vx[i]-ax*1.5)*h;st.x[i]+=st.vx[i]*h;st.vy[i]+=(w*w*1.12*(fy-st.y[i])-2*z*w*st.vy[i]-ay*1.5)*h;st.y[i]+=st.vy[i]*h;st.vz[i]+=(w*w*(fv-st.z[i])-2*z*w*st.vz[i])*h;st.z[i]+=st.vz[i]*h}}
     U.uTk.value.set(cl(st.x[T],-.45,.45)*H,cl(st.y[T],-.3,.3)*H,Rc,out.u);const L=Math.max(.05,Rc);for(let i=0;i<n;i++)U.uLm.value[i].set(cl(st.x[i],-.5,bio.kind==='palm'?.78:.5)*L,cl(st.z[i],-.4,.4)*L,cl(st.y[i],-.4,.4)*L);
     U.uFw.value=bio.flutter*cl(.05+.30*Math.pow(out.u/9,.8),0,.62);U.uLe.value=cl((out.u-4)/26,0,.7)*(bio.conifer?.4:1)}
-  return{step,out,speedOf}}
+  // ---- the limbs by themselves: every bone is a damped spring with the bend and the swing of its own thickness and length, pushed by the gust at its own place and shaken by the limb that carries it
+  let sk=null;function limbs(B,o){if(!B){sk=null;U.uBn.value=0;return}const m=B.bones.length;sk={B,m,s:new Float64Array(m*6),a:new Float64Array(m*2),q:new Float64Array(m*4),t:new Float64Array(m*3),last:NaN,key:''}}
+  const NG=16,gs=new Float64Array(NG),gc=new Float64Array(NG),at=(g,x)=>{x=cl((x+1.25)/2.5,0,1)*(NG-1);const i=Math.min(NG-2,Math.floor(x));return g[i]+(g[i+1]-g[i])*(x-i)};
+  const gusts=(t,u0,I,Rc)=>{for(let k=0;k<NG;k++){const lag=(k/(NG-1)*2.5-1.25)*Rc/Math.max(1.5,u0);gs[k]=Math.max(0,u0*(1+I*blow(0,t-lag,u0)));gc[k]=u0*I*.75*blow(1,t-lag,u0)}};
+  function limbStep(t,o){const u0=speedOf(o.wind),I=.27*(.35+1.3*o.gust),{B,m,s,a,q,t:tr}=sk,leafy=!!o.leafy,Rc=o.R,key=[o.dx,o.dz,leafy,o.D,o.bio.name].join();if(sk.key!==key){sk.key=key;const f0=freqOf(o.D,B.H,Rc*2,o.bio.stiff)*(leafy?1:1.19),L=lawsOf(B,{D:o.D,R:Rc,bio:o.bio,leafy,f0}),R=rnd(77);sk.b=B.bones.map((e,i)=>{let x=e.e[0]-e.p[0],y=e.e[1]-e.p[1],z=e.e[2]-e.p[2];const l=Math.hypot(x,y,z)||1;x/=l;y/=l;z/=l;const wx=o.dx,wz=o.dz;/* across the wind and the limb */let ax=y*wz,ay=z*wx-x*wz,az=-y*wx;const fl=Math.hypot(ax,ay,az);ax+=wz*.25;az-=wx*.25;let n=Math.hypot(ax,ay,az)||1;ax/=n;ay/=n;az/=n;let ux=-z,uz=x;n=Math.hypot(ux,uz);if(n<.2){ux=-wz;uz=wx;n=1}ux/=n;uz/=n;return{par:e.par,p:e.p,a1:[ax,ay,az],a2:e.trunk?[wx,0,wz]:[ux,0,uz],a3:[x,y,z],om:TAU*L[i].f*(e.trunk?1:.94+.12*R()),soft:L[i].soft*(e.trunk?1.25:1.7)*(.35+.65*fl),side:L[i].soft*1.15*(e.trunk?.6:1),lim:e.trunk?.17:1.05/Math.sqrt(e.n),hz:Math.pow(Math.max(.15,e.e[1])/10,.2),lag:(e.e[0]*wx+e.e[2]*wz)/Rc,z:(e.trunk?.03:.05)+(leafy?.045:0)*(e.trunk?.7:1),k:e.par>=0&&!e.trunk?(B.bones[e.par].trunk?1.5:.6):0,tw:(R()-.5)*1.2}})}
+    const ex=2-.6*o.bio.vogel;let from=sk.last;if(!(t>=from)||t-from>1.2){s.fill(0);from=t-4}sk.last=t;const T0=t-from;if(T0>0){const parts=Math.max(1,Math.ceil(T0/.05));for(let c=0;c<parts;c++){const t1=from+T0*(c+1)/parts;gusts(t1,u0,I,Rc);const n=Math.max(1,Math.ceil(T0/parts*130)),h=T0/parts/n;for(let e=0;e<n;e++)for(let i=0;i<m;i++){const b=sk.b[i],j=i*6,u=at(gs,b.lag)*b.hz,v=at(gc,b.lag)*b.hz,S=(x,L)=>L*Math.tanh(x/L),z=b.z+.0035*u,to=S(b.soft*Math.pow(u/8,ex),b.lim),tc=S(b.side*Math.sign(v)*Math.pow(Math.abs(v)/5,1.3),b.lim*.6),w=b.om,p=b.par;
+          const aw=Math.min(w*h,.9)/h;/* never faster than the step can follow */const ax=aw*aw*(to-s[j])-2*z*aw*s[j+1]-(b.k?a[p*2]*b.k:0),ay=aw*aw*1.1*(tc-s[j+2])-2*z*aw*s[j+3]-(b.k?a[p*2+1]*b.k:0),az=aw*aw*1.4*(tc*b.tw-s[j+4])-2*z*aw*s[j+5];a[i*2]=cl(ax,-60,60);a[i*2+1]=cl(ay,-60,60);s[j+1]+=ax*h;s[j]+=s[j+1]*h;s[j+3]+=ay*h;s[j+2]+=s[j+3]*h;s[j+5]+=az*h;s[j+4]+=s[j+5]*h}}}
+    // from limb to limb outwards
+    const D=U.tBn.value.image.data;for(let i=0;i<m;i++){const b=sk.b[i],j=i*6,L=b.lim,x=cl(s[j],-L,L*1.15),y=cl(s[j+2],-L,L),z=b.par<0||b.k===0?0:cl(s[j+4],-L,L),rx=b.a1[0]*x+b.a2[0]*y+b.a3[0]*z,ry=b.a1[1]*x+b.a2[1]*y+b.a3[1]*z,rz=b.a1[2]*x+b.a2[2]*y+b.a3[2]*z,an=Math.hypot(rx,ry,rz),k=an>1e-9?Math.sin(an/2)/an:.5,X=rx*k,Y=ry*k,Z=rz*k,W=Math.cos(an/2),o4=i*4,o3=i*3,p=b.par;let a0=0,b0=0,c0=0,d0=1,P0=0,P1=0,P2=0;if(p>=0){a0=q[p*4];b0=q[p*4+1];c0=q[p*4+2];d0=q[p*4+3];const v=b.p,tx=2*(b0*v[2]-c0*v[1]),ty=2*(c0*v[0]-a0*v[2]),tz=2*(a0*v[1]-b0*v[0]);P0=v[0]+d0*tx+b0*tz-c0*ty+tr[p*3];P1=v[1]+d0*ty+c0*tx-a0*tz+tr[p*3+1];P2=v[2]+d0*tz+a0*ty-b0*tx+tr[p*3+2]}else{P0=b.p[0];P1=b.p[1];P2=b.p[2]}
+      const q0=d0*X+a0*W+b0*Z-c0*Y,q1=d0*Y-a0*Z+b0*W+c0*X,q2=d0*Z+a0*Y-b0*X+c0*W,q3=d0*W-a0*X-b0*Y-c0*Z,v=b.p,tx=2*(q1*v[2]-q2*v[1]),ty=2*(q2*v[0]-q0*v[2]),tz=2*(q0*v[1]-q1*v[0]);q[o4]=q0;q[o4+1]=q1;q[o4+2]=q2;q[o4+3]=q3;tr[o3]=P0-(v[0]+q3*tx+q1*tz-q2*ty);tr[o3+1]=P1-(v[1]+q3*ty+q2*tx-q0*tz);tr[o3+2]=P2-(v[2]+q3*tz+q0*ty-q1*tx);D.set([q0,q1,q2,q3,tr[o3],tr[o3+1],tr[o3+2],0],i*8)}
+    D.set([0,0,0,1,0,0,0,0],255*8);U.tBn.value.needsUpdate=true;U.uBn.value=Math.min(1,U.uBn.value+(T0>1.2?1:Math.max(0,T0)*1.5))}
+  // the wind at every place along its way through the crown, for twigs and leaves
+  const air=(t,o)=>{const u0=speedOf(o.wind);if(!(u0>.05)){U.uGs.value.fill(0);return}gusts(t,u0,(o.bio.kind==='grass'?.40:.27)*(.35+1.3*o.gust),o.R);for(let k=0;k<NG;k++)U.uGs.value[k]=gs[k]};
+  const step0=(t,o)=>{step(t,o);if(!(o.wind>0)){U.uBn.value=0;U.uGs.value.fill(0);if(sk)sk.last=NaN;return}air(t,o);if(sk&&o.whole)limbStep(t,o);else U.uBn.value=0};
+  return{step:step0,limbs,get sk(){return sk},out,speedOf}}
 // what a point of the plant does: x along the wind, y up, z across
-export const SWAY=`uniform float uGu,uT,uW,uH,uF,uFr,uPm,uFw,uLe;uniform vec3 uD,uC;uniform vec4 uTk;uniform vec3 uLm[24];vec3 limbAt(float a,int l){float f=a*8.;int i=int(floor(f));f-=floor(f);f=f*f*(3.-2.*f);return mix(uLm[l*8+(i&7)],uLm[l*8+((i+1)&7)],f);}
+export const SWAY=`uniform float uGu,uT,uW,uH,uF,uFr,uPm,uFw,uLe;uniform vec3 uD,uC;uniform vec4 uTk;uniform vec3 uLm[24];uniform sampler2D tBn;uniform float uBn,uGs[16];uniform vec4 uLa,uLb;attribute vec4 aBn,aTw;
+/* the wind in m/s where a point stands */float gustAt(vec3 p){float x=clamp((dot(p.xz,uD.xz)/max(.05,uTk.z)+1.25)/2.5,0.,1.)*15.;int i=int(min(14.,floor(x)));return mix(uGs[i],uGs[i+1],x-float(i))*pow(clamp(p.y/10.,.03,4.),.16);}
+vec3 boneAt(vec3 p,float i){int k=int(i+.5)*2;vec4 q=texelFetch(tBn,ivec2(k,0),0);return p+2.*cross(q.xyz,cross(q.xyz,p)+q.w*p)+texelFetch(tBn,ivec2(k+1,0),0).xyz;}
+/* a shoot too fine for a bone: it leans with the gust and swings at its own rate, in waves that swell and die down */vec3 shoot(vec3 p,vec2 a,float u,vec3 c){if(a.x<=0.)return vec3(0.);float g=pow(u/8.,uLb.w),s=a.x*2.6*tanh(g/2.6),h=fract(a.y*41.37)*6.2832,w=6.2832*a.y*uT,e=.55+.45*sin(uT*(.6+.25*a.y)+h*3.);vec3 d=uD*(s*.75+s*.42*e*sin(w+h))+c*s*.34*e*sin(w*1.07+h*2.1);d.y+=s*.26*e*sin(w*.95+h*3.3)-s*s*.35/max(.05,a.x*3.);return d;}
+vec3 limbAt(float a,int l){float f=a*8.;int i=int(floor(f));f-=floor(f);f=f*f*(3.-2.*f);return mix(uLm[l*8+(i&7)],uLm[l*8+((i+1)&7)],f);}
 /* the fronds of a palm nod and swing, each in its own time, most at the tip */vec3 frondSway(vec3 p){float d=length(p.xz-uC.xz),q=clamp(d/uPm,0.,1.3),a=atan(p.x-uC.x,p.z-uC.z),k=sin(a*3.)*2.1+sin(a*7.+1.)*1.3;vec2 t=vec2(cos(a),-sin(a));float n=q*q*min(1.,uTk.w/13.)*uPm;return vec3(t.x*sin(uT*1.2+k-q*1.4)*n*.06,(sin(uT*1.6+k*1.7-q*1.6)+.4*sin(uT*3.1+k-q*2.4))*n*.055,t.y*sin(uT*1.2+k-q*1.4)*n*.06);}
-vec3 sway(vec3 p){
+vec3 swayAll(vec3 p){
 #ifdef STILL
 return vec3(0.);
 #endif
@@ -32,4 +50,9 @@ if(uTk.w<=0.)return vec3(0.);vec3 c=vec3(-uD.z,0.,uD.x);float h=clamp(p.y/uH,0.,
 float r=length(p.xz),q=clamp(r/max(.05,uTk.z),0.,1.25),a=r<1e-4?0.:fract(atan(p.z,p.x)/6.2831853+1.),v=clamp((h-.22)/.36,0.,1.999);int l=int(v);v-=float(l);v=v*v*(3.-2.*v);vec3 m=mix(limbAt(a,l),limbAt(a,l+1),v)*pow(q,1.45);vec3 s=uD*m.x+c*m.z;s.y=m.y-dot(s,s)/max(.4,r)*.35;
 /* the thin wood at the end of the limbs is quicker than the limb: neighbours still go together */float k=2.2/max(2.,uH),e=uT*4.6-dot(p.xz,uD.xz)*k*3.;s+=(uD*sin(e+p.y*k*2.1)+c*.8*sin(e*.83+p.y*k*1.9+dot(p.xz,c.xz)*k*2.)+vec3(0.,.8,0.)*sin(e*1.17+r*k*2.6))*min(uTk.z,3.5)*.0075*min(1.6,uTk.w/8.)*q;
 return b+s+(uPm>0.?frondSway(p):vec3(0.));}
+vec3 sway(vec3 p){
+#ifdef STILL
+return vec3(0.);
+#endif
+if(uBn<=0.||aBn.w>.5||uTk.w<=0.)return swayAll(p);float u=gustAt(p);vec3 c=vec3(-uD.z,0.,uD.x),q=mix(boneAt(p,aBn.x),boneAt(p,aBn.y),aBn.z)-p+shoot(p,aTw.xy,u,c)+shoot(p,aTw.zw,u,c);return uBn>=1.?q:mix(swayAll(p),q,uBn);}
 `;
