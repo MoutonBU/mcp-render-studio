@@ -1,3 +1,11 @@
+## 1.1.056
+
+MOT Flora, tree from a photo:
+- The crown now grows with the same rules as every other tree here, inside the outline of the photo, and leaves the sky gaps open. The heavy, knobbly limbs are gone.
+- The trunk keeps its lean and thickness, also when one side stands in the sun. Clear main limbs are taken over.
+- Better cut-out when other trees stand behind. A light strip of ground under the crown no longer counts as leaves.
+- Leaf colour is read from the lit, green parts of the photo.
+
 ## 1.1.055
 
 MOT Flora:
