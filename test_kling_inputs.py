@@ -53,8 +53,17 @@ class KlingInputs(unittest.TestCase):
                 self.body(v, vids=[b"clip"])
             upload.assert_not_called()
 
+    def test_45_reference_pictures(self):
+        name = cloud_catalog.pretty("kling/kling-4.5-preview")
+        self.assertEqual(models.ref_caps(models.VIDEO_MODELS[name]), (9, 0, 0))
+        mid, body = models.video_body(name, "Put the chair of picture 2 in picture 1", refs=[b"a", b"b", b"c"], res="480p", ratio="16:9")
+        self.assertEqual([i["type"] for i in body["contents"]], ["prompt"] + ["refer_image"] * 3)
+        self.assertEqual([i["id"] for i in body["contents"][1:]], ["image1", "image2", "image3"])
+        self.assertEqual(body["contents"][0]["text"], "Put the chair of @image2 in @image1\nUse @image3 as reference.")
+        self.assertEqual(body["settings"]["aspect_ratio"], "16:9")
+
     def test_unsupported(self):
-        for version, args in [("4.0-flash", dict(last=b"x")), ("4.5-preview", dict(refs=[b"x"])),
+        for version, args in [("4.0-flash", dict(last=b"x")), ("4.5-preview", dict(refs=[b"x"] * 10)), ("4.5-preview", dict(refs=[b"x"], first=b"y")), ("4.5-preview", dict(vids=[b"x"])),
                               ("4.0", dict(auds=[b"x"])), ("4.0", dict(vids=[b"x"] * 6))]:
             with self.assertRaises(models.CloudError):
                 self.body(version, **args)

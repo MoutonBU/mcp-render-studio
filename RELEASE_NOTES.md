@@ -1,3 +1,10 @@
+## 1.1.063
+
+Kling 4.5 Preview: reference to video.
+- Connect up to 9 pictures and choose References. Type @ in the prompt to name a picture. A picture you do not name is still sent along as a reference.
+- Kling takes a start / end frame or reference pictures, not both. Reference clips still need Kling 4.0.
+- The 480p draft and its 1080p final work with references too, at the same price per second.
+
 ## 1.1.062
 
 Newest AI models, checked against the live lists of OpenRouter and Comfy on 1 January 2027.

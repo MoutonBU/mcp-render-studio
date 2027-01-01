@@ -4,6 +4,7 @@ quote (/estimate) and the real run send exactly the same thing. Every field name
 import base64
 import math
 import random
+import re
 
 
 class CloudError(Exception):
@@ -536,6 +537,15 @@ def _num(f, v):
     return str(v) if f.get("t") == "string" else v
 
 
+def kling_names(prompt, n):
+    """Kling 4.5 links a picture to the words by @image1, @image2 ... The cards write "picture 1": that becomes the name, and a picture nobody mentions is added at the end."""
+    def name(m):
+        return "@image%d" % int(m.group(1)) if 1 <= int(m.group(1)) <= n else m.group(0)
+    prompt = re.sub(r"(?:@|\b)(?:picture|image)[ _]?(\d+)\b", name, prompt or "", flags=re.I)
+    left = ["@image%d" % i for i in range(1, n + 1) if not re.search(r"@image%d\b" % i, prompt)]
+    return (prompt + "\n" if prompt else "") + "Use %s as reference." % ", ".join(left) if left else prompt
+
+
 def kling_contents_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res):
     """Comfy Kling 4 uses either a top-level prompt or typed contents, never both."""
     import link_host
@@ -543,8 +553,15 @@ def kling_contents_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, r
         raise CloudError("Kling 4 does not accept audio files.")
     if last is not None and not sp["frames"]:
         raise CloudError("Kling 4.0 Flash takes only a start frame.")
-    if (refs or vids) and not sp["refs"]:
-        raise CloudError("Use Start frame or Start + end frame for Kling 4.5 Preview.")
+    named = sp["id"] == "kling/kling-4.5-preview"           # 4.5 Preview: every reference picture has a name that the prompt must use
+    if named and vids:
+        raise CloudError("Kling 4.5 Preview takes reference pictures, not clips. Use Kling 4.0 for a reference video.")
+    if named and refs and (first is not None or last is not None):
+        raise CloudError("Kling 4.5 Preview takes a start / end frame or reference pictures, not both.")
+    if named and len(refs) > 9:
+        raise CloudError("Kling 4.5 Preview takes up to 9 reference pictures.")
+    if named and refs:
+        prompt = kling_names(prompt, len(refs))
     frames = [(kind, img) for kind, img in (("first_frame", first), ("last_frame", last)) if img is not None]
     if len(refs) + len(frames) > 10 or len(vids) > 5:
         raise CloudError("Kling 4.0 accepts up to 10 pictures including frames and 5 reference videos.")
@@ -559,7 +576,7 @@ def kling_contents_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, r
         return sp["id"], {"prompt": prompt, "settings": settings}
     items = [{"type": "prompt", "text": prompt or "Add gentle motion."}]
     items.extend({"type": kind, "url": uri(img)} for kind, img in frames)
-    items.extend({"type": "refer_image", "url": uri(img)} for img in refs)
+    items.extend(dict({"type": "refer_image", "url": uri(img)}, **({"id": "image%d" % i} if named else {})) for i, img in enumerate(refs, 1))
     for clip in vids:
         # Estimates run outside the upload context and must never upload media.
         url = link_host.upload(clip, ext="mp4", mime="video/mp4") if link_host.active() else "https://example.com/reference.mp4"
