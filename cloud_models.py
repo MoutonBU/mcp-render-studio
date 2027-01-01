@@ -91,6 +91,12 @@ RENAMED = {                                         # names in saved cards -> wh
     "Gemini 3.1 Flash Lite Image (OpenRouter)": "Nano Banana 2 Lite (cloud)",
     "Seedance 2.6 (OpenRouter)": "Seedance 2.6", "Seedance 2.6 Flash (OpenRouter)": "Seedance 2.6 Flash",
     "Grok Imagine Video 1.5 Lite (OpenRouter)": "Grok Imagine Video 1.5 Lite",
+    "Wan2.7 r2v (wan)": "Wan 2.7", "Kling 4.5 Preview": "Kling 4.5 preview (kling)",
+    **{"Happyhorse %s %s (wan)" % (v, k): "HappyHorse " + v for v in ("1.0", "1.1") for k in ("i2v", "t2v", "r2v")},
+    **{"HappyHorse %s (OpenRouter)" % v: "HappyHorse " + v for v in ("1.0", "1.1")},
+    "HappyWan (OpenRouter)": "Happywan (wan)", "HappyWan Prime (OpenRouter)": "Happywan prime (wan)",
+    "Wan 3.0 (OpenRouter)": "Wan3.0 video (wan)", "Wan 3.0 Prime (OpenRouter)": "Wan3.0 video prime (wan)",
+    "FLUX 3.1 Video (OpenRouter)": "Flux 3.1 video (bfl)", "Muse Video 2 (OpenRouter)": "Muse video 2.0 (meta)", "H3 (OpenRouter)": "MiniMax H3 (cloud)",
     "V7 (pixverse)": "PixVerse V7, text only", "V6 max (pixverse)": "PixVerse V6 Max, text only",
 }
 
@@ -344,7 +350,9 @@ VIDEO_MODELS = {                                    # name shown -> spec (id / i
     "Veo 3.1 Fast": dict(id="veo/veo-3.1-fast-generate-001", fam="veo", durs=(4, 6, 8), ress=("720p", "1080p", "4k"), ratios=("16:9", "9:16"), frames=True, refs=True),
     "Veo 3.1": dict(id="veo/veo-3.1-generate-001", fam="veo", durs=(4, 6, 8), ress=("720p", "1080p", "4k"), ratios=("16:9", "9:16"), frames=True, refs=True),
     "Veo 3.1 Lite": dict(id="veo/veo-3.1-lite-generate-001", fam="veo", durs=(4, 6, 8), ress=("720p", "1080p"), ratios=("16:9", "9:16"), frames=True, refs=True),
-    "Wan 2.7": dict(id="wan/wan2.7-i2v", id_t2v="wan/wan2.7-t2v", fam="wan", durs=(5, 10), ress=("720P", "1080P"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4"), frames=False, refs=False),
+    "Wan 2.7": dict(id="wan/wan2.7-i2v", id_t2v="wan/wan2.7-t2v", id_r2v="wan/wan2.7-r2v", fam="wanmedia", durs=rng(2, 15), ress=("720P", "1080P"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4"), frames=True, refs=True, mi=5, mv=3, ma=0),
+    "HappyHorse 1.1": dict(id="wan/happyhorse-1.1-i2v", id_t2v="wan/happyhorse-1.1-t2v", id_r2v="wan/happyhorse-1.1-r2v", fam="wanmedia", durs=rng(3, 15), ress=("720P", "1080P", "480P"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4"), frames=False, refs=True, mi=9, mv=0, ma=0),
+    "HappyHorse 1.0": dict(id="wan/happyhorse-1.0-i2v", id_t2v="wan/happyhorse-1.0-t2v", id_r2v="wan/happyhorse-1.0-r2v", fam="wanmedia", durs=rng(3, 15), ress=("720P", "1080P"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4"), frames=False, refs=True, mi=9, mv=0, ma=0),
     "Wan 2.6": dict(id="wan/wan2.6-i2v", id_t2v="wan/wan2.6-t2v", fam="wan", durs=(5, 10), ress=("720P", "1080P"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4"), frames=False, refs=False),
     "Grok Imagine Video": dict(id="xai/grok-imagine-video", fam="grok", durs=(5, 8, 10), ress=("720p", "480p"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"), frames=False, refs=True),
     "Grok Imagine Video 1.5": dict(id="xai/grok-imagine-video-1.5", fam="grok", durs=(5, 8, 10), ress=("720p", "1080p", "480p"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"), frames=False, refs=True),
@@ -365,7 +373,7 @@ def current_name(name, known):
     return name if name in known else RENAMED.get(name, name)
 
 
-VIDEO_STATIC_IDS = {v[k] for v in VIDEO_MODELS.values() for k in ("id", "id_t2v") if v.get(k)}
+VIDEO_STATIC_IDS = {v[k] for v in VIDEO_MODELS.values() for k in ("id", "id_t2v", "id_r2v") if v.get(k)}
 
 
 def ref_caps(sp):
@@ -399,7 +407,7 @@ def video_body(name, prompt, first=None, last=None, refs=None, dur=5, ratio="16:
         return sp["id"], {"prompt": prompt}                     # an OpenRouter-only model: its real request is made by openrouter.py
     if fam == "auto":
         return auto_video_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res, sound)
-    if fam == "happywan":
+    if fam in ("happywan", "wan3"):
         return happywan_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res, sound)
     if first is None and not prompt and not refs and not vids:
         raise CloudError("Write a prompt first (or connect a start picture).")
@@ -447,6 +455,25 @@ def video_body(name, prompt, first=None, last=None, refs=None, dur=5, ratio="16:
             inst["referenceImages"] = [{"image": {"bytesBase64Encoded": b64(r), "mimeType": "image/png"}, "referenceType": "asset"} for r in refs[:3]]
         return mid, {"instances": [inst], "parameters": {"aspectRatio": ratio if ratio in ("16:9", "9:16") else "16:9", "durationSeconds": int(dur), "resolution": res,
                                                          "sampleCount": 1, "generateAudio": bool(sound)}}
+    if fam == "wanmedia":                                   # Wan 2.7 and HappyHorse: a model of its own for a start picture, for references and for words alone; pictures go in one list
+        media = []
+        if refs or vids:
+            mid = sp["id_r2v"]
+            pics = ([first] if first is not None else []) + refs
+            media = [{"type": "reference_image", "url": uri(x)} for x in pics[:sp["mi"]]] + [{"type": "reference_video", "url": _clip_link(x)} for x in vids[:max(0, sp["mi"] - len(pics))]]
+        elif first is not None:
+            media = [{"type": "first_frame", "url": uri(first)}] + ([{"type": "last_frame", "url": uri(last)}] if last is not None else [])
+        inp = {"prompt": prompt or "Gently animate this picture."}
+        if media:
+            inp["media"] = media
+        par = {"resolution": res, "duration": min(int(dur), 10) if mid == "wan/wan2.7-r2v" else int(dur), "watermark": False}
+        if "wan2.7" in mid:
+            par["prompt_extend"] = True
+            if not media:
+                par["size"] = WAN_SIZE.get(res, WAN_SIZE["720P"]).get(ratio, "1280*720")
+        elif first is None:
+            par["ratio"] = ratio
+        return mid, {"input": inp, "parameters": par}
     if fam == "wan":
         inp = {"prompt": prompt}
         par = {"resolution": res, "duration": int(dur), "prompt_extend": True, "watermark": False}
@@ -584,10 +611,16 @@ def kling_contents_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, r
     return sp["id"], {"contents": items, "settings": settings}
 
 
+def _clip_link(data, ext="mp4", mime="video/mp4"):
+    """A clip or sound as a web link, kept in your own Comfy account. A price question never uploads anything."""
+    import link_host
+    return link_host.upload(data, ext=ext, mime=mime) if link_host.active() else "https://example.com/reference." + ext
+
+
 def happywan_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res, sound):
     """HappyWan / HappyWan Prime: one `media` list (first_frame, last_frame, reference_image, reference_video, reference_audio). A start / end frame cannot be mixed with
     references in one request, so any reference picture, clip or sound makes it a reference run (the start picture then joins the reference pictures)."""
-    import link_host
+    hw = "happywan" in sp["id"]                             # Wan 3.0 takes the same list, but sounds only as a link and no task name
     refs, vids, auds = list(refs or []), list(vids or []), list(auds or [])
     media, task = [], "auto"
     if refs or vids or auds:
@@ -595,8 +628,8 @@ def happywan_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res, so
         pics = ([first] if first is not None else []) + refs
         media += [{"type": "reference_image", "url": uri(x)} for x in pics]
         for v in vids:                                      # clips only go in as a web link: kept in your own Comfy cloud account, like the pictures
-            media.append({"type": "reference_video", "url": link_host.upload(v, ext="mp4", mime="video/mp4") if link_host.active() else "https://example.com/reference.mp4"})
-        media += [{"type": "reference_audio", "url": "data:audio/mpeg;base64," + b64(a)} for a in auds]
+            media.append({"type": "reference_video", "url": _clip_link(v)})
+        media += [{"type": "reference_audio", "url": "data:audio/mpeg;base64," + b64(a) if hw else _clip_link(a, "mp3", "audio/mpeg")} for a in auds]
     else:
         if first is not None:
             media.append({"type": "first_frame", "url": uri(first)})
@@ -607,7 +640,7 @@ def happywan_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res, so
     inp = {"prompt": prompt or "Gently animate this picture."}
     if media:
         inp["media"] = media
-    par = {"resolution": str(res).upper() if str(res).upper() in ("480P", "720P", "1080P", "4K") else "1080P", "duration": int(dur), "reference_task_type": task,
+    par = {"resolution": str(res).upper() if str(res).upper() in ("480P", "720P", "1080P", "4K") else "1080P", "duration": int(dur), **({"reference_task_type": task} if hw else {}),
            "ratio": "adaptive" if (first is not None or last is not None) and task == "auto" else (ratio if ratio in (sp.get("ratios") or ()) else "adaptive"),
            "audio": bool(sound) if sp.get("audio") else True}
     return sp["id"], {"input": inp, "parameters": par}
@@ -644,7 +677,7 @@ def auto_video_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res, 
     if m.get("ratio") and ratio in (sp.get("ratios") or ()):
         _put(body, m["ratio"], ratio)
     if m.get("res") and res in (sp.get("ress") or ()):
-        _put(body, m["res"], res)
+        _put(body, m["res"], (sp.get("res_map") or {}).get(res, res))
     if m.get("sound"):
         en = m["sound"].get("en")
         _put(body, m["sound"], (("on" if sound else "off") if "on" in en else (en[-1] if sound else en[0])) if en else bool(sound))

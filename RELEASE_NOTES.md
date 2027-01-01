@@ -1,5 +1,11 @@
 ## 1.1.063
 
+Tidy model lists, in the Image Generator, the Video Generator and the Film Studio.
+- Models stand under their maker, newest first, with short names and the largest size (and longest clip) on the right.
+- Older, special and double models are folded away. "Show all models" at the bottom brings them back. Your saved cards keep the model they had.
+- The same model from OpenRouter and Comfy is one line now. It runs on OpenRouter first, and on Comfy for what OpenRouter does not take.
+- Wan 2.7 and HappyHorse are one line each, for words alone, a start picture or references. Wan 2.7, Wan 3.0 and HappyHorse were sending the start picture in a way Comfy refuses; that is fixed, and Wan 3.0 takes an end frame and references.
+
 Kling 4.5 Preview: reference to video.
 - Connect up to 9 pictures and choose References. Type @ in the prompt to name a picture. A picture you do not name is still sent along as a reference.
 - Kling takes a start / end frame or reference pictures, not both. Reference clips still need Kling 4.0.

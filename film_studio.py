@@ -296,12 +296,15 @@ class Studio(W.QDialog):
         for w in (self.geometry, self.materials, self.light):
             arch.addWidget(w)
         models = line()
-        self.model, self.res, self.dur, self.ratio = [W.QComboBox() for _ in range(4)]
+        import brands
+        self.model = brands.ModelCombo()
+        self.res, self.dur, self.ratio = [W.QComboBox() for _ in range(3)]
         self.model.setMaximumWidth(300)
         self.model.setSizeAdjustPolicy(W.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.model.setMinimumWidth(200)
-        self.model.addItems(sorted(name for name, s in cloud.VIDEO_MODELS.items()
-                                   if s.get("fam") != "or" and s.get("ress") and s.get("durs") and not s.get("id","").startswith("openrouter/")))
+        brands.group_combo(self.model, [name for name, s in cloud.VIDEO_MODELS.items()
+                                        if s.get("fam") != "or" and s.get("ress") and s.get("durs") and not s.get("id","").startswith("openrouter/")], [])
+        brands.mark_combo(self.model)
         if not self.model.count():
             raise ValueError("Refresh the Comfy video model list before opening Film Studio.")
         self.model.setCurrentText(card.model.currentText() if card else cloud_models.current_name(self.data.get("model", ""), cloud.VIDEO_MODELS))

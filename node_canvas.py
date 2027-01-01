@@ -867,7 +867,7 @@ class GenNode(Node):
                 v.addWidget(self.neg_box)
         self._wheel = _CtrlWheel(self.prompt, lambda up: self.set_prompt_pt(self.prompt.font().pointSizeF() + (1 if up else -1)))
         self.row = QHBoxLayout()
-        self.model = QComboBox()
+        self.model = brands.ModelCombo()
         self.model.currentIndexChanged.connect(lambda _=0: canvas.touch())
         self.row.addWidget(self.model, 1)
         self.build_panel()
@@ -1423,11 +1423,9 @@ class GenNode(Node):
     def fill_models(self, names, keep=""):
         cur = keep or self.model.currentText()
         self.model.blockSignals(True)
-        self.model.clear()
-        self.model.addItems(names)
+        cloud = [n for n in names if n in cloud_client.MODELS]
+        brands.group_combo(self.model, cloud, [n for n in names if n not in cloud_client.MODELS], cloud_models.current_name(cur, names), names[0] if names else "")
         brands.mark_combo(self.model)
-        i = self.model.findText(cloud_models.current_name(cur, names))
-        self.model.setCurrentIndex(i if i >= 0 else 0)
         self.model.blockSignals(False)
         self.sync_image_opts()
 
@@ -2342,6 +2340,8 @@ def pick_model(canvas, card):
     choose = QPushButton("Use model")
     box.addWidget(choose)
     for i in range(src.count()):
+        if src.itemData(i, brands.HEADER):
+            continue
         name = src.itemText(i)
         details = []
         incompatible = False
@@ -2380,7 +2380,7 @@ def pick_model(canvas, card):
             details.append(str(tip))
         if card.kind == "video" and not incompatible and limits is not None and any(k in ("image","video","audio") for k in inputs):
             details.insert(0,"Recommended for connected inputs")
-        item = QListWidgetItem(src.itemIcon(i), name + ("\n"+" · ".join(details) if details else ""), items)
+        item = QListWidgetItem(src.itemIcon(i), (src.itemData(i, brands.LABEL) or name) + ("\n"+" · ".join(details) if details else ""), items)
         item.setData(Qt.UserRole, (i, name))
         if incompatible or not src.model().flags(src.model().index(i, src.modelColumn())) & Qt.ItemIsEnabled:
             item.setFlags(Qt.NoItemFlags)
@@ -2392,7 +2392,7 @@ def pick_model(canvas, card):
             item = items.item(i)
             item.setHidden(not all(word in item.text().casefold() for word in text.casefold().split()))
             if not item.isHidden() and item.flags() & Qt.ItemIsEnabled:
-                if first is None or i == src.currentIndex():
+                if first is None or item.data(Qt.UserRole)[0] == src.currentIndex():
                     first = item
         items.setCurrentItem(first)
         choose.setEnabled(first is not None)

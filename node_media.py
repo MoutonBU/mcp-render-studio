@@ -734,7 +734,6 @@ class VideoNode(SoundMixin, GenNode):
         self.model.blockSignals(True)
         brands.group_combo(self.model, list(cloud_client.VIDEO_MODELS), list(getattr(self.canvas.win, "local_video_names", lambda: [])()), cur)
         brands.mark_combo(self.model)
-        self.model.setMaxVisibleItems(24)
         self.model.blockSignals(False)
         self.sync_opts()
 

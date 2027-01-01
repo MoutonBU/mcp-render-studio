@@ -33,6 +33,7 @@ ROUTE = {
     "xai/grok-imagine-image-2.0": "x-ai/grok-imagine-image-2.0",
     "xai/grok-imagine-image": "x-ai/grok-imagine-image-2.0",
     "recraft/recraftv3": "recraft/recraft-v3",
+    "meta/muse-image-2.0": "meta/muse-image-2",
     "qwen/qwen-image-3.0-pro": "qwen/qwen-image-3-pro",
     "qwen/qwen-image-3.0": "qwen/qwen-image-3",
 }
@@ -416,6 +417,12 @@ VROUTE = {
     "Grok Imagine Video 1.5 Lite": "x-ai/grok-imagine-video-1.5-lite",
     "Grok Imagine Video": "x-ai/grok-imagine-video", "Grok Imagine Video 1.5": "x-ai/grok-imagine-video-1.5",
 }
+# the same for models that were found by themselves, by their Comfy id
+VROUTE_ID = {
+    "wan/happywan": "alibaba/happywan", "wan/happywan-prime": "alibaba/happywan-prime", "wan/wan3.0-video": "alibaba/wan-3.0", "wan/wan3.0-video-prime": "alibaba/wan-3.0-prime",
+    "wan/happyhorse-1.1-i2v": "alibaba/happyhorse-1.1", "wan/happyhorse-1.0-i2v": "alibaba/happyhorse-1.0", "bfl/flux-3.1-video": "black-forest-labs/flux-3-1-video",
+    "meta/muse-video-2.0": "meta/muse-video-2", "minimax/minimax-h3": "minimax/hailuo-3",
+}
 _VID = {"t": 0.0, "d": None}
 
 
@@ -466,7 +473,7 @@ def video_route(model_name, spec_id="", res="", refs=0, comfy_key=""):
         return None
     if str(spec_id).startswith("openrouter/"):
         return spec_id[len("openrouter/"):]
-    oid = VROUTE.get(model_name)
+    oid = VROUTE.get(model_name) or VROUTE_ID.get(spec_id)
     have = video_models()
     m = have.get(oid) or {}
     if m and comfy_key and not is_sentinel(comfy_key):
@@ -484,7 +491,7 @@ def add_video_models():
     if not has_key():
         return 0
     have = video_models(net=False)
-    mapped = set(VROUTE.values())
+    mapped = {VROUTE.get(n_) or VROUTE_ID.get(v_.get("id")) for n_, v_ in CM.VIDEO_MODELS.items()}       # already in the list under their Comfy name
     n = 0
     for oid, m in have.items():
         if oid in mapped:

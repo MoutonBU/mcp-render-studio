@@ -41,6 +41,10 @@ def wan_limits(mid):
     return None
 
 
+BFL_SIZES = {"720p": "hd", "1080p": "fhd", "2K": "qhd", "4K": "uhd"}                 # the size names of Black Forest Labs
+LENGTHS = {"meta/muse-video-2.0": M.rng(4, 30), "fal/h3-max": M.rng(5, 15), "fal/h3-max-turbo": M.rng(5, 15)}        # lengths a schema does not list
+
+
 def pretty(mid):
     prov, mod = mid.split("/", 1)
     words = re.sub(r"[-_]+", " ", mod).strip()
@@ -412,11 +416,17 @@ def apply(data):
                 id=mid, fam="kling_contents", durs=tuple(pf.get("durs") or (5,)), ress=tuple(pf.get("ress") or ()),
                 ratios=tuple(pf.get("ratios") or ()), frames=not mid.endswith("-flash"), refs=True,
                 mi=10 if clips else 9, mv=5 if clips else 0, ma=0, text_only=False, needs_image=False)
+        elif pf["kind"] == "video" and mid not in have_v and mid.startswith("wan/wan3.0-video"):      # the same list of media as HappyWan
+            M.VIDEO_MODELS[pretty(mid)] = dict(id=mid, fam="wan3", durs=tuple(pf["durs"]), ress=tuple(pf["ress"]), ratios=("16:9", "9:16", "1:1", "4:3", "3:4"),
+                                               frames=True, refs=True, mi=10, mv=5, ma=5, text_only=False, needs_image=False, audio=True)
         elif pf["kind"] == "video" and mid not in have_v and mid.startswith("wan/happywan"):         # own body: first / last frame, up to 10 reference pictures, 3 clips, 3 sounds
             M.VIDEO_MODELS[pretty(mid)] = dict(id=mid, fam="happywan", map=pf["map"], durs=tuple(pf.get("durs") or (5,)), ress=tuple(pf.get("ress") or ("480P", "720P", "1080P")),
                                                ratios=tuple(pf.get("ratios") or ()), frames=True, refs=True, mi=10, mv=3, ma=3, text_only=False, needs_image=False, audio=True, extra=None)
         elif pf["kind"] == "video" and mid not in have_v:
-            M.VIDEO_MODELS[pretty(mid)] = dict(id=mid, fam="auto", map=pf["map"], durs=tuple(pf.get("durs") or (5,)), ress=tuple(pf.get("ress") or ()),
+            if mid in LENGTHS:
+                pf = dict(pf, durs=list(LENGTHS[mid]))
+            sizes = BFL_SIZES if mid == "bfl/flux-3.1-video" else None
+            M.VIDEO_MODELS[pretty(mid)] = dict(id=mid, fam="auto", map=pf["map"], res_map=sizes, durs=tuple(pf.get("durs") or (5,)), ress=tuple(sizes or pf.get("ress") or ()),
                                                ratios=tuple(pf.get("ratios") or ()), frames=bool(pf.get("frames")), refs=bool(pf["mi"] > 1 or pf["mv"] or pf["ma"]),
                                                mi=pf["mi"], mv=pf["mv"], ma=pf["ma"], text_only=pf["text_only"], needs_image=pf["needs_image"], sound="sound" in pf["map"], extra=pf.get("extra"))
         elif pf["kind"] == "image" and mid not in have_i:
