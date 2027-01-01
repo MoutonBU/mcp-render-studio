@@ -1,3 +1,10 @@
+## 1.1.061
+
+MOT Flora is no longer part of MOT Studio Render. It is a program of its own now.
+- The MOT Flora tab and the Tree modeller entry under Capture & media are gone.
+- The installer is smaller, because the plant library and the web engine that only Flora used are no longer in it.
+- The plants you saved are not touched: they stay in the MOT_Studio_Render folder, under flora.
+
 ## 1.1.060
 
 Crash fixed: MOT Flora opened the last plant again at every start. A very heavy scene (a 28 m fig, two trees, detail 2) asked the graphics card for 120 million triangles in every picture, and the program could stop, start again and stop again.

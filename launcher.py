@@ -12,10 +12,6 @@ import re
 import sys
 
 
-SECOND_CARD = True       # and as MOT Flora on the second graphics card
-OPTIX_HELPER = True      # this start-up file can run as the small OptiX denoiser process of MOT Flora
-
-
 def _ver(txt):
     return tuple(int(x) for x in re.findall(r"\d+", str(txt)))
 
@@ -98,7 +94,7 @@ def _early_splash():
             QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
         except Exception:
             pass
-        QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)      # needed by the MOT Flora page, before the application exists
+        QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)      # the 3D views share their graphics; set before the application exists
         app = QApplication.instance() or QApplication(sys.argv)
         app.setWindowIcon(look.app_icon())
         pm = look.logo_pixmap()
@@ -132,14 +128,6 @@ def _early_splash():
 
 
 def run():
-    if "--optix-helper" in sys.argv:               # MOT Flora's denoiser: no window, no program, only the pictures it is sent
-        _start_overlay()
-        import optix_denoise
-        return optix_denoise.serve()
-    if "--second-card" in sys.argv:                # MOT Flora on the second graphics card: a hidden page, no program
-        _start_overlay()
-        import second_card
-        return second_card.serve()
     if sys.platform == "win32":
         try:
             import ctypes

@@ -1,5 +1,0 @@
-// One click for everything that lives on a tree. The numbers follow the size of the tree, and outside the tropics only what really grows there is used (except in the rainforest setting).
-export const LIFE=[['Bare'],['A little'],['Old tree'],['Rainforest']];
-const SET=[{gs:0,gf:0,gb:0,go:0,gm:0,gu:0,gc:0,ga:0,gn:0,vine:0,ivy:0},{gs:30,gf:4,gb:3,go:2,gm:1,gu:1,gc:14,ga:1,gn:0,vine:4,gsl:.5},{gs:150,gf:10,gb:7,go:5,gm:4,gu:5,gc:55,ga:4,gn:1,vine:11,gsl:.8},{gs:420,gf:22,gb:18,go:10,gm:5,gu:10,gc:110,ga:16,gn:3,vine:26,gsl:1.1,vk:'mix',vleaf:.8,vlow:.55}];
-export const lifeOf=(i,H,LV)=>{const s={...SET[i]||SET[0]},k=Math.min(2.2,Math.max(.25,Math.pow((H||12)/18,1.2)));for(const q of['gs','gf','gb','go','gm','gu','gc','ga','gn','vine'])s[q]=Math.round(s[q]*(q==='vine'?Math.min(1.6,k):k));if(i&&i<3&&LV)for(const q of['gf','gb','go','gm','gu','gc','ga','gn','vine'])if(!LV[q])s[q]=0;return s};
-export const lifeNow=(e,H,LV)=>{for(let i=0;i<4;i++){const s=lifeOf(i,H,LV);if(Object.keys(s).every(k=>(e[k]||0)===s[k]||k==='vk'&&e[k]===s[k]))return i}return''};

@@ -42,6 +42,13 @@ FinishedHeadingLabel=Your studio is ready
 FinishedLabel=MOT Studio Render {#AppVer} is installed. Choose Finish to close setup.
 FinishedLabelNoIcons=MOT Studio Render {#AppVer} is installed. Choose Finish to close setup.
 
+[InstallDelete]
+; MOT Flora is a program of its own now: its page and the web engine it needed are cleared from an earlier installation
+Type: files; Name: "{app}\_internal\MOT-Flora.html"
+Type: files; Name: "{app}\_internal\PySide6\QtWebEngine*"
+Type: files; Name: "{app}\_internal\PySide6\Qt6WebEngine*.dll"
+Type: files; Name: "{app}\_internal\PySide6\resources\qtwebengine*"
+Type: filesandordirs; Name: "{app}\_internal\PySide6\translations\qtwebengine_locales"
 [Files]
 Source: "mot_logo.ico"; DestDir: "{app}"; DestName: "mot-lime-v2.ico"; Flags: ignoreversion
 Source: "dist\MOT_Studio_Render\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
