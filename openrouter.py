@@ -25,10 +25,16 @@ ROUTE = {
     "bfl/flux-2-pro": "black-forest-labs/flux.2-pro",
     "bfl/flux-2-max": "black-forest-labs/flux.2-max",
     "openai/gpt-image-2": "openai/gpt-image-2",
+    "vertexai/gemini-nano-banana-pro-3": "google/gemini-nano-banana-3",
+    "vertexai/gemini-nano-banana-2.1": "google/gemini-nano-banana-2.1",
+    "vertexai/gemini-3.1-flash-lite-image": "google/gemini-3.1-flash-lite-image",
     "vertexai/gemini-3-pro-image": "google/gemini-3-pro-image",
     "vertexai/gemini-3.1-flash-image": "google/gemini-3.1-flash-image",
+    "xai/grok-imagine-image-2.0": "x-ai/grok-imagine-image-2.0",
     "xai/grok-imagine-image": "x-ai/grok-imagine-image-2.0",
     "recraft/recraftv3": "recraft/recraft-v3",
+    "qwen/qwen-image-3.0-pro": "qwen/qwen-image-3-pro",
+    "qwen/qwen-image-3.0": "qwen/qwen-image-3",
 }
 
 
@@ -161,10 +167,10 @@ def add_models():
             return add_video_models()
         except Exception:
             return 0
-    mapped = set(ROUTE.values())
+    mapped = {ROUTE.get(v[0]) for v in CM.IMAGE_MODELS.values()}          # those already in the list under their Comfy name
     n = 0
     for oid, sp in have.items():
-        if ":" in oid or oid in mapped or "banana" in oid:
+        if ":" in oid or oid in mapped or "remove-background" in oid:
             continue
         if (sp.get("output_format") or {}).get("values") == ["svg"]:
             continue                                         # vector-only models need a different kind of card
@@ -303,6 +309,8 @@ def body_for(or_id, prompt, pngs, seed, size, opts):
     rs = sp.get("resolution") or {}
     if rs.get("values"):
         body["resolution"] = pick_resolution(rs["values"], opts.get("tier"))
+    if "flux-3-1-image" in or_id and "high" in ((sp.get("quality") or {}).get("values") or []):
+        body["quality"] = "high"                              # its Quality mode, as on Comfy
     if "seed" in sp and seed is not None and seed >= 0:
         body["seed"] = int(seed)
     bg = sp.get("background") or {}
@@ -349,13 +357,14 @@ def generate(k, or_id, prompt, pngs, seed, size, progress=None, opts=None):
             out.append(_download(it["url"]))
     if not out:
         raise ORError("OpenRouter finished but sent no picture.")
+    note_cost(or_id, (opts or {}).get("tier"), d.get("usage"))
     return out
 
 
 # ---------------------------------------------------------------- writing assistant models
 def text_models():
     """Defaults for the writing assistant (names checked against OpenRouter's public list, which is long: type any other id)."""
-    return ("anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-5.5", "anthropic/claude-opus-5.5", "openai/gpt-6.2-sol", "google/gemini-3.8-flash", "google/gemini-4-neon")
+    return ("anthropic/claude-sonnet-5.5", "anthropic/claude-sonnet-5.6", "anthropic/claude-opus-5.6", "openai/gpt-6.3-astra", "anthropic/claude-haiku-5.5", "anthropic/claude-opus-5.5", "openai/gpt-6.2-sol", "google/gemini-3.8-flash", "google/gemini-4-neon")
 
 
 def check_key(k):
@@ -403,6 +412,8 @@ VROUTE = {
     "Seedance 2.5": "bytedance/seedance-2.5", "Seedance 2.5 Flash": "bytedance/seedance-2.5-flash", "Seedance 2.0": "bytedance/seedance-2.0",
     "Seedance 2.0 Fast": "bytedance/seedance-2.0-fast", "Seedance 2.0 Mini": "bytedance/seedance-2.0-mini",
     "Veo 3.1": "google/veo-3.1", "Veo 3.1 Fast": "google/veo-3.1-fast", "Veo 3.1 Lite": "google/veo-3.1-lite",
+    "Seedance 2.6": "bytedance/seedance-2.6", "Seedance 2.6 Flash": "bytedance/seedance-2.6-flash",
+    "Grok Imagine Video 1.5 Lite": "x-ai/grok-imagine-video-1.5-lite",
     "Grok Imagine Video": "x-ai/grok-imagine-video", "Grok Imagine Video 1.5": "x-ai/grok-imagine-video-1.5",
 }
 _VID = {"t": 0.0, "d": None}
@@ -420,7 +431,7 @@ def video_models(force=False, net=True):
     try:
         if fp and os.path.isfile(fp) and not force and (not net or time.time() - os.path.getmtime(fp) < 24 * 3600):
             dd = json.load(open(fp, encoding="utf-8"))
-            if dd and "pricing_skus" in next(iter(dd.values())):        # a list saved before prices were kept is fetched again
+            if dd and "supported_qualities" in next(iter(dd.values())):        # a list saved before prices and qualities were kept is fetched again
                 _VID["d"], _VID["t"] = dd, time.time()
                 return _VID["d"]
     except Exception:
@@ -432,7 +443,7 @@ def video_models(force=False, net=True):
                 data = json.loads(r.read().decode("utf-8"))
             data = data.get("data", data)
             d = {m["id"]: {k: m.get(k) for k in ("name", "supported_resolutions", "supported_aspect_ratios", "supported_durations", "supported_frame_images", "generate_audio", "seed",
-                                                  "required_input_modalities", "input_modalities", "supported_tasks", "pricing_skus")} for m in data if isinstance(m, dict) and m.get("id")}
+                                                  "required_input_modalities", "input_modalities", "supported_tasks", "supported_qualities", "pricing_skus")} for m in data if isinstance(m, dict) and m.get("id")}
             if d:
                 _VID["d"], _VID["t"] = d, time.time()
                 if fp:
@@ -449,14 +460,21 @@ def video_models(force=False, net=True):
     return {}
 
 
-def video_route(model_name, spec_id=""):
-    """The OpenRouter id for one of the program's video models, or None."""
+def video_route(model_name, spec_id="", res="", refs=0, comfy_key=""):
+    """The OpenRouter id for one of the program's video models, or None. With a Comfy key, a size or loose reference pictures that OpenRouter's version does not take go to Comfy."""
     if not has_key() or not prefer():
         return None
     if str(spec_id).startswith("openrouter/"):
         return spec_id[len("openrouter/"):]
     oid = VROUTE.get(model_name)
     have = video_models()
+    m = have.get(oid) or {}
+    if m and comfy_key and not is_sentinel(comfy_key):
+        sizes = [str(r).lower() for r in (m.get("supported_resolutions") or [])]
+        if res and sizes and str(res).lower() not in sizes:
+            return None
+        if refs and not any(i.get("type") == "image" and not (i.get("supported_inputs") or {}).get("role") for i in (m.get("input_modalities") or [])):
+            return None
     return oid if oid and (not have or oid in have) else None
 
 
@@ -551,6 +569,8 @@ def video(k, or_id, prompt, first=None, last=None, refs=None, duration=5, ratio=
         ir += [{"type": "audio_url", "url": _data_url(b, "audio/mpeg")} for b in (auds or [])[:2]]
     if ir:
         body["input_references"] = ir
+    if "high" in (sp.get("supported_qualities") or []):
+        body["quality"] = "high"
     if sp.get("generate_audio"):
         body["generate_audio"] = bool(sound)
     if sp.get("seed") and seed is not None and seed >= 0:
@@ -695,45 +715,85 @@ def assistant(instruction, text, images_png, progress=None):
 _PRICE = {}
 
 
-def _img_price(or_id):
-    """(billable unit, USD) of the cheapest provider for a picture model, read from OpenRouter's endpoint list; kept for a day."""
+def _img_rows(or_id):
+    """The price rows of every provider of a picture model, read from OpenRouter's endpoint list; kept for a day."""
     now = time.time()
     c = _PRICE.get(or_id)
     if c and now - c[0] < 24 * 3600:
         return c[1]
-    got = None
     try:
         req = urllib.request.Request(BASE + "/images/models/" + or_id + "/endpoints", headers={"User-Agent": UA})
         with urllib.request.urlopen(req, timeout=12) as r:
             eps = json.loads(r.read().decode("utf-8")).get("endpoints") or []
-        best = None
-        for e in eps:
-            for p in e.get("pricing") or []:
-                if p.get("billable") == "output_image" and p.get("cost_usd") is not None:
-                    v = (p.get("unit"), float(p["cost_usd"]))
-                    if best is None or v[1] < best[1]:
-                        best = v
-        got = best
+        rows = [e["pricing"] for e in eps if e.get("pricing")]
     except Exception:
-        got = None
-    if got is not None:
-        _PRICE[or_id] = (now, got)
-    return got
+        rows = []
+    if rows:
+        _PRICE[or_id] = (now, rows)
+    return rows
 
 
-def quote_image(or_id, tier=None):
-    """USD per picture when the provider publishes a per-output price."""
-    p = _img_price(or_id)
-    if not p:
-        return None
-    unit, usd = p
-    if unit not in ("image", "output_image", "request", "generation"):
-        return None
-    from render_pricing import amount
-    return amount(usd)
+def token_price(or_id):
+    """USD per output token of a picture model that charges per token, or None."""
+    v = [float(p["cost_usd"]) for row in _img_rows(or_id) for p in row if p.get("billable") == "output_image" and p.get("unit") == "token" and p.get("cost_usd") is not None]
+    return min(v) if v else None
 
 
-def quote_video(or_id, res, seconds, sound=False, images=0, video=False, ratio="16:9"):
+def quality_for(or_id, sp, refs=0):
+    """The quality a request goes out with, or what the model takes by itself when we send none. '' when it has no such setting."""
+    if "flux-3-1-image" in or_id:
+        return "high"                                         # sent: the same Quality mode as on Comfy
+    if "grok-imagine-image-2.0" in or_id:
+        return "medium" if refs else "low"                    # not sent: what xAI takes by itself
+    return ""
+
+
+def _cost_file():
+    try:
+        import mot_studio_render as M
+        return os.path.join(M.DATA_DIR, "openrouter_costs.json")
+    except Exception:
+        return ""
+
+
+def _costs():
+    try:
+        with open(_cost_file(), encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def note_cost(or_id, tier, usage):
+    """Remembers what OpenRouter says a picture really cost, for the models whose price cannot be known before."""
+    try:
+        v = float((usage or {}).get("cost") or 0)
+        if v > 0 and _cost_file():
+            d = _costs()
+            d["%s|%s" % (or_id, tier or "")] = v
+            with open(_cost_file(), "w", encoding="utf-8") as f:
+                json.dump(d, f)
+    except Exception:
+        pass
+
+
+def quote_image(or_id, tier=None, refs=0):
+    """{'usd', 'lo', 'hi'} for one picture at this size with this many pictures sent along ('last' is set when it is what the previous run cost), or None."""
+    from render_pricing import image_rate
+    sp = image_models().get(or_id) or {}
+    vals = (sp.get("resolution") or {}).get("values")
+    res = pick_resolution(vals, tier) if vals else ""
+    ir = sp.get("input_references") or {}
+    refs = min(int(refs or 0), int(ir.get("max") or 8)) if isinstance(ir, dict) and ir else 0
+    got = [x for x in (image_rate(or_id, row, res, refs, quality_for(or_id, sp, refs)) for row in _img_rows(or_id)) if x]
+    if got:
+        usd, lo, hi = min(got)
+        return dict(usd=usd, lo=lo, hi=hi)
+    last = _costs().get("%s|%s" % (or_id, tier or ""))
+    return dict(usd=float(last), lo=float(last), hi=float(last), last=True) if last else None
+
+
+def quote_video(or_id, res, seconds, sound=False, images=0, video=False, ratio="16:9", refs=0):
     from render_pricing import video_rate
     spec = video_models().get(or_id) or {}
     choices = spec.get("supported_resolutions") or []
@@ -742,4 +802,4 @@ def quote_video(or_id, res, seconds, sound=False, images=0, video=False, ratio="
     ratios = spec.get("supported_aspect_ratios") or []
     if ratios and ratio not in ratios:
         ratio = min(ratios,key=lambda x: abs(_ratio_num(x)-_ratio_num(ratio))) if ":" in ratio else ("16:9" if "16:9" in ratios else ratios[0])
-    return video_rate(spec, res, seconds, sound, images, video, ratio)
+    return video_rate(spec, res, seconds, sound, images, video, ratio, refs)

@@ -69,13 +69,36 @@ IMAGE_MODELS = {                                    # name shown -> (Router mode
     "FLUX.2 Pro (cloud)": ("bfl/flux-2-pro", "bfl"),
     "FLUX.2 Max (cloud)": ("bfl/flux-2-max", "bfl"),
     "GPT Image 2 (cloud)": ("openai/gpt-image-2", "openai"),
+    "Nano Banana 3 (cloud)": ("vertexai/gemini-nano-banana-pro-3", "gemini"),
+    "Nano Banana 2.1 (cloud)": ("vertexai/gemini-nano-banana-2.1", "gemini"),
+    "Nano Banana 2 Lite (cloud)": ("vertexai/gemini-3.1-flash-lite-image", "gemini"),
     "Nano Banana Pro, Gemini 3 Pro Image (cloud)": ("vertexai/gemini-3-pro-image", "gemini"),
     "Gemini 3.1 Flash Image (cloud)": ("vertexai/gemini-3.1-flash-image", "gemini"),
+    "Grok Imagine Image 2.0 (cloud)": ("xai/grok-imagine-image-2.0", "grok"),
     "Grok Imagine Image (cloud)": ("xai/grok-imagine-image", "grok"),
+    "Qwen Image 3.5 (cloud)": ("qwen/qwen-image-3.5", "qwen"),
+    "Qwen Image 3.0 Pro (cloud)": ("qwen/qwen-image-3.0-pro", "qwen"),
+    "Qwen Image 3.0 (cloud)": ("qwen/qwen-image-3.0", "qwen"),
+    "Kling Image 4.0 (cloud)": ("kling/kling-image-4.0", "klingimg"),
     "Ideogram v3, text only (cloud)": ("ideogram/ideogram-v3", "ideogram"),
     "Recraft v3, text only (cloud)": ("recraft/recraftv3", "recraft"),
 }
 _STATIC_IMAGE = dict(IMAGE_MODELS)
+RENAMED = {                                         # names in saved cards -> what the same model is called now
+    "Nano Banana Pro 3 (cloud)": "Nano Banana 3 (cloud)",
+    "Grok imagine image 2.0 (xai, cloud)": "Grok Imagine Image 2.0 (cloud)",
+    "Gemini 3.1 Flash Lite Image (OpenRouter)": "Nano Banana 2 Lite (cloud)",
+    "Seedance 2.6 (OpenRouter)": "Seedance 2.6", "Seedance 2.6 Flash (OpenRouter)": "Seedance 2.6 Flash",
+    "Grok Imagine Video 1.5 Lite (OpenRouter)": "Grok Imagine Video 1.5 Lite",
+    "V7 (pixverse)": "PixVerse V7, text only", "V6 max (pixverse)": "PixVerse V6 Max, text only",
+}
+
+
+def is_nb3(model_id):
+    """Nano Banana 3. Comfy calls it gemini-nano-banana-pro-3, OpenRouter gemini-nano-banana-3."""
+    return "banana-3" in (model_id or "") or "banana-pro-3" in (model_id or "")
+
+
 IMAGE_STATIC_IDS = {v[0] for v in IMAGE_MODELS.values()}
 IMAGE_AUTO = {}                                     # Router model id -> profile of a model found in the catalog (see cloud_catalog)
 MODELS = {n: v[0] for n, v in IMAGE_MODELS.items()}
@@ -89,7 +112,8 @@ RECRAFT_SIZES = ("1024x1024", "1365x1024", "1024x1365", "1536x1024", "1024x1536"
 
 
 TIER_MP = {"0.5K": 0.25, "1K": 1.0, "1.5K": 2.25, "2K": 4.0, "3K": 9.0, "4K": 16.0, "8K": 64.0}
-FAM_MAX_TIER = {"seedream": "2K", "bfl": "2K", "bfl31": "4K", "openai": "1K", "gemini": "4K", "grok": "2K", "ideogram": "1K", "recraft": "1K", "auto": "2K"}
+FAM_MAX_TIER = {"seedream": "2K", "bfl": "2K", "bfl31": "4K", "openai": "1K", "gemini": "4K", "grok": "2K", "ideogram": "1K", "recraft": "1K", "auto": "2K", "qwen": "2K"}
+MODEL_TIERS = {"gemini-3.1-flash-lite-image": ("0.5K", "1K"), "kling-image-4.0": ("2K", "4K", "8K")}        # models with their own short list of sizes
 SEEDREAM_TRANSPARENT = ("seedream-5-5", "seedream-5-0-pro", "seedream-5-0-flash")        # their schema documents background: transparent
 IMAGE_RATIOS = ("Auto", "1:1", "4:3", "3:2", "16:9", "21:9", "3:4", "2:3", "9:16")
 
@@ -98,9 +122,19 @@ def image_caps(model_id):
     """What the picture settings of a model offer: sizes (1K..4K), shapes, and whether it can make a see-through (transparent) picture."""
     fam = FAMILY.get(model_id, "auto")
     order = ["0.5K", "1K", "1.5K", "2K", "3K", "4K", "8K"]
-    top = "8K" if "banana-3" in (model_id or "") else FAM_MAX_TIER.get(fam, "2K")
+    top = "8K" if is_nb3(model_id) else FAM_MAX_TIER.get(fam, "2K")
+    orp = {}
+    if str(model_id or "").startswith("openrouter/"):       # a model only OpenRouter has: its own list says how large it goes
+        try:
+            import openrouter
+            orp = openrouter.image_models(net=False).get(model_id[len("openrouter/"):]) or {}
+            vals = [v.upper() for v in ((orp.get("resolution") or {}).get("values") or [])]
+            top = next((t for t in reversed(order) if t in vals), top)
+        except Exception:
+            orp = {}
     tiers = [t for t in order if order.index(t) <= order.index(top)]          # sizes the model has no exact setting for are made at the next size up and brought down (see fit_tier)
     ratios = list(IMAGE_RATIOS)
+    tiers = next((list(v) for k, v in MODEL_TIERS.items() if (model_id or "").endswith(k)), tiers)
     pf = IMAGE_AUTO.get(model_id)
     if pf:                                                  # a model found through the API key: offer what its own schema lists
         rs = [r_ for r_ in (pf.get("ratios") or []) if r_.count(":") == 1 and all(x.replace(".", "", 1).isdigit() for x in r_.split(":"))]
@@ -112,11 +146,11 @@ def image_caps(model_id):
     if "seedream" in (model_id or ""):                      # one shared schema lists it for all Seedream models, only some really do it
         tr = any(k in model_id for k in SEEDREAM_TRANSPARENT)
     else:
-        tr = fam == "openai" or "gpt-image" in (model_id or "") or bool(pf and pf.get("transp"))
+        tr = fam == "openai" or "gpt-image" in (model_id or "") or bool(pf and pf.get("transp")) or "qwen-image-3.5" in (model_id or "") or "transparent" in ((orp.get("background") or {}).get("values") or [])
     nb = "banana" in (model_id or "")                       # Nano Banana models (Vertex-style): transparent background and editable layers are documented in their schema
     if nb:
         tr = True
-    if "banana-3" in (model_id or ""):
+    if is_nb3(model_id):
         ratios = ["Auto"] + [r_ for r_ in ("1:1", "4:3", "3:2", "16:9", "21:9", "3:4", "2:3", "9:16", "4:1", "1:4", "8:1", "1:8")]
     return {"tiers": tiers, "ratios": ratios, "transparent": tr, "layers": nb}
 
@@ -149,7 +183,7 @@ def image_body(model_id, prompt, pngs, seed, size, opts=None):
     ratio = w / float(h)
     pngs = list(pngs or [])[:MAX_IMAGES]
     if fam == "or":
-        return {"prompt": prompt}                             # an OpenRouter-only model: its real request is made by openrouter.py
+        return {"prompt": prompt, "n_refs": len(pngs)}        # an OpenRouter-only model: its real request is made by openrouter.py
     if fam == "auto":
         return auto_image_body(IMAGE_AUTO[model_id], prompt, pngs, seed, w, h, opts)
     if fam == "seedream":
@@ -164,6 +198,8 @@ def image_body(model_id, prompt, pngs, seed, size, opts=None):
         return body
     if fam == "bfl":
         ww, hh = wh_for(size, 2.0 if not opts.get("tier") else max(1.0, min(4.0, TIER_MP.get(opts["tier"], 2.0))))
+        k = min(1.0, 2048.0 / max(ww, hh))                  # no side over 2048
+        ww, hh = int(ww * k) // 16 * 16, int(hh * k) // 16 * 16
         body = {"prompt": prompt, "width": ww, "height": hh, "output_format": "png"}
         if seed is not None and seed >= 0:
             body["seed"] = int(seed)
@@ -174,7 +210,7 @@ def image_body(model_id, prompt, pngs, seed, size, opts=None):
         ww, hh = wh_for(size, max(1.0, min(16.0, TIER_MP.get(opts.get("tier") or "2K", 4.0))))
         body = {"prompt": prompt, "width": ww, "height": hh, "mode": "quality", "output_format": "png"}
         if pngs:
-            body["images"] = [b64(p) for p in pngs[:(14 if nb else 10)]]
+            body["images"] = [b64(p) for p in pngs[:10]]
         return body
     if fam == "openai":
         osz = "auto" if (opts.get("ratio") in (None, "Auto") and not opts.get("tier")) else min(("1024x1024", "1536x1024", "1024x1536"), key=lambda s_: abs(math.log((_wh(s_)[0] / float(_wh(s_)[1])) / ratio)))
@@ -185,7 +221,7 @@ def image_body(model_id, prompt, pngs, seed, size, opts=None):
             body["image"] = [uri(p) for p in pngs]
         return body
     if fam == "gemini":
-        nb3 = "banana-3" in model_id
+        nb3 = is_nb3(model_id)
         nb = "banana" in model_id
         if nb and opts.get("style"):
             prompt += "\nStyle: %s" % opts["style"].strip()
@@ -197,7 +233,7 @@ def image_body(model_id, prompt, pngs, seed, size, opts=None):
             prompt += "\nCut out the main subject of the picture (or the part named above) and return only that, with a transparent background."
         parts = [{"text": prompt}] + [{"inlineData": {"mimeType": "image/png", "data": b64(p)}} for p in pngs[:(14 if nb else 10)]]
         ic = dict({"aspectRatio": nearest(ratio, NB3_RATIOS if nb3 else GEMINI_RATIOS)},
-                  **({"imageSize": {"1.5K": "2K", "2K": "2K", "3K": "4K", "4K": "4K", "8K": "8K" if nb3 else "4K"}[opts["tier"]]} if opts.get("tier") in ("1.5K", "2K", "3K", "4K", "8K") and ("gemini-3" in model_id or nb) else {}))
+                  **({"imageSize": {"1.5K": "2K", "2K": "2K", "3K": "4K", "4K": "4K", "8K": "8K" if nb3 else "4K"}[opts["tier"]]} if opts.get("tier") in ("1.5K", "2K", "3K", "4K", "8K") and ("gemini-3" in model_id or nb) and "lite" not in model_id else {}))
         if nb and opts.get("transparent") or (nb and opts.get("cut") and pngs):
             ic["background"] = "TRANSPARENT"                          # a PNG with a see-through background
         if nb and opts.get("layers") and pngs:
@@ -213,6 +249,18 @@ def image_body(model_id, prompt, pngs, seed, size, opts=None):
         if pngs:
             body["images"] = [{"type": "image_url", "url": uri(p)} for p in pngs[:5]]
         return body
+    if fam == "qwen":                                       # Qwen Image 3.x: one message with the pictures first and then the text
+        mp = TIER_MP.get(opts.get("tier") or "2K", 4.0)
+        par = {"size": "%d*%d" % wh_for(size, max(1.0, min(4.0, mp))), "n": 1, "watermark": False, "prompt_extend": False}      # the prompt goes in as written, not rewritten
+        if seed is not None and seed >= 0:
+            par["seed"] = int(seed) % 2147483647
+        if opts.get("transparent") and "3.5" in model_id:
+            par["force_rgba"] = True
+        return {"input": {"messages": [{"role": "user", "content": [{"image": uri(p)} for p in pngs[:(10 if "3.5" in model_id else 3)]] + [{"text": prompt}]}]}, "parameters": par}
+    if fam == "klingimg":                                   # Kling Image 4.0: typed contents, like Kling 4.0 video
+        res = {"4K": "4k", "3K": "4k", "8K": "8k"}.get(opts.get("tier"), "2k")
+        return {"contents": [{"type": "prompt", "text": prompt}] + [{"type": "refer_image", "url": uri(p)} for p in pngs[:10]],
+                "settings": {"result_type": "single", "n": 1, "resolution": res, "aspect_ratio": nearest(ratio, ("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9"))}}
     if fam == "ideogram":
         return {"prompt": prompt, "rendering_speed": "DEFAULT", "aspect_ratio": nearest(ratio, IDEOGRAM_RATIOS, "x"), "num_images": 1,
                 **({"seed": int(seed)} if seed is not None and seed >= 0 else {})}
@@ -280,29 +328,42 @@ def rng(a, b):
 
 VIDEO_MODELS = {                                    # name shown -> spec (id / id_t2v: the Router model; fam: which request shape)
     "Seedance 2.5": dict(id="byteplus/dreamina-seedance-2-5-260628", fam="seedance", durs=rng(4, 30), ress=("720p", "1080p", "480p", "4k"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True, mi=9, mv=3, ma=3, audio=True),
-    "Seedance 2.5 Flash": dict(id="byteplus/dreamina-seedance-2-5-flash-261115", fam="seedance", durs=rng(4, 30), ress=("720p", "1080p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True, mi=9, mv=3, ma=3, audio=True),
-    "Seedance 2.0": dict(id="byteplus/dreamina-seedance-2-0-260128", fam="seedance", durs=rng(4, 15), ress=("720p", "1080p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True, mi=9, mv=3, ma=3, audio=True),
+    "Seedance 2.5 Flash": dict(id="byteplus/dreamina-seedance-2-5-flash-261115", fam="seedance", durs=rng(4, 30), ress=("720p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True, mi=9, mv=3, ma=3, audio=True),
+    "Seedance 2.6": dict(id="byteplus/dreamina-seedance-2-6-261215", fam="seedance", durs=rng(4, 30), ress=("720p", "1080p", "4k"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True, mi=9, mv=3, ma=3, audio=True),
+    "Seedance 2.6 Flash": dict(id="byteplus/dreamina-seedance-2-6-flash-261215", fam="seedance", durs=rng(4, 30), ress=("720p", "1080p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True, mi=9, mv=3, ma=3, audio=True),
+    "MiniMax H3 (cloud)": dict(id="minimax/minimax-h3", fam="h3", durs=rng(4, 15), ress=("768P", "2K"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True, mi=9, mv=3, ma=3),
+    "Seedance 2.0": dict(id="byteplus/dreamina-seedance-2-0-260128", fam="seedance", durs=rng(4, 15), ress=("720p", "1080p", "480p", "4k"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True, mi=9, mv=3, ma=3, audio=True),
     "Seedance 2.0 Fast": dict(id="byteplus/dreamina-seedance-2-0-fast-260128", fam="seedance", durs=rng(4, 15), ress=("720p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True, mi=9, mv=3, ma=3, audio=True),
     "Seedance 2.0 Mini": dict(id="byteplus/dreamina-seedance-2-0-mini", fam="seedance", durs=rng(4, 15), ress=("720p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=True, mi=9, mv=3, ma=3, audio=True),
     "Seedance 1.0 Pro": dict(id="byteplus/seedance-1-0-pro-250528", fam="seedance", durs=(5, 8, 10), ress=("720p", "1080p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=False),
     "Seedance 1.0 Pro Fast": dict(id="byteplus/seedance-1-0-pro-fast-251015", fam="seedance", durs=(5, 8, 10), ress=("720p", "1080p", "480p"), ratios=RATIOS_ALL + ("adaptive",), frames=False, refs=False),
     "Seedance 1.0 Lite": dict(id="byteplus/seedance-1-0-lite-i2v-250428", id_t2v="byteplus/seedance-1-0-lite-t2v-250428", fam="seedance", durs=(5, 8, 10), ress=("720p", "480p", "1080p"), ratios=RATIOS_ALL + ("adaptive",), frames=True, refs=False),
-    "Kling 3.0": dict(id="kling/kling-v3", fam="kling", durs=(5, 10), ress=("std", "pro"), ratios=("16:9", "9:16", "1:1"), frames=True, refs=False),
+    "Kling 3.0": dict(id="kling/kling-v3", fam="kling", durs=(5, 10), ress=("std", "pro", "4k"), ratios=("16:9", "9:16", "1:1"), frames=True, refs=False),
     "Kling 2.6": dict(id="kling/kling-v2-6", fam="kling", durs=(5, 10), ress=("std", "pro"), ratios=("16:9", "9:16", "1:1"), frames=True, refs=False),
-    "Veo 3.1 Fast": dict(id="veo/veo-3.1-fast-generate-001", fam="veo", durs=(4, 6, 8), ress=("720p", "1080p"), ratios=("16:9", "9:16"), frames=True, refs=True),
-    "Veo 3.1": dict(id="veo/veo-3.1-generate-001", fam="veo", durs=(4, 6, 8), ress=("720p", "1080p"), ratios=("16:9", "9:16"), frames=True, refs=True),
+    "Veo 3.1 Fast": dict(id="veo/veo-3.1-fast-generate-001", fam="veo", durs=(4, 6, 8), ress=("720p", "1080p", "4k"), ratios=("16:9", "9:16"), frames=True, refs=True),
+    "Veo 3.1": dict(id="veo/veo-3.1-generate-001", fam="veo", durs=(4, 6, 8), ress=("720p", "1080p", "4k"), ratios=("16:9", "9:16"), frames=True, refs=True),
     "Veo 3.1 Lite": dict(id="veo/veo-3.1-lite-generate-001", fam="veo", durs=(4, 6, 8), ress=("720p", "1080p"), ratios=("16:9", "9:16"), frames=True, refs=True),
     "Wan 2.7": dict(id="wan/wan2.7-i2v", id_t2v="wan/wan2.7-t2v", fam="wan", durs=(5, 10), ress=("720P", "1080P"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4"), frames=False, refs=False),
     "Wan 2.6": dict(id="wan/wan2.6-i2v", id_t2v="wan/wan2.6-t2v", fam="wan", durs=(5, 10), ress=("720P", "1080P"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4"), frames=False, refs=False),
     "Grok Imagine Video": dict(id="xai/grok-imagine-video", fam="grok", durs=(5, 8, 10), ress=("720p", "480p"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"), frames=False, refs=True),
-    "Grok Imagine Video 1.5": dict(id="xai/grok-imagine-video-1.5", fam="grok", durs=(5, 8, 10), ress=("720p", "480p"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"), frames=False, refs=True),
-    "LTX 2.5 Fast, text only": dict(id="ltx/ltx-2-5-fast", fam="ltx", durs=(4, 6, 8, 10), ress=("720p", "1080p"), ratios=("16:9", "9:16"), frames=False, refs=False, text_only=True),
+    "Grok Imagine Video 1.5": dict(id="xai/grok-imagine-video-1.5", fam="grok", durs=(5, 8, 10), ress=("720p", "1080p", "480p"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"), frames=False, refs=True),
+    "Grok Imagine Video 1.5 Lite": dict(id="xai/grok-imagine-video-1.5-lite", fam="grok", durs=(5, 8, 10), ress=("720p", "1080p", "480p"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"), frames=False, refs=False),
+    "LTX 2.5 Fast, text only": dict(id="ltx/ltx-2-5-fast", fam="ltx", durs=(4, 6, 8, 10), ress=("720p", "1080p", "1440p", "4k"), ratios=("16:9", "9:16"), frames=False, refs=False, text_only=True),
     "LTX 2.5 Pro, text only": dict(id="ltx/ltx-2-5-pro", fam="ltx", durs=(4, 6, 8, 10), ress=("720p", "1080p"), ratios=("16:9", "9:16"), frames=False, refs=False, text_only=True),
+    "PixVerse V7, text only": dict(id="pixverse/v7", fam="pixverse", durs=(5, 8, 10, 15), ress=("720p", "1080p", "480p", "2k"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4", "21:9"), frames=False, refs=False, text_only=True),
+    "PixVerse V6 Max, text only": dict(id="pixverse/v6-max", fam="pixverse", durs=(5, 8, 10, 15), ress=("720p", "1080p", "540p"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4", "21:9"), frames=False, refs=False, text_only=True),
     "PixVerse V6, text only": dict(id="pixverse/v6", fam="pixverse", durs=(5, 8), ress=("720p", "1080p", "540p"), ratios=("16:9", "9:16", "1:1", "4:3", "3:4", "21:9"), frames=False, refs=False, text_only=True),
     "Pika 2.5": dict(id="pika/pika-2.5-image-to-video", id_t2v="pika/pika-2.5-text-to-video", fam="pika", durs=(5, 10), ress=("720p", "1080p"), ratios=("same as picture",), frames=False, refs=False),
     "Runway Gen-4 Turbo, needs a start picture": dict(id="runway/gen4_turbo", fam="runway", durs=(5, 10), ress=("720p",), ratios=("16:9", "9:16", "4:3", "3:4", "1:1"), frames=False, refs=False, needs_image=True),
 }
 _STATIC_VIDEO = dict(VIDEO_MODELS)
+
+
+def current_name(name, known):
+    """The name a saved card uses, or what that model is called now."""
+    return name if name in known else RENAMED.get(name, name)
+
+
 VIDEO_STATIC_IDS = {v[k] for v in VIDEO_MODELS.values() for k in ("id", "id_t2v") if v.get(k)}
 
 
@@ -344,7 +405,7 @@ def video_body(name, prompt, first=None, last=None, refs=None, dur=5, ratio="16:
     if sp.get("needs_image") and first is None:
         raise CloudError("This model needs a start picture: connect a picture and use \"Start frame\".")
     mid = sp["id"] if (first is not None or refs or vids or not sp.get("id_t2v")) else sp["id_t2v"]
-    if fam == "seedance":
+    if fam in ("seedance", "h3"):
         content = [{"type": "text", "text": prompt or "Gently animate this picture."}]
         if first is not None:
             content.append({"type": "image_url", "role": "first_frame", "image_url": {"url": uri(first)}})
@@ -357,6 +418,11 @@ def video_body(name, prompt, first=None, last=None, refs=None, dur=5, ratio="16:
                 content.append({"type": "video_url", "role": "reference_video", "video_url": {"url": "data:video/mp4;base64," + b64(v)}})
             for a in auds:
                 content.append({"type": "audio_url", "role": "reference_audio", "audio_url": {"url": "data:audio/mpeg;base64," + b64(a)}})
+        if fam == "h3":                                  # MiniMax H3: the same content list; a clip from text only must have a real shape
+            body = {"content": content, "duration": int(dur), "resolution": res}
+            if first is None:
+                body["ratio"] = ratio if (ratio != "adaptive" or refs or vids) else "16:9"
+            return mid, body
         body = {"content": content, "duration": int(dur), "resolution": res, "return_last_frame": True}
         if first is None and last is None:
             body["ratio"] = ratio                        # with a start / end picture the shape follows the picture and the Router refuses a ratio
@@ -396,7 +462,7 @@ def video_body(name, prompt, first=None, last=None, refs=None, dur=5, ratio="16:
             body["reference_images"] = [{"url": uri(r)} for r in refs[:4]]
         return mid, body
     if fam == "ltx":
-        w, h = (1280, 720) if res == "720p" else (1920, 1080)
+        w, h = {"720p": (1280, 720), "1440p": (2560, 1440), "4k": (3840, 2160)}.get(str(res).lower(), (1920, 1080))
         if ratio == "9:16":
             w, h = h, w
         return mid, {"prompt": prompt, "duration": int(dur), "resolution": "%dx%d" % (w, h), "fps": 24, "generate_audio": bool(sound)}
@@ -448,6 +514,15 @@ def _enc(f, data, mime="image/png"):
         mime = "image/jpeg"
         data = shrink_to(data, int(f["cap"]) - len("data:image/jpeg;base64,") - 8)
     return b64(data) if f.get("raw") else "data:%s;base64,%s" % (mime, b64(data))
+
+
+def _enc_ref(f, data):
+    """One reference picture for a list of pictures, in the small object some models want it in."""
+    w = f.get("wrap")
+    if w == "data":
+        return {"data": b64(data), "media_type": "image/png"}
+    v = _enc(f, data)
+    return dict({"type": f["kind"]} if f.get("kind") else {}, **{w: v}) if w else v
 
 
 def _put(body, f, value):
@@ -515,7 +590,7 @@ def happywan_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res, so
     inp = {"prompt": prompt or "Gently animate this picture."}
     if media:
         inp["media"] = media
-    par = {"resolution": str(res).upper() if str(res).upper() in ("480P", "720P", "1080P") else "1080P", "duration": int(dur), "reference_task_type": task,
+    par = {"resolution": str(res).upper() if str(res).upper() in ("480P", "720P", "1080P", "4K") else "1080P", "duration": int(dur), "reference_task_type": task,
            "ratio": "adaptive" if (first is not None or last is not None) and task == "auto" else (ratio if ratio in (sp.get("ratios") or ()) else "adaptive"),
            "audio": bool(sound) if sp.get("audio") else True}
     return sp["id"], {"input": inp, "parameters": par}
@@ -542,7 +617,7 @@ def auto_video_body(sp, prompt, first, last, refs, vids, auds, dur, ratio, res, 
     if last is not None and m.get("last"):
         _put(body, m["last"], _enc(m["last"], last))
     if imgs and m.get("refs_img"):
-        _put(body, m["refs_img"], [_enc(m["refs_img"], x) for x in imgs])
+        _put(body, m["refs_img"], [_enc_ref(m["refs_img"], x) for x in imgs])
     if vids and m.get("refs_vid"):
         _put(body, m["refs_vid"], [_enc(m["refs_vid"], x, "video/mp4") for x in vids])
     if auds and m.get("refs_aud"):
@@ -570,7 +645,7 @@ def auto_image_body(pf, prompt, pngs, seed, w, h, opts=None):
     _put(body, m["prompt"], prompt)
     if pngs:
         if m.get("refs_img"):
-            _put(body, m["refs_img"], [_enc(m["refs_img"], x) for x in pngs[:pf.get("mi", 4)]])
+            _put(body, m["refs_img"], [_enc_ref(m["refs_img"], x) for x in pngs[:pf.get("mi", 4)]])
         elif m.get("first"):
             _put(body, m["first"], _enc(m["first"], pngs[0]))
     elif pf.get("needs_image"):
@@ -614,7 +689,7 @@ def fit_tier(imgs, opts, model_id):
     if tier not in ("0.5K", "1.5K", "3K"):
         return imgs
     fam = FAMILY.get(model_id, "seedream")
-    if tier != "0.5K" and fam not in ("gemini", "grok", "openai"):
+    if tier != "0.5K" and fam not in ("gemini", "grok", "openai", "klingimg"):
         return imgs                                          # the other families were asked for exactly this many pixels
     try:
         from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt

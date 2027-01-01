@@ -1,3 +1,23 @@
+## 1.1.062
+
+Newest AI models, checked against the live lists of OpenRouter and Comfy on 1 January 2027.
+- New pictures: Nano Banana 3 (up to 8K), Nano Banana 2.1, Nano Banana 2 Lite, Qwen Image 3.5, 3.0 Pro and 3.0, Kling Image 4.0, Grok Imagine Image 2.0.
+- New video: Seedance 2.6 and 2.6 Flash, MiniMax H3 in the cloud, Grok Imagine Video 1.5 Lite, PixVerse V7 and V6 Max, FLUX 3 Max, H3 Max.
+- 4K added for Veo 3.1, Veo 3.1 Fast, Kling 3.0, Seedance 2.0 and LTX 2.5 Fast; 1080p for Grok Imagine Video 1.5.
+- Writing assistant: Claude Sonnet 5.6 and Opus 5.6, GPT-6.2 and 6.3, and Gemini 3.8 Flash can be picked. The defaults stay as they were.
+
+Prices corrected.
+- The price of a picture on OpenRouter now follows the size you choose and the pictures you send along. It used to show the cheapest size for every size.
+- Models that charge per token (Nano Banana, GPT Image, MiniMax H3 Image) now show a price. Where the price cannot be known before, the card shows what the last run cost.
+- FLUX 3.1 Video, Muse Video 2 and Gemini Omni now show a price. A start picture is no longer counted as a paid reference on MiniMax H3.
+- Kling 4.0, 4.0 Flash and 4.5: the prices shown when Comfy gives no quote now follow Comfy's published list.
+
+Also fixed.
+- GPT Image 2.5 and 2.6, FLUX 3, Muse Image, MiniMax H3 Image and others left out your reference pictures on Comfy.
+- FLUX 3.1 Image with reference pictures stopped with an error on Comfy.
+- LTX 2.5 made 1080p whatever size you chose.
+- A size, or loose reference pictures, that OpenRouter does not take for a video model now goes to Comfy when you have a Comfy key.
+
 ## 1.1.061
 
 MOT Flora is no longer part of MOT Studio Render. It is a program of its own now.

@@ -19,6 +19,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPixmap, QPolygonF, Q
 from PySide6.QtWidgets import QDoubleSpinBox, QFileDialog, QWidget, QVBoxLayout, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QListWidget, QPushButton, QSlider, QSpinBox
 
 import cloud_client
+import cloud_models
 import polish
 from node_canvas import COSTERS, EXTRA_ENTRIES, MAKERS, RUNNERS, GenNode, Node, NodeCanvas, _png, _Work
 
@@ -729,7 +730,7 @@ class VideoNode(SoundMixin, GenNode):
         return "Generate video"
 
     def fill_models(self, names, keep=""):
-        cur = keep or self.model.currentText()
+        cur = cloud_models.current_name(keep or self.model.currentText(), list(cloud_client.VIDEO_MODELS) + list(names or []))
         self.model.blockSignals(True)
         brands.group_combo(self.model, list(cloud_client.VIDEO_MODELS), list(getattr(self.canvas.win, "local_video_names", lambda: [])()), cur)
         brands.mark_combo(self.model)
@@ -2091,7 +2092,7 @@ def _img_cost(c, g, ordered_cnt=None, runs=None):
         opts["tier"] = "2K"
     size = cloud_client.size_for(wd,ht)
     body = cloud_client.image_body(w["router"],"x",inputs,1,size,opts)
-    return w["router"], body, n, 1, "", dict(opts,final_tier=final_tier,estimate_size=size)
+    return w["router"], body, n, 1, "", dict(opts,final_tier=final_tier,estimate_size=size,n_pics=len(inputs))
 
 
 _STAND = {}
@@ -2139,7 +2140,7 @@ def cost_video(c, g):
     _t, lists, _pp = c._gather(g)
     dur = int(g.dur.currentText().split()[0])
     variant = "%s|%s|%s" % (g.res.currentText(), "snd" if g.sound.isChecked() else "mute", "ref" if use == 2 else "frm")
-    opts = dict(video_name=g.model.currentText(),ratio=g.ratio.currentText(),images=int(bool(first))+int(bool(last))+len(refs),video=bool(vids))
+    opts = dict(video_name=g.model.currentText(),ratio=g.ratio.currentText(),images=int(bool(first))+int(bool(last))+len(refs),refs=len(refs),video=bool(vids))
     return mid, body, max(1, len(lists[0]) if lists else 1) * g.count.value(), dur, variant, opts
 
 

@@ -7,17 +7,17 @@ import urllib.error
 import urllib.request
 
 PROVIDERS = {
-    "anthropic": {"label": "Claude (Anthropic)", "model": "claude-haiku-5-5", "models": ("claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"),
+    "anthropic": {"label": "Claude (Anthropic)", "model": "claude-haiku-5-5", "models": ("claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-opus-5-6", "claude-opus-5-5"),
                   "url": "https://console.anthropic.com/settings/keys", "short": "Claude"},
     "openai": {"label": "ChatGPT (OpenAI)", "model": "gpt-6.1-sol", "models": ("gpt-6.1-sol", "gpt-5.5", "gpt-5.4-mini"),
                "url": "https://platform.openai.com/api-keys", "short": "OpenAI"},
-    "gemini": {"label": "Gemini (Google)", "model": "gemini-2.5-flash", "models": ("gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.5-flash"),
+    "gemini": {"label": "Gemini (Google)", "model": "gemini-2.5-flash", "models": ("gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.5-flash", "gemini-3.8-flash", "gemini-4-neon"),
                "url": "https://aistudio.google.com/apikey", "short": "Gemini"},
     "openrouter": {"label": "OpenRouter (one key: Claude, ChatGPT, Gemini and more)", "model": "anthropic/claude-sonnet-5.5", "short": "OpenRouter",
-                   "models": ("anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-5.5", "anthropic/claude-opus-5.5", "openai/gpt-6.2-sol", "google/gemini-3.8-flash", "google/gemini-4-neon"),
+                   "models": ("anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.6", "anthropic/claude-opus-5.6", "anthropic/claude-opus-5.5", "openai/gpt-6.3-astra", "openai/gpt-6.2-sol", "google/gemini-3.8-flash", "google/gemini-4-neon"),
                    "url": "https://openrouter.ai/settings/keys"},
     "comfy": {"label": "Comfy credits (one key: Claude, ChatGPT, Gemini)", "model": "anthropic/claude-sonnet-5-5", "short": "Comfy",
-              "models": ("anthropic/claude-sonnet-5-5", "anthropic/claude-sonnet-5", "openai/gpt-6-sol", "openai/gpt-6-luna", "vertexai/gemini-3.5-flash", "vertexai/gemini-3.1-pro-preview"),
+              "models": ("anthropic/claude-sonnet-5-5", "anthropic/claude-sonnet-5-6", "anthropic/claude-opus-5-6", "anthropic/claude-sonnet-5", "openai/gpt-6.2-sol", "vertexai/gemini-3.8-flash", "openai/gpt-6-sol", "openai/gpt-6-luna", "vertexai/gemini-3.5-flash", "vertexai/gemini-3.1-pro-preview"),
               "url": "https://platform.comfy.org/profile/api-keys"},
 }
 EFFORTS = (("Medium", "medium"), ("Low (fast, cheapest)", "low"), ("High (thinks longer, costs more)", "high"), ("Provider's own default", ""))
@@ -131,7 +131,8 @@ def _mime(b):
     return "image/png" if bytes(b[:4]) == b"\x89PNG" else "image/jpeg"
 
 
-MODEL_LABELS = {"anthropic/claude-sonnet-5-5": "Claude Sonnet 5.5", "anthropic/claude-sonnet-5": "Claude Sonnet 5", "openai/gpt-6-sol": "ChatGPT GPT-6 Sol",
+MODEL_LABELS = {"anthropic/claude-sonnet-5-5": "Claude Sonnet 5.5", "anthropic/claude-sonnet-5-6": "Claude Sonnet 5.6", "anthropic/claude-opus-5-6": "Claude Opus 5.6 (costs more)",
+                "openai/gpt-6.2-sol": "ChatGPT GPT-6.2 Sol", "vertexai/gemini-3.8-flash": "Gemini 3.8 Flash", "anthropic/claude-sonnet-5": "Claude Sonnet 5", "openai/gpt-6-sol": "ChatGPT GPT-6 Sol",
                 "openai/gpt-6-luna": "ChatGPT GPT-6 Luna (cheaper)", "vertexai/gemini-3.5-flash": "Gemini 3.5 Flash (fast, cheap)", "vertexai/gemini-3.1-pro-preview": "Gemini 3.1 Pro"}
 
 

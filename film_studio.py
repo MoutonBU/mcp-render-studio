@@ -7,6 +7,7 @@ import uuid
 from pathlib import Path
 
 import cloud_client as cloud
+import cloud_models
 from PySide6 import QtWidgets as W
 from PySide6.QtCore import QThread, Signal, QUrl, Qt
 from PySide6.QtGui import QDesktopServices, QIcon, QImageReader, QPixmap
@@ -303,7 +304,7 @@ class Studio(W.QDialog):
                                    if s.get("fam") != "or" and s.get("ress") and s.get("durs") and not s.get("id","").startswith("openrouter/")))
         if not self.model.count():
             raise ValueError("Refresh the Comfy video model list before opening Film Studio.")
-        self.model.setCurrentText(card.model.currentText() if card else self.data.get("model", ""))
+        self.model.setCurrentText(card.model.currentText() if card else cloud_models.current_name(self.data.get("model", ""), cloud.VIDEO_MODELS))
         self.model.currentTextChanged.connect(self.options)
         self.options()
         if card and self.model.currentText() == card.model.currentText():

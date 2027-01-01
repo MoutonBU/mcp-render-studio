@@ -11,10 +11,10 @@ from concurrent.futures import ThreadPoolExecutor
 import cloud_client
 import cloud_models as M
 
-_VID = re.compile(r"seedance|kling|veo|wan|ltx|pixverse|pika|runway|grok-imagine-video|magi|minimax|hailuo|luma|happyhorse|omnihuman|p-video|higgsfield|kelly|video", re.I)
+_VID = re.compile(r"seedance|kling|veo|wan|ltx|pixverse|pika|runway|grok-imagine-video|magi|minimax|hailuo|luma|happyhorse|omnihuman|p-video|higgsfield|kelly|flux-3-max|h3-max|video", re.I)
 _IMG = re.compile(r"image|t2i|i2i|seedream|flux|nano-banana|ideogram|recraft|krea|uni-1|fibo|sdxl|sd3|generate-|quiver|qwen", re.I)
 _BAD = re.compile(r"upscal|edit|erase|remove|background|lipsync|sync|green|avatar|clean|motion|viggle|reframe|hdr|3d|meshy|tripo|audio|music|sfx|eleven|control|mask|inpaint|"
-                  r"outpaint|relight|restore|vector|utility|anthropic|tryon|vto|fill|expand|swing|rigging|remesh|relief|animations|chat|/o3|gemini-[0-9.]+-(pro|flash)(-preview)?$|"
+                  r"outpaint|relight|restore|vector|utility|anthropic|tryon|vto|fill|expand|swing|rigging|remesh|relief|animations|chat|/o3|flux-3-max-keyframes|layerize|compositing|layout-to-render|grok-imagine-image-(pro|quality)|gemini-[0-9.]+-(pro|flash)(-preview)?$|"
                   r"gemini-4|lite$|aleph|omni|reference-to|style-transfer|extend|identify|detect|openrouter|gpt-[0-9.]+$|embedding|^byteplus/seed-", re.I)
 
 
@@ -22,11 +22,23 @@ def classify(mid):
     """'image', 'video' or '' (not a picture or video generator we can drive)."""
     if _BAD.search(mid) and not re.search(r"/magi-|-omni|reference-to-video", mid, re.I):
         return ""
-    if _IMG.search(mid) and not re.search(r"video|i2v|t2v|r2v|to-video", mid, re.I):
+    if _IMG.search(mid) and not re.search(r"video|i2v|t2v|r2v|to-video|flux-3-max", mid, re.I):
         return "image"
     if _VID.search(mid):
         return "video"
     return ""
+
+
+def wan_limits(mid):
+    """(resolutions, lengths) the Wan / HappyHorse / HappyWan models really take. They share one schema that lists everything for all of them; what each one takes is only in its text."""
+    m = mid.split("/")[-1]
+    low = ("480P", "720P", "1080P")
+    for start, ress, durs in (("happywan-prime", low + ("4K",), M.rng(2, 45)), ("happywan", low, M.rng(2, 45)), ("wan3.0", low, M.rng(2, 30)),
+                              ("wan2.7-r2v", low[1:], M.rng(2, 10)), ("wan2.7", low[1:], M.rng(2, 15)), ("wan2.6-r2v", low[1:], (5, 10)), ("wan2.6", low[1:], (5, 10, 15)),
+                              ("wan2.5", low, (5, 10)), ("happyhorse-1.0", low[1:], M.rng(3, 15)), ("happyhorse-1.1", low, M.rng(3, 15))):
+        if m.startswith(start):
+            return ress, durs
+    return None
 
 
 def pretty(mid):
@@ -66,7 +78,7 @@ ROLES = (("prompt", ("prompt", "text", "positive_prompt"), "str"),
          ("first", ("image", "image_url", "first_frame", "start_image", "img_url", "input_image", "init_image", "first_frame_image", "start_frame", "image_start"), "str"),
          ("last", ("last_frame", "end_image", "image_tail", "tail_image", "last_frame_image", "end_frame", "image_end", "final_frame"), "str"),
          ("refs_img", ("images", "reference_images", "image_urls", "reference_image_urls", "input_images", "image_references", "reference_images_urls", "ref_images",
-                       "subject_images", "subject_reference", "reference_image", "references", "image_list", "image"), "arr"),
+                       "subject_images", "subject_reference", "reference_image", "references", "image_list", "image_ref", "image"), "arr"),
          ("refs_vid", ("videos", "reference_videos", "video_urls", "reference_video_urls", "ref_videos", "reference_video", "video_list"), "arr"),
          ("refs_aud", ("audios", "reference_audios", "audio_urls", "reference_audio_urls", "ref_audios", "reference_audio", "audio_list"), "arr"),
          ("dur", ("duration", "duration_s", "seconds", "length"), "any"),
@@ -94,6 +106,25 @@ def _item_is_text(j, f):
     return it.get("type") in (None, "string") and not it.get("properties")
 
 
+def _item_wrap(j, f):
+    """A list of pictures where each one sits in a small object ({"image_url": ...}): the name of the field the picture goes in, or ''."""
+    props = _res(j, f.get("items") or {}).get("properties") or {}
+    if "data" in props and "media_type" in props:
+        return "data"
+    return next((k for k in ("base64", "image_url", "image", "url") if _res(j, props.get(k) or {}).get("type") == "string"), "")
+
+
+def _list_form(j, f):
+    """A field that takes one text or a list of texts: its list form."""
+    if f.get("type"):
+        return f
+    for o in (f.get("anyOf") or f.get("oneOf") or []):
+        o = _res(j, o)
+        if o.get("type") == "array" and _item_is_text(j, o):
+            return dict(o, description=f.get("description") or o.get("description") or "")
+    return f
+
+
 def _enum_list(j, f):
     f = _res(j, f)
     if f.get("enum"):
@@ -106,7 +137,7 @@ def _enum_list(j, f):
     return []
 
 
-PROFILE_VERSION = 3                   # raise when the way a schema is read changes, so every model is read again
+PROFILE_VERSION = 4                   # raise when the way a schema is read changes, so every model is read again
 LEARNED = set()                      # models the cloud itself refused because they only take web links for pictures
 LEARN_FILE = ""
 
@@ -149,6 +180,9 @@ def profile(mid, kind, j):
                 f = _res(j, props.get(nm) or {})
                 if not f:
                     continue
+                if role == "refs_img":
+                    f = _list_form(j, f)
+                wrap = _item_wrap(j, f) if role == "refs_img" and f.get("type") == "array" else ""
                 typ = f.get("type") or ("string" if _enum_list(j, f) else None)
                 is_arr = typ == "array"
                 if role == "refs_img" and nm == "image" and not is_arr:
@@ -157,7 +191,7 @@ def profile(mid, kind, j):
                     continue
                 if want == "str" and typ != "string":
                     continue
-                if want == "arr" and (not is_arr or not _item_is_text(j, f)):
+                if want == "arr" and (not is_arr or not (wrap or _item_is_text(j, f))):
                     continue
                 if role in ("first", "last", "refs_img", "refs_vid", "refs_aud"):
                     desc = (f.get("description") or "") + " " + (_res(j, f.get("items") or {}).get("description") or "")
@@ -165,7 +199,13 @@ def profile(mid, kind, j):
                 else:
                     raw = False
                 fs[role] = f
-                mp[role] = dict(c=cname, n=nm, t=typ, raw=raw, min=f.get("minimum"), max=f.get("maximum"), mx=f.get("maxItems"))
+                mp[role] = dict(c=cname, n=nm, t=typ, raw=raw or (role == "refs_img" and mid.startswith(("bfl/", "kling/"))), min=f.get("minimum"), max=f.get("maximum"), mx=f.get("maxItems"))
+                if wrap:
+                    mp[role]["wrap"] = wrap
+                    it = _res(j, f.get("items") or {})
+                    kinds = [str(x) for x in _enum_list(j, (it.get("properties") or {}).get("type") or {})]
+                    if "type" in (it.get("required") or []) and kinds:
+                        mp[role]["kind"] = next((x for x in kinds if "image" in x), kinds[0])
                 if role == "sound":
                     en_ = [str(x) for x in _enum_list(j, f)]
                     if en_:
@@ -222,8 +262,8 @@ def profile(mid, kind, j):
             continue
         f = _res(j, top.get(rq) or {})
         en = _enum_list(j, f)
-        v = f.get("default") if f.get("default") is not None else (en[0] if en else None)
-        if v is not None and (en or f.get("default") is not None):
+        v = f.get("default") if f.get("default") is not None else (en[0] if en else {"prompt_expansion_mode": "balanced"}.get(rq))
+        if v is not None:
             extra.append(dict(c="", n=rq, v=v))
     if extra:
         pf["extra"] = extra
@@ -239,6 +279,8 @@ def profile(mid, kind, j):
     for role, key in (("ratio", "ratios"), ("res", "ress"), ("size", "sizes")):
         if role in mp:
             en = [str(x) for x in _enum_list(j, get(role))]
+            if role == "res" and not en:                      # named only in the text: "1k or 2k."
+                en = list(dict.fromkeys(re.findall(r"\b(?:\d(?:\.\d)?k|\d{3,4}p)\b", str(get(role).get("description") or ""), re.I)))
             if role == "size":
                 en = [x for x in en if re.fullmatch(r"\d+x\d+", x)]
             if en:
@@ -247,7 +289,7 @@ def profile(mid, kind, j):
     pf["mv"] = min(5, int(mp["refs_vid"]["mx"] or 3)) if "refs_vid" in mp else 0
     pf["ma"] = min(5, int(mp["refs_aud"]["mx"] or 3)) if "refs_aud" in mp else 0
     req = set(_res(j, top_s).get("required") or [])
-    pf["needs_image"] = any(mp[r]["n"] in req for r in ("first", "refs_img") if r in mp)
+    pf["needs_image"] = "-i2i" in mid or any(mp[r]["n"] in req for r in ("first", "refs_img") if r in mp)
     pf["text_only"] = not any(r in mp for r in ("first", "refs_img", "refs_vid"))
     pf["frames"] = "first" in mp and "last" in mp
     return pf
@@ -347,16 +389,19 @@ def apply(data):
     for mid, pf in sorted(models.items()):
         if pf.get("skip") or not pf.get("map"):
             continue
+        lim = wan_limits(mid) if mid.startswith("wan/") else None
+        if lim:
+            pf = dict(pf, ress=list(lim[0]), durs=list(lim[1]))
         if pf.get("url_only") or mid in LEARNED or mid in ("bfl/flux-3-video", "pika/pika-h3-flex-reference-to-video", "pika/pika-h3-flex-text-to-video", "pika/pika-seedance-2.0"):                           # only takes web addresses for pictures: cannot be driven from here
             for n in [n for n, v in M.VIDEO_MODELS.items() if v["id"] == mid]:
                 del M.VIDEO_MODELS[n]
             continue
         if mid in M.VIDEO_STATIC_IDS or mid in M.IMAGE_STATIC_IDS:       # built-in model: take the lengths / ratios / qualities from its schema
             for sp in M.VIDEO_MODELS.values():
-                if sp["id"] == mid:
+                if sp["id"] == mid and sp["fam"] != "pixverse":
                     if pf.get("durs"):
                         sp["durs"] = tuple(pf["durs"])
-                    if pf.get("ress"):
+                    if pf.get("ress") and sp["fam"] != "ltx":          # LTX lists pixel sizes for both of its models together
                         sp["ress"] = tuple(pf["ress"])
                     if pf.get("ratios"):
                         sp["ratios"] = tuple(pf["ratios"])
@@ -376,11 +421,14 @@ def apply(data):
                                                mi=pf["mi"], mv=pf["mv"], ma=pf["ma"], text_only=pf["text_only"], needs_image=pf["needs_image"], sound="sound" in pf["map"], extra=pf.get("extra"))
         elif pf["kind"] == "image" and mid not in have_i:
             nm = pretty(mid)[:-1] + ", cloud)"
-            M.IMAGE_MODELS[nm] = (mid, "auto")
-            M.IMAGE_AUTO[mid] = pf
+            fam = "openai" if mid.startswith("openai/gpt-image-") else "seedream" if mid.startswith("byteplus/seedream-") else "auto"      # the same request as their built-in sisters, with pictures
+            M.IMAGE_MODELS[nm] = (mid, fam)
+            if fam == "auto":
+                M.IMAGE_AUTO[mid] = pf
     for mid in sorted(set(avail) | set(models)):                   # Google's Nano Banana models (2.1, Pro 3, 3 ...): Vertex-style request, so they are driven like the built-in Gemini picture models
-        if re.match(r"^vertexai/gemini-nano-banana-", mid) and mid not in M.IMAGE_STATIC_IDS and mid not in M.IMAGE_AUTO and (not avail or mid in avail):
-            nm = re.sub(r"\s+", " ", mid.split("/", 1)[1].replace("gemini-", "", 1).replace("-", " ")).strip().title() + " (cloud)"
+        if re.match(r"^vertexai/gemini-(nano-banana-|[0-9.]+-(pro|flash|flash-lite)-image$)", mid) and mid not in M.IMAGE_STATIC_IDS and mid not in M.IMAGE_AUTO and (not avail or mid in avail):
+            tail = mid.split("/", 1)[1]
+            nm = re.sub(r"\s+", " ", (tail.replace("gemini-", "", 1) if "banana" in tail else tail).replace("-", " ")).strip().title() + " (cloud)"
             if nm not in M.IMAGE_MODELS:
                 M.IMAGE_MODELS[nm] = (mid, "gemini")
     M.MODELS.clear()

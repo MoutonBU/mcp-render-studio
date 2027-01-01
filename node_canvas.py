@@ -1131,7 +1131,7 @@ class GenNode(Node):
         self.ratio_cb.setCurrentIndex(max(0, i))
         j = self.tier.findText(keep.get("tier") or "")
         pref = "1K" if (self._local or self.kind in ("angle", "roomangle")) else "2K"          # Match Angle starts at 1K: on some models 2K costs double
-        self.tier.setCurrentIndex(j if j >= 0 else max(0, self.tier.findText(pref) if pref in caps["tiers"] else 0))
+        self.tier.setCurrentIndex(j if j >= 0 else max(0, self.tier.findText(pref) if pref in caps["tiers"] else len(caps["tiers"]) - 1))
         self.ratio_cb.blockSignals(False)
         self.tier.blockSignals(False)
         self.transp.setVisible(caps["transparent"])
@@ -1426,7 +1426,7 @@ class GenNode(Node):
         self.model.clear()
         self.model.addItems(names)
         brands.mark_combo(self.model)
-        i = self.model.findText(cur)
+        i = self.model.findText(cloud_models.current_name(cur, names))
         self.model.setCurrentIndex(i if i >= 0 else 0)
         self.model.blockSignals(False)
         self.sync_image_opts()
