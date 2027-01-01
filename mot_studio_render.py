@@ -455,6 +455,8 @@ class MainWindow(QMainWindow):
         self.refresh_workflows()
         self.refresh_recent()
         QTimer.singleShot(2500, lambda: self.catalog_refresh(False))
+        self.flora_link = None
+        QTimer.singleShot(5000, self._link_flora)
         self.show_page(self.home_page)
         self.refresh_status()
         if SETTINGS.get("text_size", "normal") != "normal":
@@ -2978,6 +2980,14 @@ class MainWindow(QMainWindow):
             account.forget()
             QProcess.startDetached(sys.executable, sys.argv[1:] if FROZEN else sys.argv)
 
+    def _link_flora(self):
+        """MOT Flora, when it is installed, sends plants and pictures here and follows the scene of MOT Forge"""
+        try:
+            import flora_link
+            self.flora_link = flora_link.install(self, DATA_DIR)
+        except Exception as e:
+            print("flora link:", e)
+
     def closeEvent(self, e):
         import download_manager
         if download_manager.busy():
@@ -2988,6 +2998,8 @@ class MainWindow(QMainWindow):
                 if j.worker and j.worker.isRunning():
                     j.worker.mode = "pause"
                     j.worker.wait(15000)
+        if self.flora_link is not None:
+            self.flora_link.stop()
         stop_engine()
         super().closeEvent(e)
 

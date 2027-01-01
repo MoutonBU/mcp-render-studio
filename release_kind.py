@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 BIG_FILES, BIG_LINES = 12, 2500        # more than this since the last installer: a full installer; less: a quick (code only) update
-CODE_OK = re.compile(r"^(.*\.py|RELEASE_NOTES\.md|RELEASE_NUMBER|FULL_BASE|README\.md|.*\.sql|\.github/.*)$")   # workflows never go into the installer
+CODE_OK = re.compile(r"^(.*\.py|RELEASE_NOTES\.md|RELEASE_NUMBER|FULL_BASE|README\.md|HANDOVER\.md|[^/]*\.whl|.*\.sql|\.github/.*)$")   # workflows, the handover notes and loose wheels never go into the installer
 
 
 def git(*a):

@@ -1,3 +1,10 @@
+## 1.1.064
+
+MOT Flora and MOT Studio Render work together again, now as two programs.
+- "To MOT Forge" and "To the Workspace" in MOT Flora bring the plant or picture here. If this program is closed, they wait and arrive when you open it.
+- MOT Flora can follow the scene of MOT Forge: every change you make here appears there.
+- This needs the newest MOT Flora.
+
 ## 1.1.063
 
 Tidy model lists, in the Image Generator, the Video Generator and the Film Studio.

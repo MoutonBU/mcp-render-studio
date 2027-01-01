@@ -636,6 +636,74 @@ def cmd_usd_export(msg):
     return {"path": path, "exists": os.path.exists(path), "materialx": usdtools.has_materialx(path), "referred": len(referred)}
 
 
+# ------------------------------------------------------------------ the scene of the Forge window for MOT Flora, as one GLB in metres
+def _glb(path):
+    """Everything on show as one GLB: modifiers applied, instances made real, textures inside. Returns what is in it."""
+    sc = bpy.context.scene
+    for o in list(sc.objects):                           # scattered copies from Houdini or Blender become real objects
+        if o.type == "EMPTY" and o.instance_type != "NONE" or any(m.type == "NODES" for m in o.modifiers) or o.type == "POINTCLOUD" or o.is_instancer:
+            for q in sc.objects:
+                q.select_set(False)
+            try:
+                o.select_set(True)
+                bpy.context.view_layer.objects.active = o
+                bpy.ops.object.duplicates_make_real(use_base_parent=False, use_hierarchy=False)
+            except Exception:
+                pass
+    bpy.context.view_layer.update()
+    for o in list(sc.objects):                           # what only served as a stamp, and what the exporter has no use for
+        if o.type in ("POINTCLOUD", "VOLUME", "LIGHT", "CAMERA", "SPEAKER", "LATTICE", "ARMATURE") or not o.visible_get() or o.hide_render:
+            for c in list(o.children):
+                m = c.matrix_world.copy()
+                c.parent = None
+                c.matrix_world = m
+            bpy.data.objects.remove(o, do_unlink=True)
+    dg = bpy.context.evaluated_depsgraph_get()
+    tris = 0
+    meshes = 0
+    for o in list(sc.objects):
+        if o.type in ("CURVE", "SURFACE", "FONT", "META"):
+            continue
+        if o.type != "MESH" or o.hide_render:
+            continue
+        me = o.evaluated_get(dg).to_mesh()
+        me.calc_loop_triangles()
+        tris += len(me.loop_triangles)
+        meshes += 1
+        o.evaluated_get(dg).to_mesh_clear()
+    if not meshes and not any(o.type in ("CURVE", "SURFACE", "FONT", "META") for o in sc.objects):
+        raise RuntimeError("There is no mesh in it")
+    if tris > 12000000:
+        raise RuntimeError("It has %.0f million triangles. Up to 12 million can be used" % (tris / 1e6))
+    for o in sc.objects:
+        o.select_set(False)
+    kw = dict(filepath=path, export_format="GLB", export_apply=True, export_yup=True, export_animations=False, export_cameras=False, export_lights=False,
+              export_normals=True, export_materials="EXPORT", use_renderable=True)
+    bpy.ops.export_scene.gltf(**kw)
+    return {"path": path, "tris": tris, "meshes": meshes}
+
+
+def cmd_scene_glb(msg):
+    """the shapes of the Forge window, each at its place with its own surface"""
+    objs = build(msg["specs"])
+    for sp in msg["specs"]:
+        ob = objs.get(sp["name"])
+        if ob is None:
+            continue
+        ob.location = sp["pos"]
+        ob.rotation_euler = (0, 0, math.radians(sp["rot"]))
+        if not sp.get("visible", True):
+            bpy.data.objects.remove(ob, do_unlink=True)
+            continue
+        if not sp.get("own_mats"):
+            ob.data.materials.clear()
+            ob.data.materials.append(material_for(sp["color"], sp.get("mat")))
+            if (sp.get("mat") or {}).get("mtlx"):
+                box_uv(ob)
+    bpy.context.view_layer.update()
+    return _glb(msg["path"])
+
+
 # ------------------------------------------------------------------ rendering
 def look_at(ob, pos, target):
     from mathutils import Vector
@@ -799,6 +867,8 @@ def handle(msg):
         return cmd_usd_export(msg)
     if c == "render":
         return cmd_render(msg)
+    if c == "scene_glb":
+        return cmd_scene_glb(msg)
     if c == "quit":
         say({"id": msg.get("id"), "ok": True})
         sys.exit(0)
